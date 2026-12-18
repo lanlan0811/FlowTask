@@ -68,12 +68,16 @@ import {
 } from './logs'
 import {
   BackupNowInputSchema,
+  ConfigureMcpAgentInputSchema,
   McpConfigInputSchema,
+  McpAgentsInputSchema,
   RotateTokenInputSchema,
   SetPortInputSchema,
   SettingsGetInputSchema,
   UpdatePreferencesInputSchema,
   type BackupResult,
+  type McpAgentConfigureResult,
+  type McpAgentView,
   type McpConfigView,
   type SettingsView
 } from './settings'
@@ -174,7 +178,9 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'settings.rotateToken': RotateTokenInputSchema,
   'settings.setPort': SetPortInputSchema,
   'settings.backupNow': BackupNowInputSchema,
-  'settings.mcpConfig': McpConfigInputSchema
+  'settings.mcpConfig': McpConfigInputSchema,
+  'settings.mcpAgents': McpAgentsInputSchema,
+  'settings.configureMcpAgent': ConfigureMcpAgentInputSchema
 } as const
 
 export type IpcMethod = keyof typeof IPC_METHOD_INPUT_SCHEMAS
@@ -268,6 +274,10 @@ export interface FlowTaskApi {
     setPort(input: SetPortInputSchemaInput): Promise<SettingsView>
     backupNow(input?: BackupNowInputSchemaInput): Promise<BackupResult>
     mcpConfig(input: McpConfigInputSchemaInput): Promise<McpConfigView>
+    mcpAgents(input: McpAgentsInputSchemaInput): Promise<{ agents: McpAgentView[] }>
+    configureMcpAgent(
+      input: ConfigureMcpAgentInputSchemaInput
+    ): Promise<McpAgentConfigureResult>
   }
   events: {
     on(callback: (event: DomainEvent) => void): void
@@ -332,6 +342,8 @@ type RotateTokenInputSchemaInput = IpcInput<'settings.rotateToken'>
 type SetPortInputSchemaInput = IpcInput<'settings.setPort'>
 type BackupNowInputSchemaInput = IpcInput<'settings.backupNow'>
 type McpConfigInputSchemaInput = IpcInput<'settings.mcpConfig'>
+type McpAgentsInputSchemaInput = IpcInput<'settings.mcpAgents'>
+type ConfigureMcpAgentInputSchemaInput = IpcInput<'settings.configureMcpAgent'>
 
 export const IPC_DOMAINS = {
   tasks: [
@@ -367,7 +379,16 @@ export const IPC_DOMAINS = {
   ],
   templates: ['list', 'get', 'createFromTask', 'update', 'delete', 'apply'],
   logs: ['audit', 'auditDetail', 'integrations', 'notifications', 'rollbackPreview', 'rollback'],
-  settings: ['get', 'updatePreferences', 'rotateToken', 'setPort', 'backupNow', 'mcpConfig']
+  settings: [
+    'get',
+    'updatePreferences',
+    'rotateToken',
+    'setPort',
+    'backupNow',
+    'mcpConfig',
+    'mcpAgents',
+    'configureMcpAgent'
+  ]
 } as const
 
 export const IPC_INVOKE_CHANNEL = 'flowtask:invoke'

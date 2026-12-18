@@ -5,11 +5,13 @@ import {
   IPC_METHOD_INPUT_SCHEMAS,
   IpcInvokeRequestSchema,
   type IpcMethod,
+  type McpTransport,
   type WriteContext
 } from '@flowtask/contracts'
 import { FlowTaskError, isFlowTaskError, type ConfigStore, type FlowTaskCore } from '@flowtask/core'
 import type { LocalApiServer } from '@flowtask/api'
 import { buildMcpConfig } from './mcp-config'
+import { configureMcpAgent, listMcpAgents } from './mcp-agents'
 
 export interface IpcDependencies {
   core: FlowTaskCore
@@ -56,6 +58,14 @@ function errorResponse(error: unknown): IpcResponse {
 export function registerIpcHandlers(deps: IpcDependencies): void {
   const { core, api, configStore, getWindow, bridgePath } = deps
   const wc: WriteContext = { source: 'ui', actor: 'user' }
+  const mcpConfigOptions = (transport: McpTransport) => ({
+    transport,
+    token: configStore.get().apiToken,
+    port: api.port ?? configStore.get().port,
+    dataDir: core.dataDir,
+    bridgePath,
+    executablePath: process.execPath
+  })
 
   const view = () =>
     core.settings.view({
@@ -157,18 +167,11 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return view()
     },
     'settings.backupNow': () => core.settings.backupNow(wc),
-    'settings.mcpConfig': (input) => {
-      const token = configStore.get().apiToken
-      const port = api.port ?? configStore.get().port
-      return buildMcpConfig({
-        transport: input.transport,
-        token,
-        port,
-        dataDir: core.dataDir,
-        bridgePath,
-        executablePath: process.execPath
-      })
-    }
+    'settings.mcpConfig': (input) => buildMcpConfig(mcpConfigOptions(input.transport)),
+    'settings.mcpAgents': (input) =>
+      listMcpAgents(mcpConfigOptions(input.transport)),
+    'settings.configureMcpAgent': (input) =>
+      configureMcpAgent(input.agent, mcpConfigOptions(input.transport))
   }
 
   ipcMain.handle(IPC_INVOKE_CHANNEL, async (event, rawRequest: unknown): Promise<IpcResponse> => {

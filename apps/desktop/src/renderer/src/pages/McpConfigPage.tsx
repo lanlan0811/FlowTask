@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { CheckCircle2, Copy, PlugZap, Settings2 } from 'lucide-react'
+import { CheckCircle2, Copy, PlugZap, Settings2, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import type { McpTransport } from '@flowtask/contracts'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -9,12 +9,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ErrorState, LoadingState } from '@/components/common/EmptyState'
+import { AgentPickerDialog } from '@/components/mcp/AgentPickerDialog'
 import { useSettings } from '@/hooks/useSettings'
 import { copyText, errorMessage } from '@/lib/format'
 
 export function McpConfigPage() {
   const settings = useSettings()
   const [mcpTransport, setMcpTransport] = useState<McpTransport>('stdio')
+  const [agentPickerOpen, setAgentPickerOpen] = useState(false)
 
   const mcpConfig = useQuery({
     queryKey: ['settings', 'mcpConfig', mcpTransport],
@@ -52,20 +54,29 @@ export function McpConfigPage() {
         <PageHeader
           eyebrow="EXTERNAL ACCESS"
           title="MCP 配置"
-          description="将外部 IDE 与 AI 客户端接入本地 FlowTask MCP 服务。配置只保存在当前客户端，不会写入工作区文件。"
+          description="将外部 IDE 与 AI 客户端接入本地 FlowTask MCP 服务。复制配置不会写入文件；一键配置会写入所选 Agent 的全局配置，不会写入工作区文件。"
         />
 
         <Card>
-          <CardHeader>
+          <CardHeader className="flex-row items-start justify-between gap-3">
             <CardTitle className="flex items-center gap-2">
               <PlugZap className="size-4 text-primary" />
               MCP 接入配置
             </CardTitle>
+            <Button
+              size="sm"
+              data-testid="mcp-one-click"
+              onClick={() => setAgentPickerOpen(true)}
+            >
+              <Zap />
+              一键配置
+            </Button>
           </CardHeader>
           <CardContent className="grid gap-3">
             <p className="text-xs leading-relaxed text-muted-foreground">
               内置 MCP 服务固定提供 7 个粗粒度工具；stdio 配置以 Electron 可执行文件启动单文件桥接脚本，桥进程通过{' '}
               <code className="rounded bg-muted px-1">FLOWTASK_DATA_DIR</code> 读取配置，不携带令牌。
+              一键配置会按当前选中的传输方式，写入 Agent 的全局配置并保留其已有配置。
             </p>
             <Tabs
               value={mcpTransport}
@@ -101,7 +112,7 @@ export function McpConfigPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 p-3">
           <p className="text-xs leading-relaxed text-muted-foreground">
-            API 令牌与本地服务端口在设置中管理；旋转令牌或修改端口后，请回到这里重新复制对应配置。
+            API 令牌与本地服务端口在设置中管理；旋转令牌或修改端口后，请回到这里重新复制或一键更新对应配置。
           </p>
           <Button asChild variant="outline" size="sm">
             <Link to="/settings">
@@ -111,6 +122,11 @@ export function McpConfigPage() {
           </Button>
         </div>
       </div>
+      <AgentPickerDialog
+        open={agentPickerOpen}
+        onOpenChange={setAgentPickerOpen}
+        transport={mcpTransport}
+      />
     </div>
   )
 }
@@ -149,7 +165,7 @@ function ConfigBlock({
       </div>
       <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
         <CheckCircle2 className="size-3.5 text-emerald-600" />
-        配置不写入工作区文件；仅包含连接所需信息。
+        复制不会写入任何文件；一键配置写入所选 Agent 的全局配置。
       </div>
     </div>
   )

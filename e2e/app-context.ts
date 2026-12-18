@@ -17,6 +17,10 @@ export interface AppContext {
   close: () => Promise<void>
 }
 
+export interface LaunchAppOptions {
+  env?: Record<string, string>
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -31,7 +35,7 @@ async function waitForFile(filePath: string, timeoutMs: number): Promise<void> {
   }
 }
 
-export async function launchApp(): Promise<AppContext> {
+export async function launchApp(options: LaunchAppOptions = {}): Promise<AppContext> {
   const root = process.cwd()
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-data-'))
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-userdata-'))
@@ -45,7 +49,8 @@ export async function launchApp(): Promise<AppContext> {
     env: {
       ...process.env,
       FLOWTASK_DATA_DIR: dataDir,
-      ELECTRON_DISABLE_SECURITY_WARNINGS: 'true'
+      ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
+      ...(options.env ?? {})
     }
   })
   const consoleErrors: string[] = []

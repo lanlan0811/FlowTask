@@ -87,3 +87,45 @@ export const McpConfigViewSchema = z.object({
   json: z.string()
 })
 export type McpConfigView = z.infer<typeof McpConfigViewSchema>
+
+export const McpAgentIdSchema = z.enum(['trae-cn', 'dsh'])
+export type McpAgentId = z.infer<typeof McpAgentIdSchema>
+
+export const McpAgentStatusSchema = z.enum([
+  'unavailable',
+  'not_configured',
+  'configured',
+  'outdated',
+  'disabled',
+  'conflict',
+  'invalid'
+])
+export type McpAgentStatus = z.infer<typeof McpAgentStatusSchema>
+
+export const McpAgentViewSchema = z.object({
+  id: McpAgentIdSchema,
+  name: z.string(),
+  description: z.string(),
+  configPath: z.string(),
+  available: z.boolean(),
+  status: McpAgentStatusSchema,
+  message: z.string().optional()
+})
+export type McpAgentView = z.infer<typeof McpAgentViewSchema>
+
+export const McpAgentsInputSchema = z.object({ transport: McpTransportSchema })
+export type McpAgentsInput = z.infer<typeof McpAgentsInputSchema>
+
+export const ConfigureMcpAgentInputSchema = z.object({
+  agent: McpAgentIdSchema,
+  transport: McpTransportSchema
+})
+export type ConfigureMcpAgentInput = z.infer<typeof ConfigureMcpAgentInputSchema>
+
+export const McpAgentConfigureResultSchema = z.object({
+  agent: McpAgentIdSchema,
+  transport: McpTransportSchema,
+  configPath: z.string(),
+  notice: z.string()
+})
+export type McpAgentConfigureResult = z.infer<typeof McpAgentConfigureResultSchema>

@@ -3,7 +3,11 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['packages/**/src/**/*.test.ts', 'packages/**/test/**/*.test.ts'],
+    include: [
+      'packages/**/src/**/*.test.ts',
+      'packages/**/test/**/*.test.ts',
+      'apps/desktop/src/main/**/*.test.ts'
+    ],
     pool: 'forks',
     fileParallelism: false,
     testTimeout: 30_000,

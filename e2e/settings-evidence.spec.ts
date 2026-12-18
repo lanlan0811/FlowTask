@@ -43,6 +43,12 @@ test('MCP 配置、设置、令牌轮换、日志、附件与 Git 只读关联',
     const httpPre = page.locator('pre').filter({ hasText: 'http://127.0.0.1' })
     await expect(httpPre).toContainText(originalToken)
     await expect(httpPre).toContainText('/mcp')
+    await page.getByTestId('mcp-one-click').click()
+    await expect(page.getByTestId('mcp-agent-picker')).toBeVisible()
+    await expect(page.getByTestId('mcp-agent-trae-cn')).toBeVisible()
+    await expect(page.getByTestId('mcp-agent-dsh')).toBeVisible()
+    await page.getByRole('button', { name: '完成' }).click()
+    await expect(page.getByTestId('mcp-agent-picker')).toHaveCount(0)
 
     // 2. 设置页继续负责令牌显示；轮换后旧令牌立即失效
     await page.getByTestId('nav-settings').click()
