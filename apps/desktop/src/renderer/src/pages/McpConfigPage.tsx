@@ -1,0 +1,156 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { CheckCircle2, Copy, PlugZap, Settings2 } from 'lucide-react'
+import { toast } from 'sonner'
+import type { McpTransport } from '@flowtask/contracts'
+import { PageHeader } from '@/components/common/PageHeader'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ErrorState, LoadingState } from '@/components/common/EmptyState'
+import { useSettings } from '@/hooks/useSettings'
+import { copyText, errorMessage } from '@/lib/format'
+
+export function McpConfigPage() {
+  const settings = useSettings()
+  const [mcpTransport, setMcpTransport] = useState<McpTransport>('stdio')
+
+  const mcpConfig = useQuery({
+    queryKey: ['settings', 'mcpConfig', mcpTransport],
+    queryFn: () => window.flowtask.settings.mcpConfig({ transport: mcpTransport }),
+    enabled: Boolean(settings.data)
+  })
+
+  if (settings.isLoading) {
+    return (
+      <div className="p-6">
+        <LoadingState label="加载 MCP 配置…" />
+      </div>
+    )
+  }
+  if (settings.isError || !settings.data) {
+    return (
+      <div className="p-6">
+        <ErrorState
+          message={settings.error ? errorMessage(settings.error) : 'MCP 配置加载失败'}
+          onRetry={() => void settings.refetch()}
+        />
+      </div>
+    )
+  }
+
+  const copy = async (text: string, label: string) => {
+    const ok = await copyText(text)
+    if (ok) toast.success(`${label}已复制`)
+    else toast.error('复制失败，请手动选择文本复制')
+  }
+
+  return (
+    <div className="h-full overflow-y-auto p-5">
+      <div className="grid gap-5">
+        <PageHeader
+          eyebrow="EXTERNAL ACCESS"
+          title="MCP 配置"
+          description="将外部 IDE 与 AI 客户端接入本地 FlowTask MCP 服务。配置只保存在当前客户端，不会写入工作区文件。"
+        />
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <PlugZap className="size-4 text-primary" />
+              MCP 接入配置
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3">
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              内置 MCP 服务固定提供 7 个粗粒度工具；stdio 配置以 Electron 可执行文件启动单文件桥接脚本，桥进程通过{' '}
+              <code className="rounded bg-muted px-1">FLOWTASK_DATA_DIR</code> 读取配置，不携带令牌。
+            </p>
+            <Tabs
+              value={mcpTransport}
+              onValueChange={(value) => setMcpTransport(value as McpTransport)}
+            >
+              <TabsList className="w-fit">
+                <TabsTrigger value="stdio">stdio 配置</TabsTrigger>
+                <TabsTrigger value="http">Streamable HTTP 配置</TabsTrigger>
+              </TabsList>
+              <TabsContent value="stdio" className="mt-3 grid gap-2">
+                <p className="text-xs text-muted-foreground">
+                  无需填写令牌。适合 Cursor、Trae 等支持 command/args/env 的 MCP 客户端。
+                </p>
+                <ConfigBlock
+                  json={mcpConfig.data?.json ?? ''}
+                  loading={mcpConfig.isLoading}
+                  onCopy={() => void copy(mcpConfig.data?.json ?? '', 'stdio 配置')}
+                />
+              </TabsContent>
+              <TabsContent value="http" className="mt-3 grid gap-2">
+                <p className="text-xs text-muted-foreground">
+                  使用 Streamable HTTP 传输，请求头携带当前令牌。令牌轮换或端口变更后需要重新复制。
+                </p>
+                <ConfigBlock
+                  json={mcpConfig.data?.json ?? ''}
+                  loading={mcpConfig.isLoading}
+                  onCopy={() => void copy(mcpConfig.data?.json ?? '', 'HTTP 配置')}
+                />
+              </TabsContent>
+            </Tabs>
+          </CardContent>
+        </Card>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 p-3">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            API 令牌与本地服务端口在设置中管理；旋转令牌或修改端口后，请回到这里重新复制对应配置。
+          </p>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/settings">
+              <Settings2 />
+              前往设置
+            </Link>
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ConfigBlock({
+  json,
+  loading,
+  onCopy
+}: {
+  json: string
+  loading: boolean
+  onCopy: () => void
+}) {
+  return (
+    <div className="grid gap-2">
+      <div className="relative">
+        {loading ? (
+          <div className="flex h-40 items-center justify-center rounded-lg border border-border bg-muted/20 text-sm text-muted-foreground">
+            生成配置…
+          </div>
+        ) : (
+          <pre className="max-h-64 overflow-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed">
+            {json}
+          </pre>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          className="absolute right-2 top-2"
+          onClick={onCopy}
+          disabled={loading}
+        >
+          <Copy />
+          复制
+        </Button>
+      </div>
+      <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+        <CheckCircle2 className="size-3.5 text-emerald-600" />
+        配置不写入工作区文件；仅包含连接所需信息。
+      </div>
+    </div>
+  )
+}

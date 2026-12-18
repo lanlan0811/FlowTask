@@ -12,6 +12,7 @@ import { BrainstormCanvasPage } from '@/pages/brainstorms/BrainstormCanvasPage'
 import { TemplatesPage } from '@/pages/TemplatesPage'
 import { LogsPage } from '@/pages/LogsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
+import { McpConfigPage } from '@/pages/McpConfigPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 
 let eventsBound = false
@@ -67,6 +68,7 @@ export default function App() {
           <Route path="/brainstorms/:brainstormId" element={<BrainstormCanvasPage />} />
           <Route path="/templates" element={<TemplatesPage />} />
           <Route path="/logs" element={<LogsPage />} />
+          <Route path="/mcp" element={<McpConfigPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

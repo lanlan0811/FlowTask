@@ -1,8 +1,7 @@
 import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   Bell,
-  CheckCircle2,
   Copy,
   Database,
   Eye,
@@ -11,12 +10,11 @@ import {
   Info,
   KeyRound,
   Palette,
-  PlugZap,
   RefreshCw,
   Server
 } from 'lucide-react'
 import { toast } from 'sonner'
-import type { McpTransport, ThemePreference } from '@flowtask/contracts'
+import type { ThemePreference } from '@flowtask/contracts'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -25,7 +23,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LoadingState, ErrorState } from '@/components/common/EmptyState'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { useSettings } from '@/hooks/useSettings'
@@ -40,14 +37,7 @@ export function SettingsPage() {
   const [savingPort, setSavingPort] = useState(false)
   const [backingUp, setBackingUp] = useState(false)
   const [preferenceBusy, setPreferenceBusy] = useState(false)
-  const [mcpTransport, setMcpTransport] = useState<McpTransport>('stdio')
   const [rotating, setRotating] = useState(false)
-
-  const mcpConfig = useQuery({
-    queryKey: ['settings', 'mcpConfig', mcpTransport],
-    queryFn: () => window.flowtask.settings.mcpConfig({ transport: mcpTransport }),
-    enabled: Boolean(settings.data)
-  })
 
   if (settings.isLoading) {
     return <div className="p-6"><LoadingState label="加载设置…" /></div>
@@ -138,7 +128,7 @@ export function SettingsPage() {
         <PageHeader
           eyebrow="SETTINGS"
           title="设置"
-          description="本地服务、MCP 接入、界面偏好、备份与数据目录。所有配置只保存在本机。"
+          description="本地服务、API 令牌、界面偏好、备份与数据目录。所有配置只保存在本机。"
         />
 
         <div className="grid gap-5 xl:grid-cols-2">
@@ -220,35 +210,6 @@ export function SettingsPage() {
               <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
                 轮换后旧令牌立即失效，需要更新所有外部 IDE 的 HTTP / MCP 配置；stdio 桥每次调用都会读取最新配置，无需更新令牌。
               </div>
-            </CardContent>
-          </Card>
-
-          <Card className="xl:col-span-2">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><PlugZap className="size-4 text-primary" />MCP 接入配置</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-3">
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                内置 MCP 服务固定提供 7 个粗粒度工具；stdio 配置以 Electron 可执行文件启动单文件桥接脚本，桥进程通过 <code className="rounded bg-muted px-1">FLOWTASK_DATA_DIR</code> 读取配置，不携带令牌。
-              </p>
-              <Tabs value={mcpTransport} onValueChange={(value) => setMcpTransport(value as McpTransport)}>
-                <TabsList className="w-fit">
-                  <TabsTrigger value="stdio">stdio 配置</TabsTrigger>
-                  <TabsTrigger value="http">Streamable HTTP 配置</TabsTrigger>
-                </TabsList>
-                <TabsContent value="stdio" className="mt-3 grid gap-2">
-                  <p className="text-xs text-muted-foreground">
-                    无需填写令牌。适合 Cursor、Trae 等支持 command/args/env 的 MCP 客户端。
-                  </p>
-                  <ConfigBlock json={mcpConfig.data?.json ?? ''} loading={mcpConfig.isLoading} onCopy={() => void copy(mcpConfig.data?.json ?? '', 'stdio 配置')} />
-                </TabsContent>
-                <TabsContent value="http" className="mt-3 grid gap-2">
-                  <p className="text-xs text-muted-foreground">
-                    使用 Streamable HTTP 传输，请求头携带当前令牌。令牌轮换或端口变更后需要重新复制。
-                  </p>
-                  <ConfigBlock json={mcpConfig.data?.json ?? ''} loading={mcpConfig.isLoading} onCopy={() => void copy(mcpConfig.data?.json ?? '', 'HTTP 配置')} />
-                </TabsContent>
-              </Tabs>
             </CardContent>
           </Card>
 
@@ -374,44 +335,6 @@ export function SettingsPage() {
         disabled={rotating}
         onConfirm={() => void rotateToken()}
       />
-    </div>
-  )
-}
-
-function ConfigBlock({
-  json,
-  loading,
-  onCopy
-}: {
-  json: string
-  loading: boolean
-  onCopy: () => void
-}) {
-  return (
-    <div className="grid gap-2">
-      <div className="relative">
-        {loading ? (
-          <div className="flex h-40 items-center justify-center rounded-lg border border-border bg-muted/20 text-sm text-muted-foreground">
-            生成配置…
-          </div>
-        ) : (
-          <pre className="max-h-64 overflow-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed">{json}</pre>
-        )}
-        <Button
-          size="sm"
-          variant="outline"
-          className="absolute right-2 top-2"
-          onClick={onCopy}
-          disabled={loading}
-        >
-          <Copy />
-          复制
-        </Button>
-      </div>
-      <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-        <CheckCircle2 className="size-3.5 text-emerald-600" />
-        配置不写入工作区文件；仅包含连接所需信息。
-      </div>
     </div>
   )
 }

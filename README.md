@@ -65,7 +65,7 @@ MCP 恰好提供 7 个工具：
 
 推荐工作流与完整动作说明见 [docs/mcp-tools.md](docs/mcp-tools.md)。本地 REST 端点、错误格式与调用日志见 [docs/architecture.md](docs/architecture.md)。
 
-在应用「设置」页可以直接生成两种客户端配置：
+在应用的「MCP 配置」页可以直接生成两种客户端配置（独立页面位于「设置」上方）：
 
 - stdio：Electron 可执行文件 + `ELECTRON_RUN_AS_NODE=1` 启动单文件桥；
 - Streamable HTTP：`http://127.0.0.1:<实际端口>/mcp`，请求头携带令牌。

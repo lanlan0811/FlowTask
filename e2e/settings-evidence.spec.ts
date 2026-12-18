@@ -19,19 +19,23 @@ function makeWritable(target: string): void {
   }
 }
 
-test('设置、令牌轮换、日志、附件与 Git 只读关联', async () => {
+test('MCP 配置、设置、令牌轮换、日志、附件与 Git 只读关联', async () => {
   const context = await launchApp()
   const { page, app } = context
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-repo-'))
   const artifactSource = path.join(os.tmpdir(), `flowtask-e2e-artifact-${Date.now()}.txt`)
   fs.writeFileSync(artifactSource, 'e2e attachment content')
   try {
-    // 1. 设置页：令牌显示、MCP 配置片段
-    await page.getByTestId('nav-settings').click()
-    await expect(page.getByRole('heading', { name: '设置' })).toBeVisible()
+    // 1. MCP 配置独立页面，位于设置之上；两种配置片段正确
+    await expect(page.getByTestId('nav-mcp')).toBeVisible()
+    const mcpBox = await page.getByTestId('nav-mcp').boundingBox()
+    const settingsBox = await page.getByTestId('nav-settings').boundingBox()
+    expect(mcpBox).not.toBeNull()
+    expect(settingsBox).not.toBeNull()
+    expect(mcpBox!.y).toBeLessThan(settingsBox!.y)
+    await page.getByTestId('nav-mcp').click()
+    await expect(page.getByRole('heading', { name: 'MCP 配置' })).toBeVisible()
     const originalToken = context.token
-    await page.getByRole('button', { name: '显示令牌' }).click()
-    await expect(page.getByText(originalToken).first()).toBeVisible()
     const stdioPre = page.locator('pre').filter({ hasText: 'mcpServers' })
     await expect(stdioPre).toContainText('mcp-stdio')
     await expect(stdioPre).not.toContainText(originalToken)
@@ -40,7 +44,12 @@ test('设置、令牌轮换、日志、附件与 Git 只读关联', async () => 
     await expect(httpPre).toContainText(originalToken)
     await expect(httpPre).toContainText('/mcp')
 
-    // 2. 轮换令牌后旧令牌立即失效
+    // 2. 设置页继续负责令牌显示；轮换后旧令牌立即失效
+    await page.getByTestId('nav-settings').click()
+    await expect(page.getByRole('heading', { name: '设置' })).toBeVisible()
+    await expect(page.getByText('MCP 接入配置')).toHaveCount(0)
+    await page.getByRole('button', { name: '显示令牌' }).click()
+    await expect(page.getByText(originalToken).first()).toBeVisible()
     await page.getByRole('button', { name: '轮换令牌' }).click()
     await page.getByRole('button', { name: '确认轮换' }).click()
     await expect(page.getByText(/令牌已轮换/)).toBeVisible()

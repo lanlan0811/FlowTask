@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { FileStack, Lightbulb, ListTodo, ScrollText, Settings, Workflow } from 'lucide-react'
+import { FileStack, Lightbulb, ListTodo, PlugZap, ScrollText, Settings, Workflow } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const NAV_ITEMS = [
@@ -7,6 +7,7 @@ const NAV_ITEMS = [
   { to: '/brainstorms', label: '头脑风暴', icon: Lightbulb },
   { to: '/templates', label: '模板', icon: FileStack },
   { to: '/logs', label: '日志', icon: ScrollText },
+  { to: '/mcp', label: 'MCP 配置', icon: PlugZap },
   { to: '/settings', label: '设置', icon: Settings }
 ] as const
 

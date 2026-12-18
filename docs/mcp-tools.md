@@ -115,7 +115,7 @@ get_next_task → query_tasks → manage_tasks → submit_acceptance → manage_
 
 ### stdio
 
-设置页生成的配置以 Electron 可执行文件启动单文件桥：
+MCP 配置页生成的配置以 Electron 可执行文件启动单文件桥：
 
 ```json
 {
