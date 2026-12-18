@@ -7,6 +7,11 @@ import { createTestCore, errorCode, mcp, ui, type TestCore } from './helpers'
 const cleanups: Array<() => void> = []
 const hasGit = spawnSync('git', ['--version'], { stdio: 'ignore' }).status === 0
 
+function comparablePath(value: string): string {
+  const resolved = path.resolve(value)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
 function setup(): TestCore {
   const test = createTestCore()
   cleanups.push(test.cleanup)
@@ -129,7 +134,7 @@ describe.skipIf(!hasGit)('Git 只读关联', () => {
     })
 
     const repoEntity = await core.git.bindRepo({ taskId: root.id, path: repo }, ui())
-    expect(repoEntity.path).toBe(fs.realpathSync(repo))
+    expect(comparablePath(repoEntity.path)).toBe(comparablePath(repo))
     const commit = await core.git.recordCommit({ taskId: root.id, sha }, ui())
     expect(commit.sha).toBe(sha)
     expect(commit.subject).toBe('initial commit')
