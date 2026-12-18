@@ -1,0 +1,89 @@
+import { z } from 'zod'
+import { ISODateTimeSchema } from './common'
+
+export const ThemePreferenceSchema = z.enum(['system', 'light', 'dark'])
+export type ThemePreference = z.infer<typeof ThemePreferenceSchema>
+
+export const AppPreferencesSchema = z.object({
+  theme: ThemePreferenceSchema,
+  notificationsEnabled: z.boolean(),
+  closeToTray: z.boolean()
+})
+export type AppPreferences = z.infer<typeof AppPreferencesSchema>
+
+export const DEFAULT_PREFERENCES: AppPreferences = {
+  theme: 'system',
+  notificationsEnabled: true,
+  closeToTray: true
+}
+
+export const AppConfigSchema = z.object({
+  apiToken: z.string().min(16),
+  port: z.number().int().min(1024).max(65535),
+  preferences: AppPreferencesSchema
+})
+export type AppConfig = z.infer<typeof AppConfigSchema>
+
+export const ServerRuntimeSchema = z.object({
+  port: z.number().int().min(1).max(65535),
+  pid: z.number().int(),
+  startedAt: ISODateTimeSchema
+})
+export type ServerRuntime = z.infer<typeof ServerRuntimeSchema>
+
+export const SettingsViewSchema = z.object({
+  apiToken: z.string(),
+  configuredPort: z.number().int(),
+  actualPort: z.number().int().nullable(),
+  serverRunning: z.boolean(),
+  dataDir: z.string(),
+  dbPath: z.string(),
+  preferences: AppPreferencesSchema,
+  version: z.string(),
+  backups: z.array(
+    z.object({
+      name: z.string(),
+      size: z.number().int(),
+      createdAt: ISODateTimeSchema
+    })
+  )
+})
+export type SettingsView = z.infer<typeof SettingsViewSchema>
+
+export const SettingsGetInputSchema = z.object({})
+
+export const UpdatePreferencesInputSchema = z
+  .object({
+    theme: ThemePreferenceSchema.optional(),
+    notificationsEnabled: z.boolean().optional(),
+    closeToTray: z.boolean().optional()
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: '至少需要修改一个偏好' })
+export type UpdatePreferencesInput = z.infer<typeof UpdatePreferencesInputSchema>
+
+export const SetPortInputSchema = z.object({
+  port: z.number().int().min(1024).max(65535)
+})
+export type SetPortInput = z.infer<typeof SetPortInputSchema>
+
+export const RotateTokenInputSchema = z.object({})
+
+export const BackupNowInputSchema = z.object({})
+
+export const BackupResultSchema = z.object({
+  path: z.string(),
+  size: z.number().int()
+})
+export type BackupResult = z.infer<typeof BackupResultSchema>
+
+export const McpTransportSchema = z.enum(['stdio', 'http'])
+export type McpTransport = z.infer<typeof McpTransportSchema>
+
+export const McpConfigInputSchema = z.object({ transport: McpTransportSchema })
+export type McpConfigInput = z.infer<typeof McpConfigInputSchema>
+
+export const McpConfigViewSchema = z.object({
+  transport: McpTransportSchema,
+  json: z.string()
+})
+export type McpConfigView = z.infer<typeof McpConfigViewSchema>

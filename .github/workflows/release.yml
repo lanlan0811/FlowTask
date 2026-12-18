@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build Windows installer and publish release
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Preflight version and release notes
+        id: preflight
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ ! -f "release/release-$VERSION.md" ]; then
+            echo "缺少 release/release-$VERSION.md 发布说明" >&2
+            exit 1
+          fi
+          if git ls-remote --tags origin "refs/tags/v$VERSION" | grep -q .; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "v$VERSION 已存在，跳过发布。"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Windows installer
+        if: steps.preflight.outputs.exists == 'false'
+        run: npm run package:win
+
+      - name: Publish GitHub Release
+        if: steps.preflight.outputs.exists == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.preflight.outputs.version }}
+        run: |
+          gh release create "v$VERSION" \
+            "apps/desktop/release/FlowTask-$VERSION-x64.exe" \
+            --target "${{ github.event.workflow_run.head_sha }}" \
+            --title "简程 FlowTask v$VERSION" \
+            --notes-file "release/release-$VERSION.md" \
+            --latest

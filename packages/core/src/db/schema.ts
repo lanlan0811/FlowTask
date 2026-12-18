@@ -1,0 +1,466 @@
+import { sql } from 'drizzle-orm'
+import {
+  index,
+  integer,
+  primaryKey,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+  type AnySQLiteColumn
+} from 'drizzle-orm/sqlite-core'
+import type {
+  AcceptanceMode,
+  BrainstormNodeSource,
+  BrainstormNodeStatus,
+  BrainstormNodeType,
+  BrainstormSnapshot,
+  BrainstormStage,
+  BrainstormStatus,
+  CriterionStatus,
+  EvidenceKind,
+  IssueCriterionStatus,
+  IssueSeverity,
+  IssueStatus,
+  Source,
+  TaskPriority,
+  TaskStatus,
+  TemplateTaskDefinition
+} from '@flowtask/contracts'
+
+const sourceColumn = (name = 'source') =>
+  text(name, { enum: ['ui', 'rest', 'mcp'] }).$type<Source>().notNull()
+
+export const tasks = sqliteTable(
+  'tasks',
+  {
+    id: text('id').primaryKey(),
+    parentId: text('parent_id').references((): AnySQLiteColumn => tasks.id),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    status: text('status', { enum: ['pending', 'in_progress', 'completed', 'cancelled'] })
+      .$type<TaskStatus>()
+      .notNull()
+      .default('pending'),
+    priority: text('priority', { enum: ['low', 'medium', 'high', 'urgent'] })
+      .$type<TaskPriority>()
+      .notNull()
+      .default('medium'),
+    dueAt: text('due_at'),
+    blockDeep: integer('block_deep', { mode: 'boolean' }).notNull().default(false),
+    position: integer('position').notNull().default(0),
+    tags: text('tags', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
+    startedAt: text('started_at'),
+    completedAt: text('completed_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (table) => [
+    index('tasks_parent_position_idx').on(table.parentId, table.position),
+    index('tasks_status_idx').on(table.status),
+    index('tasks_due_at_idx').on(table.dueAt),
+    index('tasks_priority_idx').on(table.priority),
+    index('tasks_created_at_idx').on(table.createdAt)
+  ]
+)
+
+export const taskDependencies = sqliteTable(
+  'task_dependencies',
+  {
+    taskId: text('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    dependsOnTaskId: text('depends_on_task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' })
+  },
+  (table) => [
+    primaryKey({ columns: [table.taskId, table.dependsOnTaskId] }),
+    index('task_dependencies_depends_on_idx').on(table.dependsOnTaskId)
+  ]
+)
+
+export const acceptanceCriteria = sqliteTable(
+  'acceptance_criteria',
+  {
+    id: text('id').primaryKey(),
+    taskId: text('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    content: text('content').notNull(),
+    status: text('status', { enum: ['pending', 'passed', 'rejected'] })
+      .$type<CriterionStatus>()
+      .notNull()
+      .default('pending'),
+    requireManualReview: integer('require_manual_review', { mode: 'boolean' }).notNull().default(false),
+    position: integer('position').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (table) => [
+    index('acceptance_criteria_task_idx').on(table.taskId),
+    index('acceptance_criteria_task_status_idx').on(table.taskId, table.status),
+    index('acceptance_criteria_position_idx').on(table.taskId, table.position)
+  ]
+)
+
+export const acceptanceSubmissions = sqliteTable(
+  'acceptance_submissions',
+  {
+    id: text('id').primaryKey(),
+    taskId: text('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    passed: integer('passed', { mode: 'boolean' }).notNull(),
+    mode: text('mode', { enum: ['ai_self', 'user_spot', 'user_manual'] })
+      .$type<AcceptanceMode>()
+      .notNull(),
+    notes: text('notes'),
+    criteriaResults: text('criteria_results', { mode: 'json' }).$type<unknown>().notNull(),
+    source: sourceColumn(),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('acceptance_submissions_task_idx').on(table.taskId, table.createdAt),
+    index('acceptance_submissions_created_idx').on(table.createdAt)
+  ]
+)
+
+export const issues = sqliteTable(
+  'issues',
+  {
+    id: text('id').primaryKey(),
+    taskId: text('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    severity: text('severity', { enum: ['fatal', 'serious', 'normal', 'suggestion'] })
+      .$type<IssueSeverity>()
+      .notNull()
+      .default('normal'),
+    status: text('status', { enum: ['open', 'in_progress', 'resolved'] })
+      .$type<IssueStatus>()
+      .notNull()
+      .default('open'),
+    acceptanceMode: text('acceptance_mode', { enum: ['ai_self', 'user_spot', 'user_manual'] })
+      .$type<AcceptanceMode>()
+      .notNull()
+      .default('ai_self'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    resolvedAt: text('resolved_at')
+  },
+  (table) => [
+    index('issues_task_idx').on(table.taskId),
+    index('issues_status_idx').on(table.status),
+    index('issues_severity_idx').on(table.severity),
+    index('issues_created_idx').on(table.createdAt)
+  ]
+)
+
+export const issueCriteria = sqliteTable(
+  'issue_criteria',
+  {
+    id: text('id').primaryKey(),
+    issueId: text('issue_id')
+      .notNull()
+      .references(() => issues.id, { onDelete: 'cascade' }),
+    content: text('content').notNull(),
+    status: text('status', { enum: ['pending', 'passed', 'failed'] })
+      .$type<IssueCriterionStatus>()
+      .notNull()
+      .default('pending'),
+    position: integer('position').notNull().default(0)
+  },
+  (table) => [index('issue_criteria_issue_idx').on(table.issueId, table.position)]
+)
+
+export const issueVerifications = sqliteTable(
+  'issue_verifications',
+  {
+    id: text('id').primaryKey(),
+    issueId: text('issue_id')
+      .notNull()
+      .references(() => issues.id, { onDelete: 'cascade' }),
+    passed: integer('passed', { mode: 'boolean' }).notNull(),
+    mode: text('mode', { enum: ['ai_self', 'user_spot', 'user_manual'] })
+      .$type<AcceptanceMode>()
+      .notNull(),
+    notes: text('notes'),
+    results: text('results', { mode: 'json' }).$type<unknown>().notNull(),
+    source: sourceColumn(),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [index('issue_verifications_issue_idx').on(table.issueId, table.createdAt)]
+)
+
+export const artifacts = sqliteTable('artifacts', {
+  id: text('id').primaryKey(),
+  originalName: text('original_name').notNull(),
+  mime: text('mime').notNull(),
+  size: integer('size').notNull(),
+  sha256: text('sha256').notNull(),
+  relativePath: text('relative_path').notNull(),
+  createdAt: text('created_at').notNull()
+})
+
+export const evidence = sqliteTable(
+  'evidence',
+  {
+    id: text('id').primaryKey(),
+    taskId: text('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    issueId: text('issue_id').references(() => issues.id, { onDelete: 'set null' }),
+    criterionId: text('criterion_id').references(() => acceptanceCriteria.id, { onDelete: 'set null' }),
+    kind: text('kind', { enum: ['note', 'link', 'file'] }).$type<EvidenceKind>().notNull(),
+    title: text('title').notNull(),
+    content: text('content').notNull(),
+    artifactId: text('artifact_id').references(() => artifacts.id, { onDelete: 'set null' }),
+    source: sourceColumn(),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('evidence_task_idx').on(table.taskId, table.createdAt),
+    index('evidence_issue_idx').on(table.issueId),
+    index('evidence_criterion_idx').on(table.criterionId),
+    index('evidence_artifact_idx').on(table.artifactId)
+  ]
+)
+
+export const taskTemplates = sqliteTable(
+  'task_templates',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    definition: text('definition', { mode: 'json' }).$type<TemplateTaskDefinition>().notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (table) => [index('task_templates_updated_idx').on(table.updatedAt)]
+)
+
+export const brainstorms = sqliteTable(
+  'brainstorms',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    seedIdea: text('seed_idea').notNull(),
+    stage: text('stage', { enum: ['idea', 'clarify', 'structure', 'finalized'] })
+      .$type<BrainstormStage>()
+      .notNull()
+      .default('idea'),
+    status: text('status', { enum: ['active', 'archived'] })
+      .$type<BrainstormStatus>()
+      .notNull()
+      .default('active'),
+    forkedFromVersionId: text('forked_from_version_id'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (table) => [
+    index('brainstorms_status_idx').on(table.status),
+    index('brainstorms_created_idx').on(table.createdAt)
+  ]
+)
+
+export const brainstormNodes = sqliteTable(
+  'brainstorm_nodes',
+  {
+    id: text('id').primaryKey(),
+    brainstormId: text('brainstorm_id')
+      .notNull()
+      .references(() => brainstorms.id, { onDelete: 'cascade' }),
+    parentId: text('parent_id').references((): AnySQLiteColumn => brainstormNodes.id, {
+      onDelete: 'set null'
+    }),
+    type: text('type', {
+      enum: ['idea', 'question', 'answer', 'requirement', 'acceptance', 'constraint', 'risk']
+    })
+      .$type<BrainstormNodeType>()
+      .notNull(),
+    content: text('content').notNull(),
+    status: text('status', { enum: ['proposed', 'accepted', 'rejected'] })
+      .$type<BrainstormNodeStatus>()
+      .notNull()
+      .default('proposed'),
+    source: text('source', { enum: ['user', 'external'] }).$type<BrainstormNodeSource>().notNull(),
+    positionX: real('position_x'),
+    positionY: real('position_y'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (table) => [
+    index('brainstorm_nodes_brainstorm_idx').on(table.brainstormId),
+    index('brainstorm_nodes_parent_idx').on(table.parentId),
+    index('brainstorm_nodes_status_idx').on(table.brainstormId, table.status)
+  ]
+)
+
+export const brainstormVersions = sqliteTable(
+  'brainstorm_versions',
+  {
+    id: text('id').primaryKey(),
+    brainstormId: text('brainstorm_id')
+      .notNull()
+      .references(() => brainstorms.id, { onDelete: 'cascade' }),
+    versionNo: integer('version_no').notNull(),
+    snapshot: text('snapshot', { mode: 'json' }).$type<BrainstormSnapshot>().notNull(),
+    note: text('note'),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('brainstorm_versions_brainstorm_version_unique').on(table.brainstormId, table.versionNo),
+    index('brainstorm_versions_brainstorm_idx').on(table.brainstormId)
+  ]
+)
+
+export const brainstormTaskLinks = sqliteTable(
+  'brainstorm_task_links',
+  {
+    id: text('id').primaryKey(),
+    brainstormId: text('brainstorm_id')
+      .notNull()
+      .references(() => brainstorms.id, { onDelete: 'cascade' }),
+    versionId: text('version_id')
+      .notNull()
+      .references(() => brainstormVersions.id, { onDelete: 'cascade' }),
+    nodeId: text('node_id').notNull(),
+    taskId: text('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('brainstorm_task_links_brainstorm_idx').on(table.brainstormId),
+    index('brainstorm_task_links_task_idx').on(table.taskId),
+    index('brainstorm_task_links_version_idx').on(table.versionId)
+  ]
+)
+
+export const gitRepos = sqliteTable(
+  'git_repos',
+  {
+    id: text('id').primaryKey(),
+    taskId: text('task_id')
+      .notNull()
+      .unique()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    path: text('path').notNull(),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [index('git_repos_task_idx').on(table.taskId)]
+)
+
+export const taskGitCommits = sqliteTable(
+  'task_git_commits',
+  {
+    id: text('id').primaryKey(),
+    taskId: text('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    sha: text('sha').notNull(),
+    branch: text('branch').notNull(),
+    subject: text('subject').notNull(),
+    author: text('author').notNull(),
+    committedAt: text('committed_at').notNull(),
+    filesChanged: integer('files_changed').notNull(),
+    insertions: integer('insertions').notNull(),
+    deletions: integer('deletions').notNull(),
+    source: sourceColumn(),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('task_git_commits_task_sha_unique').on(table.taskId, table.sha),
+    index('task_git_commits_task_idx').on(table.taskId, table.committedAt)
+  ]
+)
+
+export const auditLogs = sqliteTable(
+  'audit_logs',
+  {
+    id: text('id').primaryKey(),
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id').notNull(),
+    action: text('action').notNull(),
+    source: sourceColumn(),
+    actor: text('actor').notNull(),
+    before: text('before', { mode: 'json' }).$type<unknown>(),
+    after: text('after', { mode: 'json' }).$type<unknown>(),
+    summary: text('summary').notNull(),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('audit_logs_created_idx').on(table.createdAt, table.id),
+    index('audit_logs_entity_idx').on(table.entityType, table.entityId),
+    index('audit_logs_action_idx').on(table.action),
+    index('audit_logs_source_idx').on(table.source)
+  ]
+)
+
+export const integrationLogs = sqliteTable(
+  'integration_logs',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind', { enum: ['rest', 'mcp'] }).notNull(),
+    toolOrRoute: text('tool_or_route').notNull(),
+    client: text('client').notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    ok: integer('ok', { mode: 'boolean' }).notNull(),
+    errorCode: text('error_code'),
+    requestSummary: text('request_summary').notNull(),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('integration_logs_created_idx').on(table.createdAt, table.id),
+    index('integration_logs_kind_idx').on(table.kind),
+    index('integration_logs_ok_idx').on(table.ok),
+    index('integration_logs_route_idx').on(table.toolOrRoute)
+  ]
+)
+
+export const notificationLogs = sqliteTable(
+  'notification_logs',
+  {
+    id: text('id').primaryKey(),
+    taskId: text('task_id').notNull(),
+    kind: text('kind', { enum: ['due'] }).notNull().default('due'),
+    dueAt: text('due_at').notNull(),
+    firedAt: text('fired_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('notification_logs_task_due_unique').on(table.taskId, table.dueAt),
+    index('notification_logs_fired_idx').on(table.firedAt),
+    index('notification_logs_task_idx').on(table.taskId)
+  ]
+)
+
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value', { mode: 'json' }).$type<unknown>().notNull()
+})
+
+export type Schema = {
+  tasks: typeof tasks
+  taskDependencies: typeof taskDependencies
+  acceptanceCriteria: typeof acceptanceCriteria
+  acceptanceSubmissions: typeof acceptanceSubmissions
+  issues: typeof issues
+  issueCriteria: typeof issueCriteria
+  issueVerifications: typeof issueVerifications
+  artifacts: typeof artifacts
+  evidence: typeof evidence
+  taskTemplates: typeof taskTemplates
+  brainstorms: typeof brainstorms
+  brainstormNodes: typeof brainstormNodes
+  brainstormVersions: typeof brainstormVersions
+  brainstormTaskLinks: typeof brainstormTaskLinks
+  gitRepos: typeof gitRepos
+  taskGitCommits: typeof taskGitCommits
+  auditLogs: typeof auditLogs
+  integrationLogs: typeof integrationLogs
+  notificationLogs: typeof notificationLogs
+  settings: typeof settings
+}

@@ -1,0 +1,147 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import {
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+  type CallToolResult
+} from '@modelcontextprotocol/sdk/types.js'
+
+const INSTRUCTIONS = [
+  'FlowTask 是本地优先的任务调度中心。推荐工作流：get_next_task → query_tasks → manage_tasks → submit_acceptance → manage_issues。',
+  '调度顺序由同级 position 唯一决定；blockDeep 任务先完成自身，依赖未满足的任务及其子树会被跳过。',
+  '需要人工复核的验收标准、fatal/serious 问题的人工验收，以及头脑风暴提议的采纳/拒绝/定稿/生成任务，只能由界面中的用户完成。',
+  '外部 AI 只能通过 manage_brainstorms(action=propose_nodes) 提议节点。',
+  'stdio 桥不保存令牌；每次调用从 FLOWTASK_DATA_DIR/config.json 读取访问令牌，并通过本地 REST 转发到主进程。'
+].join('\n')
+
+interface BridgeConfig {
+  apiToken: string
+  port: number
+}
+
+interface BridgeRuntime {
+  port: number
+}
+
+function readJsonFile<T>(filePath: string): T {
+  return JSON.parse(fs.readFileSync(filePath, 'utf8')) as T
+}
+
+function dataDir(): string {
+  const raw = process.env.FLOWTASK_DATA_DIR?.trim()
+  if (!raw) {
+    throw new Error('缺少 FLOWTASK_DATA_DIR，无法定位 FlowTask 数据目录')
+  }
+  return path.resolve(raw)
+}
+
+function readConnection(): { baseUrl: string; token: string; client: string } {
+  const dir = dataDir()
+  const config = readJsonFile<BridgeConfig>(path.join(dir, 'config.json'))
+  if (!config.apiToken || typeof config.apiToken !== 'string') {
+    throw new Error('config.json 缺少有效的 apiToken')
+  }
+  let port = config.port
+  const runtimePath = path.join(dir, 'server.json')
+  if (fs.existsSync(runtimePath)) {
+    try {
+      const runtime = readJsonFile<BridgeRuntime>(runtimePath)
+      if (Number.isInteger(runtime.port) && runtime.port > 0 && runtime.port <= 65535) {
+        port = runtime.port
+      }
+    } catch {
+      // 使用 config.json 中的端口回退
+    }
+  }
+  const client = (process.env.FLOWTASK_CLIENT?.trim() || 'mcp-stdio').slice(0, 200)
+  return {
+    baseUrl: `http://127.0.0.1:${port}`,
+    token: config.apiToken,
+    client
+  }
+}
+
+async function requestJson<T>(url: string, token: string, client: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      authorization: `Bearer ${token}`,
+      'x-flowtask-client': client,
+      'content-type': 'application/json',
+      ...(init?.headers ?? {})
+    },
+    signal: AbortSignal.timeout(35000)
+  })
+  if (!response.ok) {
+    let text: string
+    try {
+      text = await response.text()
+    } catch {
+      text = ''
+    }
+    throw new Error(`FlowTask 本地服务返回 HTTP ${response.status}${text ? `：${text.slice(0, 300)}` : ''}`)
+  }
+  return (await response.json()) as T
+}
+
+function errorResult(code: string, message: string): CallToolResult {
+  return {
+    isError: true,
+    content: [{ type: 'text', text: JSON.stringify({ error: { code, message } }) }]
+  }
+}
+
+async function main(): Promise<void> {
+  const server = new Server(
+    { name: 'flowtask-stdio', version: '2.0.0' },
+    {
+      capabilities: { tools: {} },
+      instructions: INSTRUCTIONS
+    }
+  )
+
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const connection = readConnection()
+    const payload = await requestJson<{ tools: unknown[] }>(
+      `${connection.baseUrl}/api/mcp/tools`,
+      connection.token,
+      connection.client,
+      { method: 'GET' }
+    )
+    return { tools: payload.tools }
+  })
+
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    try {
+      const connection = readConnection()
+      return await requestJson<CallToolResult>(
+        `${connection.baseUrl}/api/mcp/call`,
+        connection.token,
+        connection.client,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            name: request.params.name,
+            arguments: request.params.arguments ?? {}
+          })
+        }
+      )
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'stdio 桥调用失败'
+      process.stderr.write(`[flowtask-mcp-stdio] ${message}\n`)
+      return errorResult('INTERNAL_ERROR', message)
+    }
+  })
+
+  const transport = new StdioServerTransport()
+  await server.connect(transport)
+}
+
+main().catch((error: unknown) => {
+  process.stderr.write(
+    `[flowtask-mcp-stdio] 启动失败：${error instanceof Error ? error.message : String(error)}\n`
+  )
+  process.exit(1)
+})

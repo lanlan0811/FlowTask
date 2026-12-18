@@ -1,0 +1,62 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import {
+  IPC_DOMAINS,
+  IPC_EVENT_CHANNEL,
+  IPC_INVOKE_CHANNEL,
+  IPC_OPEN_TASK_CHANNEL,
+  type DomainEvent,
+  type FlowTaskApi
+} from '@flowtask/contracts'
+
+interface IpcSuccess {
+  ok: true
+  data: unknown
+}
+
+interface IpcFailure {
+  ok: false
+  error: { code: string; message: string; details?: unknown }
+}
+
+type IpcEnvelope = IpcSuccess | IpcFailure
+
+async function invoke(method: string, input?: unknown): Promise<unknown> {
+  const envelope = (await ipcRenderer.invoke(IPC_INVOKE_CHANNEL, {
+    method,
+    input: input ?? {}
+  })) as IpcEnvelope
+  if (!envelope.ok) {
+    const error = new Error(envelope.error.message)
+    ;(error as Error & { code?: string; details?: unknown }).code = envelope.error.code
+    ;(error as Error & { code?: string; details?: unknown }).details = envelope.error.details
+    throw error
+  }
+  return envelope.data
+}
+
+const api: Record<string, unknown> = {}
+for (const [domain, methods] of Object.entries(IPC_DOMAINS)) {
+  const group: Record<string, (input?: unknown) => Promise<unknown>> = {}
+  for (const method of methods) {
+    group[method] = (input?: unknown) => invoke(`${domain}.${method}`, input)
+  }
+  api[domain] = group
+}
+api.events = {
+  on(callback: (event: DomainEvent) => void): void {
+    ipcRenderer.on(IPC_EVENT_CHANNEL, (_event, payload) => {
+      callback(payload as DomainEvent)
+    })
+  },
+  onOpenTask(callback: (taskId: string) => void): void {
+    ipcRenderer.on(IPC_OPEN_TASK_CHANNEL, (_event, taskId) => {
+      if (typeof taskId === 'string') callback(taskId)
+    })
+  }
+}
+
+const isMainFrame =
+  (process as NodeJS.Process & { isMainFrame?: boolean }).isMainFrame !== false
+if (isMainFrame) {
+  contextBridge.exposeInMainWorld('flowtask', api as unknown as FlowTaskApi)
+}

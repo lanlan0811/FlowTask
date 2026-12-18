@@ -1,0 +1,117 @@
+# 简程 FlowTask
+
+本地优先的 Vibe Coding 任务调度中心。用一个桌面应用管理“想法 → 需求 → 任务树 → 外部 AI 执行 → 双层验收 → 问题闭环”，所有数据保存在本机，不内置任何模型。
+
+## 核心能力
+
+- **任务树与调度**：同级任务只由 `position` 决定顺序；依赖未满足的任务及其子树跳过；`blockDeep` 先执行任务自身，再进入子任务。
+- **双层验收**：任务级验收 + 问题级验收。验收失败按失败标准自动生成问题，问题全部解决后仍需重新提交任务级验收。
+- **人工边界由领域硬约束**：`requireManualReview` 的标准只能由界面标记通过；`fatal/serious` 问题禁止 AI 自验；REST / MCP 不能把外部的人工验收伪装成自验。
+- **头脑风暴画布**：种子想法 → 问题/回答 → 需求/验收要点，React Flow 画布 + dagre 自动布局、提议箱、定稿版本与 Fork。外部 AI 只能提议，人采纳后才进入正式内容。
+- **外部 AI 接入**：内置 Fastify 本地 REST 服务与 MCP 服务（stdio + Streamable HTTP），固定 7 个粗粒度 MCP 工具；同一套服务层、同一套审计与调用日志。
+- **模板与批量拆解**：任务子树可另存为模板；Markdown 列表/缩进大纲可预览后批量写入。
+- **证据与 Git 关联**：笔记、链接、文件附件时间线；任务树继承仓库绑定，只读 Git 命令记录提交元数据。
+- **审计与回滚**：所有写操作可审计；任务相关操作保存任务聚合快照，可在日志页预览差异并回滚。
+- **桌面运维**：托盘、到期提醒、令牌轮换、本地服务端口、MCP 配置生成、数据目录与备份。
+
+## 快速开始
+
+环境要求：Node.js >= 22.12、npm >= 10；Windows 为主要目标平台；Git 功能需要本机安装 `git`。
+
+```bash
+npm install
+npm run dev
+```
+
+`npm install` 会准备 Electron 二进制，并检查 `better-sqlite3` 的 N-API 预构建二进制；这一步通过 `scripts/setup-native.cjs` 完成。
+
+开发完成后可以直接运行：
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run test:e2e
+npm run build
+npm run package:win
+```
+
+`package:win` 生成 Windows NSIS 安装包，输出在 `apps/desktop/release/`，文件名为 `FlowTask-<版本>-x64.exe`。
+
+## 数据与安全
+
+- 数据目录默认是 Electron `userData`，可用 `FLOWTASK_DATA_DIR` 覆盖。
+- 新版只使用独立文件：`flowtask-v2.db`、`config.json`、`server.json`、`artifacts/`、`backups/`。旧版数据库与文件不读取、不写入、不迁移。
+- 本地 API 只监听 `127.0.0.1`。除 `GET /health` 外，`/api/*` 与 `/mcp` 都需要 `Authorization: Bearer <token>`（也兼容 `x-flowtask-token`）；令牌首次启动生成，可在设置页查看、复制、轮换。
+- Electron 启用 `contextIsolation`、`sandbox`、CSP，关闭 `nodeIntegration`；禁止任意导航和 webview 附加，外链只允许 http/https 并交给系统浏览器打开。
+- 所有跨边界输入（IPC、REST、MCP）使用 Zod 校验；IPC 方法有白名单与来源窗口校验；请求体/返回值与工具结果均有大小限制。
+- Git 只通过 `execFile('git', [...])` 执行 `rev-parse`、`log`、`show` 等只读命令，不经过 shell。
+- 附件会复制到数据目录 `artifacts/`，记录 SHA-256、大小与 MIME，限制单文件 25MB；删除证据或任务时清理无引用附件。
+- `stdio` MCP 配置不写令牌，桥进程根据 `FLOWTASK_DATA_DIR` 读取 `config.json`，再经本地 REST 调用主进程。
+
+## MCP 与 REST
+
+MCP 恰好提供 7 个工具：
+
+| 工具 | 用途 |
+| --- | --- |
+| `get_next_task` | 获取下一个可执行任务及路径 |
+| `query_tasks` | detail / tree / list 查询 |
+| `manage_tasks` | create / update / move / set_dependencies / update_criteria |
+| `submit_acceptance` | 任务级验收，失败时自动生成问题 |
+| `manage_issues` | list / get / create / verify |
+| `record_evidence` | note / link / git_commit |
+| `manage_brainstorms` | list / get / propose_nodes（只能提议） |
+
+推荐工作流与完整动作说明见 [docs/mcp-tools.md](docs/mcp-tools.md)。本地 REST 端点、错误格式与调用日志见 [docs/architecture.md](docs/architecture.md)。
+
+在应用「设置」页可以直接生成两种客户端配置：
+
+- stdio：Electron 可执行文件 + `ELECTRON_RUN_AS_NODE=1` 启动单文件桥；
+- Streamable HTTP：`http://127.0.0.1:<实际端口>/mcp`，请求头携带令牌。
+
+## 仓库结构
+
+```text
+package.json                  # npm workspaces
+apps/desktop/                 # Electron main / preload / React renderer
+packages/contracts/           # Zod schema、DTO、IPC 通道、错误码
+packages/core/                # SQLite/Drizzle、领域服务、调度、审计回滚
+packages/api/                 # Fastify REST + 7 个 MCP 工具 + Streamable HTTP
+packages/mcp-stdio/           # stdio 桥接进程（单文件 CJS bundle）
+docs/                         # 架构、领域规则、MCP 参考、开发与测试
+e2e/                          # Playwright for Electron E2E
+release/                      # release-<版本>.md 发布说明
+.github/workflows/            # CI 与发布流程
+```
+
+## 技术栈
+
+Electron、electron-vite、React、TypeScript 严格模式、Tailwind CSS、shadcn 风格的 Radix 组件、React Router、TanStack Query、Zustand、React Hook Form + Zod、sonner、react-markdown、@xyflow/react + dagre、better-sqlite3、Drizzle ORM、Fastify、官方 `@modelcontextprotocol/sdk`。
+
+关键依赖固定版本；Electron 使用 45.8.2，`better-sqlite3` 使用 13.2.0（N-API 预构建二进制，跨 Node/Electron ABI），`@modelcontextprotocol/sdk` 使用 1.32.3。
+
+## 测试
+
+- 领域单测与集成：Vitest，使用真实临时 SQLite、真实临时 Git 仓库。
+- 契约与接口：Fastify inject、MCP SDK 客户端、真实 HTTP 的 stdio 子进程冒烟。
+- 桌面 E2E：Playwright for Electron，走完整闭环并模拟外部 REST/MCP 写入。
+- 打包：electron-builder Windows NSIS。
+
+详细测试入口与开发约定见 [docs/development.md](docs/development.md)。
+
+## 发布
+
+发布说明写在 `release/release-<版本>.md`。CI 通过后，release workflow 会校验说明文件、构建 Windows 安装包并创建 GitHub Release；版本已存在时不会重复发布。详见 [docs/development.md](docs/development.md)。
+
+## 文档
+
+- [架构说明](docs/architecture.md)
+- [领域规则](docs/domain-rules.md)
+- [MCP 工具参考](docs/mcp-tools.md)
+- [开发与测试](docs/development.md)
+- [v2.0.0 发布说明](release/release-2.0.0.md)
+
+## License
+
+MIT

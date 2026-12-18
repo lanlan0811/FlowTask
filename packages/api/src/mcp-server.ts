@@ -1,0 +1,84 @@
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import {
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+  type CallToolResult
+} from '@modelcontextprotocol/sdk/types.js'
+import type { FlowTaskCore } from '@flowtask/core'
+import {
+  executeTool,
+  listToolDefinitions,
+  type ToolDefinition
+} from './tool-registry'
+
+export const MCP_INSTRUCTIONS = [
+  'FlowTask 是本地优先的任务调度中心。推荐工作流：get_next_task → query_tasks → manage_tasks → submit_acceptance → manage_issues。',
+  '调度顺序由同级 position 唯一决定；blockDeep 任务先完成自身，依赖未满足的任务及其子树会被跳过。',
+  '所有写操作都会审计。需要人工复核的验收标准、fatal/serious 问题的人工验收，以及头脑风暴提议的采纳/拒绝/定稿/生成任务，只能由界面中的用户完成。',
+  '外部 AI 只能通过 manage_brainstorms(action=propose_nodes) 提议节点，不能采纳或拒绝。',
+  '任务完成前必须通过任务级验收；验收失败会根据失败标准自动生成问题。'
+].join('\n')
+
+function headerValue(headers: Record<string, string | string[] | undefined>, name: string): string | undefined {
+  const lower = name.toLowerCase()
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== lower) continue
+    if (Array.isArray(value)) return value[0]
+    return value
+  }
+  return undefined
+}
+
+function clientFromHeaders(headers: Record<string, string | string[] | undefined> | undefined): string {
+  if (!headers) return 'mcp-http'
+  const explicit = headerValue(headers, 'x-flowtask-client')?.trim()
+  if (explicit) return explicit.slice(0, 200)
+  const userAgent = headerValue(headers, 'user-agent')?.trim()
+  if (userAgent) return userAgent.slice(0, 200)
+  return 'mcp-http'
+}
+
+export function createMcpServer(
+  core: FlowTaskCore,
+  tools: ToolDefinition[] = [],
+  options: { version?: string } = {}
+): Server {
+  const server = new Server(
+    { name: 'flowtask', version: options.version ?? '2.0.0' },
+    {
+      capabilities: { tools: {} },
+      instructions: MCP_INSTRUCTIONS
+    }
+  )
+
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    return {
+      tools: listToolDefinitions(tools) as unknown as Array<{
+        name: string
+        title?: string
+        description?: string
+        inputSchema: { type: 'object'; properties?: Record<string, object>; required?: string[] }
+        annotations?: {
+          title?: string
+          readOnlyHint?: boolean
+          destructiveHint?: boolean
+          idempotentHint?: boolean
+          openWorldHint?: boolean
+        }
+      }>
+    }
+  })
+
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
+    const result = await executeTool(
+      core,
+      tools,
+      request.params.name,
+      request.params.arguments ?? {},
+      { client: clientFromHeaders(extra.requestInfo?.headers) }
+    )
+    return result as CallToolResult
+  })
+
+  return server
+}

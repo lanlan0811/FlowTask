@@ -10,6 +10,9 @@ AGENTS.md
 **/dist/
 **/out/
 **/build/
+apps/desktop/release/
+test-results/
+playwright-report/
 
 # TypeScript
 *.tsbuildinfo
@@ -45,6 +48,9 @@ Thumbs.db
 # Database
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
+flowtask-v2.db*
 
 # Electron build data
-electron/.electron-data/
+apps/desktop/.electron-data/

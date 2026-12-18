@@ -1,0 +1,143 @@
+# MCP 工具参考
+
+MCP 服务固定提供 7 个粗粒度工具，不提供删除任务、回滚、模板、头脑风暴采纳/拒绝/定稿/生成任务等需要人判断的操作。所有规则在服务端强制，工具描述只写关键语义。
+
+## 推荐工作流
+
+```text
+get_next_task → query_tasks → manage_tasks → submit_acceptance → manage_issues
+```
+
+1. 用 `get_next_task` 领取下一个可执行任务（不改变状态）；
+2. 用 `query_tasks(mode=detail)` 读取验收标准、依赖、问题、证据、Git 与验收历史；
+3. 用 `manage_tasks(action=update, status=in_progress)` 开始执行；
+4. 完成后用 `submit_acceptance` 提交；
+5. 未通过时用 `manage_issues` 读取/验收问题；
+6. 可选：用 `record_evidence` 记录执行证据，用 `manage_brainstorms(propose_nodes)` 提议新想法。
+
+## 1. get_next_task
+
+输入：
+
+```json
+{ "rootTaskId": "可选 UUID" }
+```
+
+返回下一个可执行任务及从根/指定入口到该任务的路径，或 `null`。不修改任务状态。
+
+## 2. query_tasks
+
+按 `mode` 区分：
+
+- `detail`：`{ mode, taskId }`，返回任务、父/子、验收标准、依赖、被依赖、问题、证据、Git 仓库/提交、验收提交历史。
+- `tree`：`{ mode, rootTaskId?, maxDepth? }`，`maxDepth` 默认 20、上限 50。
+- `list`：`{ mode, status?, priority?, parentId?, rootOnly?, search?, tag?, dueBefore?, cursor?, limit? }`。
+
+树与列表受结果大小上限约束；超过上限会返回 `RESULT_TOO_LARGE`，需降低深度或分页。
+
+## 3. manage_tasks
+
+`action` 可辨识联合：
+
+| action | 关键参数 | 说明 |
+| --- | --- | --- |
+| `create` | title、parentId?、description?、priority?、dueAt?、blockDeep?、tags?、acceptanceCriteria? | 新建待办任务 |
+| `update` | taskId + 任意字段/status | 状态机、验收与问题约束在服务端强制 |
+| `move` | taskId、parentId(null 表示根)、position? | 不得移入自身子树 |
+| `set_dependencies` | taskId、dependsOnTaskIds | 完整替换，拒绝自依赖/成环/不存在 |
+| `update_criteria` | taskId、operations | 批量 add/update/delete；重置已通过标准规则同界面 |
+
+不提供删除任务。
+
+## 4. submit_acceptance
+
+输入：
+
+```json
+{
+  "taskId": "UUID",
+  "passed": true,
+  "mode": "ai_self | user_spot | user_manual",
+  "notes": "可选",
+  "criteriaResults": [
+    { "criterionId": "UUID", "result": "passed | rejected | pending", "evidence": "可选" }
+  ],
+  "issues": [
+    { "title": "草稿标题", "description": "可选", "severity": "normal", "criterionId": "可选，只能是本次失败标准", "criteria": ["问题标准"] }
+  ]
+}
+```
+
+结果必须覆盖每条标准。通过要求全部标准 passed 且无未解决问题；失败会为未覆盖的 rejected 标准自动建问题并在结果中返回。
+
+需人工复核的标准只能由界面标记通过；外部来源使用 `user_manual/user_spot` 或把人工标准标记通过会被拒绝。
+
+## 5. manage_issues
+
+`action`：
+
+- `list`：taskId?、status?、severity?、cursor?、limit?
+- `get`：issueId
+- `create`：taskId、title、description?、severity?、acceptanceMode?、criteria?
+- `verify`：issueId、passed、mode、notes?、results（问题标准结果 passed/failed/pending）
+
+`fatal/serious` 禁止 `ai_self`，默认 `user_manual`。问题验收通过需全部标准 passed；失败会置 `in_progress`。不提供编辑/删除。
+
+## 6. record_evidence
+
+按 `kind` 区分：
+
+- `note`：taskId、title、content、issueId?、criterionId?
+- `link`：同上，content 必须是 http/https URL
+- `git_commit`：taskId、sha（十六进制），要求任务或其祖先已绑定 Git 仓库
+
+附件只能由界面选择文件上传，MCP 不提供文件上传。
+
+## 7. manage_brainstorms
+
+`action`：
+
+- `list`：status?、cursor?、limit?
+- `get`：brainstormId
+- `propose_nodes`：brainstormId、nodes（type/content/parentId?/tempId?/positionX?/positionY?）
+
+提议节点固定为 `proposed + source=external`，可引用同批 `tempId` 作为父节点；只能产生提案，不能采纳、拒绝、定稿或生成任务。
+
+## 传输与鉴权
+
+### Streamable HTTP
+
+- 端点：`POST /mcp`（以及会话用的 `GET /mcp`、`DELETE /mcp`）
+- 地址：`http://127.0.0.1:<实际端口>/mcp`
+- 请求头：`Authorization: Bearer <token>` 或 `x-flowtask-token: <token>`
+- 可附加 `x-flowtask-client: <客户端标识>` 用于调用日志
+- `GET /health` 不需要 token
+
+### stdio
+
+设置页生成的配置以 Electron 可执行文件启动单文件桥：
+
+```json
+{
+  "mcpServers": {
+    "flowtask": {
+      "command": "C:\\Users\\<user>\\AppData\\Local\\Programs\\简程 FlowTask\\简程 FlowTask.exe",
+      "args": ["C:\\...\\resources\\mcp-stdio\\index.cjs"],
+      "env": {
+        "ELECTRON_RUN_AS_NODE": "1",
+        "FLOWTASK_DATA_DIR": "C:\\Users\\<user>\\AppData\\Roaming\\flowtask-desktop",
+        "FLOWTASK_CLIENT": "flowtask-mcp-stdio"
+      }
+    }
+  }
+}
+```
+
+stdio 配置不含令牌。桥进程每次调用读取 `config.json` 的令牌与 `server.json` 的实际端口，通过本地 REST 转发到主进程。主程序必须正在运行。
+
+## 错误与日志
+
+- 工具错误以 `isError: true` 的 CallToolResult 返回，内容是 JSON 错误包 `{ error: { code, message, details? } }`；
+- 未知工具、参数校验失败、领域错误都走同一格式；
+- 每次调用都写入 `integration_logs`，包含客户端、耗时、成功与否、错误码和参数摘要；
+- 结果超过 512KB 时返回 `RESULT_TOO_LARGE`，需收窄查询条件。

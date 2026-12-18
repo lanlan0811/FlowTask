@@ -1,0 +1,139 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createCore, createBackup, listBackups } from '..'
+import { createTestCore, errorCode, ui, type TestCore } from './helpers'
+
+const cleanups: Array<() => void> = []
+
+function setup(): TestCore {
+  const test = createTestCore()
+  cleanups.push(test.cleanup)
+  return test
+}
+
+afterEach(() => {
+  while (cleanups.length > 0) cleanups.pop()?.()
+})
+
+describe('任务树移动、依赖与级联删除', () => {
+  it('拒绝自依赖、成环与不存在的依赖；删除任务会清理依赖', () => {
+    const { core } = setup()
+    const a = core.tasks.create({ title: 'A' }, ui())
+    const b = core.tasks.create({ title: 'B' }, ui())
+    expect(errorCode(() => core.tasks.setDependencies({ taskId: a.id, dependsOnTaskIds: [a.id] }, ui()))).toBe(
+      'DEPENDENCY_INVALID'
+    )
+    expect(
+      errorCode(() =>
+        core.tasks.setDependencies(
+          { taskId: a.id, dependsOnTaskIds: ['00000000-0000-4000-8000-000000000000'] },
+          ui()
+        )
+      )
+    ).toBe('DEPENDENCY_INVALID')
+    core.tasks.setDependencies({ taskId: a.id, dependsOnTaskIds: [b.id] }, ui())
+    expect(errorCode(() => core.tasks.setDependencies({ taskId: b.id, dependsOnTaskIds: [a.id] }, ui()))).toBe(
+      'DEPENDENCY_CYCLE'
+    )
+    core.tasks.deleteTask({ taskId: b.id }, ui())
+    expect(core.tasks.detail(a.id).dependsOn).toHaveLength(0)
+  })
+
+  it('不能移动到自身子树；移动和删除后同级 position 保持稠密', () => {
+    const { core } = setup()
+    const root = core.tasks.create({ title: 'root' }, ui())
+    const a = core.tasks.create({ title: 'a', parentId: root.id }, ui())
+    const b = core.tasks.create({ title: 'b', parentId: root.id }, ui())
+    const a1 = core.tasks.create({ title: 'a1', parentId: a.id }, ui())
+    expect(errorCode(() => core.tasks.move({ taskId: a.id, parentId: a1.id }, ui()))).toBe('STATE_CONFLICT')
+    expect(errorCode(() => core.tasks.move({ taskId: a.id, parentId: a.id }, ui()))).toBe('STATE_CONFLICT')
+
+    core.tasks.move({ taskId: b.id, parentId: root.id, position: 0 }, ui())
+    const children = core.tasks.tree({ rootTaskId: root.id })[0]!.children
+    expect(children.map((task) => task.title)).toEqual(['b', 'a'])
+    expect(children.map((task) => task.position)).toEqual([0, 1])
+    core.tasks.deleteTask({ taskId: b.id }, ui())
+    expect(core.tasks.tree({ rootTaskId: root.id })[0]!.children.map((task) => task.position)).toEqual([0])
+  })
+
+  it('存在子任务时默认拒绝删除，级联删除时才移除整棵子树', () => {
+    const { core } = setup()
+    const root = core.tasks.create({ title: 'root' }, ui())
+    core.tasks.create({ title: 'child', parentId: root.id }, ui())
+    expect(errorCode(() => core.tasks.deleteTask({ taskId: root.id }, ui()))).toBe('STATE_CONFLICT')
+    const result = core.tasks.deleteTask({ taskId: root.id, cascade: true }, ui())
+    expect(result.deletedTaskIds).toHaveLength(2)
+    expect(core.tasks.list().items).toHaveLength(0)
+  })
+})
+
+describe('到期提醒与通知去重', () => {
+  it('每个 (task_id, due_at) 只通知一次，完成/取消/未来任务不通知', () => {
+    const { core } = setup()
+    const now = new Date('2026-01-01T12:00:00.000Z')
+    const dueAt = '2026-01-01T11:00:00.000Z'
+    const task = core.tasks.create({ title: '到期任务', dueAt }, ui())
+    core.tasks.create({ title: '未来任务', dueAt: '2026-01-02T11:00:00.000Z' }, ui())
+    const completed = core.tasks.create({ title: '已完成', dueAt }, ui())
+    core.tasks.update({ taskId: completed.id, status: 'completed' }, ui())
+    const cancelled = core.tasks.create({ title: '已取消', dueAt }, ui())
+    core.tasks.update({ taskId: cancelled.id, status: 'cancelled' }, ui())
+
+    expect(core.notifications.fireDueNotifications(now)).toHaveLength(1)
+    expect(core.notifications.fireDueNotifications(now)).toHaveLength(0)
+    expect(core.logs.notifications({ limit: 10 }).items).toHaveLength(1)
+    expect(core.logs.notifications({ taskId: task.id }).items[0]!.dueAt).toBe(dueAt)
+
+    const earlier = '2026-01-01T10:00:00.000Z'
+    core.tasks.update({ taskId: task.id, dueAt: earlier }, ui())
+    expect(core.notifications.fireDueNotifications(now)).toHaveLength(1)
+    expect(core.tasks.dueCount(now.toISOString())).toBe(1)
+    core.tasks.update({ taskId: task.id, status: 'completed' }, ui())
+    expect(core.tasks.dueCount(now.toISOString())).toBe(0)
+  })
+})
+
+describe('迁移、备份与配置', () => {
+  it('新库迁移幂等、数据与令牌跨重启保留、数据文件独立命名', () => {
+    const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? '/tmp', 'flowtask-migration-'))
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }))
+    const first = createCore({ dataDir: dir })
+    const token = first.configStore.get().apiToken
+    expect(token.length).toBeGreaterThanOrEqual(32)
+    first.tasks.create({ title: '持久化任务' }, ui())
+    first.close()
+    expect(fs.existsSync(path.join(dir, 'flowtask-v2.db'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'config.json'))).toBe(true)
+
+    const second = createCore({ dataDir: dir })
+    cleanups.push(() => second.close())
+    expect(second.configStore.get().apiToken).toBe(token)
+    expect(second.tasks.list().items.map((task) => task.title)).toContain('持久化任务')
+    const migrations = second.sqlite
+      .prepare('SELECT id FROM __flowtask_migrations')
+      .all() as Array<{ id: string }>
+    expect(migrations).toHaveLength(1)
+    expect(second.migrationBackupPath).toBeNull()
+  })
+
+  it('VACUUM INTO 备份保留最近 10 份', () => {
+    const { core, dir } = setup()
+    const backupsDir = path.join(dir, 'backups')
+    const start = Date.parse('2026-01-01T00:00:00.000Z')
+    const paths: string[] = []
+    for (let index = 0; index < 12; index += 1) {
+      const result = createBackup(core.sqlite, backupsDir, {
+        now: new Date(start + index * 1000)
+      })
+      paths.push(result.path)
+      expect(fs.existsSync(result.path)).toBe(true)
+    }
+    const backups = listBackups(backupsDir)
+    expect(backups).toHaveLength(10)
+    expect(backups[0]!.name).toBe(path.basename(paths[11]!))
+    expect(fs.existsSync(paths[0]!)).toBe(false)
+    expect(fs.existsSync(paths[1]!)).toBe(false)
+    expect(fs.existsSync(paths[2]!)).toBe(true)
+  })
+})

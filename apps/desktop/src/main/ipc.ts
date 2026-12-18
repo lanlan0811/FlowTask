@@ -1,0 +1,204 @@
+import { z } from 'zod'
+import { dialog, ipcMain, type BrowserWindow } from 'electron'
+import {
+  IPC_INVOKE_CHANNEL,
+  IPC_METHOD_INPUT_SCHEMAS,
+  IpcInvokeRequestSchema,
+  type IpcMethod,
+  type WriteContext
+} from '@flowtask/contracts'
+import { FlowTaskError, isFlowTaskError, type ConfigStore, type FlowTaskCore } from '@flowtask/core'
+import type { LocalApiServer } from '@flowtask/api'
+import { buildMcpConfig } from './mcp-config'
+
+export interface IpcDependencies {
+  core: FlowTaskCore
+  api: LocalApiServer
+  configStore: ConfigStore
+  getWindow: () => BrowserWindow | null
+  bridgePath: string
+}
+
+interface IpcError {
+  code: string
+  message: string
+  details?: unknown
+}
+
+type IpcResponse = { ok: true; data: unknown } | { ok: false; error: IpcError }
+
+function errorResponse(error: unknown): IpcResponse {
+  if (isFlowTaskError(error) || error instanceof FlowTaskError) {
+    return {
+      ok: false,
+      error: { code: error.code, message: error.message, details: error.details }
+    }
+  }
+  if (error instanceof z.ZodError) {
+    return {
+      ok: false,
+      error: {
+        code: 'VALIDATION_FAILED',
+        message: '参数校验失败',
+        details: error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message
+        }))
+      }
+    }
+  }
+  return {
+    ok: false,
+    error: { code: 'INTERNAL_ERROR', message: '操作失败，请稍后重试' }
+  }
+}
+
+export function registerIpcHandlers(deps: IpcDependencies): void {
+  const { core, api, configStore, getWindow, bridgePath } = deps
+  const wc: WriteContext = { source: 'ui', actor: 'user' }
+
+  const view = () =>
+    core.settings.view({
+      actualPort: api.port,
+      serverRunning: api.isRunning
+    })
+
+  const handlers: Record<IpcMethod, (input: any) => unknown | Promise<unknown>> = {
+    'tasks.next': (input) => core.tasks.next(input),
+    'tasks.tree': (input) => core.tasks.tree(input),
+    'tasks.list': (input) => core.tasks.list(input),
+    'tasks.detail': (input) => core.tasks.detail(input.taskId),
+    'tasks.create': (input) => core.tasks.create(input, wc),
+    'tasks.update': (input) => core.tasks.update(input, wc),
+    'tasks.move': (input) => core.tasks.move(input, wc),
+    'tasks.delete': (input) => core.tasks.deleteTask(input, wc),
+    'tasks.setDependencies': (input) => core.tasks.setDependencies(input, wc),
+    'tasks.outlinePreview': (input) => core.tasks.outlinePreview(input),
+    'tasks.outlineApply': (input) => core.tasks.outlineApply(input, wc),
+    'acceptance.submit': (input) => core.acceptance.submit(input, wc),
+    'acceptance.submissions': (input) => core.acceptance.listSubmissions(input),
+    'acceptance.addCriterion': (input) => core.acceptance.addCriterion(input, wc),
+    'acceptance.updateCriterion': (input) => core.acceptance.updateCriterion(input, wc),
+    'acceptance.deleteCriterion': (input) => core.acceptance.deleteCriterion(input, wc),
+    'acceptance.mutateCriteria': (input) => core.acceptance.mutateCriteria(input, wc),
+    'issues.list': (input) => core.issues.list(input),
+    'issues.get': (input) => core.issues.get(input.issueId),
+    'issues.create': (input) => core.issues.create(input, wc),
+    'issues.update': (input) => core.issues.update(input, wc),
+    'issues.verify': (input) => core.issues.verify(input, wc),
+    'evidence.list': (input) => core.evidence.list(input),
+    'evidence.add': (input) => core.evidence.add(input, wc),
+    'evidence.uploadFile': async (input) => {
+      const window = getWindow()
+      const result = await (window
+        ? dialog.showOpenDialog(window, {
+            title: '选择附件',
+            properties: ['openFile']
+          })
+        : dialog.showOpenDialog({ title: '选择附件', properties: ['openFile'] }))
+      if (result.canceled || result.filePaths.length === 0) {
+        throw new FlowTaskError('VALIDATION_FAILED', '已取消选择附件')
+      }
+      const filePath = result.filePaths[0]
+      if (!filePath) throw new FlowTaskError('VALIDATION_FAILED', '未选择附件')
+      return core.evidence.uploadFile(input, filePath, wc)
+    },
+    'evidence.delete': (input) => core.evidence.delete(input, wc),
+    'git.bind': (input) => core.git.bindRepo(input, wc),
+    'git.commits': (input) => core.git.listCommits(input),
+    'git.recordCommit': (input) => core.git.recordCommit(input, wc),
+    'git.repoLog': (input) => core.git.repoLog(input),
+    'git.show': (input) => core.git.showCommit(input),
+    'brainstorm.list': (input) => core.brainstorms.list(input),
+    'brainstorm.get': (input) => core.brainstorms.get(input.brainstormId),
+    'brainstorm.create': (input) => core.brainstorms.create(input, wc),
+    'brainstorm.update': (input) => core.brainstorms.update(input, wc),
+    'brainstorm.createNode': (input) => core.brainstorms.createNode(input, wc),
+    'brainstorm.updateNode': (input) => core.brainstorms.updateNode(input, wc),
+    'brainstorm.acceptNode': (input) => core.brainstorms.acceptNode(input, wc),
+    'brainstorm.rejectNode': (input) => core.brainstorms.rejectNode(input, wc),
+    'brainstorm.finalize': (input) => core.brainstorms.finalize(input, wc),
+    'brainstorm.fork': (input) => core.brainstorms.fork(input, wc),
+    'brainstorm.generatePreview': (input) => core.brainstorms.generatePreview(input),
+    'brainstorm.generateTasks': (input) => core.brainstorms.generateTasks(input, wc),
+    'templates.list': (input) => core.templates.list(input),
+    'templates.get': (input) => core.templates.get(input.templateId),
+    'templates.createFromTask': (input) => core.templates.createFromTask(input, wc),
+    'templates.update': (input) => core.templates.update(input, wc),
+    'templates.delete': (input) => core.templates.delete(input.templateId, wc),
+    'templates.apply': (input) => core.templates.apply(input, wc),
+    'logs.audit': (input) => core.logs.audit(input),
+    'logs.auditDetail': (input) => core.logs.auditDetail(input.logId),
+    'logs.integrations': (input) => core.logs.integrations(input),
+    'logs.notifications': (input) => core.logs.notifications(input),
+    'logs.rollbackPreview': (input) => core.logs.previewRollback(input.logId),
+    'logs.rollback': (input) => core.logs.rollback(input.logId, wc),
+    'settings.get': () => view(),
+    'settings.updatePreferences': (input) => core.settings.updatePreferences(input, wc),
+    'settings.rotateToken': () => {
+      core.settings.rotateToken(wc)
+      return view()
+    },
+    'settings.setPort': async (input) => {
+      const previousPort = configStore.get().port
+      if (input.port !== previousPort) {
+        core.settings.setPort(input.port, wc)
+        if (api.isRunning) {
+          await api.stop()
+          try {
+            await api.start()
+          } catch (error) {
+            core.settings.setPort(previousPort, wc)
+            await api.start().catch(() => undefined)
+            throw error
+          }
+        }
+      }
+      return view()
+    },
+    'settings.backupNow': () => core.settings.backupNow(wc),
+    'settings.mcpConfig': (input) => {
+      const token = configStore.get().apiToken
+      const port = api.port ?? configStore.get().port
+      return buildMcpConfig({
+        transport: input.transport,
+        token,
+        port,
+        dataDir: core.dataDir,
+        bridgePath,
+        executablePath: process.execPath
+      })
+    }
+  }
+
+  ipcMain.handle(IPC_INVOKE_CHANNEL, async (event, rawRequest: unknown): Promise<IpcResponse> => {
+    try {
+      const window = getWindow()
+      if (
+        !window ||
+        event.sender !== window.webContents ||
+        event.senderFrame !== window.webContents.mainFrame
+      ) {
+        return {
+          ok: false,
+          error: { code: 'FORBIDDEN', message: '拒绝来自未知窗口的 IPC 调用' }
+        }
+      }
+      const request = IpcInvokeRequestSchema.parse(rawRequest)
+      if (!Object.hasOwn(IPC_METHOD_INPUT_SCHEMAS, request.method)) {
+        return {
+          ok: false,
+          error: { code: 'VALIDATION_FAILED', message: '未知的 IPC 方法' }
+        }
+      }
+      const method = request.method as IpcMethod
+      const schema = IPC_METHOD_INPUT_SCHEMAS[method]
+      const input = schema.parse(request.input ?? {})
+      const data = await handlers[method](input)
+      return { ok: true, data: data ?? null }
+    } catch (error) {
+      return errorResponse(error)
+    }
+  })
+
+}

@@ -1,0 +1,479 @@
+import { performance } from 'node:perf_hooks'
+import { z } from 'zod'
+import {
+  AddEvidenceInputSchema,
+  BrainstormIdInputSchema,
+  CreateIssueInputSchema,
+  CreateTaskInputSchema,
+  CriterionOperationSchema,
+  ISODateTimeSchema,
+  IssueIdInputSchema,
+  ListBrainstormsInputSchema,
+  ListIssuesInputSchema,
+  ListTasksInputSchema,
+  ProposeNodesInputSchema,
+  SubmitAcceptanceInputSchema,
+  TaskPrioritySchema,
+  TaskStatusSchema,
+  UUIDSchema,
+  VerifyIssueInputSchema,
+  type WriteContext
+} from '@flowtask/contracts'
+import type { FlowTaskCore } from '@flowtask/core'
+import { FlowTaskError, isFlowTaskError } from '@flowtask/core'
+
+export interface ToolDefinition {
+  name: string
+  title: string
+  description: string
+  inputSchema: z.ZodType
+  annotations: {
+    title: string
+    readOnlyHint?: boolean
+    destructiveHint?: boolean
+    idempotentHint?: boolean
+    openWorldHint?: boolean
+  }
+  handler: (args: any, wc: WriteContext) => unknown | Promise<unknown>
+}
+
+export interface McpToolDefinitionJson {
+  name: string
+  title: string
+  description: string
+  inputSchema: Record<string, unknown>
+  annotations: ToolDefinition['annotations']
+}
+
+export interface ToolCallResult {
+  content: Array<{ type: 'text'; text: string }>
+  isError?: boolean
+}
+
+export interface ToolExecuteContext {
+  client: string
+}
+
+const MAX_TOOL_RESULT_BYTES = 512 * 1024
+const TOOL_TIMEOUT_MS = 30000
+
+const tagsSchema = z.array(z.string().trim().min(1).max(50)).max(20)
+
+const GetNextTaskInput = z.object({
+  rootTaskId: UUIDSchema.optional()
+})
+
+const QueryTasksInput = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('detail'), taskId: UUIDSchema }),
+  z.object({
+    mode: z.literal('tree'),
+    rootTaskId: UUIDSchema.optional(),
+    maxDepth: z.number().int().min(1).max(50).optional()
+  }),
+  z.object({ mode: z.literal('list'), ...ListTasksInputSchema.shape })
+])
+
+const ManageTasksInput = z.discriminatedUnion('action', [
+  CreateTaskInputSchema.omit({ position: true }).extend({ action: z.literal('create') }),
+  z.object({
+    action: z.literal('update'),
+    taskId: UUIDSchema,
+    title: z.string().trim().min(1).max(500).optional(),
+    description: z.string().max(20000).optional(),
+    priority: TaskPrioritySchema.optional(),
+    dueAt: ISODateTimeSchema.nullable().optional(),
+    blockDeep: z.boolean().optional(),
+    tags: tagsSchema.optional(),
+    status: TaskStatusSchema.optional()
+  }),
+  z.object({
+    action: z.literal('move'),
+    taskId: UUIDSchema,
+    parentId: UUIDSchema.nullable(),
+    position: z.number().int().min(0).optional()
+  }),
+  z.object({
+    action: z.literal('set_dependencies'),
+    taskId: UUIDSchema,
+    dependsOnTaskIds: z.array(UUIDSchema).max(200)
+  }),
+  z.object({
+    action: z.literal('update_criteria'),
+    taskId: UUIDSchema,
+    operations: z.array(CriterionOperationSchema).min(1).max(200)
+  })
+])
+
+const ManageIssuesInput = z.discriminatedUnion('action', [
+  ListIssuesInputSchema.extend({ action: z.literal('list') }),
+  IssueIdInputSchema.extend({ action: z.literal('get') }),
+  CreateIssueInputSchema.extend({ action: z.literal('create') }),
+  VerifyIssueInputSchema.extend({ action: z.literal('verify') })
+])
+
+const RecordEvidenceInput = z.discriminatedUnion('kind', [
+  AddEvidenceInputSchema.omit({ kind: true }).extend({ kind: z.literal('note') }),
+  AddEvidenceInputSchema.omit({ kind: true }).extend({ kind: z.literal('link') }),
+  z.object({
+    kind: z.literal('git_commit'),
+    taskId: UUIDSchema,
+    sha: z.string().trim().min(4).max(64).regex(/^[0-9a-fA-F]+$/, 'sha 必须是十六进制字符串')
+  })
+])
+
+const ManageBrainstormsInput = z.discriminatedUnion('action', [
+  ListBrainstormsInputSchema.extend({ action: z.literal('list') }),
+  BrainstormIdInputSchema.extend({ action: z.literal('get') }),
+  ProposeNodesInputSchema.extend({ action: z.literal('propose_nodes') })
+])
+
+function tool(
+  name: string,
+  title: string,
+  description: string,
+  inputSchema: z.ZodType,
+  annotations: ToolDefinition['annotations'],
+  handler: ToolDefinition['handler']
+): ToolDefinition {
+  return { name, title, description, inputSchema, annotations, handler }
+}
+
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+const WRITE_DESTRUCTIVE = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
+
+export function createTools(core: FlowTaskCore): ToolDefinition[] {
+  return [
+    tool(
+      'get_next_task',
+      '获取下一个可执行任务',
+      '按 position、依赖、blockDeep 与子树回溯规则返回下一个可执行任务及路径；不修改任务状态。开始执行请调用 manage_tasks(action=update, status=in_progress)。',
+      GetNextTaskInput,
+      { title: '获取下一个任务', ...READ_ONLY },
+      (args: z.infer<typeof GetNextTaskInput>) => core.tasks.next({ rootTaskId: args.rootTaskId })
+    ),
+    tool(
+      'query_tasks',
+      '查询任务',
+      'mode=detail 查询任务详情（验收标准、依赖、问题、证据、Git、验收历史）；mode=tree 查询任务树（可限制 rootTaskId 与 maxDepth）；mode=list 按条件筛选并游标分页。',
+      QueryTasksInput,
+      { title: '查询任务', ...READ_ONLY },
+      async (args: z.infer<typeof QueryTasksInput>) => {
+        if (args.mode === 'detail') {
+          const detail = core.tasks.detail(args.taskId)
+          return {
+            task: detail.task,
+            parent: detail.parent,
+            children: detail.children,
+            criteria: detail.criteria,
+            dependsOn: detail.dependsOn,
+            dependents: detail.dependents,
+            issues: detail.issues,
+            evidence: detail.evidence,
+            gitRepo: detail.gitRepo,
+            gitCommits: detail.gitCommits,
+            acceptanceSubmissions: detail.acceptanceSubmissions
+          }
+        }
+        if (args.mode === 'tree') {
+          return core.tasks.tree({
+            rootTaskId: args.rootTaskId,
+            maxDepth: args.maxDepth ?? 20
+          })
+        }
+        const { mode: _mode, ...filter } = args
+        return core.tasks.list(filter)
+      }
+    ),
+    tool(
+      'manage_tasks',
+      '管理任务',
+      'action=create/update/move/set_dependencies/update_criteria。update 可修改字段与状态，状态迁移受状态机与验收/问题约束；不提供删除任务。',
+      ManageTasksInput,
+      { title: '管理任务', ...WRITE_DESTRUCTIVE },
+      async (args: z.infer<typeof ManageTasksInput>, wc) => {
+        if (args.action === 'create') {
+          const { action: _action, ...input } = args
+          return core.tasks.create(input, wc)
+        }
+        if (args.action === 'update') {
+          const { action: _action, ...input } = args
+          return core.tasks.update(input, wc)
+        }
+        if (args.action === 'move') {
+          const { action: _action, ...input } = args
+          return core.tasks.move(input, wc)
+        }
+        if (args.action === 'set_dependencies') {
+          const detail = core.tasks.setDependencies(
+            { taskId: args.taskId, dependsOnTaskIds: args.dependsOnTaskIds },
+            wc
+          )
+          return { taskId: detail.task.id, dependsOnTaskIds: detail.dependsOn.map((task) => task.id) }
+        }
+        return {
+          criteria: core.acceptance.mutateCriteria(
+            { taskId: args.taskId, operations: args.operations },
+            wc
+          )
+        }
+      }
+    ),
+    tool(
+      'submit_acceptance',
+      '提交任务验收',
+      '提交任务级验收。存在验收标准时 criteriaResults 必须覆盖每项；需人工复核的标准只能由界面标记通过；失败时可为失败标准附带 issues 草稿，未覆盖的失败标准会自动生成问题。',
+      SubmitAcceptanceInputSchema,
+      { title: '提交任务验收', ...WRITE },
+      async (args: z.infer<typeof SubmitAcceptanceInputSchema>, wc) => core.acceptance.submit(args, wc)
+    ),
+    tool(
+      'manage_issues',
+      '管理问题',
+      'action=list/get/create/verify。verify 按 user_manual/user_spot/ai_self 模式强制人工确认规则，fatal/serious 问题禁止 AI 自验。不提供编辑/删除。',
+      ManageIssuesInput,
+      { title: '管理问题', ...WRITE },
+      async (args: z.infer<typeof ManageIssuesInput>, wc) => {
+        if (args.action === 'list') {
+          const { action: _action, ...input } = args
+          return core.issues.list(input)
+        }
+        if (args.action === 'get') return core.issues.get(args.issueId)
+        if (args.action === 'create') {
+          const { action: _action, ...input } = args
+          return core.issues.create(input, wc)
+        }
+        const { action: _action, ...input } = args
+        return core.issues.verify(input, wc)
+      }
+    ),
+    tool(
+      'record_evidence',
+      '记录证据',
+      'kind=note 或 link 写任务证据，可关联 issueId/criterionId；kind=git_commit 校验提交并要求任务已绑定 Git 仓库（子树继承最近祖先绑定），记录提交元数据。文件附件只能由界面选择上传。',
+      RecordEvidenceInput,
+      { title: '记录证据', ...WRITE },
+      async (args: z.infer<typeof RecordEvidenceInput>, wc) => {
+        if (args.kind === 'git_commit') {
+          return core.git.recordCommit({ taskId: args.taskId, sha: args.sha }, wc)
+        }
+        if (args.kind === 'note') {
+          return core.evidence.add(
+            {
+              taskId: args.taskId,
+              issueId: args.issueId,
+              criterionId: args.criterionId,
+              kind: 'note',
+              title: args.title,
+              content: args.content
+            },
+            wc
+          )
+        }
+        return core.evidence.add(
+          {
+            taskId: args.taskId,
+            issueId: args.issueId,
+            criterionId: args.criterionId,
+            kind: 'link',
+            title: args.title,
+            content: args.content
+          },
+          wc
+        )
+      }
+    ),
+    tool(
+      'manage_brainstorms',
+      '管理头脑风暴',
+      'action=list 列出风暴；get 读取节点图、阶段与待处理提议；propose_nodes 批量创建 proposed 节点（可引用同批 tempId 作为父节点）。外部只能提议，不能采纳、拒绝、定稿或生成任务。',
+      ManageBrainstormsInput,
+      { title: '管理头脑风暴', ...WRITE },
+      async (args: z.infer<typeof ManageBrainstormsInput>, wc) => {
+        if (args.action === 'list') {
+          const { action: _action, ...input } = args
+          return core.brainstorms.list(input)
+        }
+        if (args.action === 'get') return core.brainstorms.get(args.brainstormId)
+        return core.brainstorms.proposeNodes(
+          { brainstormId: args.brainstormId, nodes: args.nodes },
+          wc
+        )
+      }
+    )
+  ]
+}
+
+export function toJsonSchema(schema: z.ZodType): Record<string, unknown> {
+  const json = z.toJSONSchema(schema, { io: 'input' }) as Record<string, unknown>
+  delete json.$schema
+  // MCP 要求 inputSchema 顶层必须是 object；可辨识联合由 anyOf 描述分支。
+  if (json.type === undefined) {
+    return { type: 'object', ...json }
+  }
+  return json
+}
+
+export function listToolDefinitions(tools: ToolDefinition[]): McpToolDefinitionJson[] {
+  return tools.map((item) => ({
+    name: item.name,
+    title: item.title,
+    description: item.description,
+    inputSchema: toJsonSchema(item.inputSchema),
+    annotations: item.annotations
+  }))
+}
+
+function errorResult(error: unknown): { result: ToolCallResult; code: string } {
+  if (error instanceof z.ZodError) {
+    return {
+      code: 'VALIDATION_FAILED',
+      result: {
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              error: {
+                code: 'VALIDATION_FAILED',
+                message: '参数校验失败',
+                details: error.issues.map((issue) => ({
+                  path: issue.path.join('.'),
+                  message: issue.message
+                }))
+              }
+            })
+          }
+        ]
+      }
+    }
+  }
+  if (isFlowTaskError(error) || error instanceof FlowTaskError) {
+    return {
+      code: error.code,
+      result: {
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              error: { code: error.code, message: error.message, details: error.details }
+            })
+          }
+        ]
+      }
+    }
+  }
+  return {
+    code: 'INTERNAL_ERROR',
+    result: {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: '工具执行失败' } })
+        }
+      ]
+    }
+  }
+}
+
+export async function executeTool(
+  core: FlowTaskCore,
+  tools: ToolDefinition[],
+  name: string,
+  args: unknown,
+  context: ToolExecuteContext
+): Promise<ToolCallResult> {
+  const startedAt = performance.now()
+  const definition = tools.find((item) => item.name === name)
+  if (!definition) {
+    core.logs.recordIntegration({
+      kind: 'mcp',
+      toolOrRoute: name,
+      client: context.client,
+      durationMs: Math.round(performance.now() - startedAt),
+      ok: false,
+      errorCode: 'NOT_FOUND',
+      requestSummary: JSON.stringify({ name }).slice(0, 500)
+    })
+    return {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({ error: { code: 'NOT_FOUND', message: '工具不存在' } })
+        }
+      ]
+    }
+  }
+
+  const parsed = definition.inputSchema.safeParse(args ?? {})
+  if (!parsed.success) {
+    const { result, code } = errorResult(parsed.error)
+    core.logs.recordIntegration({
+      kind: 'mcp',
+      toolOrRoute: name,
+      client: context.client,
+      durationMs: Math.round(performance.now() - startedAt),
+      ok: false,
+      errorCode: code,
+      requestSummary: JSON.stringify(args ?? {}).slice(0, 1000)
+    })
+    return result
+  }
+
+  const wc: WriteContext = {
+    source: 'mcp',
+    actor: context.client === 'unknown' ? 'mcp' : context.client
+  }
+  try {
+    const value = await Promise.race([
+      Promise.resolve(definition.handler(parsed.data, wc)),
+      new Promise<never>((_resolve, reject) => {
+        setTimeout(
+          () => reject(new FlowTaskError('INTERNAL_ERROR', '工具调用超时')),
+          TOOL_TIMEOUT_MS
+        ).unref()
+      })
+    ])
+    const text = JSON.stringify(value ?? null)
+    if (Buffer.byteLength(text, 'utf8') > MAX_TOOL_RESULT_BYTES) {
+      const { result } = errorResult(
+        new FlowTaskError('RESULT_TOO_LARGE', '结果过大，请收窄查询条件或降低 maxDepth')
+      )
+      core.logs.recordIntegration({
+        kind: 'mcp',
+        toolOrRoute: name,
+        client: context.client,
+        durationMs: Math.round(performance.now() - startedAt),
+        ok: false,
+        errorCode: 'RESULT_TOO_LARGE',
+        requestSummary: JSON.stringify(parsed.data).slice(0, 1000)
+      })
+      return result
+    }
+    core.logs.recordIntegration({
+      kind: 'mcp',
+      toolOrRoute: name,
+      client: context.client,
+      durationMs: Math.round(performance.now() - startedAt),
+      ok: true,
+      errorCode: null,
+      requestSummary: JSON.stringify(parsed.data).slice(0, 1000)
+    })
+    return { content: [{ type: 'text', text }] }
+  } catch (error) {
+    const { result, code } = errorResult(error)
+    core.logs.recordIntegration({
+      kind: 'mcp',
+      toolOrRoute: name,
+      client: context.client,
+      durationMs: Math.round(performance.now() - startedAt),
+      ok: false,
+      errorCode: code,
+      requestSummary: JSON.stringify(parsed.data).slice(0, 1000)
+    })
+    return result
+  }
+}

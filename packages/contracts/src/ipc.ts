@@ -1,0 +1,381 @@
+import { z } from 'zod'
+import {
+  AddCriterionInputSchema,
+  DeleteCriterionInputSchema,
+  ListAcceptanceSubmissionsInputSchema,
+  MutateCriteriaInputSchema,
+  SubmitAcceptanceInputSchema,
+  UpdateCriterionInputSchema,
+  type AcceptanceCriterion,
+  type AcceptanceSubmission
+} from './acceptance'
+import {
+  BrainstormIdInputSchema,
+  BrainstormNodeActionInputSchema,
+  CreateBrainstormInputSchema,
+  CreateBrainstormNodeInputSchema,
+  FinalizeBrainstormInputSchema,
+  ForkBrainstormInputSchema,
+  GenerateTasksPreviewInputSchema,
+  ListBrainstormsInputSchema,
+  UpdateBrainstormInputSchema,
+  UpdateBrainstormNodeInputSchema,
+  type Brainstorm,
+  type BrainstormDetail,
+  type BrainstormGenerationPreview,
+  type BrainstormGenerationResult,
+  type BrainstormNode,
+  type BrainstormVersion
+} from './brainstorm'
+import {
+  AddEvidenceInputSchema,
+  DeleteEvidenceInputSchema,
+  ListEvidenceInputSchema,
+  UploadEvidenceInputSchema,
+  type Evidence
+} from './evidence'
+import {
+  BindGitRepoInputSchema,
+  GitRepoLogInputSchema,
+  GitShowInputSchema,
+  ListGitCommitsInputSchema,
+  RecordGitCommitInputSchema,
+  type GitCommit,
+  type GitLogEntry,
+  type GitRepo,
+  type GitShowResult
+} from './git'
+import {
+  CreateIssueInputSchema,
+  IssueIdInputSchema,
+  ListIssuesInputSchema,
+  UpdateIssueInputSchema,
+  VerifyIssueInputSchema,
+  type IssueDetail,
+  type IssueSummary
+} from './issue'
+import {
+  AuditLogIdInputSchema,
+  ListAuditLogsInputSchema,
+  ListIntegrationLogsInputSchema,
+  ListNotificationLogsInputSchema,
+  type AuditLog,
+  type AuditLogPage,
+  type IntegrationLogPage,
+  type NotificationLogPage,
+  type RollbackPreview,
+  type RollbackResult
+} from './logs'
+import {
+  BackupNowInputSchema,
+  McpConfigInputSchema,
+  RotateTokenInputSchema,
+  SetPortInputSchema,
+  SettingsGetInputSchema,
+  UpdatePreferencesInputSchema,
+  type BackupResult,
+  type McpConfigView,
+  type SettingsView
+} from './settings'
+import {
+  ApplyOutlineInputSchema,
+  ApplyTemplateInputSchema,
+  CreateTemplateFromTaskInputSchema,
+  ListTemplatesInputSchema,
+  ParseOutlineInputSchema,
+  TemplateIdInputSchema,
+  UpdateTemplateInputSchema,
+  type OutlineApplicationResult,
+  type OutlinePreview,
+  type TaskTemplate,
+  type TemplateApplicationResult
+} from './template'
+import {
+  CreateTaskInputSchema,
+  DeleteTaskInputSchema,
+  ListTasksInputSchema,
+  MoveTaskInputSchema,
+  NextTaskInputSchema,
+  SetDependenciesInputSchema,
+  TaskIdInputSchema,
+  TreeQuerySchema,
+  UpdateTaskInputSchema,
+  type NextTaskResult,
+  type Task,
+  type TaskDeleteResult,
+  type TaskDetail,
+  type TaskListResult,
+  type TaskTreeNode
+} from './task'
+import type { DomainEvent } from './common'
+
+/**
+ * 所有 IPC 方法都在这里白名单登记，并附上统一的输入 schema。
+ * preload 只能按域暴露这些方法；main 侧对每个调用再做一次 Zod 校验。
+ */
+export const IPC_METHOD_INPUT_SCHEMAS = {
+  'tasks.next': NextTaskInputSchema,
+  'tasks.tree': TreeQuerySchema,
+  'tasks.list': ListTasksInputSchema,
+  'tasks.detail': TaskIdInputSchema,
+  'tasks.create': CreateTaskInputSchema,
+  'tasks.update': UpdateTaskInputSchema,
+  'tasks.move': MoveTaskInputSchema,
+  'tasks.delete': DeleteTaskInputSchema,
+  'tasks.setDependencies': SetDependenciesInputSchema,
+  'tasks.outlinePreview': ParseOutlineInputSchema,
+  'tasks.outlineApply': ApplyOutlineInputSchema,
+  'acceptance.submit': SubmitAcceptanceInputSchema,
+  'acceptance.submissions': ListAcceptanceSubmissionsInputSchema,
+  'acceptance.addCriterion': AddCriterionInputSchema,
+  'acceptance.updateCriterion': UpdateCriterionInputSchema,
+  'acceptance.deleteCriterion': DeleteCriterionInputSchema,
+  'acceptance.mutateCriteria': MutateCriteriaInputSchema,
+  'issues.list': ListIssuesInputSchema,
+  'issues.get': IssueIdInputSchema,
+  'issues.create': CreateIssueInputSchema,
+  'issues.update': UpdateIssueInputSchema,
+  'issues.verify': VerifyIssueInputSchema,
+  'evidence.list': ListEvidenceInputSchema,
+  'evidence.add': AddEvidenceInputSchema,
+  'evidence.uploadFile': UploadEvidenceInputSchema,
+  'evidence.delete': DeleteEvidenceInputSchema,
+  'git.bind': BindGitRepoInputSchema,
+  'git.commits': ListGitCommitsInputSchema,
+  'git.recordCommit': RecordGitCommitInputSchema,
+  'git.repoLog': GitRepoLogInputSchema,
+  'git.show': GitShowInputSchema,
+  'brainstorm.list': ListBrainstormsInputSchema,
+  'brainstorm.get': BrainstormIdInputSchema,
+  'brainstorm.create': CreateBrainstormInputSchema,
+  'brainstorm.update': UpdateBrainstormInputSchema,
+  'brainstorm.createNode': CreateBrainstormNodeInputSchema,
+  'brainstorm.updateNode': UpdateBrainstormNodeInputSchema,
+  'brainstorm.acceptNode': BrainstormNodeActionInputSchema,
+  'brainstorm.rejectNode': BrainstormNodeActionInputSchema,
+  'brainstorm.finalize': FinalizeBrainstormInputSchema,
+  'brainstorm.fork': ForkBrainstormInputSchema,
+  'brainstorm.generatePreview': GenerateTasksPreviewInputSchema,
+  'brainstorm.generateTasks': GenerateTasksPreviewInputSchema,
+  'templates.list': ListTemplatesInputSchema,
+  'templates.get': TemplateIdInputSchema,
+  'templates.createFromTask': CreateTemplateFromTaskInputSchema,
+  'templates.update': UpdateTemplateInputSchema,
+  'templates.delete': TemplateIdInputSchema,
+  'templates.apply': ApplyTemplateInputSchema,
+  'logs.audit': ListAuditLogsInputSchema,
+  'logs.auditDetail': AuditLogIdInputSchema,
+  'logs.integrations': ListIntegrationLogsInputSchema,
+  'logs.notifications': ListNotificationLogsInputSchema,
+  'logs.rollbackPreview': AuditLogIdInputSchema,
+  'logs.rollback': AuditLogIdInputSchema,
+  'settings.get': SettingsGetInputSchema,
+  'settings.updatePreferences': UpdatePreferencesInputSchema,
+  'settings.rotateToken': RotateTokenInputSchema,
+  'settings.setPort': SetPortInputSchema,
+  'settings.backupNow': BackupNowInputSchema,
+  'settings.mcpConfig': McpConfigInputSchema
+} as const
+
+export type IpcMethod = keyof typeof IPC_METHOD_INPUT_SCHEMAS
+export type IpcInput<M extends IpcMethod> = z.input<(typeof IPC_METHOD_INPUT_SCHEMAS)[M]>
+
+export interface SubmitAcceptanceResult {
+  submission: AcceptanceSubmission
+  task: Task
+  issues: IssueDetail[]
+}
+
+export interface FlowTaskApi {
+  tasks: {
+    next(input?: NextTaskInputSchemaInput): Promise<NextTaskResult>
+    tree(input?: TreeQueryInput): Promise<TaskTreeNode[]>
+    list(input?: ListTasksInputSchemaInput): Promise<TaskListResult>
+    detail(input: TaskIdInputSchemaInput): Promise<TaskDetail>
+    create(input: CreateTaskInputSchemaInput): Promise<Task>
+    update(input: UpdateTaskInputSchemaInput): Promise<Task>
+    move(input: MoveTaskInputSchemaInput): Promise<Task>
+    delete(input: DeleteTaskInputSchemaInput): Promise<TaskDeleteResult>
+    setDependencies(input: SetDependenciesInputSchemaInput): Promise<TaskDetail>
+    outlinePreview(input: ParseOutlineInputSchemaInput): Promise<OutlinePreview>
+    outlineApply(input: ApplyOutlineInputSchemaInput): Promise<OutlineApplicationResult>
+  }
+  acceptance: {
+    submit(input: SubmitAcceptanceInputSchemaInput): Promise<SubmitAcceptanceResult>
+    submissions(input: ListAcceptanceSubmissionsInputSchemaInput): Promise<{
+      items: AcceptanceSubmission[]
+      nextCursor: string | null
+    }>
+    addCriterion(input: AddCriterionInputSchemaInput): Promise<AcceptanceCriterion[]>
+    updateCriterion(input: UpdateCriterionInputSchemaInput): Promise<AcceptanceCriterion[]>
+    deleteCriterion(input: DeleteCriterionInputSchemaInput): Promise<AcceptanceCriterion[]>
+    mutateCriteria(input: MutateCriteriaInputSchemaInput): Promise<AcceptanceCriterion[]>
+  }
+  issues: {
+    list(input?: ListIssuesInputSchemaInput): Promise<{ items: IssueSummary[]; nextCursor: string | null }>
+    get(input: IssueIdInputSchemaInput): Promise<IssueDetail>
+    create(input: CreateIssueInputSchemaInput): Promise<IssueDetail>
+    update(input: UpdateIssueInputSchemaInput): Promise<IssueDetail>
+    verify(input: VerifyIssueInputSchemaInput): Promise<IssueDetail>
+  }
+  evidence: {
+    list(input: ListEvidenceInputSchemaInput): Promise<Evidence[]>
+    add(input: AddEvidenceInputSchemaInput): Promise<Evidence>
+    uploadFile(input: UploadEvidenceInputSchemaInput): Promise<Evidence>
+    delete(input: DeleteEvidenceInputSchemaInput): Promise<void>
+  }
+  git: {
+    bind(input: BindGitRepoInputSchemaInput): Promise<GitRepo>
+    commits(input: ListGitCommitsInputSchemaInput): Promise<GitCommit[]>
+    recordCommit(input: RecordGitCommitInputSchemaInput): Promise<GitCommit>
+    repoLog(input: GitRepoLogInputSchemaInput): Promise<GitLogEntry[]>
+    show(input: GitShowInputSchemaInput): Promise<GitShowResult>
+  }
+  brainstorm: {
+    list(input?: ListBrainstormsInputSchemaInput): Promise<{ items: Brainstorm[]; nextCursor: string | null }>
+    get(input: BrainstormIdInputSchemaInput): Promise<BrainstormDetail>
+    create(input: CreateBrainstormInputSchemaInput): Promise<BrainstormDetail>
+    update(input: UpdateBrainstormInputSchemaInput): Promise<BrainstormDetail>
+    createNode(input: CreateBrainstormNodeInputSchemaInput): Promise<BrainstormNode>
+    updateNode(input: UpdateBrainstormNodeInputSchemaInput): Promise<BrainstormNode>
+    acceptNode(input: BrainstormNodeActionInputSchemaInput): Promise<BrainstormDetail>
+    rejectNode(input: BrainstormNodeActionInputSchemaInput): Promise<BrainstormDetail>
+    finalize(input: FinalizeBrainstormInputSchemaInput): Promise<BrainstormVersion>
+    fork(input: ForkBrainstormInputSchemaInput): Promise<BrainstormDetail>
+    generatePreview(input: GenerateTasksPreviewInputSchemaInput): Promise<BrainstormGenerationPreview>
+    generateTasks(input: GenerateTasksPreviewInputSchemaInput): Promise<BrainstormGenerationResult>
+  }
+  templates: {
+    list(input?: ListTemplatesInputSchemaInput): Promise<{ items: TaskTemplate[]; nextCursor: string | null }>
+    get(input: TemplateIdInputSchemaInput): Promise<TaskTemplate>
+    createFromTask(input: CreateTemplateFromTaskInputSchemaInput): Promise<TaskTemplate>
+    update(input: UpdateTemplateInputSchemaInput): Promise<TaskTemplate>
+    delete(input: TemplateIdInputSchemaInput): Promise<void>
+    apply(input: ApplyTemplateInputSchemaInput): Promise<TemplateApplicationResult>
+  }
+  logs: {
+    audit(input?: ListAuditLogsInputSchemaInput): Promise<AuditLogPage>
+    auditDetail(input: AuditLogIdInputSchemaInput): Promise<AuditLog>
+    integrations(input?: ListIntegrationLogsInputSchemaInput): Promise<IntegrationLogPage>
+    notifications(input?: ListNotificationLogsInputSchemaInput): Promise<NotificationLogPage>
+    rollbackPreview(input: AuditLogIdInputSchemaInput): Promise<RollbackPreview>
+    rollback(input: AuditLogIdInputSchemaInput): Promise<RollbackResult>
+  }
+  settings: {
+    get(input?: SettingsGetInputSchemaInput): Promise<SettingsView>
+    updatePreferences(input: UpdatePreferencesInputSchemaInput): Promise<SettingsView>
+    rotateToken(input?: RotateTokenInputSchemaInput): Promise<SettingsView>
+    setPort(input: SetPortInputSchemaInput): Promise<SettingsView>
+    backupNow(input?: BackupNowInputSchemaInput): Promise<BackupResult>
+    mcpConfig(input: McpConfigInputSchemaInput): Promise<McpConfigView>
+  }
+  events: {
+    on(callback: (event: DomainEvent) => void): void
+    onOpenTask(callback: (taskId: string) => void): void
+  }
+}
+
+// Input aliases use z.input so callers can pass plain objects while schemas own defaults/validation.
+type NextTaskInputSchemaInput = IpcInput<'tasks.next'>
+type TreeQueryInput = IpcInput<'tasks.tree'>
+type ListTasksInputSchemaInput = IpcInput<'tasks.list'>
+type TaskIdInputSchemaInput = IpcInput<'tasks.detail'>
+type CreateTaskInputSchemaInput = IpcInput<'tasks.create'>
+type UpdateTaskInputSchemaInput = IpcInput<'tasks.update'>
+type MoveTaskInputSchemaInput = IpcInput<'tasks.move'>
+type DeleteTaskInputSchemaInput = IpcInput<'tasks.delete'>
+type SetDependenciesInputSchemaInput = IpcInput<'tasks.setDependencies'>
+type ParseOutlineInputSchemaInput = IpcInput<'tasks.outlinePreview'>
+type ApplyOutlineInputSchemaInput = IpcInput<'tasks.outlineApply'>
+type SubmitAcceptanceInputSchemaInput = IpcInput<'acceptance.submit'>
+type ListAcceptanceSubmissionsInputSchemaInput = IpcInput<'acceptance.submissions'>
+type AddCriterionInputSchemaInput = IpcInput<'acceptance.addCriterion'>
+type UpdateCriterionInputSchemaInput = IpcInput<'acceptance.updateCriterion'>
+type DeleteCriterionInputSchemaInput = IpcInput<'acceptance.deleteCriterion'>
+type MutateCriteriaInputSchemaInput = IpcInput<'acceptance.mutateCriteria'>
+type ListIssuesInputSchemaInput = IpcInput<'issues.list'>
+type IssueIdInputSchemaInput = IpcInput<'issues.get'>
+type CreateIssueInputSchemaInput = IpcInput<'issues.create'>
+type UpdateIssueInputSchemaInput = IpcInput<'issues.update'>
+type VerifyIssueInputSchemaInput = IpcInput<'issues.verify'>
+type ListEvidenceInputSchemaInput = IpcInput<'evidence.list'>
+type AddEvidenceInputSchemaInput = IpcInput<'evidence.add'>
+type UploadEvidenceInputSchemaInput = IpcInput<'evidence.uploadFile'>
+type DeleteEvidenceInputSchemaInput = IpcInput<'evidence.delete'>
+type BindGitRepoInputSchemaInput = IpcInput<'git.bind'>
+type ListGitCommitsInputSchemaInput = IpcInput<'git.commits'>
+type RecordGitCommitInputSchemaInput = IpcInput<'git.recordCommit'>
+type GitRepoLogInputSchemaInput = IpcInput<'git.repoLog'>
+type GitShowInputSchemaInput = IpcInput<'git.show'>
+type ListBrainstormsInputSchemaInput = IpcInput<'brainstorm.list'>
+type BrainstormIdInputSchemaInput = IpcInput<'brainstorm.get'>
+type CreateBrainstormInputSchemaInput = IpcInput<'brainstorm.create'>
+type UpdateBrainstormInputSchemaInput = IpcInput<'brainstorm.update'>
+type CreateBrainstormNodeInputSchemaInput = IpcInput<'brainstorm.createNode'>
+type UpdateBrainstormNodeInputSchemaInput = IpcInput<'brainstorm.updateNode'>
+type BrainstormNodeActionInputSchemaInput = IpcInput<'brainstorm.acceptNode'>
+type FinalizeBrainstormInputSchemaInput = IpcInput<'brainstorm.finalize'>
+type ForkBrainstormInputSchemaInput = IpcInput<'brainstorm.fork'>
+type GenerateTasksPreviewInputSchemaInput = IpcInput<'brainstorm.generatePreview'>
+type ListTemplatesInputSchemaInput = IpcInput<'templates.list'>
+type TemplateIdInputSchemaInput = IpcInput<'templates.get'>
+type CreateTemplateFromTaskInputSchemaInput = IpcInput<'templates.createFromTask'>
+type UpdateTemplateInputSchemaInput = IpcInput<'templates.update'>
+type ApplyTemplateInputSchemaInput = IpcInput<'templates.apply'>
+type ListAuditLogsInputSchemaInput = IpcInput<'logs.audit'>
+type AuditLogIdInputSchemaInput = IpcInput<'logs.auditDetail'>
+type ListIntegrationLogsInputSchemaInput = IpcInput<'logs.integrations'>
+type ListNotificationLogsInputSchemaInput = IpcInput<'logs.notifications'>
+type SettingsGetInputSchemaInput = IpcInput<'settings.get'>
+type UpdatePreferencesInputSchemaInput = IpcInput<'settings.updatePreferences'>
+type RotateTokenInputSchemaInput = IpcInput<'settings.rotateToken'>
+type SetPortInputSchemaInput = IpcInput<'settings.setPort'>
+type BackupNowInputSchemaInput = IpcInput<'settings.backupNow'>
+type McpConfigInputSchemaInput = IpcInput<'settings.mcpConfig'>
+
+export const IPC_DOMAINS = {
+  tasks: [
+    'next',
+    'tree',
+    'list',
+    'detail',
+    'create',
+    'update',
+    'move',
+    'delete',
+    'setDependencies',
+    'outlinePreview',
+    'outlineApply'
+  ],
+  acceptance: ['submit', 'submissions', 'addCriterion', 'updateCriterion', 'deleteCriterion', 'mutateCriteria'],
+  issues: ['list', 'get', 'create', 'update', 'verify'],
+  evidence: ['list', 'add', 'uploadFile', 'delete'],
+  git: ['bind', 'commits', 'recordCommit', 'repoLog', 'show'],
+  brainstorm: [
+    'list',
+    'get',
+    'create',
+    'update',
+    'createNode',
+    'updateNode',
+    'acceptNode',
+    'rejectNode',
+    'finalize',
+    'fork',
+    'generatePreview',
+    'generateTasks'
+  ],
+  templates: ['list', 'get', 'createFromTask', 'update', 'delete', 'apply'],
+  logs: ['audit', 'auditDetail', 'integrations', 'notifications', 'rollbackPreview', 'rollback'],
+  settings: ['get', 'updatePreferences', 'rotateToken', 'setPort', 'backupNow', 'mcpConfig']
+} as const
+
+export const IPC_INVOKE_CHANNEL = 'flowtask:invoke'
+export const IPC_EVENT_CHANNEL = 'flowtask:event'
+export const IPC_OPEN_TASK_CHANNEL = 'flowtask:open-task'
+
+export const IpcInvokeRequestSchema = z.object({
+  method: z.string().min(1).max(100),
+  input: z.unknown().optional()
+})
+export type IpcInvokeRequest = z.infer<typeof IpcInvokeRequestSchema>

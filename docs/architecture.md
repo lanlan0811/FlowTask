@@ -1,0 +1,123 @@
+# 架构说明
+
+## 1. 进程与调用链
+
+```text
+React Renderer ──typed IPC──▶ Electron main ─┐
+                                              ├─▶ packages/core（唯一写入口）──▶ SQLite
+外部 IDE ──MCP(HTTP)/REST──▶ Fastify(127.0.0.1) ─┘        │
+外部 IDE ──stdio──▶ mcp-stdio 桥 ──REST──────────▶ Fastify ─┘
+Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webContents 推送 ──▶ 渲染层失效 Query
+```
+
+- 渲染层不直接访问 HTTP。业务数据经由 preload 暴露的 `window.flowtask`，以类型化 IPC 调用主进程。
+- IPC、REST、MCP 只做参数校验、调用服务与映射错误；规则全部在 `packages/core`。
+- `packages/core` 不引用 Electron，可在普通 Node 或测试中运行。
+- 核心服务发出领域事件；Electron main 将事件广播到窗口。外部 AI 通过 REST/MCP 的写入同样触发事件，界面实时刷新。
+
+## 2. 工作区
+
+| 包 | 职责 |
+| --- | --- |
+| `packages/contracts` | 所有跨边界 Zod schema、DTO、IPC 方法白名单、领域事件、统一错误码 |
+| `packages/core` | SQLite/Drizzle schema 与迁移、配置与数据目录、调度纯函数、任务/验收/问题/头脑风暴/模板/证据/Git/日志/通知服务 |
+| `packages/api` | Fastify 鉴权与 REST、7 个 MCP 工具注册、Streamable HTTP 会话、stdio 桥使用的工具中转端点 |
+| `packages/mcp-stdio` | 单文件 CJS 桥：MCP stdio 协议 ↔ 本地 REST |
+| `apps/desktop` | Electron main/preload 与 React renderer |
+
+## 3. 数据目录与生命周期
+
+启动顺序：
+
+1. 解析数据目录（`FLOWTASK_DATA_DIR` 优先，否则 Electron `userData`）。
+2. 加载或创建 `config.json`（API 令牌、端口、界面偏好）。
+3. 打开 `flowtask-v2.db`，设置 WAL、外键、busy_timeout。
+4. 如果有未应用的迁移，先 `VACUUM INTO` 备份到 `backups/`，再事务内应用内嵌 SQL 迁移；最多保留 10 份备份。
+5. 启动 Fastify，绑定 `127.0.0.1`；端口被占用时在配置端口附近自动寻找可用端口，写入 `server.json`。
+6. 创建窗口、托盘、IPC、提醒定时器；退出时关闭 API、数据库和定时器，清理 `server.json`。
+
+重要文件：
+
+- `flowtask-v2.db`：SQLite 主库，WAL 模式；
+- `config.json`：令牌、端口、主题/通知/托盘偏好，权限尽可能收紧；
+- `server.json`：运行时实际端口，stdio 桥读取它；
+- `artifacts/`：附件副本；
+- `backups/`：数据库备份。
+
+旧版文件不读取、不写入、不迁移。
+
+## 4. 核心服务与事务
+
+`CoreContext.runWrite` 是唯一写入口：
+
+- 使用 better-sqlite3 同步事务；
+- 事务提交后统一发出领域事件；
+- 服务层保持同步，不跨 `await` 持有事务（Git 操作的子进程读取在事务外完成，再在短事务内写审计与关联元数据）。
+
+所有写操作写 `audit_logs`，包含来源（ui/rest/mcp）、操作者、动作、摘要与可选快照。
+
+### 审计快照
+
+任务相关写操作把受影响任务的聚合快照放入审计 `before/after`：
+
+```text
+{ version: 1, tasks: [ { task, criteria, issues, dependsOnTaskIds } ] }
+```
+
+任务行、验收标准、问题及问题标准、依赖可回滚。证据、Git 提交/绑定、日志、验收提交、问题验证记录不参与快照恢复。
+
+## 5. 外部接口
+
+### 鉴权
+
+- `GET /health` 免鉴权；
+- 所有 `/api/*` 与 `/mcp` 请求都需要 `Authorization: Bearer <token>`，也接受 `x-flowtask-token`；
+- 令牌来自 `config.json`，轮换后旧令牌立即失效；
+- 令牌比较使用常量时间摘要比较，不在日志中记录请求头令牌。
+
+### REST
+
+路径按文档分域：任务、验收、问题、证据/Git、头脑风暴（仅查询与提议）、日志。详细端点见 `packages/api/src/server.ts`。
+
+所有错误统一为：
+
+```json
+{ "error": { "code": "VALIDATION_FAILED", "message": "…", "details": {} } }
+```
+
+状态码映射：校验 400，未认证 401，禁止/人工验收限制 403，不存在 404，状态冲突/成环/回滚冲突 409，请求体或结果过大 413，内部错误 500。
+
+### MCP
+
+- 使用官方 `@modelcontextprotocol/sdk` 的底层 `Server` 与 `StreamableHTTPServerTransport`。
+- 每个会话一个 MCP Server；`POST /mcp` 初始化/调用，`GET /mcp` 与 `DELETE /mcp` 支持会话流与关闭。
+- 工具定义共享注册表：`packages/api/src/tool-registry.ts`，恰好 7 个工具。
+- `packages/mcp-stdio` 以 stdio 暴露同样工具，内部通过 `GET /api/mcp/tools` 和 `POST /api/mcp/call` 走本地 REST。
+- 每次工具调用记录 `integration_logs`：来源 MCP、工具名、客户端、耗时、成功与否、错误码、参数摘要；结果超过 512KB 报 `RESULT_TOO_LARGE`。
+
+### 调用日志
+
+- REST 路由级调用：`kind=rest`，记录“方法 + 路由模式”；
+- MCP 工具调用（HTTP 与桥接）：`kind=mcp`，记录工具名；
+- `/api/mcp/*` 的桥接内部请求不重复记 REST 日志；
+- 日志页面可按类型、结果、工具/路由、客户端、时间过滤并游标分页。
+
+## 6. 桌面安全基线
+
+- `contextIsolation: true`、`sandbox: true`、`nodeIntegration: false`、`webviewTag: false`；
+- 预加载只暴露白名单 IPC 方法，并接收领域事件；
+- 主进程校验 IPC 方法、参数 schema 与来源窗口；
+- 严格 CSP 由构建插件注入 HTML（生产环境 `script-src 'self'`；开发环境为 Vite HMR 放宽）；
+- 禁止任意导航与 webview 附加，外链只打开 http/https；
+- 拒绝所有 renderer 权限请求；
+- 不启用 CORS 白名单能力，不暴露非 loopback 监听、自动更新器或内置模型；
+- 旧数据、旧配置不会被新程序读写。
+
+## 7. 构建与打包
+
+- 工作区使用 npm workspaces。
+- `packages/contracts` 产出 CJS + ESM + 类型；`core`、`api` 产出 CJS 与类型；`mcp-stdio` 为单文件 CJS。
+- Electron main 与 preload 由 electron-vite 构建；main 打包内联工作区包，只外置原生 `better-sqlite3`。
+- renderer 由 Vite 构建为单页应用。
+- electron-builder 生成 NSIS 安装包；`better-sqlite3` 使用 N-API 预构建二进制，打包时不再现场重建，其 `.node` 由 `asarUnpack` 解包；单文件 MCP 桥作为 extraResource 放到 `resources/mcp-stdio/index.cjs`。
+- 应用图标与托盘图标使用项目 `resources/` 中的 PNG/ICO；界面图标全部使用 SVG（lucide）。
