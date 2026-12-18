@@ -4,20 +4,28 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { launchApp } from './app-context'
 
-test('MCP 一键配置写入 Trae CN 与 DSH 的隔离全局配置', async () => {
+test('MCP 与 Skill 一键安装写入 Trae CN 与 DSH 的隔离全局配置', async () => {
   const agentRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-agents-'))
   const appData = path.join(agentRoot, 'AppData')
+  const home = path.join(agentRoot, 'Home')
   const traeDir = path.join(appData, 'Trae CN', 'User')
   const dshHome = path.join(agentRoot, 'dsh')
   const dshDir = path.join(dshHome, 'profiles', 'desktop')
+  const traeUserHome = path.join(home, '.trae-cn')
+  const dshUserHome = path.join(home, '.dsh')
   fs.mkdirSync(traeDir, { recursive: true })
+  fs.mkdirSync(traeUserHome, { recursive: true })
+  fs.mkdirSync(dshUserHome, { recursive: true })
   fs.mkdirSync(dshDir, { recursive: true })
   const traeFile = path.join(traeDir, 'mcp.json')
   const dshFile = path.join(dshDir, 'cordis.patch.yml')
+  const traeSkillFile = path.join(traeUserHome, 'skills', 'flowtask', 'SKILL.md')
+  const dshSkillFile = path.join(dshUserHome, 'skills', 'flowtask', 'SKILL.md')
 
   const context = await launchApp({
     env: {
       APPDATA: appData,
+      USERPROFILE: home,
       DSH_HOME: dshHome
     }
   })
@@ -65,6 +73,32 @@ test('MCP 一键配置写入 Trae CN 与 DSH 的隔离全局配置', async () =>
 
     await expect(page.getByTestId('mcp-agent-status-trae-cn')).toHaveText('已写入')
     await expect(page.getByTestId('mcp-agent-status-dsh')).toHaveText('已写入')
+
+    await page.getByRole('button', { name: '完成' }).click()
+    await expect(page.getByTestId('agent-skill-install')).toBeVisible()
+    await page.getByTestId('agent-skill-install').click()
+    await expect(page.getByTestId('agent-skill-picker')).toBeVisible()
+    const skillTraeCard = page.getByTestId('agent-skill-trae-cn')
+    const skillDshCard = page.getByTestId('agent-skill-dsh')
+    await expect(skillTraeCard).toBeEnabled()
+    await expect(skillDshCard).toBeEnabled()
+    await skillTraeCard.click()
+    await expect(page.getByTestId('agent-skill-result-trae-cn')).toContainText(
+      '已安装 FlowTask Skill 到 Trae CN'
+    )
+    const traeSkill = fs.readFileSync(traeSkillFile, 'utf8')
+    expect(traeSkill).toContain('name: flowtask')
+    expect(traeSkill).toContain('<!-- managed-by: flowtask-skill -->')
+    expect(traeSkill).toContain('get_next_task')
+
+    await skillDshCard.click()
+    await expect(page.getByTestId('agent-skill-result-dsh')).toContainText(
+      '已安装 FlowTask Skill 到 DSH 用户目录的 .dsh/skills'
+    )
+    expect(fs.readFileSync(dshSkillFile, 'utf8')).toBe(traeSkill)
+    expect(fs.existsSync(path.join(dshHome, 'skills', 'flowtask', 'SKILL.md'))).toBe(false)
+    await expect(page.getByTestId('agent-skill-status-trae-cn')).toHaveText('已安装')
+    await expect(page.getByTestId('agent-skill-status-dsh')).toHaveText('已安装')
   } finally {
     await context.close()
     fs.rmSync(agentRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })

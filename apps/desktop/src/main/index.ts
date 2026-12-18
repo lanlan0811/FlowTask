@@ -272,7 +272,8 @@ async function bootstrap(): Promise<void> {
     api,
     configStore,
     getWindow: () => mainWindow,
-    bridgePath
+    bridgePath,
+    skillTemplatePath: resourcePath('skills', 'flowtask', 'SKILL.md')
   })
   createTray()
   core.onDomainEvent(sendEvent)

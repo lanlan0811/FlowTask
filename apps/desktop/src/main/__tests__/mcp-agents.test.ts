@@ -10,7 +10,8 @@ import {
   McpAgentsInputSchema
 } from '@flowtask/contracts'
 import type { McpTransport } from '@flowtask/contracts'
-import { configureMcpAgent, listMcpAgents, writeConfigAtomic } from '../mcp-agents'
+import { writeTextFileAtomic } from '../agent-files'
+import { configureMcpAgent, listMcpAgents } from '../mcp-agents'
 import type { McpConfigOptions } from '../mcp-config'
 
 const YAML_JS_TAG = {
@@ -389,7 +390,7 @@ describe('MCP Agent 全局配置', () => {
       const stale = await fs.readFile(concurrentFixture.traeFile)
       await fs.writeFile(concurrentFixture.traeFile, 'changed by another writer', 'utf8')
       await expect(
-        writeConfigAtomic(concurrentFixture.traeFile, 'next', stale)
+        writeTextFileAtomic(concurrentFixture.traeFile, 'next', stale)
       ).rejects.toThrow('被其他程序修改')
       expect(await fs.readFile(concurrentFixture.traeFile, 'utf8')).toBe(
         'changed by another writer'

@@ -1,0 +1,62 @@
+---
+name: flowtask
+description: 当需要与 FlowTask 交互时使用：查看或领取任务、开始或更新任务、记录证据、提交验收、处理问题，或向 FlowTask 提交头脑风暴提议。通过 FlowTask MCP 工具完成，不要只在对话里更新进度。
+---
+
+<!-- managed-by: flowtask-skill -->
+
+# FlowTask MCP 使用指南
+
+FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 提供 7 个工具。客户端可能把工具显示为 `mcp__flowtask__get_next_task` 等带前缀名称；按工具的基本名识别。
+
+## 何时使用
+
+当用户要求查看、领取、创建、更新或验收 FlowTask 任务，记录执行证据、处理问题、同步工作进度，或为头脑风暴提交想法时，使用本 Skill，并按下面的顺序调用 FlowTask MCP 工具。任务与 FlowTask 无关时不要调用。
+
+## 先确认工具可用
+
+- 如果当前工具列表没有 FlowTask MCP 工具，明确告诉用户：FlowTask 的 MCP 尚未连接，请到 FlowTask 的“MCP 配置”页配置；不要假装调用成功，也不要凭猜测更新任务。
+- 工具结果才是事实来源。不要臆造 taskId、criterionId、issueId 或验收结果。
+
+## 标准流程
+
+1. 定位任务
+   - 用户给了任务 ID：调用 `query_tasks(mode=detail, taskId=...)`。
+   - 用户没有指定任务：调用 `get_next_task`。该工具只读，不改变任务状态；返回 `null` 表示没有可执行任务。
+   - 不要只凭标题猜任务 ID。
+2. 开始前先读详情
+   - 从 detail 结果读取验收标准、依赖、未关闭问题、已有证据与 Git 关联。
+   - 需要找其他任务时，再用 `query_tasks(mode=list)` 或 `query_tasks(mode=tree)` 缩小范围。
+   - 只有确认任务可执行时，才用 `manage_tasks(action=update, taskId=..., status=in_progress)` 开始；被依赖阻塞的任务不要强行推进。
+3. 正常执行工作
+   - 创建任务用 `manage_tasks(action=create)`；调整层级用 `move`，依赖用 `set_dependencies`，验收标准用 `update_criteria`。
+   - 把真实完成情况写进去，不要只回复“已完成”。
+   - 只记录真实证据：`record_evidence` 支持 `note`、`link`、`git_commit`。附件上传只能由用户在界面完成，MCP 不提供。
+   - Git 证据只在提交真实存在后记录；先完成提交，再传真实 SHA。
+4. 提交验收
+   - 完成后调用 `submit_acceptance`，覆盖该任务的全部验收标准；失败标准写 `rejected`，尚未确认的写 `pending`，并说明原因。
+   - 提交失败必须按返回的问题修复后重试；只有返回通过，才能对用户声称完成。
+   - 人工复核标准不能由 AI 标为通过；需要人工验收的部分要明确交给用户。
+5. 处理问题
+   - 验收失败自动创建的问题、已有问题都用 `manage_issues` 查看和处理。
+   - `fatal`/`serious` 问题需要用户人工验收；AI 不能绕过。
+6. 头脑风暴
+   - 外部 AI 只能通过 `manage_brainstorms(action=propose_nodes)` 提议节点。
+   - 采纳、拒绝、定稿、生成任务等操作只能由用户在界面完成，不要尝试代做。
+
+## 硬性规则
+
+- 不要在对话里模拟 FlowTask 状态；所有状态变更都要落到 MCP 工具结果。
+- 不要调用 FlowTask 不提供的操作：MCP 不提供删除任务、回滚、模板管理，也不允许 AI 进行人工复核和头脑风暴裁决。
+- 不要重复领取或修改无关任务；只在用户要求或任务明确属于 FlowTask 时操作。
+- 调用失败或工具不可用时，如实报告，不要编造成功结果。
+
+## 工具速查
+
+- `get_next_task`：读取下一个可执行任务，不改变状态。
+- `query_tasks`：`detail`、`tree`、`list` 查询。
+- `manage_tasks`：`create`、`update`、`move`、`set_dependencies`、`update_criteria`。
+- `submit_acceptance`：提交验收结果；失败会自动生成问题。
+- `manage_issues`：查看、创建、验收问题。
+- `record_evidence`：记录笔记、链接或 Git 提交证据。
+- `manage_brainstorms`：查看/编辑头脑风暴，外部 AI 只能提议节点。

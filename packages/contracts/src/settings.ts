@@ -129,3 +129,39 @@ export const McpAgentConfigureResultSchema = z.object({
   notice: z.string()
 })
 export type McpAgentConfigureResult = z.infer<typeof McpAgentConfigureResultSchema>
+
+export const AgentSkillStatusSchema = z.enum([
+  'unavailable',
+  'not_installed',
+  'installed',
+  'outdated',
+  'conflict',
+  'invalid'
+])
+export type AgentSkillStatus = z.infer<typeof AgentSkillStatusSchema>
+
+export const AgentSkillViewSchema = z.object({
+  id: McpAgentIdSchema,
+  name: z.string(),
+  description: z.string(),
+  skillPath: z.string(),
+  available: z.boolean(),
+  status: AgentSkillStatusSchema,
+  message: z.string().optional()
+})
+export type AgentSkillView = z.infer<typeof AgentSkillViewSchema>
+
+export const AgentSkillsInputSchema = z.object({})
+export type AgentSkillsInput = z.infer<typeof AgentSkillsInputSchema>
+
+export const InstallAgentSkillInputSchema = z.object({
+  agent: McpAgentIdSchema
+})
+export type InstallAgentSkillInput = z.infer<typeof InstallAgentSkillInputSchema>
+
+export const AgentSkillInstallResultSchema = z.object({
+  agent: McpAgentIdSchema,
+  skillPath: z.string(),
+  notice: z.string()
+})
+export type AgentSkillInstallResult = z.infer<typeof AgentSkillInstallResultSchema>

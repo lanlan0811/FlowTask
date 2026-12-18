@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import {
@@ -12,6 +13,7 @@ import { FlowTaskError, isFlowTaskError, type ConfigStore, type FlowTaskCore } f
 import type { LocalApiServer } from '@flowtask/api'
 import { buildMcpConfig } from './mcp-config'
 import { configureMcpAgent, listMcpAgents } from './mcp-agents'
+import { installAgentSkill, listAgentSkills } from './agent-skills'
 
 export interface IpcDependencies {
   core: FlowTaskCore
@@ -19,6 +21,7 @@ export interface IpcDependencies {
   configStore: ConfigStore
   getWindow: () => BrowserWindow | null
   bridgePath: string
+  skillTemplatePath: string
 }
 
 interface IpcError {
@@ -56,7 +59,7 @@ function errorResponse(error: unknown): IpcResponse {
 }
 
 export function registerIpcHandlers(deps: IpcDependencies): void {
-  const { core, api, configStore, getWindow, bridgePath } = deps
+  const { core, api, configStore, getWindow, bridgePath, skillTemplatePath } = deps
   const wc: WriteContext = { source: 'ui', actor: 'user' }
   const mcpConfigOptions = (transport: McpTransport) => ({
     transport,
@@ -66,6 +69,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     bridgePath,
     executablePath: process.execPath
   })
+  const loadSkillTemplate = async (): Promise<string> => {
+    try {
+      return await readFile(skillTemplatePath, 'utf8')
+    } catch {
+      throw new FlowTaskError('INTERNAL_ERROR', '内置 FlowTask Skill 模板缺失，请重新安装 FlowTask')
+    }
+  }
 
   const view = () =>
     core.settings.view({
@@ -171,7 +181,10 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'settings.mcpAgents': (input) =>
       listMcpAgents(mcpConfigOptions(input.transport)),
     'settings.configureMcpAgent': (input) =>
-      configureMcpAgent(input.agent, mcpConfigOptions(input.transport))
+      configureMcpAgent(input.agent, mcpConfigOptions(input.transport)),
+    'settings.agentSkills': async () => listAgentSkills(await loadSkillTemplate()),
+    'settings.installAgentSkill': async (input) =>
+      installAgentSkill(input.agent, await loadSkillTemplate())
   }
 
   ipcMain.handle(IPC_INVOKE_CHANNEL, async (event, rawRequest: unknown): Promise<IpcResponse> => {

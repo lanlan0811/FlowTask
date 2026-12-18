@@ -1,6 +1,3 @@
-import { randomBytes } from 'node:crypto'
-import fs from 'node:fs/promises'
-import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import {
@@ -31,6 +28,15 @@ import type {
 } from '@flowtask/contracts'
 import { FlowTaskError } from '@flowtask/core'
 import {
+  AgentFileProblem as AgentConfigProblem,
+  agentFileProblem as configProblem,
+  isExistingDirectory,
+  readAgentTextFile,
+  toFlowTaskError,
+  writeTextFileAtomic as writeConfigAtomic
+} from './agent-files'
+import { AGENT_NAMES, AGENT_ORDER, resolveUserProfile } from './agent-registry'
+import {
   buildMcpServerConnection,
   type McpConfigOptions,
   type McpServerConnection
@@ -43,7 +49,6 @@ const DSH_PROFILE_DIR = path.join('profiles', 'desktop')
 const DSH_CONFIG_FILE = 'cordis.patch.yml'
 const DSH_ROW_ID = 'mcp-server-flowtask'
 const DSH_SERVER_PACKAGE = '@deepseek-ai/dsh-mcp-manager/server'
-const MAX_CONFIG_BYTES = 4 * 1024 * 1024
 const DSH_JS_TAG: ScalarTag = {
   tag: 'tag:yaml.org,2002:js',
   resolve: (value) => value
@@ -56,24 +61,12 @@ interface AgentInfo {
 
 const AGENT_INFO: Record<McpAgentId, AgentInfo> = {
   'trae-cn': {
-    name: 'Trae CN',
+    name: AGENT_NAMES['trae-cn'],
     description: '将当前 MCP 写入 Trae CN 的全局 mcp.json'
   },
   dsh: {
-    name: 'DSH',
+    name: AGENT_NAMES.dsh,
     description: '将当前 MCP 写入 DSH 桌面端的全局配置，并显示在 Connectors 中'
-  }
-}
-
-type AgentProblemKind = 'invalid' | 'conflict' | 'unavailable' | 'io'
-
-class AgentConfigProblem extends Error {
-  constructor(
-    readonly kind: AgentProblemKind,
-    message: string
-  ) {
-    super(message)
-    this.name = 'AgentConfigProblem'
   }
 }
 
@@ -116,7 +109,7 @@ interface DshRowScan {
 
 function resolveAgentPaths(env: NodeJS.ProcessEnv): AgentPaths {
   const appData = env.APPDATA?.trim()
-  const home = env.USERPROFILE?.trim() || env.HOME?.trim()
+  const home = resolveUserProfile(env)
   const dshHome = env.DSH_HOME?.trim()
     ? path.resolve(env.DSH_HOME)
     : home
@@ -131,135 +124,6 @@ function resolveAgentPaths(env: NodeJS.ProcessEnv): AgentPaths {
     dsh: dshParent
       ? { path: path.join(dshParent, DSH_CONFIG_FILE), parentDir: dshParent }
       : null
-  }
-}
-
-function errorCode(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined
-  return typeof (error as { code?: unknown }).code === 'string'
-    ? (error as { code: string }).code
-    : undefined
-}
-
-function isMissingError(error: unknown): boolean {
-  return errorCode(error) === 'ENOENT'
-}
-
-async function isExistingDirectory(candidate: string): Promise<boolean> {
-  try {
-    return (await fs.stat(candidate)).isDirectory()
-  } catch {
-    return false
-  }
-}
-
-function configProblem(kind: AgentProblemKind, message: string): AgentConfigProblem {
-  return new AgentConfigProblem(kind, message)
-}
-
-function toFlowTaskError(error: unknown): FlowTaskError {
-  if (error instanceof AgentConfigProblem) {
-    const code =
-      error.kind === 'unavailable'
-        ? 'NOT_FOUND'
-        : error.kind === 'io'
-          ? 'INTERNAL_ERROR'
-          : 'STATE_CONFLICT'
-    return new FlowTaskError(code, error.message)
-  }
-  if (error instanceof FlowTaskError) return error
-  return new FlowTaskError('INTERNAL_ERROR', 'Agent 配置操作失败，请稍后重试')
-}
-
-async function readConfigFile(filePath: string, label: string): Promise<LoadedConfig> {
-  let stats
-  try {
-    stats = await fs.lstat(filePath)
-  } catch (error) {
-    if (isMissingError(error)) return { exists: false, buffer: null, text: '' }
-    throw configProblem('io', `无法读取 ${label} 配置，请检查文件权限`)
-  }
-  if (stats.isSymbolicLink()) {
-    throw configProblem('invalid', `${label} 配置是符号链接，已拒绝写入`)
-  }
-  if (!stats.isFile()) {
-    throw configProblem('invalid', `${label} 配置路径不是普通文件`)
-  }
-  if (stats.size > MAX_CONFIG_BYTES) {
-    throw configProblem('invalid', `${label} 配置文件过大，已拒绝修改`)
-  }
-  let buffer: Buffer
-  try {
-    buffer = await fs.readFile(filePath)
-  } catch {
-    throw configProblem('io', `无法读取 ${label} 配置，请检查文件权限`)
-  }
-  return { exists: true, buffer, text: buffer.toString('utf8') }
-}
-
-async function recheckOriginalFile(filePath: string, original: Buffer | null): Promise<void> {
-  let stats
-  try {
-    stats = await fs.lstat(filePath)
-  } catch (error) {
-    if (isMissingError(error)) {
-      if (original === null) return
-      throw new AgentConfigProblem(
-        'conflict',
-        '配置文件在操作期间被其他程序删除，请重新打开选择器后重试'
-      )
-    }
-    throw configProblem('io', '写入前无法重新读取 Agent 配置，请稍后重试')
-  }
-  if (stats.isSymbolicLink() || !stats.isFile()) {
-    throw configProblem('invalid', 'Agent 配置路径在操作期间变成了链接或目录，已拒绝写入')
-  }
-  if (original === null) {
-    throw new AgentConfigProblem(
-      'conflict',
-      '配置文件在操作期间被其他程序创建或修改，请重新打开选择器后重试'
-    )
-  }
-  let current: Buffer
-  try {
-    current = await fs.readFile(filePath)
-  } catch {
-    throw configProblem('io', '写入前无法重新读取 Agent 配置，请稍后重试')
-  }
-  if (!current.equals(original)) {
-    throw new AgentConfigProblem(
-      'conflict',
-      '配置文件在操作期间被其他程序修改，请重新打开选择器后重试'
-    )
-  }
-}
-
-export async function writeConfigAtomic(
-  filePath: string,
-  nextText: string,
-  original: Buffer | null
-): Promise<void> {
-  await recheckOriginalFile(filePath, original)
-  const directory = path.dirname(filePath)
-  const tempPath = path.join(
-    directory,
-    `.${path.basename(filePath)}.flowtask-${process.pid}-${randomBytes(6).toString('hex')}.tmp`
-  )
-  let handle: FileHandle | null = null
-  try {
-    handle = await fs.open(tempPath, 'wx', 0o600)
-    await handle.writeFile(nextText, 'utf8')
-    await handle.sync()
-    await handle.close()
-    handle = null
-    await fs.rename(tempPath, filePath)
-  } catch (error) {
-    if (handle) {
-      await handle.close().catch(() => undefined)
-    }
-    await fs.unlink(tempPath).catch(() => undefined)
-    if (error instanceof AgentConfigProblem) throw error
-    throw configProblem('io', '写入 Agent 配置失败，原文件未被修改，请稍后重试')
   }
 }
 
@@ -678,7 +542,7 @@ async function preflightAgent(
 }
 
 async function readAgentConfig(agent: McpAgentId, configPath: string): Promise<LoadedConfig> {
-  return readConfigFile(configPath, AGENT_INFO[agent].name)
+  return readAgentTextFile(configPath, `${AGENT_INFO[agent].name} 配置`)
 }
 
 function unavailableMessage(agent: McpAgentId): string {
@@ -727,7 +591,7 @@ export async function listMcpAgents(
 ): Promise<{ agents: McpAgentView[] }> {
   const connection = buildMcpServerConnection(options)
   const agents: McpAgentView[] = []
-  for (const agent of ['trae-cn', 'dsh'] as const) {
+  for (const agent of AGENT_ORDER) {
     const preparation = await preflightAgent(agent, env)
     if (!preparation.available || !preparation.configPath) {
       agents.push(viewFor(agent, preparation, preparation.info, null))

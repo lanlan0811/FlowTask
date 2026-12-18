@@ -67,14 +67,18 @@ import {
   type RollbackResult
 } from './logs'
 import {
+  AgentSkillsInputSchema,
   BackupNowInputSchema,
   ConfigureMcpAgentInputSchema,
+  InstallAgentSkillInputSchema,
   McpConfigInputSchema,
   McpAgentsInputSchema,
   RotateTokenInputSchema,
   SetPortInputSchema,
   SettingsGetInputSchema,
   UpdatePreferencesInputSchema,
+  type AgentSkillInstallResult,
+  type AgentSkillView,
   type BackupResult,
   type McpAgentConfigureResult,
   type McpAgentView,
@@ -180,7 +184,9 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'settings.backupNow': BackupNowInputSchema,
   'settings.mcpConfig': McpConfigInputSchema,
   'settings.mcpAgents': McpAgentsInputSchema,
-  'settings.configureMcpAgent': ConfigureMcpAgentInputSchema
+  'settings.configureMcpAgent': ConfigureMcpAgentInputSchema,
+  'settings.agentSkills': AgentSkillsInputSchema,
+  'settings.installAgentSkill': InstallAgentSkillInputSchema
 } as const
 
 export type IpcMethod = keyof typeof IPC_METHOD_INPUT_SCHEMAS
@@ -278,6 +284,10 @@ export interface FlowTaskApi {
     configureMcpAgent(
       input: ConfigureMcpAgentInputSchemaInput
     ): Promise<McpAgentConfigureResult>
+    agentSkills(input?: AgentSkillsInputSchemaInput): Promise<{ agents: AgentSkillView[] }>
+    installAgentSkill(
+      input: InstallAgentSkillInputSchemaInput
+    ): Promise<AgentSkillInstallResult>
   }
   events: {
     on(callback: (event: DomainEvent) => void): void
@@ -344,6 +354,8 @@ type BackupNowInputSchemaInput = IpcInput<'settings.backupNow'>
 type McpConfigInputSchemaInput = IpcInput<'settings.mcpConfig'>
 type McpAgentsInputSchemaInput = IpcInput<'settings.mcpAgents'>
 type ConfigureMcpAgentInputSchemaInput = IpcInput<'settings.configureMcpAgent'>
+type AgentSkillsInputSchemaInput = IpcInput<'settings.agentSkills'>
+type InstallAgentSkillInputSchemaInput = IpcInput<'settings.installAgentSkill'>
 
 export const IPC_DOMAINS = {
   tasks: [
@@ -387,7 +399,9 @@ export const IPC_DOMAINS = {
     'backupNow',
     'mcpConfig',
     'mcpAgents',
-    'configureMcpAgent'
+    'configureMcpAgent',
+    'agentSkills',
+    'installAgentSkill'
   ]
 } as const
 

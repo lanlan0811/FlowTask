@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { CheckCircle2, Copy, PlugZap, Settings2, Zap } from 'lucide-react'
+import { BookOpen, CheckCircle2, Copy, PlugZap, Settings2, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import type { McpTransport } from '@flowtask/contracts'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -17,6 +17,7 @@ export function McpConfigPage() {
   const settings = useSettings()
   const [mcpTransport, setMcpTransport] = useState<McpTransport>('stdio')
   const [agentPickerOpen, setAgentPickerOpen] = useState(false)
+  const [skillPickerOpen, setSkillPickerOpen] = useState(false)
 
   const mcpConfig = useQuery({
     queryKey: ['settings', 'mcpConfig', mcpTransport],
@@ -54,7 +55,7 @@ export function McpConfigPage() {
         <PageHeader
           eyebrow="EXTERNAL ACCESS"
           title="MCP 配置"
-          description="将外部 IDE 与 AI 客户端接入本地 FlowTask MCP 服务。复制配置不会写入文件；一键配置会写入所选 Agent 的全局配置，不会写入工作区文件。"
+          description="将外部 IDE 与 AI 客户端接入本地 FlowTask MCP 服务，并安装 Skill 让 AI 知道如何调用。复制配置不会写入文件；一键配置会写入所选 Agent 的全局配置，不会写入工作区文件。"
         />
 
         <Card>
@@ -110,6 +111,35 @@ export function McpConfigPage() {
           </CardContent>
         </Card>
 
+        <Card>
+          <CardHeader className="flex-row items-start justify-between gap-3">
+            <CardTitle className="flex items-center gap-2">
+              <BookOpen className="size-4 text-primary" />
+              AI 使用 Skill
+            </CardTitle>
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="agent-skill-install"
+              onClick={() => setSkillPickerOpen(true)}
+            >
+              <Zap />
+              一键安装 Skill
+            </Button>
+          </CardHeader>
+          <CardContent className="grid gap-3">
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              MCP 提供工具，但 AI 还需要 Skill 才知道何时领取任务、更新状态、记录证据、提交验收和处理问题。
+              两个步骤相互独立；之前已完成 MCP 一键配置的 Agent，直接安装 Skill 即可。
+            </p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              FlowTask 的 <code className="rounded bg-muted px-1">flowtask</code> Skill
+              会写入所选 Agent 的全局 skills 目录。安装后请新开对话；如果 Agent 没有显示
+              Skill，请完全退出并重启该 Agent。
+            </p>
+          </CardContent>
+        </Card>
+
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 p-3">
           <p className="text-xs leading-relaxed text-muted-foreground">
             API 令牌与本地服务端口在设置中管理；旋转令牌或修改端口后，请回到这里重新复制或一键更新对应配置。
@@ -126,6 +156,11 @@ export function McpConfigPage() {
         open={agentPickerOpen}
         onOpenChange={setAgentPickerOpen}
         transport={mcpTransport}
+      />
+      <AgentPickerDialog
+        open={skillPickerOpen}
+        onOpenChange={setSkillPickerOpen}
+        mode="skill"
       />
     </div>
   )
