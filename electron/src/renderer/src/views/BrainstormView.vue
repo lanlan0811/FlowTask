@@ -2,16 +2,14 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Plus, Close, Sort, Microphone } from '@element-plus/icons-vue'
+import { Plus, Close } from '@element-plus/icons-vue'
 import { useBrainstormStore } from '@/stores/brainstorm'
 import { useTaskStore } from '@/stores/task'
 import { fetchTaskTree } from '@/api/task'
 import { mapTaskTreeToBrainstormNodes } from '@/utils/brainstormTaskMapper'
-import type { BrainstormMode, BrainstormSource } from '@/api/brainstorm'
+import type { BrainstormSource } from '@/api/brainstorm'
 import BrainstormCanvas from '@/components/brainstorm/BrainstormCanvas.vue'
 import BrainstormSidebar from '@/components/brainstorm/BrainstormSidebar.vue'
-import BrainstormSchemeDialog from '@/components/brainstorm/BrainstormSchemeDialog.vue'
-import BrainstormVoicePanel from '@/components/brainstorm/BrainstormVoicePanel.vue'
 import FeatureTipsButton from '@/components/FeatureTipsButton.vue'
 
 const route = useRoute()
@@ -24,10 +22,9 @@ const sidebarVisible = ref(true)
 // 头脑风暴操作提示
 const brainstormTips = [
   { title: '新建风暴', desc: '点击左上角「新建风暴」创建一个空白画布，开始你的创意梳理。' },
-  { title: '节点操作', desc: '在画布上双击空白处创建节点；右键节点可编辑、删除、关联任务。' },
-  { title: 'AI 梳理', desc: '点击「AI 梳理」让智能助手帮你整理节点关系、生成方案。' },
-  { title: '节点转任务', desc: '节点可一键转换为 FlowTask 任务，让创意直接落地为待办。' },
-  { title: '侧边栏', desc: '右侧侧边栏可调整宽度，展示节点详情与方案对比。' }
+  { title: '节点操作', desc: '在画布上双击空白处创建节点；右键节点可编辑、删除、标记颜色。' },
+  { title: '添加子节点', desc: '选中节点后点击悬浮操作环中的加号，或右键节点手动添加子节点。' },
+  { title: '侧边栏', desc: '右侧侧边栏可调整宽度，展示节点详情与历史方案。' }
 ]
 
 // 侧边栏宽度百分比（持久化到 localStorage）
@@ -104,16 +101,9 @@ const createDialogVisible = ref(false)
 const createForm = ref({
   title: '',
   description: '',
-  mode: 'expand_refine' as BrainstormMode,
   source: 'navigation' as BrainstormSource,
   referenceBrainstormId: '' as string
 })
-
-// 梳理结果对话框
-const schemeDialogVisible = ref(false)
-
-// AI 语音对话面板（右侧抽屉）
-const voicePanelVisible = ref(false)
 
 // 当前来源（从路由 query 读取）
 const currentSource = computed<BrainstormSource>(() => {
@@ -162,19 +152,11 @@ async function createBrainstormFromTask(taskId: string) {
   }
 }
 
-// 模式选项
-const modeOptions: Array<{ value: BrainstormMode; label: string; desc: string }> = [
-  { value: 'expand_refine', label: '拓展细化', desc: '向下拆解为子节点递进' },
-  { value: 'multi_compare', label: '多方案对比', desc: '平级生成并列分支' },
-  { value: 'risk_complete', label: '风险补全', desc: '补充遗漏点和风险' }
-]
-
 // ===== 新建风暴 =====
 async function openCreateDialog() {
   createForm.value = {
     title: '',
     description: '',
-    mode: 'expand_refine',
     source: currentSource.value,
     referenceBrainstormId: ''
   }
@@ -215,7 +197,6 @@ async function handleCreateBrainstorm() {
       description: createForm.value.description.trim() || undefined,
       taskId: currentTaskId.value,
       conversationId: currentConversationId.value,
-      mode: createForm.value.mode,
       source: createForm.value.source,
       tags: [],
       referenceBrainstormId: createForm.value.referenceBrainstormId || null
@@ -260,16 +241,6 @@ watch(
   { immediate: true }
 )
 
-// 监听 AI 拓展状态：触发拓展时自动打开侧栏，确保用户能看到流式输出
-watch(
-  () => store.aiExpandParentId,
-  (parentId) => {
-    if (parentId && !sidebarVisible.value) {
-      sidebarVisible.value = true
-    }
-  }
-)
-
 onMounted(() => {
   // 确保任务列表已加载（用于任务级入口预填标题）
   if (taskStore.tasks.length === 0) {
@@ -290,23 +261,6 @@ onMounted(() => {
       <div class="header-left">
         <el-button type="primary" :icon="Plus" size="small" @click="openCreateDialog">
           新建风暴
-        </el-button>
-        <el-button
-          type="success"
-          :icon="Sort"
-          size="small"
-          :disabled="!store.currentId"
-          @click="schemeDialogVisible = true"
-        >
-          AI 梳理
-        </el-button>
-        <el-button
-          :icon="Microphone"
-          size="small"
-          :disabled="!store.currentId"
-          @click="voicePanelVisible = true"
-        >
-          语音对话
         </el-button>
       </div>
       <div class="header-center">
@@ -381,20 +335,6 @@ onMounted(() => {
             placeholder="描述风暴目标或背景（可选）"
           />
         </el-form-item>
-        <el-form-item label="风暴模式">
-          <el-radio-group v-model="createForm.mode">
-            <el-radio-button
-              v-for="opt in modeOptions"
-              :key="opt.value"
-              :value="opt.value"
-            >
-              {{ opt.label }}
-            </el-radio-button>
-          </el-radio-group>
-          <div class="mode-desc">
-            {{ modeOptions.find((m) => m.value === createForm.mode)?.desc }}
-          </div>
-        </el-form-item>
         <el-form-item label="来源">
           <el-tag>{{ createForm.source }}</el-tag>
           <span v-if="currentTaskId" class="source-hint">关联任务：{{ currentTaskId }}</span>
@@ -426,11 +366,6 @@ onMounted(() => {
       </template>
     </el-dialog>
 
-    <!-- AI 梳理结果对话框 -->
-    <BrainstormSchemeDialog v-model="schemeDialogVisible" />
-
-    <!-- AI 语音对话面板（右侧抽屉） -->
-    <BrainstormVoicePanel v-model:visible="voicePanelVisible" />
   </div>
 </template>
 

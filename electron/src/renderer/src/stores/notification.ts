@@ -369,14 +369,6 @@ export const useNotificationStore = defineStore('notification', () => {
       // 无论成功失败，都清理占位锁
       inFlightDedup.delete(dedupKey)
     }
-
-    // 通知悬浮窗刷新：主窗口产生新通知后，悬浮窗需重新拉取数据库，
-    // 同步未读数徽标、通知列表、未读状态。
-    // 必须放在 createNotificationLog 之后，确保悬浮窗拉取时数据库已是最新状态。
-    // 覆盖所有产生通知的入口（notifyMcpCall/notifySystem/notifyTaskCreate 等），
-    // 修复"全部已读后悬浮窗收不到后续消息"的核心漏洞。
-    window.api?.notifyWidgetNotificationsChanged?.()
-
     // 同时添加到 Toast 列表（用于页面顶部短暂显示）
     // 关键修复：Toast 也需要去重检查，避免重复 Toast 显示
     const existingToast = toasts.value.find(

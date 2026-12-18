@@ -2,7 +2,6 @@
 import { ref, computed } from 'vue'
 import {
   List,
-  ChatDotRound,
   MagicStick,
   Connection,
   Check,
@@ -40,7 +39,7 @@ const steps: Step[] = [
     icon: MagicStick,
     title: '欢迎使用 FlowTask',
     subtitle: '智能一体化任务管理平台',
-    desc: '让任务管理更智能、更高效。融合 AI 对话、头脑风暴与 MCP 工具调用，为你打造个人专属的工作流。',
+    desc: '让任务管理更高效。融合头脑风暴与 MCP 工具调用，为你打造个人专属的工作流。',
     features: []
   },
   {
@@ -56,18 +55,6 @@ const steps: Step[] = [
     ]
   },
   {
-    key: 'ai',
-    icon: ChatDotRound,
-    title: 'AI 对话',
-    subtitle: '对话即任务管理',
-    desc: '与 AI 对话即可创建、更新、验收任务。AI 主动协作，让任务管理像聊天一样自然。',
-    features: [
-      '自然语言创建与拆解任务',
-      'AI 主动执行任务流程',
-      '智能推荐下一个待办'
-    ]
-  },
-  {
     key: 'brainstorm',
     icon: MagicStick,
     title: '头脑风暴',
@@ -75,8 +62,8 @@ const steps: Step[] = [
     desc: '画布式头脑风暴工具，节点关联任务，让创意直接落地为可执行的工作项。',
     features: [
       '自由布局的创意节点',
-      '节点一键转任务',
-      '方案对比与择优'
+      '节点树与历史版本管理',
+      '基于任务结构导入'
     ]
   },
   {
@@ -84,9 +71,9 @@ const steps: Step[] = [
     icon: Connection,
     title: 'MCP 服务',
     subtitle: 'AI 工具集成',
-    desc: '基于 MCP 协议对接外部系统，AI 可在白名单内调用接口，所有操作可追溯、可回滚。',
+    desc: '基于 MCP 协议对接外部 AI 工具，AI 可直接读取与更新任务，所有操作可追溯、可回滚。',
     features: [
-      'AI 接口白名单守卫',
+      '标准 MCP 工具接口',
       '操作日志全量记录',
       '数据快照与回滚机制'
     ]

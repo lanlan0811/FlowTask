@@ -7,9 +7,6 @@ import {
   dbDeleteBrainstorm,
   dbForkBrainstorm,
   dbUpdateNodeTree,
-  dbAppendAIHistory,
-  dbSaveFinalScheme,
-  dbUpdateMappedTasks,
   dbUpdateViewport,
   dbGetAllTags,
   dbSyncFromRemote,
@@ -167,27 +164,6 @@ export async function updateBrainstormNodeTree(
   return dbUpdateNodeTree(id, nodeTree)
 }
 
-export async function appendBrainstormAIHistory(
-  id: string,
-  history: BrainstormAIHistory
-): Promise<Brainstorm> {
-  return dbAppendAIHistory(id, history)
-}
-
-export async function saveBrainstormFinalScheme(
-  id: string,
-  scheme: BrainstormFinalScheme
-): Promise<Brainstorm> {
-  return dbSaveFinalScheme(id, scheme)
-}
-
-export async function updateBrainstormMappedTasks(
-  id: string,
-  taskIds: string[]
-): Promise<Brainstorm> {
-  return dbUpdateMappedTasks(id, taskIds)
-}
-
 /** 仅更新视口状态（高频操作，避免全量更新） */
 export async function updateBrainstormViewport(
   id: string,
@@ -258,24 +234,6 @@ export function createRootNode(content: string): BrainstormNode {
   }
 }
 
-/** 创建候选节点 */
-export function createCandidateNode(
-  content: string,
-  parentId: string,
-  batchId: string
-): BrainstormNode {
-  return {
-    id: generateBrainstormId(),
-    parentId,
-    content,
-    status: 'candidate',
-    batchId,
-    childrenIds: [],
-    createdAt: Date.now(),
-    position: null
-  }
-}
-
 /** 创建手动节点 */
 export function createManualNode(content: string, parentId: string): BrainstormNode {
   return {
@@ -299,41 +257,11 @@ export function parseNodeTree(nodeTree: string | null): BrainstormNode[] {
   }
 }
 
-/** 解析 AI 历史 JSON */
-export function parseAIHistory(aiHistory: string | null): BrainstormAIHistory[] {
-  if (!aiHistory) return []
-  try {
-    return JSON.parse(aiHistory)
-  } catch {
-    return []
-  }
-}
-
-/** 解析最终方案 JSON */
-export function parseFinalScheme(finalScheme: string | null): BrainstormFinalScheme | null {
-  if (!finalScheme) return null
-  try {
-    return JSON.parse(finalScheme)
-  } catch {
-    return null
-  }
-}
-
 /** 解析标签 JSON */
 export function parseTags(tags: string | null): string[] {
   if (!tags) return []
   try {
     return JSON.parse(tags)
-  } catch {
-    return []
-  }
-}
-
-/** 解析映射任务 ID JSON */
-export function parseMappedTaskIds(mappedTaskIds: string | null): string[] {
-  if (!mappedTaskIds) return []
-  try {
-    return JSON.parse(mappedTaskIds)
   } catch {
     return []
   }
@@ -366,9 +294,6 @@ export const brainstormApi = {
   delete: deleteBrainstorm,
   fork: forkBrainstorm,
   updateNodeTree: updateBrainstormNodeTree,
-  appendAIHistory: appendBrainstormAIHistory,
-  saveFinalScheme: saveBrainstormFinalScheme,
-  updateMappedTasks: updateBrainstormMappedTasks,
   updateViewport: updateBrainstormViewport,
   fetchByTask: fetchBrainstormsByTask,
   fetchAllTags: fetchAllBrainstormTags,

@@ -9,7 +9,6 @@ import {
   Check,
   Close,
   Edit,
-  Promotion,
   WarningFilled
 } from '@element-plus/icons-vue'
 import { useBrainstormStore } from '@/stores/brainstorm'
@@ -126,18 +125,6 @@ function handleAddChild() {
   emit('add-child', props.id)
 }
 
-function handleExpand() {
-  // 触发事件让父组件调用 AI 生成候选
-  emit('expand', props.id)
-}
-
-function handleRefresh() {
-  // 刷新候选节点（仅对候选节点有效）
-  if (node.value?.batchId && node.value?.parentId) {
-    emit('refresh', props.id, node.value.batchId)
-  }
-}
-
 function handleColorMark(color: string) {
   const current = node.value?.color
   store.updateNodeColor(props.id, current === color ? undefined : color)
@@ -185,8 +172,6 @@ function getChildCount(): number {
 
 const emit = defineEmits<{
   (e: 'add-child', nodeId: string): void
-  (e: 'expand', nodeId: string): void
-  (e: 'refresh', nodeId: string, batchId: string): void
   (e: 'toggle-collapse', nodeId: string): void
   (e: 'focus-subtree', nodeId: string): void
 }>()
@@ -279,13 +264,10 @@ const showColorPicker = ref(false)
     <!-- 悬浮操作环 -->
     <transition name="fade">
       <div v-if="showActions && !isEditing" class="action-ring">
-        <!-- 候选态：保留/刷新/废弃 -->
+        <!-- 候选态：保留/废弃 -->
         <template v-if="node?.status === 'candidate'">
           <button class="action-btn keep-btn" title="保留" @click.stop="handleKeep">
             <el-icon><Check /></el-icon>
-          </button>
-          <button class="action-btn refresh-btn" title="重新生成" @click.stop="handleRefresh">
-            <el-icon><Refresh /></el-icon>
           </button>
           <button class="action-btn discard-btn" title="废弃" @click.stop="handleDiscard">
             <el-icon><Close /></el-icon>
@@ -302,15 +284,8 @@ const showColorPicker = ref(false)
           </button>
         </template>
 
-        <!-- 已保留/手动/根节点：继续拓展/手动加子节点/删除/标记颜色 -->
+        <!-- 已保留/手动/根节点：手动加子节点/删除/标记颜色 -->
         <template v-else>
-          <button
-            class="action-btn expand-btn"
-            title="AI 继续拓展"
-            @click.stop="handleExpand"
-          >
-            <el-icon><Promotion /></el-icon>
-          </button>
           <button class="action-btn add-child-btn" title="手动加子节点" @click.stop="handleAddChild">
             <el-icon><Plus /></el-icon>
           </button>
@@ -551,19 +526,9 @@ const showColorPicker = ref(false)
   background: rgba(245, 108, 108, 0.1);
 }
 
-.refresh-btn:hover {
-  color: var(--primary-color);
-  background: rgba(64, 158, 255, 0.1);
-}
-
 .restore-btn:hover {
   color: #67c23a;
   background: rgba(103, 194, 58, 0.1);
-}
-
-.expand-btn:hover {
-  color: var(--primary-color);
-  background: rgba(64, 158, 255, 0.1);
 }
 
 .add-child-btn:hover {

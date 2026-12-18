@@ -374,7 +374,7 @@ export class UpdateChecker {
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       this.mainWindow.webContents.send(channel, data)
     }
-    // 广播到所有其他窗口（如悬浮窗、widget 等）
+    // 广播到其他窗口（如有）
     for (const win of BrowserWindow.getAllWindows()) {
       // 跳过主窗口（已推送）和已销毁窗口
       if (win === this.mainWindow) continue

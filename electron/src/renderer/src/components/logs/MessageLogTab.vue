@@ -83,14 +83,10 @@ function getSourceTagType(source: string): string {
 
 function handleMarkSingleRead(id: string) {
   notificationStore.markAsRead(id)
-  // 同步通知悬浮窗：单条已读后强制刷新其 store
-  window.api?.notifyWidgetNotificationsChanged?.()
 }
 
 function handleRemoveSingle(id: string) {
   notificationStore.removeNotification(id)
-  // 同步通知悬浮窗：删除后强制刷新其 store
-  window.api?.notifyWidgetNotificationsChanged?.()
 }
 
 function toggleExpand(id: string) {
@@ -98,8 +94,6 @@ function toggleExpand(id: string) {
     const notification = notificationStore.notifications.find(n => n.id === id)
     if (notification && !notification.read) {
       notificationStore.markAsRead(id)
-      // 同步通知悬浮窗：单条已读后强制刷新其 store，使徽标与列表实时同步
-      window.api?.notifyWidgetNotificationsChanged?.()
     }
   }
   expandedId.value = expandedId.value === id ? null : id
@@ -111,8 +105,6 @@ function handleMarkAllRead() {
     return
   }
   notificationStore.markAllAsRead()
-  // 同步通知悬浮窗：全部已读后强制刷新其 store，使徽标与列表实时同步
-  window.api?.notifyWidgetNotificationsChanged?.()
   ElMessage.success('已全部标记为已读')
 }
 
@@ -136,8 +128,6 @@ async function handleClearAll() {
     return
   }
   notificationStore.clearAll()
-  // 同步通知悬浮窗：清空后强制刷新其 store
-  window.api?.notifyWidgetNotificationsChanged?.()
   ElMessage.success('消息已清空')
 }
 </script>

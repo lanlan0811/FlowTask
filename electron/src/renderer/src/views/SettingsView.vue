@@ -1,157 +1,36 @@
 <script setup lang="ts">
 import { useThemeStore } from '@/stores/theme'
 import { useAppStore } from '@/stores/app'
-import { useAIStore } from '@/stores/ai'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { useNotificationStore } from '@/stores/notification'
 import { ElMessage } from 'element-plus'
 import { Sunny, Moon } from '@element-plus/icons-vue'
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import UpdatePromptDialog from '@/components/UpdatePromptDialog.vue'
 
 const themeStore = useThemeStore()
 const appStore = useAppStore()
-const aiStore = useAIStore()
 const onboardingStore = useOnboardingStore()
 const notificationStore = useNotificationStore()
 const route = useRoute()
 
-// 设置选项卡激活状态：支持通过路由 query 参数 ?tab=ai 激活指定选项卡
-const activeTab = ref<string>((route.query.tab as string) || 'general')
+// 设置选项卡激活状态：支持通过路由 query 参数激活指定选项卡
+const SETTINGS_TABS = ['general', 'notification', 'about']
+const activeTab = ref<string>(
+  SETTINGS_TABS.includes(route.query.tab as string) ? (route.query.tab as string) : 'general'
+)
 watch(
   () => route.query.tab,
   (tab) => {
-    if (typeof tab === 'string' && ['general', 'ai', 'notification', 'about'].includes(tab)) {
-      activeTab.value = tab
+    if (typeof tab === 'string') {
+      activeTab.value = SETTINGS_TABS.includes(tab) ? tab : 'general'
     }
   }
 )
 
 function handleOpenDevTools() {
   window.api.openDevTools()
-}
-
-// ===== AI 配置 =====
-const showApiKey = ref(false)
-const testing = ref(false)
-const savingProvider = ref(false)
-const aiForm = reactive({
-  apiKey: aiStore.apiKey,
-  provider: aiStore.currentProvider as import('@/stores/ai').ProviderId,
-  apiEndpoint: aiStore.apiEndpoint,
-  model: aiStore.currentModel,
-  enableThinking: aiStore.modelParams.enableThinking !== false,
-  temperature: aiStore.modelParams.temperature,
-  maxTokens: aiStore.modelParams.maxTokens
-})
-
-const maxClarifyRounds = ref(aiStore.maxClarifyRounds)
-
-/** 当前厂商元信息 */
-const currentProviderMeta = computed(() =>
-  aiStore.providers.find(p => p.id === aiForm.provider)
-)
-
-/** 当前可用模型列表 */
-const availableModels = computed(() => {
-  const meta = currentProviderMeta.value
-  if (meta && meta.availableModels.length > 0) return meta.availableModels
-  return [{ label: 'Agnes 2.0 Flash', value: 'agnes-2.0-flash' }]
-})
-
-/** 是否支持思考链 */
-const supportsThinking = computed(() => currentProviderMeta.value?.supportsThinking ?? true)
-
-/** 厂商选项列表 */
-const providerOptions = computed(() => {
-  if (aiStore.providers.length > 0) {
-    return aiStore.providers.map(p => ({ label: p.name, value: p.id }))
-  }
-  return [{ label: 'Agnes AI', value: 'agnes' as import('@/stores/ai').ProviderId }]
-})
-
-/** 切换厂商时同步默认端点和模型 */
-function handleProviderChange() {
-  const meta = aiStore.providers.find(p => p.id === aiForm.provider)
-  if (meta) {
-    aiForm.apiEndpoint = meta.defaultEndpoint
-    aiForm.model = meta.defaultModel
-    const keyCfg = aiStore.providerConfig?.providers?.[aiForm.provider]
-    if (keyCfg) {
-      if (keyCfg.apiEndpoint) aiForm.apiEndpoint = keyCfg.apiEndpoint
-      if (keyCfg.model) aiForm.model = keyCfg.model
-    }
-  }
-}
-
-/** 测试连接 */
-async function handleTestConnection() {
-  if (!aiForm.apiKey.trim()) {
-    ElMessage.warning('请先填写 API Key')
-    return
-  }
-  testing.value = true
-  try {
-    const result = await aiStore.testProviderConnection(
-      aiForm.provider,
-      aiForm.apiKey.trim(),
-      aiForm.apiEndpoint.trim(),
-      aiForm.model
-    )
-    if (result.success) {
-      ElMessage.success(result.message || '连接成功')
-    } else {
-      ElMessage.error(result.message || '连接失败')
-    }
-  } catch (err) {
-    ElMessage.error(`测试失败: ${(err as Error).message}`)
-  } finally {
-    testing.value = false
-  }
-}
-
-/** 保存厂商配置 */
-async function handleSaveProviderConfig() {
-  if (!aiForm.apiKey.trim()) {
-    ElMessage.warning('API Key 不能为空')
-    return
-  }
-  savingProvider.value = true
-  try {
-    aiStore.setApiEndpoint(aiForm.apiEndpoint.trim())
-    aiStore.setApiKey(aiForm.apiKey.trim())
-    aiStore.setModel(aiForm.model)
-
-    if (aiForm.provider !== aiStore.currentProvider) {
-      await aiStore.setProvider(aiForm.provider)
-    }
-
-    await aiStore.saveProviderKeyConfig(aiForm.provider, {
-      apiKey: aiForm.apiKey.trim(),
-      apiEndpoint: aiForm.apiEndpoint.trim(),
-      model: aiForm.model,
-      enabled: true
-    })
-
-    await aiStore.updateModelParams({
-      enableThinking: aiForm.enableThinking,
-      temperature: aiForm.temperature,
-      maxTokens: aiForm.maxTokens
-    })
-
-    ElMessage.success('AI 配置已保存')
-  } catch (err) {
-    ElMessage.error(`保存失败: ${(err as Error).message}`)
-  } finally {
-    savingProvider.value = false
-  }
-}
-
-function handleMaxClarifyRoundsChange(value: number) {
-  aiStore.setMaxClarifyRounds(value)
-  maxClarifyRounds.value = aiStore.maxClarifyRounds
-  ElMessage.success(`最大澄清次数已设为 ${maxClarifyRounds.value} 轮`)
 }
 
 // ===== 深色模式 =====
@@ -451,10 +330,6 @@ onMounted(() => {
     updateDownloading.value = false
   }))
 
-  // 加载 AI 配置和多厂商配置
-  if (aiStore.providers.length === 0) {
-    aiStore.loadProviderConfig()
-  }
   notificationStore.loadSettings()
   // 加载更新配置
   loadUpdateConfig()
@@ -537,138 +412,6 @@ onUnmounted(() => {
                 <span class="setting-desc">打开开发者工具，查看应用调试信息</span>
               </div>
               <el-button type="primary" size="small" @click="handleOpenDevTools()">打开</el-button>
-            </div>
-          </div>
-        </el-tab-pane>
-
-        <el-tab-pane label="AI 设置" name="ai">
-          <div class="settings-section">
-            <h3 class="section-title">AI 配置</h3>
-            <div class="setting-item vertical-item">
-              <div class="setting-label">
-                <span>AI 厂商</span>
-                <span class="setting-desc">选择大语言模型服务商，支持 OpenAI / Claude / Gemini / DeepSeek / 通义千问 / 文心一言 / 智谱 GLM / Kimi / Agnes AI</span>
-              </div>
-              <el-select
-                v-model="aiForm.provider"
-                placeholder="选择厂商"
-                style="max-width: 400px"
-                @change="handleProviderChange"
-              >
-                <el-option
-                  v-for="p in providerOptions"
-                  :key="p.value"
-                  :label="p.label"
-                  :value="p.value"
-                />
-              </el-select>
-            </div>
-            <div class="setting-item vertical-item">
-              <div class="setting-label">
-                <span>API 端点</span>
-                <span class="setting-desc">厂商 API 地址，通常无需修改</span>
-              </div>
-              <el-input
-                v-model="aiForm.apiEndpoint"
-                placeholder="https://api.example.com/v1"
-                clearable
-                style="max-width: 400px"
-              />
-            </div>
-            <div class="setting-item vertical-item">
-              <div class="setting-label">
-                <span>API Key</span>
-                <span class="setting-desc">用于访问 AI 服务的密钥{{ currentProviderMeta ? `（当前厂商：${currentProviderMeta.name}）` : '' }}</span>
-              </div>
-              <el-input
-                v-model="aiForm.apiKey"
-                :type="showApiKey ? 'text' : 'password'"
-                placeholder="sk-..."
-                clearable
-                style="max-width: 400px"
-              >
-                <template #suffix>
-                  <el-icon
-                    class="toggle-visibility"
-                    @click="showApiKey = !showApiKey"
-                  >
-                    <svg v-if="!showApiKey" viewBox="0 0 1024 1024" width="16" height="16">
-                      <path fill="currentColor" d="M512 288c-123.4 0-224 100.6-224 224s100.6 224 224 224 224-100.6 224-224-100.6-224-224-224zm0 384c-88.2 0-160-71.8-160-160s71.8-160 160-160 160 71.8 160 160-71.8 160-160 160zM942.2 486.2C883.6 346.8 757.4 256 612 256c-45.2 0-88.4 9.2-128 26.2-39.6-17-82.8-26.2-128-26.2-145.4 0-271.6 90.8-330.2 230.2-7.8 18.6-7.8 39.2 0 57.8C84.4 673.2 210.6 764 356 764c45.2 0 88.4-9.2 128-26.2 39.6 17 82.8 26.2 128 26.2 145.4 0 271.6-90.8 330.2-230.2 7.8-18.6 7.8-39.2 0-57.8zM612 700c-36.6 0-71-8.6-102-24 29.2-17.4 54.6-40.6 74.6-68.6 28.2-39.4 43.4-86 43.4-135.4s-15.2-96-43.4-135.4c-20-28-45.4-51.2-74.6-68.6 31-15.4 65.4-24 102-24 124 0 224 100 224 224s-100 224-224 224z"/>
-                    </svg>
-                    <svg v-else viewBox="0 0 1024 1024" width="16" height="16">
-                      <path fill="currentColor" d="M942.2 486.2Q889.47 375.11 816.7 305M582.6 325.26Q548.13 312.09 512 312c-123.4 0-224 100.6-224 224 0 35.8 8.4 69.6 23.4 99.6M174.8 609.8Q227.53 720.89 300.3 791M441.4 738.74Q475.87 751.91 512 752c123.4 0 224-100.6 224-224 0-35.8-8.4-69.6-23.4-99.6M849.2 454.2Q796.47 343.11 723.7 273M512 368a144 144 0 0 1 0 288M942.2 486.2C883.6 346.8 757.4 256 612 256c-45.2 0-88.4 9.2-128 26.2-39.6-17-82.8-26.2-128-26.2-145.4 0-271.6 90.8-330.2 230.2-7.8 18.6-7.8 39.2 0 57.8C84.4 673.2 210.6 764 356 764c45.2 0 88.4-9.2 128-26.2 39.6 17 82.8 26.2 128 26.2 145.4 0 271.6-90.8 330.2-230.2 7.8-18.6 7.8-39.2 0-57.8z"/>
-                    </svg>
-                  </el-icon>
-                </template>
-              </el-input>
-            </div>
-            <div class="setting-item vertical-item">
-              <div class="setting-label">
-                <span>模型</span>
-                <span class="setting-desc">选择具体模型，不同厂商支持不同模型</span>
-              </div>
-              <el-select
-                v-model="aiForm.model"
-                placeholder="选择或输入模型名称"
-                style="max-width: 400px"
-                filterable
-                allow-create
-                default-first-option
-              >
-                <el-option
-                  v-for="m in availableModels"
-                  :key="m.value"
-                  :label="m.label"
-                  :value="m.value"
-                />
-              </el-select>
-            </div>
-            <div v-if="supportsThinking" class="setting-item">
-              <div class="setting-label">
-                <span>思考链输出</span>
-                <span class="setting-desc">启用后 AI 会输出推理过程（部分模型支持）</span>
-              </div>
-              <el-switch v-model="aiForm.enableThinking" />
-            </div>
-            <div class="setting-item">
-              <div class="setting-label">
-                <span>连接测试与保存</span>
-                <span class="setting-desc">测试 API Key 是否有效，并保存当前配置</span>
-              </div>
-              <div class="action-buttons">
-                <el-button
-                  size="small"
-                  :loading="testing"
-                  @click="handleTestConnection"
-                >
-                  测试连接
-                </el-button>
-                <el-button
-                  size="small"
-                  type="primary"
-                  :loading="savingProvider"
-                  @click="handleSaveProviderConfig"
-                >
-                  保存配置
-                </el-button>
-              </div>
-            </div>
-          </div>
-          <div class="settings-section">
-            <h3 class="section-title">AI 对话设置</h3>
-            <div class="setting-item">
-              <div class="setting-label">
-                <span>最大澄清次数</span>
-                <span class="setting-desc">AI 在创建任务前最多可向你提问澄清的轮数（1-50）</span>
-              </div>
-              <el-input-number
-                v-model="maxClarifyRounds"
-                :min="1"
-                :max="50"
-                size="small"
-                style="width: 130px"
-                @change="handleMaxClarifyRoundsChange"
-              />
             </div>
           </div>
         </el-tab-pane>

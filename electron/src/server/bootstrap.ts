@@ -2,7 +2,6 @@ import 'reflect-metadata'
 import { NestFactory } from '@nestjs/core'
 import { INestApplication } from '@nestjs/common'
 import { NestExpressApplication } from '@nestjs/platform-express'
-import { WsAdapter } from '@nestjs/platform-ws'
 import { AppModule } from './app.module'
 import { loadServerConfig, resolveListenHost } from './server-config'
 
@@ -40,11 +39,6 @@ export async function startServer(port = 3456): Promise<number> {
   app.useBodyParser('urlencoded', { limit: '10mb', extended: true })
 
   app.enableCors()
-
-  // 注册 WebSocket 适配器（基于 ws 库，支持二进制音频流传输）
-  // 用于 ASR 模块的实时音频流接入（/asr-ws 端点）
-  // 与 Express HTTP server 共用同一端口，通过 upgrade 事件路由
-  app.useWebSocketAdapter(new WsAdapter(app))
 
   const host = getListenHost()
   await app.listen(port, host)

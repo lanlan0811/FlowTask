@@ -1,13 +1,9 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, Headers, UseGuards, UseInterceptors } from '@nestjs/common'
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, Headers } from '@nestjs/common'
 import { TaskService } from './task.service'
 import { Task } from '../../entities/task.entity'
 import { TaskDependency } from '../../entities/task-dependency.entity'
-import { AIWhitelistGuard } from '../../common/guards/ai-whitelist.guard'
-import { AIOperationLogInterceptor } from '../../common/interceptors/ai-operation-log.interceptor'
 
 @Controller('api')
-@UseGuards(AIWhitelistGuard)
-@UseInterceptors(AIOperationLogInterceptor)
 export class TaskController {
   constructor(private readonly taskService: TaskService) {}
 
@@ -150,7 +146,6 @@ export class TaskController {
   }
 
   // 修改任务执行流程：更新子任务执行顺序（executionOrder）和阻塞深入标记（blockDeep）
-  // 注意：该端点不加入 AI 白名单，AI 不能直接调用；MCP 工具不带 AI 请求头，可正常调用
   @Put('tasks/:id/execution-flow')
   async updateExecutionFlow(
     @Param('id') id: string,

@@ -156,21 +156,6 @@ export async function checkTaskReacceptance(
   )
 }
 
-export async function generateTaskIssues(
-  taskId: string,
-  rejectionNotes: string,
-  aiApiKey?: string,
-  aiBaseUrl?: string
-): Promise<{ issues: Issue[]; count: number }> {
-  return request<{ issues: Issue[]; count: number }>(
-    `/tasks/${taskId}/generate-issues`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ rejectionNotes, aiApiKey, aiBaseUrl })
-    }
-  )
-}
-
 export async function appendIssueContext(
   issueId: string,
   content: string,
@@ -340,7 +325,6 @@ export const issueApi = {
   fetchTaskIssues,
   fetchTaskIssueStats,
   checkTaskReacceptance,
-  generateTaskIssues,
   appendIssueContext,
   aiSelfCheck,
   userSpotCheck,

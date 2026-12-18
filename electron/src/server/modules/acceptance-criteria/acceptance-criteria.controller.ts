@@ -5,9 +5,7 @@ import {
   Put,
   Delete,
   Body,
-  Param,
-  UseGuards,
-  UseInterceptors
+  Param
 } from '@nestjs/common'
 import { AcceptanceCriteriaService } from './acceptance-criteria.service'
 import {
@@ -15,12 +13,8 @@ import {
   UpdateAcceptanceCriterionDto,
   BatchSaveAcceptanceCriteriaDto
 } from './acceptance-criteria.dto'
-import { AIWhitelistGuard } from '../../common/guards/ai-whitelist.guard'
-import { AIOperationLogInterceptor } from '../../common/interceptors/ai-operation-log.interceptor'
 
 @Controller('api')
-@UseGuards(AIWhitelistGuard)
-@UseInterceptors(AIOperationLogInterceptor)
 export class AcceptanceCriteriaController {
   constructor(private readonly service: AcceptanceCriteriaService) {}
 

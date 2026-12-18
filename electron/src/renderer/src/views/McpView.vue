@@ -57,7 +57,6 @@ const configForm = ref({
   exposedTools: [...DEFAULT_MCP_TOOLS],
   rateLimit: 100,
   logEnabled: true,
-  useWhitelist: true,
   description: ''
 })
 
@@ -156,15 +155,6 @@ async function handleToggleEnabled(config: any) {
 async function handleToggleLogEnabled(config: any) {
   try {
     await mcpStore.updateConfig(config.id, { logEnabled: !config.logEnabled })
-  } catch (e: any) {
-    ElMessage.error(e?.message || '操作失败')
-  }
-}
-
-async function handleToggleWhitelist(config: any) {
-  try {
-    await mcpStore.updateConfig(config.id, { useWhitelist: !config.useWhitelist })
-    ElMessage.success(config.useWhitelist ? '已关闭白名单' : '已开启白名单')
   } catch (e: any) {
     ElMessage.error(e?.message || '操作失败')
   }
@@ -318,7 +308,6 @@ function generateOverviewAndConnectionSection(config: any, ideConfigJson: string
   }
   lines.push(`| 传输方式 | ${transportLabel} |`)
   lines.push(`| 限流策略 | ${config.rateLimit} 次/分钟 |`)
-  lines.push(`| AI 白名单 | ${config.useWhitelist ? '已启用' : '已禁用'} |`)
   lines.push(`| 操作日志 | ${config.logEnabled ? '已启用' : '已禁用'} |`)
   lines.push('')
 
@@ -858,7 +847,6 @@ function generateTaskMergeSection(): string {
 ### 1. 触发场景
 
 - 子任务数量 ≥ 20 个 → 主动提议合并（二级主动，先自动生成分组方案再请用户预览确认）
-- 用户从看板右键菜单触发「合并任务」→ 前端格式化子任务列表后发送合并请求到 AI 对话
 - 用户说「任务太多了」「合并一下」「整理任务」
 - 深度同步时发现平铺子任务过多 → 在同步报告中建议合并
 
@@ -1590,7 +1578,7 @@ function generateAppendixSection(): string {
 
 **扩展能力**：
 - 支持 \`stdio\` / \`http\` / \`sse\` 三种传输方式
-- 支持 AI 白名单守卫，限制高危操作
+- 支持按配置暴露 MCP 工具
 - 支持限流策略，防止异常循环调用
 - 支持操作日志记录，可追溯所有 AI 操作`
 }
@@ -1636,16 +1624,11 @@ function generateSwitchAndSafetySection(config: any): string {
 - **被动触发不受影响**：即使用户关闭了主动触发，被动触发（用户明确指令）仍可正常调用工具
 - **会话级生效**：开关状态仅在当前会话生效，新会话默认全部启用（临时关闭，不持久化）
 
-### 4. AI 白名单守卫
+### 4. 工具暴露范围
 
-**当前状态**：${config.useWhitelist ? '已启用' : '已禁用'}
+MCP Server 仅提供配置中启用的工具（exposedTools）。未暴露的工具不会出现在 tools/list 中，直接调用也会被拒绝。
 
-${config.useWhitelist ? '启用后 MCP 调用受 AI 白名单守卫限制，仅允许调用白名单内的工具，防止高危操作。' : '禁用后 MCP 可调用所有已暴露工具，无白名单限制。'}
-
-**白名单守卫规则**：
-- 启用后，查询类工具（\`list_tasks\` / \`get_task\` / \`get_next_task\` / \`get_task_tree\`）可直接调用，支持一级/三级主动触发场景
-- 写操作（\`create_task\` / \`update_task\` / \`update_acceptance_criteria\` / \`submit_acceptance\` / \`create_issue\` / \`verify_issue\` 等）仅在用户明确指令或被动触发时允许调用，AI 不得在主动触发场景下自行调用写操作
-- 高危操作始终被拦截，详见 §5.5 高危操作黑名单
+查询类工具（\`list_tasks\` / \`get_task\` / \`get_next_task\` / \`get_task_tree\`）可直接调用；写操作（\`create_task\` / \`update_task\` / \`update_acceptance_criteria\` / \`submit_acceptance\` / \`create_issue\` / \`verify_issue\` 等）仅在用户明确指令或被动触发时允许调用。
 
 ### 5. 高危操作黑名单
 
@@ -1992,7 +1975,6 @@ function openCreateDialog() {
     exposedTools: [...DEFAULT_MCP_TOOLS],
     rateLimit: 100,
     logEnabled: true,
-    useWhitelist: true,
     description: ''
   }
   showConfigDialog.value = true
@@ -2045,7 +2027,6 @@ async function handleCreateConfig() {
       exposedTools: JSON.stringify(configForm.value.exposedTools),
       rateLimit: configForm.value.rateLimit,
       logEnabled: configForm.value.logEnabled,
-      useWhitelist: configForm.value.useWhitelist,
       description: configForm.value.description || null
     })
     ElMessage.success('配置已创建')
@@ -2228,11 +2209,6 @@ onUnmounted(() => {
 
               <div class="detail-section">
                 <div class="detail-section-title">安全与日志</div>
-                <div class="detail-row">
-                  <span class="detail-label">启用白名单</span>
-                  <el-switch :model-value="config.useWhitelist" @change="() => handleToggleWhitelist(config)" />
-                  <span class="detail-hint">启用后 MCP 调用受 AI 白名单守卫限制</span>
-                </div>
                 <div class="detail-row">
                   <span class="detail-label">记录日志</span>
                   <el-switch :model-value="config.logEnabled" @change="() => handleToggleLogEnabled(config)" />
@@ -2423,10 +2399,6 @@ onUnmounted(() => {
         </el-form-item>
         <el-form-item label="限流（次/分钟）">
           <el-input-number v-model="configForm.rateLimit" :min="1" :max="10000" />
-        </el-form-item>
-        <el-form-item label="启用白名单">
-          <el-switch v-model="configForm.useWhitelist" />
-          <span class="form-hint">启用后 MCP 调用受 AI 白名单守卫限制</span>
         </el-form-item>
         <el-form-item label="记录日志">
           <el-switch v-model="configForm.logEnabled" />

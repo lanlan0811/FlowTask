@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { Plus, Search, Filter, Loading, Refresh, Delete, Check, Close, ArrowDown, Operation } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTaskStore } from '@/stores/task'
@@ -120,14 +120,6 @@ onMounted(() => {
     createParentId.value = undefined
     showCreateDialog.value = true
   })
-})
-
-// 监听悬浮窗导航请求，自动切换到对应选项卡
-watch(() => store.requestedTab, (tab) => {
-  if (tab) {
-    activeTopTab.value = tab
-    store.requestedTab = ''
-  }
 })
 
 function handleCreateTask() {

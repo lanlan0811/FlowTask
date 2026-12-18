@@ -3,7 +3,6 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   List,
-  ChatDotRound,
   Connection,
   Document,
   Setting,
@@ -14,7 +13,6 @@ import {
 import { ElMessage } from 'element-plus'
 import { useThemeStore } from '@/stores/theme'
 import { useTaskStore } from '@/stores/task'
-import { useAIStore } from '@/stores/ai'
 import { useAppStore } from '@/stores/app'
 import { useNotificationStore } from '@/stores/notification'
 import { useOnboardingStore } from '@/stores/onboarding'
@@ -28,7 +26,6 @@ const router = useRouter()
 const route = useRoute()
 const themeStore = useThemeStore()
 const taskStore = useTaskStore()
-const aiStore = useAIStore()
 const appStore = useAppStore()
 const notificationStore = useNotificationStore()
 const onboardingStore = useOnboardingStore()
@@ -65,32 +62,8 @@ onMounted(() => {
   // 初始化应用：获取本地服务端口与服务监听配置
   appStore.initApp()
 
-  // 加载多厂商 AI 配置（厂商列表 + 持久化 Key 配置）
-  aiStore.loadProviderConfig()
-
   // 加载通知设置（确保通知过滤在应用启动后立即生效）
   notificationStore.loadSettings()
-
-  // 监听悬浮窗通知已读同步事件
-  ipcCleanups.push(
-    window.api.onWidgetNotificationsMarkAllRead(() => {
-      notificationStore.markAllAsRead()
-    })
-  )
-
-  // 监听悬浮窗点击任务后的导航事件
-  ipcCleanups.push(
-    window.api.onNavigateTask((taskId: string) => {
-      router.push(`/tasks/${taskId}`)
-    })
-  )
-
-  // 监听悬浮球路由跳转事件（AI 对话、头脑风暴等动作按钮触发）
-  ipcCleanups.push(
-    window.api.onNavigateRoute((path: string) => {
-      router.push(path)
-    })
-  )
 
   // 监听更新通知点击事件，跳转到设置页
   ipcCleanups.push(
@@ -200,7 +173,6 @@ onUnmounted(() => {
 
 const navItems = [
   { path: '/', icon: List, label: '任务管理' },
-  { path: '/ai-chat', icon: ChatDotRound, label: 'AI 对话' },
   { path: '/brainstorm', icon: MagicStick, label: '头脑风暴' },
   { path: '/mcp', icon: Connection, label: 'MCP 服务' },
   { path: '/logs', icon: Document, label: '日志' },

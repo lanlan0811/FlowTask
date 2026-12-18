@@ -7,14 +7,9 @@ import { zoomIdentity } from 'd3-zoom'
 import dagre from 'dagre'
 import { hierarchy, tree } from 'd3-hierarchy'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh, Loading, Check, Close, Delete, Microphone } from '@element-plus/icons-vue'
-import { useRouter } from 'vue-router'
+import { Refresh, Loading, Check, Close, Delete } from '@element-plus/icons-vue'
 import { useBrainstormStore, type LayoutMode } from '@/stores/brainstorm'
 import type { BrainstormNode } from '@/api/brainstorm'
-import { ensureAIConfig } from '@/utils/aiGuard'
-import { useAsr } from '@/composables/useAsr'
-import { useTts } from '@/composables/useTts'
-import { useStreamingTts } from '@/composables/useStreamingTts'
 import BrainstormNodeComponent from './BrainstormNodeComponent.vue'
 import BrainstormMiniMap from './BrainstormMiniMap.vue'
 
@@ -32,13 +27,11 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'expand-node', nodeId: string): void
   (e: 'save'): void
   (e: 'toggle-sidebar'): void
 }>()
 
 const store = useBrainstormStore()
-const router = useRouter()
 
 // Vue Flow 实例
 const { onConnect, zoomIn, zoomOut, viewport: vfViewport, d3Zoom, d3Selection, dimensions, getNodes } = useVueFlow()
@@ -226,11 +219,6 @@ function exitFocus() {
 const addingToParentId = ref<string | null>(null)
 const newChildContent = ref('')
 const addChildInputRef = ref<HTMLInputElement | null>(null)
-// AI 拓展中状态（用于「添加子节点」浮层中的 AI 拓展按钮 loading）
-const aiExpanding = ref(false)
-
-// AI 生成中状态
-const generatingNodeId = ref<string | null>(null)
 
 // 多选节点列表（用于批量操作）
 const selectedNodeIds = ref<Set<string>>(new Set())
@@ -981,312 +969,9 @@ function confirmAddChild() {
   })
 }
 
-// ===== 语音集成（ASR + TTS + 流式 TTS + Barge-in）=====
-// 复用 AIChatView.vue 的语音集成模式，将语音能力引入头脑风暴浮层输入框
-const asr = useAsr()
-const tts = useTts()
-const streamingTts = useStreamingTts()
-
-/** 录音前的浮层输入框原始内容（用于恢复用户已输入的文本） */
-const preRecordingChildInput = ref('')
-/** 浮层是否正在录音 */
-const isRecordingChild = computed(
-  () => asr.connectionState.value === 'listening' || asr.connectionState.value === 'connecting'
-)
-
-/**
- * 语音对话模式（AI 拓展流式生成时自动播报，用户说话自动打断）
- * 持久化键名独立于 AIChatView 的 voice_conversation_mode，互不影响
- */
-const voiceConversationMode = ref<boolean>(
-  localStorage.getItem('brainstorm_voice_conversation_mode') === 'true'
-)
-/** 上一次的 aiExpandContent 快照，用于计算增量 chunk 喂给 streamingTts */
-let lastExpandedContent = ''
-
-/** 切换语音对话模式 */
-function toggleVoiceConversationMode() {
-  voiceConversationMode.value = !voiceConversationMode.value
-  localStorage.setItem('brainstorm_voice_conversation_mode', String(voiceConversationMode.value))
-  if (!voiceConversationMode.value) {
-    streamingTts.interrupt()
-  }
-  ElMessage.success(voiceConversationMode.value ? '已开启语音对话模式' : '已关闭语音对话模式')
-}
-
-/**
- * 切换浮层语音录制状态
- * - 未录音时：保存当前浮层输入 → 启动 ASR → 实时填充识别结果到浮层输入框
- * - 录音中时：停止 ASR → 保留最终识别结果在浮层输入框（追加到已有内容后）
- *
- * Barge-in：启动录音前若 TTS 正在播放，立即打断
- */
-async function toggleChildVoiceRecording() {
-  if (isRecordingChild.value) {
-    // 停止录音
-    const finalText = await asr.stopListening()
-    if (finalText) {
-      const base = preRecordingChildInput.value.trim()
-      newChildContent.value = base ? `${base} ${finalText}` : finalText
-    } else {
-      newChildContent.value = preRecordingChildInput.value
-    }
-    preRecordingChildInput.value = ''
-    nextTick(() => addChildInputRef.value?.focus())
-    return
-  }
-
-  // Barge-in：启动录音前打断 TTS（streamingTts + 单句 tts）
-  if (
-    streamingTts.isSpeaking.value ||
-    streamingTts.state.value === 'streaming' ||
-    streamingTts.state.value === 'speaking'
-  ) {
-    await streamingTts.interrupt()
-  }
-  if (tts.isPlaying.value) {
-    await tts.stopSpeaking()
-  }
-
-  // 检查 ASR 服务可用性
-  const health = await asr.healthCheck()
-  if (!health.available) {
-    ElMessage.warning(
-      `语音识别服务不可用：${health.message}。请确认 FunASR 已启动（ws://localhost:10095）`
-    )
-    return
-  }
-
-  // 保存当前浮层输入内容，录音结束后合并
-  preRecordingChildInput.value = newChildContent.value
-  newChildContent.value = ''
-
-  try {
-    await asr.startListening(
-      {
-        enableVad: true,
-        enablePunctuation: true,
-        enableItn: true,
-        language: 'zh',
-        mode: '2pass',
-        vadSilenceMs: 800,
-        vadSpeechMaxMs: 20000,
-        scenario: 'brainstorm'
-      },
-      (realtimeText) => {
-        // 实时识别结果更新浮层输入框
-        const base = preRecordingChildInput.value.trim()
-        newChildContent.value = base ? `${base} ${realtimeText}` : realtimeText
-      }
-    )
-  } catch (err: any) {
-    ElMessage.error(`启动语音识别失败：${err?.message || '未知错误'}`)
-    // 恢复原始输入
-    newChildContent.value = preRecordingChildInput.value
-    preRecordingChildInput.value = ''
-  }
-}
-
-// 监听 ASR 错误状态，显示错误提示
-watch(asr.errorMessage, (msg) => {
-  if (msg && asr.connectionState.value === 'error') {
-    ElMessage.error(`语音识别错误：${msg}`)
-  }
-})
-
-// ===== 流式 TTS 联动 AI 候选节点生成（边生成边播报）=====
-// 监听 brainstorm store 的 aiExpandParentId 变化：
-// - null → 有值（开始拓展）：若开启语音对话模式，启动流式 TTS 会话
-// - 有值 → null（取消拓展）：打断 TTS
-watch(
-  () => store.aiExpandParentId,
-  (newId, oldId) => {
-    if (newId && !oldId) {
-      // 开始拓展：重置增量快照，启动流式 TTS 会话
-      lastExpandedContent = ''
-      if (voiceConversationMode.value) {
-        streamingTts.startStreamingSession().catch((err) => {
-          console.warn('[StreamingTTS] 启动流式播报失败:', err)
-        })
-      }
-    } else if (!newId && oldId) {
-      // 取消拓展：打断 TTS
-      streamingTts.interrupt()
-    }
-  }
-)
-
-// 监听 aiExpandContent 变化：计算增量 chunk，喂给 streamingTts
-watch(
-  () => store.aiExpandContent,
-  (newContent) => {
-    if (!store.aiExpandParentId) return
-    // 边界处理：新一轮生成开始时 newContent 可能短于 lastExpandedContent
-    if (newContent.length < lastExpandedContent.length) {
-      lastExpandedContent = ''
-    }
-    const increment = newContent.substring(lastExpandedContent.length)
-    lastExpandedContent = newContent
-    // 即使语音对话模式关闭，也要持续更新 lastExpandedContent 快照
-    // 避免用户中途切换模式时，增量计算包含大量历史文本导致播报不连贯
-    if (!voiceConversationMode.value) return
-    if (increment.length > 0) {
-      streamingTts.feedChunk(increment)
-    }
-  }
-)
-
-// 监听 aiExpandDone 变为 true：结束流式 TTS 会话（flush 剩余文本）
-watch(
-  () => store.aiExpandDone,
-  (done) => {
-    if (done && voiceConversationMode.value) {
-      streamingTts.endStreamingSession()
-    }
-  }
-)
-
-// 浮层关闭时主动停止录音（避免 ASR 无法停止）
-watch(addingToParentId, (newId) => {
-  if (!newId && isRecordingChild.value) {
-    asr.stopListening().then((finalText) => {
-      if (finalText) {
-        const base = preRecordingChildInput.value.trim()
-        newChildContent.value = base ? `${base} ${finalText}` : finalText
-      }
-      preRecordingChildInput.value = ''
-    })
-  }
-})
-
-/**
- * AI 拓展：将浮层中输入的内容作为拓展方向提示，调用 AI 生成候选子节点
- * - 输入内容仅作为方向提示，不创建手动节点
- * - AI 根据提示 + 上下文（节点路径、整棵树、风暴模式、相关历史方案等）生成 3-5 个候选气泡
- * - 生成的是候选态节点，可保留/废弃，与节点悬浮操作环的「AI 继续拓展」逻辑一致
- */
-function confirmAddChildWithAI() {
-  if (!addingToParentId.value) return
-  const parentId = addingToParentId.value
-  const hint = newChildContent.value.trim()
-  if (!hint) {
-    ElMessage.warning('请输入拓展方向后再点击 AI 拓展')
-    addChildInputRef.value?.focus()
-    return
-  }
-  if (store.generating || aiExpanding.value) {
-    ElMessage.warning('AI 正在生成中，请稍候')
-    return
-  }
-  // 未配置 AI 模型时跳转到设置页面并提示
-  if (!ensureAIConfig(router)) return
-
-  aiExpanding.value = true
-  generatingNodeId.value = parentId
-  // 自动选中父节点，确保侧栏节点属性面板切换为 AI 拓展流式展示视图
-  store.selectNode(parentId)
-  store
-    .generateCandidatesWithHint(parentId, hint)
-    .then(() => {
-      ElMessage.success('AI 已根据输入方向生成候选节点')
-      // 关闭浮层并清空输入
-      addingToParentId.value = null
-      newChildContent.value = ''
-      // 重新布局
-      nextTick(() => {
-        autoLayout()
-        safeFitView()
-      })
-    })
-    .catch((e: unknown) => {
-      ElMessage.error('AI 拓展失败：' + (e instanceof Error ? e.message : String(e)))
-    })
-    .finally(() => {
-      aiExpanding.value = false
-      generatingNodeId.value = null
-    })
-}
-
 function cancelAddChild() {
   addingToParentId.value = null
   newChildContent.value = ''
-}
-
-function handleExpandNode(nodeId: string) {
-  if (store.generating) {
-    ElMessage.warning('AI 正在生成中，请稍候')
-    return
-  }
-  // 未配置 AI 模型时跳转到设置页面并提示
-  if (!ensureAIConfig(router)) return
-  // 自动选中父节点，确保侧栏节点属性面板切换为 AI 拓展流式展示视图
-  store.selectNode(nodeId)
-  generatingNodeId.value = nodeId
-  emit('expand-node', nodeId)
-  // 调用 store 的 AI 生成方法
-  store
-    .generateCandidates(nodeId)
-    .then((newIds: string[]) => {
-      // 自动展开被拓展的父节点：若处于折叠状态，展开它让新候选节点立即可见
-      // 仅作用于当前拓展的父节点，不影响其他已有节点的展开/折叠状态
-      const parentNode = store.nodes.find((n) => n.id === nodeId)
-      if (parentNode && parentNode.collapsed) {
-        parentNode.collapsed = false
-        // 展开后清除后代位置，让 autoLayout 重新计算子树布局
-        clearDescendantPositions(nodeId)
-      }
-      // 新创建的候选节点标记为展开状态，便于后续保留后继续拓展
-      for (const newId of newIds || []) {
-        const newNode = store.nodes.find((n) => n.id === newId)
-        if (newNode) {
-          newNode.collapsed = false
-        }
-      }
-      ElMessage.success('已生成候选节点')
-      // 重新布局
-      nextTick(() => {
-        autoLayout()
-        safeFitView()
-      })
-    })
-    .catch((e: unknown) => {
-      ElMessage.error('AI 生成失败：' + (e instanceof Error ? e.message : String(e)))
-    })
-    .finally(() => {
-      generatingNodeId.value = null
-    })
-}
-
-function handleRefreshNode(nodeId: string, batchId: string) {
-  // 刷新候选节点：清除旧的，重新生成
-  const node = store.nodes.find((n) => n.id === nodeId)
-  if (node?.parentId) {
-    // 未配置 AI 模型时跳转到设置页面并提示
-    if (!ensureAIConfig(router)) return
-    // 自动选中父节点，确保侧栏节点属性面板切换为 AI 拓展流式展示视图
-    store.selectNode(node.parentId)
-    // 先清除该批次候选
-    store.refreshCandidates(node.parentId, batchId)
-    // 重新调用 AI 生成
-    if (!store.generating) {
-      generatingNodeId.value = node.parentId
-      store
-        .generateCandidates(node.parentId)
-        .then(() => {
-          ElMessage.success('已重新生成候选节点')
-          nextTick(() => {
-            autoLayout()
-            safeFitView()
-          })
-        })
-        .catch((e: unknown) => {
-          ElMessage.error('重新生成失败：' + (e instanceof Error ? e.message : String(e)))
-        })
-        .finally(() => {
-          generatingNodeId.value = null
-        })
-    }
-  }
 }
 
 /**
@@ -1622,14 +1307,6 @@ onBeforeUnmount(() => {
     cancelAnimationFrame(_layoutRafId)
     _layoutRafId = null
   }
-  // 清理语音资源：停止录音 / 停止 TTS（全局单例，不 destroy）
-  if (isRecordingChild.value) {
-    asr.stopListening().catch(() => {})
-  }
-  streamingTts.interrupt()
-  if (tts.isPlaying.value) {
-    tts.stopSpeaking().catch(() => {})
-  }
 })
 
 onMounted(() => {
@@ -1752,8 +1429,6 @@ onMounted(() => {
             :id="nodeProps.id"
             :data="nodeProps.data"
             @add-child="handleAddChild"
-            @expand="handleExpandNode"
-            @refresh="handleRefreshNode"
             @toggle-collapse="handleToggleCollapse"
             @focus-subtree="handleFocusSubtree"
           />
@@ -1793,51 +1468,20 @@ onMounted(() => {
         <div class="add-child-dialog">
           <div class="add-child-title">
             添加子节点
-            <el-tooltip
-              :content="voiceConversationMode ? '语音对话模式已开启（AI 拓展将自动播报）' : '语音对话模式已关闭'"
-              placement="top"
-            >
-              <el-button
-                link
-                :type="voiceConversationMode ? 'success' : 'default'"
-                size="small"
-                @click="toggleVoiceConversationMode"
-              >
-                <el-icon><Microphone /></el-icon>
-                {{ voiceConversationMode ? '语音对话：开' : '语音对话：关' }}
-              </el-button>
-            </el-tooltip>
           </div>
           <input
             ref="addChildInputRef"
             v-model="newChildContent"
             class="add-child-input"
-            :placeholder="isRecordingChild ? '正在聆听...' : '输入子节点内容，或输入拓展方向后点击 AI 拓展...'"
+            placeholder="输入子节点内容..."
             @keydown.enter="confirmAddChild"
             @keydown.escape="cancelAddChild"
           />
           <div class="add-child-hint">
-            点击「AI 拓展」将根据输入方向生成 3-5 个候选气泡；点击「语音」可语音输入
+            输入内容后按回车或点击确定添加子节点
           </div>
           <div class="add-child-actions">
             <el-button size="small" @click="cancelAddChild">取消</el-button>
-            <el-button
-              type="success"
-              size="small"
-              :loading="aiExpanding"
-              :disabled="aiExpanding"
-              @click="confirmAddChildWithAI"
-            >
-              {{ aiExpanding ? 'AI 拓展中...' : 'AI 拓展' }}
-            </el-button>
-            <el-button
-              :type="isRecordingChild ? 'danger' : 'primary'"
-              size="small"
-              :icon="isRecordingChild ? Close : Microphone"
-              @click="toggleChildVoiceRecording"
-            >
-              {{ isRecordingChild ? '停止' : '语音' }}
-            </el-button>
             <el-button type="primary" size="small" @click="confirmAddChild">确定</el-button>
           </div>
         </div>
@@ -1865,7 +1509,7 @@ onMounted(() => {
       <div v-if="store.nodes.length === 0" class="empty-state">
         <div class="empty-icon">💭</div>
         <div class="empty-title">开始头脑风暴</div>
-        <div class="empty-desc">从任意入口创建风暴，AI 将帮你拓展思路</div>
+        <div class="empty-desc">从任意入口创建风暴，双击空白处或选择节点添加子节点</div>
       </div>
     </div>
   </div>

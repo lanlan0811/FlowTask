@@ -43,9 +43,6 @@ export const useTaskStore = defineStore('task', () => {
   // ===== 拖拽排序状态 =====
   const draggedTaskId = ref<string | null>(null)
 
-  // 悬浮窗导航请求：通知 TaskView 切换到指定选项卡
-  const requestedTab = ref<'board' | 'list' | 'issues' | ''>('')
-
   const isSelected = computed(() => selectedTaskId.value !== null)
   const selectedCount = computed(() => selectedTaskIds.value.size)
   const hasSelection = computed(() => selectedTaskIds.value.size > 0)
@@ -171,7 +168,6 @@ export const useTaskStore = defineStore('task', () => {
   async function addTask(data: Partial<Task>): Promise<Task> {
     const created = await createTask(data)
     await loadTasks()
-    window.api?.notifyTasksChanged?.()
     // 前端 UI 创建任务通知（MCP 工具调用场景由后端 task.service.ts 统一触发，不在此处重复）
     const notificationStore = useNotificationStore()
     notificationStore.notifyTaskCreate(created.title, created.id)
@@ -182,7 +178,6 @@ export const useTaskStore = defineStore('task', () => {
     const updated = await updateTask(id, data)
     selectedTask.value = updated
     await loadTasks()
-    window.api?.notifyTasksChanged?.()
     return updated
   }
 
@@ -206,7 +201,6 @@ export const useTaskStore = defineStore('task', () => {
       childrenTasks.value = []
     }
     await loadTasks()
-    window.api?.notifyTasksChanged?.()
     // 添加任务删除通知
     const notificationStore = useNotificationStore()
     notificationStore.addNotification({
@@ -226,7 +220,6 @@ export const useTaskStore = defineStore('task', () => {
     if (selectedTaskId.value === id && selectedTask.value) {
       selectedTask.value = { ...selectedTask.value, status }
     }
-    window.api?.notifyTasksChanged?.()
     if (oldStatus && oldStatus !== status) {
       // 统一通过消息通知中心触发通知（持久化 + Toast + 系统通知）
       // 注意：后端 task.service.ts 已 emit MCP_NOTIFICATION，但那是 MCP 工具调用场景；
@@ -315,7 +308,6 @@ export const useTaskStore = defineStore('task', () => {
       }
     }
     await loadTasks()
-    window.api?.notifyTasksChanged?.()
     // 4. 推送通知
     const notificationStore = useNotificationStore()
     const count = allIds.length
@@ -444,7 +436,6 @@ export const useTaskStore = defineStore('task', () => {
     const updated = await updateTask(parentId, { executionOrder: executionOrderJson })
     selectedTask.value = updated
     await loadTasks()
-    window.api?.notifyTasksChanged?.()
     return updated
   }
 
@@ -458,7 +449,6 @@ export const useTaskStore = defineStore('task', () => {
       selectedTask.value = { ...selectedTask.value, blockDeep }
     }
     await loadTasks()
-    window.api?.notifyTasksChanged?.()
     return updated
   }
 
@@ -514,7 +504,6 @@ export const useTaskStore = defineStore('task', () => {
     if (ids.length === 0) return
     await batchUpdatePriority(ids, priority)
     await loadTasks()
-    window.api?.notifyTasksChanged?.()
     clearSelection()
   }
 
@@ -523,7 +512,6 @@ export const useTaskStore = defineStore('task', () => {
     if (ids.length === 0) return
     await batchUpdateStatus(ids, status)
     await loadTasks()
-    window.api?.notifyTasksChanged?.()
     // 推送通知
     const notificationStore = useNotificationStore()
     const statusLabel: Record<string, string> = {
@@ -552,7 +540,6 @@ export const useTaskStore = defineStore('task', () => {
       childrenTasks.value = []
     }
     await loadTasks()
-    window.api?.notifyTasksChanged?.()
     clearSelection()
     // 添加批量删除通知
     const notificationStore = useNotificationStore()
@@ -569,7 +556,6 @@ export const useTaskStore = defineStore('task', () => {
     if (ids.length === 0) return
     await batchUpdateTags(ids, tags, mode)
     await loadTasks()
-    window.api?.notifyTasksChanged?.()
     clearSelection()
   }
 
@@ -578,7 +564,6 @@ export const useTaskStore = defineStore('task', () => {
     if (ids.length === 0) return
     await batchMoveTasks(ids, parentId)
     await loadTasks()
-    window.api?.notifyTasksChanged?.()
     clearSelection()
   }
 
@@ -667,7 +652,6 @@ export const useTaskStore = defineStore('task', () => {
     }
 
     await loadTasks()
-    window.api?.notifyTasksChanged?.()
   }
 
   return {
@@ -726,7 +710,6 @@ export const useTaskStore = defineStore('task', () => {
     batchMove,
     // 拖拽排序
     isDescendant,
-    handleTaskDrop,
-    requestedTab
+    handleTaskDrop
   }
 })

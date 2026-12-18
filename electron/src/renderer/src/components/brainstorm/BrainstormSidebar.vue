@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Refresh, Clock, Document, Setting, Search, Close, Aim, Check, Loading as LoadingIcon } from '@element-plus/icons-vue'
+import { Delete, Refresh, Clock, Document, Setting, Search, Close, Aim, Check } from '@element-plus/icons-vue'
 import { useBrainstormStore } from '@/stores/brainstorm'
-import { type BrainstormMode, type Brainstorm, type BrainstormSource, type BrainstormNode, brainstormApi } from '@/api/brainstorm'
+import { type BrainstormMode, type Brainstorm, type BrainstormSource, brainstormApi } from '@/api/brainstorm'
 
 defineProps<{
   /** 是否显示（由父组件通过 v-show 控制，保留 modelValue 以兼容 v-model 调用） */
@@ -40,93 +40,6 @@ const selectedNode = computed(() => store.selectedNode)
 
 // 根节点（用于空状态跳转）
 const rootNode = computed(() => store.rootNode)
-
-// ===== AI 拓展流式展示状态 =====
-// 是否对当前选中节点进行 AI 拓展（进行中或已完成）
-// 仅当 selectedNode.id === aiExpandParentId 时，节点属性面板切换为 AI 输出视图
-const isAIExpandingCurrent = computed(
-  () =>
-    !!selectedNode.value &&
-    store.aiExpandParentId === selectedNode.value.id
-)
-// AI 拓展进行中（流式接收 reasoning/content）
-const aiExpanding = computed(() => isAIExpandingCurrent.value && store.generating)
-// AI 拓展完成（显示「重新生成」按钮与候选列表）
-const aiExpandDone = computed(() => isAIExpandingCurrent.value && store.aiExpandDone)
-// 当前父节点下的候选子节点列表（显示所有候选态子节点，包括历次重新生成留下的旧批次候选）
-// 这样单个重新生成后，旧批次候选仍可在列表中管理，不会成为孤儿
-const aiExpandCandidates = computed(() => {
-  if (!selectedNode.value) return []
-  const parentId = selectedNode.value.id
-  return store.nodes.filter(
-    (n): n is BrainstormNode => n.parentId === parentId && n.status === 'candidate'
-  )
-})
-// 思考过程折叠状态（默认展开）
-const reasoningCollapsed = ref(false)
-// AI 输出区域滚动容器引用（用于流式输出时自动滚动到底部）
-const aiOutputRef = ref<HTMLDivElement | null>(null)
-
-// 监听 AI 拓展状态变化：触发时自动切换到「节点属性」tab
-watch(
-  () => store.aiExpandParentId,
-  (parentId) => {
-    if (parentId) {
-      activeTab.value = 'properties'
-      reasoningCollapsed.value = false
-    }
-  }
-)
-
-// 监听 AI 输出内容变化：自动滚动到底部，确保流式输出可见
-// 滚动容器为外层 .tab-panel（具有 overflow-y: auto），ai-expand-panel 本身不可滚动
-watch(
-  () => [store.aiExpandReasoning, store.aiExpandContent],
-  () => {
-    if (!isAIExpandingCurrent.value) return
-    nextTick(() => {
-      const el = aiOutputRef.value
-      if (!el) return
-      const scrollContainer = el.closest('.tab-panel') as HTMLElement | null
-      if (scrollContainer) scrollContainer.scrollTop = scrollContainer.scrollHeight
-    })
-  }
-)
-
-// 关闭 AI 输出展示（恢复原节点属性面板）
-function handleCloseAIExpand() {
-  store.clearAIExpandState()
-}
-
-// 整批重新生成
-async function handleRegenerateBatch() {
-  if (!selectedNode.value || !store.aiExpandBatchId) return
-  if (store.generating) {
-    ElMessage.warning('AI 正在生成中，请稍候')
-    return
-  }
-  try {
-    await store.regenerateBatch(selectedNode.value.id, store.aiExpandBatchId)
-    ElMessage.success('已重新生成候选节点')
-  } catch (e: unknown) {
-    ElMessage.error('重新生成失败：' + (e instanceof Error ? e.message : String(e)))
-  }
-}
-
-// 单个候选重新生成
-async function handleRegenerateSingle(candidateId: string) {
-  if (!selectedNode.value) return
-  if (store.generating) {
-    ElMessage.warning('AI 正在生成中，请稍候')
-    return
-  }
-  try {
-    await store.regenerateSingle(selectedNode.value.id, candidateId)
-    ElMessage.success('已重新生成')
-  } catch (e: unknown) {
-    ElMessage.error('重新生成失败：' + (e instanceof Error ? e.message : String(e)))
-  }
-}
 
 // 快速确认候选（转为已保留态）
 function handleQuickKeep(candidateId: string) {
@@ -248,11 +161,7 @@ function cancelEditTag() {
   editingTag.value = false
 }
 
-// 模式切换
-function handleModeChange(mode: BrainstormMode) {
-  store.setMode(mode)
-  ElMessage.success(`已切换为${modeOptions.find((m) => m.value === mode)?.label}模式`)
-}
+
 
 // 加载历史方案
 async function handleLoadHistory(item: Brainstorm) {
@@ -436,101 +345,6 @@ watch(
           >
             跳转到根节点
           </el-button>
-        </div>
-
-        <!-- ===== AI 拓展流式展示视图（清空原属性，显示 reasoning + content + 候选列表）===== -->
-        <div v-else-if="isAIExpandingCurrent" ref="aiOutputRef" class="ai-expand-panel">
-          <!-- 头部：标题 + 关闭按钮 -->
-          <div class="ai-expand-header">
-            <div class="ai-expand-title">
-              <el-icon v-if="aiExpanding" class="is-loading"><LoadingIcon /></el-icon>
-              <span>{{ aiExpanding ? 'AI 拓展中...' : 'AI 拓展结果' }}</span>
-            </div>
-            <el-button
-              v-if="!aiExpanding"
-              text
-              size="small"
-              :icon="Close"
-              class="ai-expand-close"
-              title="关闭 AI 输出展示"
-              @click="handleCloseAIExpand"
-            />
-          </div>
-
-          <!-- 思考过程（可折叠） -->
-          <div v-if="store.aiExpandReasoning" class="ai-reasoning-section">
-            <div class="reasoning-header" @click="reasoningCollapsed = !reasoningCollapsed">
-              <span class="reasoning-label">思考过程</span>
-              <el-icon class="reasoning-arrow" :class="{ collapsed: reasoningCollapsed }">
-                <svg viewBox="0 0 24 24" width="14" height="14">
-                  <path d="M7 10l5 5 5-5z" fill="currentColor"/>
-                </svg>
-              </el-icon>
-            </div>
-            <div v-show="!reasoningCollapsed" class="ai-reasoning-content">
-              {{ store.aiExpandReasoning }}
-            </div>
-          </div>
-
-          <!-- AI 完成后：重新生成按钮 + 候选子节点列表 -->
-          <template v-if="aiExpandDone">
-            <div class="ai-candidates-section">
-              <div class="candidates-header">
-                <span class="candidates-label">
-                  可选子节点 ({{ aiExpandCandidates.length }})
-                </span>
-                <el-button
-                  type="primary"
-                  size="small"
-                  :icon="Refresh"
-                  :loading="store.generating"
-                  :disabled="store.generating"
-                  @click="handleRegenerateBatch"
-                >
-                  重新生成
-                </el-button>
-              </div>
-              <div v-if="aiExpandCandidates.length === 0" class="prop-placeholder">
-                当前批次无候选节点（可能已被全部确认或删除）
-              </div>
-              <div v-else class="ai-candidate-list">
-                <div
-                  v-for="candidate in aiExpandCandidates"
-                  :key="candidate.id"
-                  class="ai-candidate-item"
-                >
-                  <div class="candidate-content">{{ candidate.content }}</div>
-                  <div v-if="candidate.tag" class="candidate-tag">{{ candidate.tag }}</div>
-                  <div class="candidate-actions">
-                    <el-button
-                      text
-                      size="small"
-                      type="success"
-                      :icon="Check"
-                      title="快速确认（转为已保留态）"
-                      @click="handleQuickKeep(candidate.id)"
-                    />
-                    <el-button
-                      text
-                      size="small"
-                      type="primary"
-                      :icon="Refresh"
-                      title="单个重新生成"
-                      @click="handleRegenerateSingle(candidate.id)"
-                    />
-                    <el-button
-                      text
-                      size="small"
-                      type="danger"
-                      :icon="Delete"
-                      title="删除该候选"
-                      @click="handleQuickDelete(candidate.id)"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </template>
         </div>
 
         <!-- ===== 默认节点属性视图 ===== -->
@@ -751,25 +565,6 @@ watch(
 
       <!-- 风暴设置面板 -->
       <div v-if="activeTab === 'settings'" class="tab-panel">
-        <!-- 风暴模式 -->
-        <div class="prop-section">
-          <div class="prop-label">风暴模式</div>
-          <div class="mode-list">
-            <div
-              v-for="opt in modeOptions"
-              :key="opt.value"
-              :class="['mode-item', { active: store.mode === opt.value }]"
-              @click="handleModeChange(opt.value)"
-            >
-              <div class="mode-item-header">
-                <span class="mode-item-label">{{ opt.label }}</span>
-                <span v-if="store.mode === opt.value" class="mode-check">✓</span>
-              </div>
-              <div class="mode-item-desc">{{ opt.desc }}</div>
-            </div>
-          </div>
-        </div>
-
         <!-- 风暴信息 -->
         <div class="prop-section">
           <div class="prop-label">风暴信息</div>
@@ -819,16 +614,6 @@ watch(
           </div>
         </div>
 
-        <!-- 最终方案状态 -->
-        <div class="prop-section">
-          <div class="prop-label">最终方案</div>
-          <div v-if="store.hasFinalScheme" class="scheme-status done">
-            ✅ 已生成方案
-          </div>
-          <div v-else class="scheme-status pending">
-            ⏳ 尚未生成方案
-          </div>
-        </div>
       </div>
     </div>
   </aside>
@@ -1181,54 +966,6 @@ watch(
   color: var(--text-primary);
 }
 
-/* 模式列表 */
-.mode-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.mode-item {
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.mode-item:hover {
-  border-color: var(--primary-color);
-  background-color: var(--hover-bg);
-}
-
-.mode-item.active {
-  border-color: var(--primary-color);
-  background-color: rgba(64, 158, 255, 0.08);
-}
-
-.mode-item-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-
-.mode-item-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.mode-check {
-  color: var(--primary-color);
-  font-weight: 600;
-}
-
-.mode-item-desc {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
 /* 信息列表 */
 .info-list {
   display: flex;
@@ -1413,150 +1150,4 @@ watch(
   justify-content: flex-end;
 }
 
-/* ===== AI 拓展流式展示视图 ===== */
-.ai-expand-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.ai-expand-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px;
-  background-color: rgba(64, 158, 255, 0.08);
-  border-radius: 6px;
-  border-left: 3px solid var(--primary-color);
-}
-
-.ai-expand-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--primary-color);
-}
-
-.ai-expand-close {
-  color: var(--text-secondary);
-}
-
-/* 思考过程 */
-.ai-reasoning-section {
-  border: 1px dashed var(--border-color);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.reasoning-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 10px;
-  background-color: var(--bg-color);
-  cursor: pointer;
-  user-select: none;
-  font-size: 12px;
-}
-
-.reasoning-header:hover {
-  background-color: var(--hover-bg);
-}
-
-.reasoning-label {
-  font-weight: 600;
-  color: var(--text-secondary);
-  letter-spacing: 0.5px;
-}
-
-.reasoning-arrow {
-  color: var(--text-secondary);
-  transition: transform 0.2s;
-}
-
-.reasoning-arrow.collapsed {
-  transform: rotate(-90deg);
-}
-
-.ai-reasoning-content {
-  padding: 8px 10px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--text-secondary);
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 240px;
-  overflow-y: auto;
-  background-color: var(--bg-color);
-}
-
-/* 候选子节点列表 */
-.ai-candidates-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--border-color);
-}
-
-.candidates-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.candidates-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.ai-candidate-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.ai-candidate-item {
-  padding: 8px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background-color: var(--bg-color);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  transition: border-color 0.15s;
-}
-
-.ai-candidate-item:hover {
-  border-color: var(--primary-color);
-}
-
-.candidate-content {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-primary);
-  word-break: break-word;
-}
-
-.candidate-tag {
-  display: inline-block;
-  align-self: flex-start;
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background-color: rgba(230, 162, 60, 0.15);
-  color: #e6a23c;
-}
-
-.candidate-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 2px;
-  margin-top: 2px;
-}
 </style>

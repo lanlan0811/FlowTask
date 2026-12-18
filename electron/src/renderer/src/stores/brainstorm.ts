@@ -4,57 +4,16 @@ import {
   type BrainstormNode,
   type BrainstormMode,
   type BrainstormSource,
-  type BrainstormAIHistory,
-  type BrainstormFinalScheme,
   type BrainstormNodeStatus,
   type BrainstormViewport,
   brainstormApi,
   createRootNode,
-  createCandidateNode,
   createManualNode,
   parseNodeTree,
-  parseAIHistory,
-  parseFinalScheme,
   parseTags,
-  parseMappedTaskIds,
   parseViewport,
   generateBrainstormId
 } from '@/api/brainstorm'
-import { buildBrainstormMessages, parseCandidateResponse, type CandidateItem } from '@/utils/brainstormPrompt'
-import { buildSchemeMessages, parseSchemeResponse } from '@/utils/brainstormScheme'
-import { buildSourceTaskTreeText } from '@/utils/brainstormTaskMapper'
-import { fetchTaskTree } from '@/api/task'
-import { getApiBaseUrl } from '@/api/base'
-
-/**
- * 获取原任务树文本（仅当风暴来源为 task 且关联 taskId 时）
- * 用于 AI prompt 注入，让 AI 区分已有任务节点与新发散内容
- */
-async function getSourceTaskTreeText(
-  source: BrainstormSource | null,
-  taskId: string | null
-): Promise<string | undefined> {
-  if (source !== 'task' || !taskId) return undefined
-  try {
-    const taskTree = await fetchTaskTree(taskId)
-    return buildSourceTaskTreeText(taskTree)
-  } catch {
-    // 获取失败忽略，不阻塞 AI 调用
-    return undefined
-  }
-}
-
-/** 获取本地服务端口 */
-async function getServerPortSafe(): Promise<number | null> {
-  if (typeof window !== 'undefined' && (window as any).api && typeof (window as any).api.getServerPort === 'function') {
-    try {
-      return await (window as any).api.getServerPort()
-    } catch {
-      return 3456
-    }
-  }
-  return 3456
-}
 
 /**
  * 克隆节点树并重新生成所有 ID（保留结构、内容、状态）
@@ -115,12 +74,6 @@ export interface BrainstormCanvasState {
   description: string
   // 标签
   tags: string[]
-  // AI 历史记录
-  aiHistory: BrainstormAIHistory[]
-  // 最终方案
-  finalScheme: BrainstormFinalScheme | null
-  // 映射的任务 ID 列表
-  mappedTaskIds: string[]
   // 版本号
   version: number
   // 父风暴 ID
@@ -141,23 +94,6 @@ export interface BrainstormCanvasState {
   zoom: number
   // 画布平移
   viewport: { x: number; y: number }
-  // AI 生成中状态
-  generating: boolean
-  // 当前正在生成的节点 ID
-  generatingNodeId: string | null
-  // ===== AI 拓展流式显示状态（用于侧栏节点属性面板的实时展示）=====
-  // 当前 AI 拓展的父节点 ID（触发拓展时设置，完成后保留直到下一次触发或手动清除）
-  aiExpandParentId: string | null
-  // 累积的思考过程文本（流式追加）
-  aiExpandReasoning: string
-  // 累积的返回内容文本（流式追加）
-  aiExpandContent: string
-  // AI 是否已完成本次拓展（用于显示「重新生成」按钮与候选列表）
-  aiExpandDone: boolean
-  // 当前批次 ID（用于整批重新生成）
-  aiExpandBatchId: string | null
-  // 当前批次生成的候选节点 ID 列表
-  aiExpandCandidateIds: string[]
   // 加载序号：每次 _loadFromEntity 递增，用于通知视图层重新布局/居中
   loadSeq: number
   // 从 db 加载的视口（仅加载时使用，应用后清除；null 表示无保存的视口，需自动居中）
@@ -178,9 +114,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
     title: '',
     description: '',
     tags: [],
-    aiHistory: [],
-    finalScheme: null,
-    mappedTaskIds: [],
     version: 1,
     parentBrainstormId: null,
     layoutMode: 'tree',
@@ -191,14 +124,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
     historyLoading: false,
     zoom: 1,
     viewport: { x: 0, y: 0 },
-    generating: false,
-    generatingNodeId: null,
-    aiExpandParentId: null,
-    aiExpandReasoning: '',
-    aiExpandContent: '',
-    aiExpandDone: false,
-    aiExpandBatchId: null,
-    aiExpandCandidateIds: [],
     loadSeq: 0,
     savedViewport: null,
     pendingFocusNodeId: null
@@ -252,11 +177,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
     /** 是否有未保存的修改 */
     isDirty(state): boolean {
       return state.dirty
-    },
-
-    /** 是否已有最终方案 */
-    hasFinalScheme(state): boolean {
-      return state.finalScheme !== null
     },
 
     /**
@@ -327,7 +247,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
       try {
         // 优先级：initialNodeTree > referenceBrainstormId > 默认空根节点
         let nodeTree: BrainstormNode[] = [createRootNode(params.title)]
-        let aiHistory: BrainstormAIHistory[] = []
         if (params.initialNodeTree && params.initialNodeTree.length > 0) {
           // 基于任务创建：直接使用传入的气泡节点树（重新生成 ID 避免冲突）
           // 不覆盖根节点内容，保留原任务标题作为根节点 content
@@ -338,7 +257,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
             const refNodes = parseNodeTree(ref.nodeTree)
             if (refNodes.length > 0) {
               nodeTree = cloneNodeTreeWithNewIds(refNodes, params.title)
-              aiHistory = parseAIHistory(ref.aiHistory)
             }
           } catch {
             // 引用失败则使用空根节点
@@ -355,13 +273,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
           nodeTree,
           parentBrainstormId: params.referenceBrainstormId || null
         })
-        // 加载 AI 历史（若引用了历史方案）
-        if (aiHistory.length > 0) {
-          for (const h of aiHistory) {
-            await brainstormApi.appendAIHistory(created.id, h)
-          }
-          created.aiHistory = JSON.stringify(aiHistory)
-        }
         this._loadFromEntity(created)
         this.dirty = false
         return created.id
@@ -397,7 +308,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
           description: this.description,
           mode: this.mode,
           nodeTree: this.nodes,
-          aiHistory: this.aiHistory,
           tags: this.tags,
           viewport: { zoom: this.zoom, x: this.viewport.x, y: this.viewport.y }
         })
@@ -540,16 +450,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
       parentNode.childrenIds.push(clonedRoot.id)
 
       this.dirty = true
-      // 记录 AI 历史
-      this.appendAIHistory({
-        id: generateBrainstormId(),
-        action: 'generate_candidates',
-        parentNodeId,
-        generatedNodeIds: [clonedRoot.id],
-        prompt: `拖拽插入历史方案「${source.title}」`,
-        mode: this.mode,
-        timestamp: Date.now()
-      })
       return [clonedRoot.id]
     },
 
@@ -559,51 +459,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
      * @param targetNode 当前要拓展的目标节点
      * @param topN 返回前 N 个最相关的方案，默认 3
      * @returns 相关历史方案列表（不含当前方案）
-     */
-    matchRelatedHistory(
-      targetNode: BrainstormNode,
-      topN = 3
-    ): Brainstorm[] {
-      if (this.historyList.length === 0) return []
-      // 收集当前风暴的关键词
-      const currentKeywords = new Set<string>()
-      const tokenize = (s: string) => {
-        // 简单分词：按非汉字/字母数字分割，过滤空字符串和过短词
-        const tokens = s.toLowerCase().split(/[^a-z0-9\u4e00-\u9fa5]+/i)
-        for (const t of tokens) {
-          if (t.length >= 2) currentKeywords.add(t)
-        }
-      }
-      tokenize(this.title)
-      tokenize(this.description)
-      tokenize(targetNode.content)
-      // 加入已保留节点的关键词（最多前 20 个节点）
-      const activeNodes = this.nodes.filter((n) => n.status === 'active' || n.status === 'manual').slice(0, 20)
-      for (const n of activeNodes) tokenize(n.content)
-
-      if (currentKeywords.size === 0) return []
-
-      // 计算每个历史方案的相关性得分
-      const scored = this.historyList
-        .filter((b) => b.id !== this.currentId) // 排除当前方案
-        .map((b) => {
-          const text = `${b.title} ${b.description || ''}`.toLowerCase()
-          let score = 0
-          for (const kw of currentKeywords) {
-            if (text.includes(kw)) score += 1
-          }
-          return { brainstorm: b, score }
-        })
-        .filter((s) => s.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, topN)
-      return scored.map((s) => s.brainstorm)
-    },
-
-    // ===== 节点操作 =====
-
-    /**
-     * 选中节点
      */
     selectNode(nodeId: string | null): void {
       this.selectedNodeId = nodeId
@@ -648,32 +503,7 @@ export const useBrainstormStore = defineStore('brainstorm', {
     },
 
     /**
-     * 添加候选节点（AI 生成）
-     */
-    addCandidateNodes(
-      parentNodeId: string,
-      contents: string[],
-      batchId?: string
-    ): string[] {
-      const batch = batchId || generateBrainstormId()
-      const newIds: string[] = []
-      for (const content of contents) {
-        const node = createCandidateNode(content, parentNodeId, batch)
-        this.nodes.push(node)
-        newIds.push(node.id)
-        // 更新父节点的 childrenIds
-        const parent = this.nodes.find((n) => n.id === parentNodeId)
-        if (parent) {
-          if (!parent.childrenIds) parent.childrenIds = []
-          parent.childrenIds.push(node.id)
-        }
-      }
-      this.dirty = true
-      return newIds
-    },
-
-    /**
-     * 添加手动节点
+     * 手动添加子节点
      */
     addManualNode(parentNodeId: string, content: string): string {
       const node = createManualNode(content, parentNodeId)
@@ -856,332 +686,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
     /**
      * 刷新候选节点（删除旧的候选，重新生成）
      */
-    refreshCandidates(parentNodeId: string, batchId: string): void {
-      const candidates = this.nodes.filter(
-        (n) => n.parentId === parentNodeId && n.status === 'candidate' && n.batchId === batchId
-      )
-      for (const c of candidates) {
-        this.removeNode(c.id)
-      }
-    },
-
-    /**
-     * 调用 AI 生成候选节点
-     * 携带完整上下文：节点文本+根到当前链路+整棵树内容+风暴模式+相关历史方案（自动匹配）
-     */
-    async generateCandidates(targetNodeId: string): Promise<string[]> {
-      return this.generateCandidatesInternal(targetNodeId, undefined)
-    },
-
-    /**
-     * 调用 AI 生成候选节点（带用户拓展方向提示）
-     * 用于「添加子节点」浮层中的 AI 拓展按钮：用户输入拓展方向，AI 据此生成候选子节点
-     * @param targetNodeId 父节点 ID
-     * @param userHint 用户输入的拓展方向提示
-     */
-    async generateCandidatesWithHint(targetNodeId: string, userHint: string): Promise<string[]> {
-      return this.generateCandidatesInternal(targetNodeId, userHint)
-    },
-
-    /**
-     * 流式生成候选节点的核心实现（共享 SSE 调用 + 解析 + 持久化逻辑）
-     *
-     * 由 generateCandidatesInternal（常规拓展，已整合整树上下文）共享调用：
-     * 调用方预构建 messages 后传入，本方法负责流式接收、解析、持久化。
-     *
-     * 流式显示：触发后清空侧栏节点属性面板，实时显示 reasoning + content，
-     * 完成后保留结果并标记 aiExpandDone，由侧栏渲染「重新生成」按钮和候选列表。
-     *
-     * @param targetNodeId 目标父节点 ID
-     * @param messages 预构建的 AI 请求消息
-     * @param promptLabel 记录到 AI 历史用的 prompt 描述
-     */
-    async _streamGenerateCandidatesCore(
-      targetNodeId: string,
-      messages: Array<{ role: string; content: string }>,
-      promptLabel: string
-    ): Promise<string[]> {
-      const targetNode = this.nodes.find((n) => n.id === targetNodeId)
-      if (!targetNode) return []
-
-      // 获取 AI 配置（复用 ai store 的配置）
-      const { useAIStore } = await import('@/stores/ai')
-      const aiStore = useAIStore()
-      if (!aiStore.apiKey.trim()) {
-        throw new Error('请先在 AI 对话页面配置 API Key')
-      }
-
-      // 重置 AI 拓展流式显示状态：清空旧内容，标记为进行中
-      this.aiExpandParentId = targetNodeId
-      this.aiExpandReasoning = ''
-      this.aiExpandContent = ''
-      this.aiExpandDone = false
-      this.aiExpandBatchId = null
-      this.aiExpandCandidateIds = []
-
-      this.generating = true
-      this.generatingNodeId = targetNodeId
-      let reqLogId: string | null = null
-      let reqStartTime = 0
-      try {
-        // 获取服务端口
-        const port = await getServerPortSafe()
-        if (!port) throw new Error('本地服务未启动')
-
-        // 调用 AI 流式接口（不使用工具，纯文本响应）
-        const requestBody = {
-          apiKey: aiStore.apiKey,
-          apiEndpoint: aiStore.apiEndpoint,
-          model: aiStore.currentModel,
-          messages,
-          tools: [],
-          tool_choice: 'none'
-        }
-
-        // 记录请求日志（category=brainstorm，与请求日志视图的「头脑风暴」筛选对应）
-        const { useRequestLogStore } = await import('@/stores/request-log')
-        const requestLogStore = useRequestLogStore()
-        const requestUrl = `${await getApiBaseUrl()}/ai/chat/stream`
-        reqLogId = requestLogStore.createLog({
-          url: requestUrl,
-          method: 'POST',
-          category: 'brainstorm',
-          requestBody: { messages: messages.map(m => ({ role: m.role, content: typeof m.content === 'string' ? m.content.substring(0, 500) : m.content })), mode: 'generate_candidates' }
-        })
-        reqStartTime = Date.now()
-
-        const response = await fetch(requestUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(requestBody)
-        })
-
-        if (!response.ok) {
-          const text = await response.text()
-          if (reqLogId) requestLogStore.markError(reqLogId, `HTTP ${response.status}: ${text.substring(0, 200)}`, Date.now() - reqStartTime)
-          throw new Error(`HTTP ${response.status}: ${text.substring(0, 200)}`)
-        }
-
-        // 标记 HTTP 成功（流式响应开始）
-        if (reqLogId) requestLogStore.updateLog(reqLogId, { statusCode: response.status })
-
-        const reader = response.body?.getReader()
-        if (!reader) throw new Error('无法获取响应流')
-
-        const decoder = new TextDecoder()
-        let buffer = ''
-        let fullContent = ''
-
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          buffer += decoder.decode(value, { stream: true })
-          const lines = buffer.split('\n')
-          buffer = lines.pop() || ''
-          for (const line of lines) {
-            const trimmed = line.trim()
-            if (!trimmed || !trimmed.startsWith('data:')) continue
-            const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed.slice(5)
-            if (data === '[DONE]') continue
-            try {
-              const parsed = JSON.parse(data)
-              if (parsed.error) {
-                const errMsg = typeof parsed.error === 'string' ? parsed.error : (parsed.error.message || 'AI 请求出错')
-                if (reqLogId) requestLogStore.markError(reqLogId, errMsg, Date.now() - reqStartTime)
-                throw new Error(errMsg)
-              }
-              // 思考过程增量（实时显示在侧栏节点属性面板）
-              if (parsed.reasoning) {
-                this.aiExpandReasoning += parsed.reasoning
-              }
-              // 正文内容增量
-              if (parsed.content) {
-                fullContent += parsed.content
-                this.aiExpandContent += parsed.content
-              }
-            } catch (e) {
-              if (e instanceof Error && e.message.includes('AI 请求出错')) throw e
-              // skip malformed
-            }
-          }
-        }
-
-        // 解析候选节点
-        const result = parseCandidateResponse(fullContent)
-        if (result.candidates.length === 0) {
-          throw new Error('AI 未返回有效候选节点')
-        }
-
-        // 添加候选节点到树
-        const batchId = generateBrainstormId()
-        const newIds = this.addCandidateNodesWithMeta(targetNodeId, result.candidates, batchId)
-
-        // 标记 AI 拓展完成：保留 reasoning/content 供侧栏展示，记录批次信息
-        this.aiExpandDone = true
-        this.aiExpandBatchId = batchId
-        this.aiExpandCandidateIds = newIds
-
-        // 记录 AI 历史
-        this.appendAIHistory({
-          id: generateBrainstormId(),
-          action: 'generate_candidates',
-          parentNodeId: targetNodeId,
-          generatedNodeIds: newIds,
-          prompt: promptLabel,
-          mode: this.mode,
-          timestamp: Date.now()
-        })
-
-        // 流式响应完成，标记成功
-        if (reqLogId) requestLogStore.markSuccess(reqLogId, response.status, { content: fullContent.substring(0, 500) }, Date.now() - reqStartTime)
-
-        return newIds
-      } catch (err) {
-        // 兜底记录未被前面处理的错误（如网络异常、流式解析前的抛出）
-        if (reqLogId && err instanceof Error) {
-          const { useRequestLogStore } = await import('@/stores/request-log')
-          useRequestLogStore().markError(reqLogId, err.message, Date.now() - reqStartTime)
-        }
-        // 异常时清理 AI 拓展流式显示状态，避免侧栏卡在部分输出且无恢复入口
-        this.clearAIExpandState()
-        throw err
-      } finally {
-        this.generating = false
-        this.generatingNodeId = null
-      }
-    },
-
-    /**
-     * 生成候选节点的内部实现（常规拓展模式）
-     * @param userHint 可选的用户拓展方向提示（来自「添加子节点」浮层的 AI 拓展按钮）
-     */
-    async generateCandidatesInternal(targetNodeId: string, userHint?: string): Promise<string[]> {
-      const targetNode = this.nodes.find((n) => n.id === targetNodeId)
-      if (!targetNode) return []
-
-      // 梳理时自动匹配相关历史方案（若历史列表为空，先尝试加载）
-      let relatedHistory: Brainstorm[] = []
-      if (this.historyList.length === 0) {
-        try {
-          await this.loadHistory()
-        } catch {
-          // 加载失败忽略
-        }
-      }
-      if (this.historyList.length > 0) {
-        relatedHistory = this.matchRelatedHistory(targetNode, 3)
-      }
-
-      // 构建消息（携带相关历史方案上下文 + 原任务结构上下文 + 用户拓展方向提示）
-      const sourceTaskTree = await getSourceTaskTreeText(this.source, this.taskId)
-      const messages = buildBrainstormMessages({
-        mode: this.mode,
-        targetNode,
-        allNodes: this.nodes,
-        title: this.title,
-        description: this.description || undefined,
-        relatedHistory,
-        sourceTaskTree,
-        userHint
-      })
-
-      const promptLabel = userHint
-        ? `${targetNode.content}（用户拓展方向：${userHint}）`
-        : targetNode.content
-      return this._streamGenerateCandidatesCore(targetNodeId, messages, promptLabel)
-    },
-
-    /**
-     * 清空 AI 拓展流式显示状态
-     * 用于切换选中节点、关闭侧栏、手动关闭 AI 输出展示等场景
-     */
-    clearAIExpandState(): void {
-      this.aiExpandParentId = null
-      this.aiExpandReasoning = ''
-      this.aiExpandContent = ''
-      this.aiExpandDone = false
-      this.aiExpandBatchId = null
-      this.aiExpandCandidateIds = []
-    },
-
-    /**
-     * 整批重新生成：清除该父节点下所有候选态子节点（含历次重新生成留下的旧批次），
-     * 再次调用 AI 生成新一批。复用 generateCandidatesInternal 的流式显示逻辑。
-     */
-    async regenerateBatch(parentNodeId: string, _batchId: string): Promise<string[]> {
-      // 清除该父节点下所有候选态子节点（不限于当前批次，避免旧批次候选残留）
-      const allCandidates = this.nodes.filter(
-        (n) => n.parentId === parentNodeId && n.status === 'candidate'
-      )
-      for (const c of allCandidates) {
-        this.removeNode(c.id)
-      }
-      // 重新调用 AI 生成（会自动重置 aiExpand 状态并流式显示）
-      return this.generateCandidatesInternal(parentNodeId)
-    },
-
-    /**
-     * 单个候选节点重新生成：删除该候选，再次调用 AI 生成一批新的候选
-     * 注：AI 接口按批次生成 3-5 个候选，单个重新生成实际会生成新一批，
-     * 旧批次的其他候选保留。如需替换整批请使用 regenerateBatch。
-     */
-    async regenerateSingle(parentNodeId: string, candidateId: string): Promise<string[]> {
-      // 仅删除该单个候选节点
-      this.removeNode(candidateId)
-      // 重新调用 AI 生成新一批候选（流式显示）
-      return this.generateCandidatesInternal(parentNodeId)
-    },
-
-    /**
-     * 添加候选节点（带元数据：tag/pros/cons/level）
-     */
-    addCandidateNodesWithMeta(
-      parentNodeId: string,
-      items: CandidateItem[],
-      batchId: string
-    ): string[] {
-      const newIds: string[] = []
-      for (const item of items) {
-        const node = createCandidateNode(item.content, parentNodeId, batchId)
-        // 附加元数据
-        if (item.tag) node.tag = item.tag
-        // 风险补全模式：用颜色标记严重程度
-        if (item.level) {
-          node.color = item.level === 'high' ? '#f56c6c' : item.level === 'medium' ? '#e6a23c' : '#67c23a'
-          if (!node.tag) node.tag = `风险:${item.level}`
-        }
-        // 多方案对比模式：将 pros/cons 附加到内容
-        if (item.pros || item.cons) {
-          const meta: string[] = []
-          if (item.pros) meta.push(`优势：${item.pros}`)
-          if (item.cons) meta.push(`劣势：${item.cons}`)
-          node.content = `${item.content}\n${meta.join(' | ')}`
-        }
-        this.nodes.push(node)
-        newIds.push(node.id)
-        const parent = this.nodes.find((n) => n.id === parentNodeId)
-        if (parent) {
-          if (!parent.childrenIds) parent.childrenIds = []
-          parent.childrenIds.push(node.id)
-        }
-      }
-      this.dirty = true
-      return newIds
-    },
-
-    // ===== 模式与布局 =====
-
-    /**
-     * 设置风暴模式
-     */
-    setMode(mode: BrainstormMode): void {
-      this.mode = mode
-      this.dirty = true
-    },
-
-    /**
-     * 设置布局模式
-     */
     setLayoutMode(mode: LayoutMode): void {
       this.layoutMode = mode
     },
@@ -1200,181 +704,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
       this.viewport = { x, y }
     },
 
-    // ===== AI 历史与方案 =====
-
-    /**
-     * 追加 AI 历史记录
-     */
-    appendAIHistory(history: BrainstormAIHistory): void {
-      this.aiHistory.push(history)
-      this.dirty = true
-      // 异步保存到后端
-      if (this.currentId) {
-        brainstormApi.appendAIHistory(this.currentId, history).catch(() => {})
-      }
-    },
-
-    /**
-     * AI 一键梳理：将气泡树整理为标准结构（核心目标→功能模块→执行步骤→验收标准→风险与依赖）
-     * 多方案对比模式下额外生成方案对比表
-     */
-    async generateScheme(): Promise<BrainstormFinalScheme> {
-      if (!this.currentId) throw new Error('请先创建或加载一个风暴')
-      if (this.nodes.length === 0) throw new Error('画布无节点，无法梳理')
-
-      // 获取 AI 配置
-      const { useAIStore } = await import('@/stores/ai')
-      const aiStore = useAIStore()
-      if (!aiStore.apiKey.trim()) {
-        throw new Error('请先在 AI 对话页面配置 API Key')
-      }
-
-      this.generating = true
-      let reqLogId: string | null = null
-      let reqStartTime = 0
-      try {
-        // 获取服务端口
-        const port = await getServerPortSafe()
-        if (!port) throw new Error('本地服务未启动')
-
-        // 构建梳理消息（携带原任务结构上下文）
-        const sourceTaskTree = await getSourceTaskTreeText(this.source, this.taskId)
-        const messages = buildSchemeMessages({
-          mode: this.mode,
-          allNodes: this.nodes,
-          title: this.title,
-          description: this.description || undefined,
-          sourceTaskTree
-        })
-
-        const requestBody = {
-          apiKey: aiStore.apiKey,
-          apiEndpoint: aiStore.apiEndpoint,
-          model: aiStore.currentModel,
-          messages,
-          tools: [],
-          tool_choice: 'none'
-        }
-
-        // 记录请求日志（category=brainstorm）
-        const { useRequestLogStore } = await import('@/stores/request-log')
-        const requestLogStore = useRequestLogStore()
-        const requestUrl = `${await getApiBaseUrl()}/ai/chat/stream`
-        reqLogId = requestLogStore.createLog({
-          url: requestUrl,
-          method: 'POST',
-          category: 'brainstorm',
-          requestBody: { messages: messages.map(m => ({ role: m.role, content: typeof m.content === 'string' ? m.content.substring(0, 500) : m.content })), mode: 'refine_scheme' }
-        })
-        reqStartTime = Date.now()
-
-        const response = await fetch(requestUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(requestBody)
-        })
-
-        if (!response.ok) {
-          const text = await response.text()
-          if (reqLogId) requestLogStore.markError(reqLogId, `HTTP ${response.status}: ${text.substring(0, 200)}`, Date.now() - reqStartTime)
-          throw new Error(`HTTP ${response.status}: ${text.substring(0, 200)}`)
-        }
-
-        // 标记 HTTP 成功（流式响应开始）
-        if (reqLogId) requestLogStore.updateLog(reqLogId, { statusCode: response.status })
-
-        const reader = response.body?.getReader()
-        if (!reader) throw new Error('无法获取响应流')
-
-        const decoder = new TextDecoder()
-        let buffer = ''
-        let fullContent = ''
-
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          buffer += decoder.decode(value, { stream: true })
-          const lines = buffer.split('\n')
-          buffer = lines.pop() || ''
-          for (const line of lines) {
-            const trimmed = line.trim()
-            if (!trimmed || !trimmed.startsWith('data:')) continue
-            const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed.slice(5)
-            if (data === '[DONE]') continue
-            try {
-              const parsed = JSON.parse(data)
-              if (parsed.error) {
-                const errMsg = typeof parsed.error === 'string' ? parsed.error : (parsed.error.message || 'AI 请求出错')
-                if (reqLogId) requestLogStore.markError(reqLogId, errMsg, Date.now() - reqStartTime)
-                throw new Error(errMsg)
-              }
-              if (parsed.content) {
-                fullContent += parsed.content
-              }
-            } catch (e) {
-              if (e instanceof Error && e.message.includes('AI 请求出错')) throw e
-              // skip malformed
-            }
-          }
-        }
-
-        // 解析梳理结果
-        const scheme = parseSchemeResponse(fullContent)
-        if (!scheme) {
-          throw new Error('AI 未返回有效的梳理结果')
-        }
-
-        // 保存到 store 和后端
-        this.finalScheme = scheme
-        await brainstormApi.saveFinalScheme(this.currentId, scheme)
-        this.dirty = true
-
-        // 记录 AI 历史
-        this.appendAIHistory({
-          id: generateBrainstormId(),
-          action: 'refine_scheme',
-          parentNodeId: this.rootNode?.id || '',
-          generatedNodeIds: [],
-          prompt: 'AI 一键梳理',
-          mode: this.mode,
-          timestamp: Date.now()
-        })
-
-        // 流式响应完成，标记成功
-        if (reqLogId) requestLogStore.markSuccess(reqLogId, response.status, { content: fullContent.substring(0, 500) }, Date.now() - reqStartTime)
-
-        return scheme
-      } catch (err) {
-        // 兜底记录未被前面处理的错误（如网络异常、流式解析前的抛出）
-        if (reqLogId && err instanceof Error) {
-          const { useRequestLogStore } = await import('@/stores/request-log')
-          useRequestLogStore().markError(reqLogId, err.message, Date.now() - reqStartTime)
-        }
-        throw err
-      } finally {
-        this.generating = false
-      }
-    },
-
-    /**
-     * 保存最终方案
-     */
-    async saveFinalScheme(scheme: BrainstormFinalScheme): Promise<void> {
-      if (!this.currentId) return
-      this.finalScheme = scheme
-      await brainstormApi.saveFinalScheme(this.currentId, scheme)
-      this.dirty = true
-    },
-
-    /**
-     * 更新映射的任务 ID
-     */
-    async updateMappedTasks(taskIds: string[]): Promise<void> {
-      if (!this.currentId) return
-      this.mappedTaskIds = taskIds
-      await brainstormApi.updateMappedTasks(this.currentId, taskIds)
-    },
-
     // ===== 内部辅助 =====
 
     /**
@@ -1383,10 +712,7 @@ export const useBrainstormStore = defineStore('brainstorm', {
     _loadFromEntity(entity: Brainstorm): void {
       this.currentId = entity.id
       this.nodes = parseNodeTree(entity.nodeTree)
-      this.aiHistory = parseAIHistory(entity.aiHistory)
-      this.finalScheme = parseFinalScheme(entity.finalScheme)
       this.tags = parseTags(entity.tags)
-      this.mappedTaskIds = parseMappedTaskIds(entity.mappedTaskIds)
       this.taskId = entity.taskId
       this.conversationId = entity.conversationId
       this.title = entity.title
@@ -1411,8 +737,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
       this.applyDefaultCollapseDepth(1, false)
       // 递增加载序号，通知视图层重新布局并居中（即使加载同一方案也会触发）
       this.loadSeq++
-      // 清理 AI 拓展流式显示状态，避免加载新风暴时残留旧状态
-      this.clearAIExpandState()
     },
 
     /**
@@ -1429,9 +753,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
       this.title = ''
       this.description = ''
       this.tags = []
-      this.aiHistory = []
-      this.finalScheme = null
-      this.mappedTaskIds = []
       this.version = 1
       this.parentBrainstormId = null
       this.dirty = false
@@ -1439,8 +760,6 @@ export const useBrainstormStore = defineStore('brainstorm', {
       this.viewport = { x: 0, y: 0 }
       this.savedViewport = null
       this.pendingFocusNodeId = null
-      // 清理 AI 拓展流式显示状态，避免残留
-      this.clearAIExpandState()
     }
   }
 })

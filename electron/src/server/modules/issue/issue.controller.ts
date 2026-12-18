@@ -7,16 +7,12 @@ import {
   Delete,
   Body,
   Param,
-  Query,
-  UseGuards,
-  UseInterceptors
+  Query
 } from '@nestjs/common'
 import { IssueService } from './issue.service'
 import { IssueAcceptanceService } from './issue-acceptance.service'
 import { IssueVerifyLogService } from './issue-verify-log.service'
 import { Issue } from '../../entities/issue.entity'
-import { AIWhitelistGuard } from '../../common/guards/ai-whitelist.guard'
-import { AIOperationLogInterceptor } from '../../common/interceptors/ai-operation-log.interceptor'
 import {
   CreateIssueDto,
   UpdateIssueDto,
@@ -26,8 +22,6 @@ import {
 } from './issue.dto'
 
 @Controller('api')
-@UseGuards(AIWhitelistGuard)
-@UseInterceptors(AIOperationLogInterceptor)
 export class IssueController {
   constructor(
     private readonly issueService: IssueService,
@@ -119,24 +113,6 @@ export class IssueController {
   }
 
   // ===== 任务验收联动接口 =====
-
-  /**
-   * 任务验收未通过 → 自动生成结构化问题清单
-   * 调用 AI 根据任务信息和验收说明生成问题列表
-   */
-  @Post('tasks/:taskId/generate-issues')
-  async generateIssuesOnTaskRejected(
-    @Param('taskId') taskId: string,
-    @Body() body: { rejectionNotes: string; aiApiKey?: string; aiBaseUrl?: string }
-  ): Promise<{ issues: Issue[]; count: number }> {
-    const issues = await this.issueAcceptanceService.generateIssuesOnTaskRejected(
-      taskId,
-      body.rejectionNotes,
-      body.aiApiKey,
-      body.aiBaseUrl
-    )
-    return { issues, count: issues.length }
-  }
 
   /**
    * 检查并触发任务重新验收

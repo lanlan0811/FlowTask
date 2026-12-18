@@ -331,37 +331,6 @@ export class IssueService {
     return savedIssue
   }
 
-  // ===== 任务验收联动辅助方法 =====
-
-  /**
-   * 任务验收未通过时自动生成结构化问题清单
-   * @param taskId 关联任务 ID
-   * @param issues 问题列表（每项含 title、description、severity、acceptanceCriteria 数组）
-   */
-  async autoGenerateFromTaskAcceptance(
-    taskId: string,
-    issues: Array<{
-      title: string
-      description: string
-      severity: IssueSeverity
-      acceptanceCriteria: IssueAcceptanceCriterionItem[]
-    }>
-  ): Promise<Issue[]> {
-    const created: Issue[] = []
-    for (const item of issues) {
-      const issue = await this.create({
-        taskId,
-        title: item.title,
-        description: item.description,
-        severity: item.severity,
-        acceptanceCriteria: item.acceptanceCriteria,
-        acceptanceMode: 'ai_self'
-      })
-      created.push(issue)
-    }
-    return created
-  }
-
   /**
    * 检查任务下所有问题是否全部通过验收
    */

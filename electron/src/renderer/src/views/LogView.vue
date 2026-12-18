@@ -2,10 +2,9 @@
 import { ref } from 'vue'
 import MessageLogTab from '@/components/logs/MessageLogTab.vue'
 import OperationLogTab from '@/components/logs/OperationLogTab.vue'
-import RequestLogTab from '@/components/logs/RequestLogTab.vue'
 import McpLogTab from '@/components/logs/McpLogTab.vue'
 
-const activeTab = ref<'message' | 'operation' | 'request' | 'mcp'>('message')
+const activeTab = ref<'message' | 'operation' | 'mcp'>('message')
 </script>
 
 <template>
@@ -16,9 +15,6 @@ const activeTab = ref<'message' | 'operation' | 'request' | 'mcp'>('message')
       </el-tab-pane>
       <el-tab-pane label="操作日志" name="operation">
         <OperationLogTab />
-      </el-tab-pane>
-      <el-tab-pane label="请求日志" name="request">
-        <RequestLogTab />
       </el-tab-pane>
       <el-tab-pane label="MCP 服务日志" name="mcp">
         <McpLogTab />

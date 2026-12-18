@@ -9,7 +9,7 @@ import { operationLogStorage } from '../../modules/operation-log/operation-log.c
  * 存入 AsyncLocalStorage，供 service 层调用 OperationLogService.logOperation() 时自动获取。
  *
  * 来源识别规则：
- * - x-ai-request: 'true' → source='ai'（AI 代理请求，受白名单限制）
+ * - x-ai-request: 'true' → source='ai'（兼容历史 AI 请求来源标识）
  * - x-mcp-source: 'true' → source='mcp'（MCP 工具调用，不带 AI 请求头）
  * - 都不存在 → source='user'（用户界面操作）
  *

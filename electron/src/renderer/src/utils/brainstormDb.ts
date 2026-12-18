@@ -322,34 +322,6 @@ export async function dbUpdateViewport(
   return dbUpdateBrainstorm(id, { viewport })
 }
 
-/** 追加 AI 历史记录 */
-export async function dbAppendAIHistory(
-  id: string,
-  history: BrainstormAIHistory
-): Promise<Brainstorm> {
-  const existing = await dbFetchBrainstorm(id)
-  if (!existing) throw new Error(`风暴 ${id} 不存在`)
-  const list = existing.aiHistory ? JSON.parse(existing.aiHistory) : []
-  list.push(history)
-  return dbUpdateBrainstorm(id, { aiHistory: list })
-}
-
-/** 保存最终方案 */
-export async function dbSaveFinalScheme(
-  id: string,
-  scheme: BrainstormFinalScheme
-): Promise<Brainstorm> {
-  return dbUpdateBrainstorm(id, { finalScheme: scheme })
-}
-
-/** 更新映射的任务 ID 列表 */
-export async function dbUpdateMappedTasks(
-  id: string,
-  taskIds: string[]
-): Promise<Brainstorm> {
-  return dbUpdateBrainstorm(id, { mappedTaskIds: taskIds })
-}
-
 /** 获取所有标签（用于标签筛选下拉） */
 export async function dbGetAllTags(): Promise<string[]> {
   const all = await queryInTx<Brainstorm[]>((store) => store.getAll())

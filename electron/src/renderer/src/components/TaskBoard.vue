@@ -161,69 +161,6 @@ async function handleExportProject(task: Task): Promise<void> {
   }
 }
 
-/**
- * 发送合并任务请求到 AI 对话
- * 将当前任务的子任务列表格式化为 Markdown 表格，发送到 AI 对话页面让 AI 智能分组合并
- */
-async function handleMergeTasks(task: Task): Promise<void> {
-  const children = task.children || []
-  if (children.length === 0) {
-    ElMessage.warning('该任务下没有子任务，无需合并')
-    return
-  }
-
-  const statusLabel: Record<string, string> = {
-    pending: '⏳ 待开始',
-    in_progress: '🔄 进行中',
-    completed: '✅ 已完成',
-    cancelled: '❌ 已取消'
-  }
-  const priorityLabel: Record<string, string> = {
-    low: '低',
-    medium: '中',
-    high: '高',
-    urgent: '紧急'
-  }
-
-  const rows = children
-    .sort((a, b) => a.order - b.order)
-    .map((c, i) => `| ${i + 1} | ${c.title} | ${statusLabel[c.status] || c.status} | ${c.progress}% | ${priorityLabel[c.priority] || c.priority} |`)
-    .join('\n')
-
-  const message = [
-    '# 🤖 任务合并请求',
-    '',
-    `需要对「**${task.title}**」下的子任务进行智能分组合并。`,
-    '',
-    '## 当前概况',
-    '',
-    `- **子任务数量**：${children.length} 个`,
-    `- **任务描述**：${task.description || '无'}`,
-    '',
-    '## 子任务列表',
-    '',
-    '| # | 任务名称 | 状态 | 进度 | 优先级 |',
-    '|---|---------|------|:----:|:------:|',
-    rows,
-    '',
-    '## 要求',
-    '',
-    '1. 按内容语义相似度对这些子任务进行智能分组合并',
-    '2. 已完成的小型优化/修复类任务自动归入「优化与修复」归档组',
-    '3. 每个分组的名称由你根据内容自动生成',
-    '4. 先展示分组建议，**经我确认后再执行合并**',
-    '5. 合并后子任务保持原状态/进度不变，仅移动归属到新建的组任务下'
-  ].join('\n')
-
-  const { useAIStore } = await import('@/stores/ai')
-  const aiStore = useAIStore()
-  aiStore.sendMessage(message)
-  ElMessage.success('已发送合并请求到 AI 对话')
-
-  const router = useRouter()
-  router.push('/ai-chat')
-}
-
 async function handleCardContextMenu(e: MouseEvent, task: Task): Promise<void> {
   const statusItems = statusOptions.map((opt) => ({
     label: `标记为${opt.label}`,
@@ -240,7 +177,6 @@ async function handleCardContextMenu(e: MouseEvent, task: Task): Promise<void> {
     { label: '复制任务名称', action: 'copy' },
     { label: '添加子任务', action: 'add-child' },
     { label: '导出项目', action: 'export' },
-    { label: '合并任务', action: 'merge' },
     { type: 'separator' },
     { label: store.hideCompleted ? '显示已完成任务' : '隐藏已完成任务', action: 'toggle-hide-completed' },
     { type: 'separator' },
@@ -279,9 +215,6 @@ async function handleCardContextMenu(e: MouseEvent, task: Task): Promise<void> {
       break
     case 'export':
       await handleExportProject(task)
-      break
-    case 'merge':
-      await handleMergeTasks(task)
       break
     case 'toggle-hide-completed':
       store.toggleHideCompleted()

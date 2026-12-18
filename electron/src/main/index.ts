@@ -1,11 +1,10 @@
 import 'reflect-metadata'
-import { app, shell, BrowserWindow, Tray, Menu, nativeImage, ipcMain, Notification, screen } from 'electron'
+import { app, shell, BrowserWindow, Tray, Menu, nativeImage, ipcMain, Notification } from 'electron'
 import { join } from 'path'
 import { spawn, ChildProcess } from 'child_process'
-import { existsSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync } from 'fs'
 import { networkInterfaces } from 'os'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
-import { net } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { startUpdater, stopUpdater } from './updater/checker'
 import { registerUpdaterIpc } from './updater/ipc'
@@ -47,10 +46,8 @@ const {
 }
 
 let mainWindow: BrowserWindow | null = null
-let widgetWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let isQuitting = false
-let widgetVisible = false
 
 // ===== 自动更新 =====
 autoUpdater.autoDownload = false
@@ -315,244 +312,10 @@ function stopTaskDueCheck(): void {
 
 // ===== 窗口管理 =====
 
-// ----- 悬浮球窗口 -----
-// 窗口固定尺寸 400×500，通过 setShape 控制可见可点击区域，避免 setBounds 导致 DWM 闪烁
-const WIDGET_WIDTH = 400
-const WIDGET_HEIGHT = 500
-// 球圆心在窗口内的坐标（球本体 60×60 在 (315, 25)，圆心 (345, 55)）
-const BALL_CENTER_X = 345
-const BALL_CENTER_Y = 55
-// 收缩态 setShape：110×110 区域可见可点击，靠窗口右上角 (290, 0)
-// 球本体 60×60 在区域内居中 (315, 25)，周围 25px 留给光环(::before)和辉光(box-shadow)完整显示
-const WIDGET_SHAPE_COLLAPSED = [{ x: 290, y: 0, width: 110, height: 110 }]
-// 展开态 setShape：全窗口可见可点击
-const WIDGET_SHAPE_EXPANDED = [{ x: 0, y: 0, width: WIDGET_WIDTH, height: WIDGET_HEIGHT }]
-// 兼容旧版本（位置文件中保存的是窗口左上角，需转换为球屏幕位置）
-const LEGACY_FLOAT_BALL_SIZE = 120
-const WIDGET_POSITION_FILE = 'widget-position.json'
-// 位置文件版本标识：'ball-screen' 表示保存球屏幕位置（新版本）
-const POSITION_VERSION_BALL_SCREEN = 'ball-screen'
-
-interface WidgetPosition {
-  x: number
-  y: number
-  /** 所在显示器左上角坐标标识，用于多显示器跨屏识别 */
-  displayKey?: string
-  /** 位置版本标识：'ball-screen'=球屏幕位置（新）；400/120=旧版本窗口左上角 */
-  windowW?: string | number
-}
-
-function getWidgetPositionPath(): string {
-  return join(app.getPath('userData'), WIDGET_POSITION_FILE)
-}
-
-/**
- * 加载悬浮球位置（返回球屏幕位置）
- * 兼容旧版本（保存窗口左上角）：转换为球屏幕位置
- * - 旧版本 120×120 窗口：球圆心在窗口内 (60, 60)，球屏幕位置 = 窗口左上角 + (60, 60)
- * - 旧版本 400×500 窗口：球圆心在窗口内 (345, 55)，球屏幕位置 = 窗口左上角 + (345, 55)
- * - 新版本：直接返回球屏幕位置
- */
-function loadWidgetPosition(): WidgetPosition | null {
-  try {
-    const filePath = getWidgetPositionPath()
-    if (existsSync(filePath)) {
-      const content = readFileSync(filePath, 'utf-8')
-      const data = JSON.parse(content)
-      if (typeof data.x === 'number' && typeof data.y === 'number') {
-        if (data.windowW === POSITION_VERSION_BALL_SCREEN) {
-          // 新版本：直接返回球屏幕位置
-          return { x: data.x, y: data.y, displayKey: data.displayKey, windowW: POSITION_VERSION_BALL_SCREEN }
-        }
-        if (data.windowW === LEGACY_FLOAT_BALL_SIZE) {
-          // 旧版本 120×120 窗口：球圆心 (60, 60)
-          return { x: data.x + 60, y: data.y + 60, displayKey: data.displayKey, windowW: POSITION_VERSION_BALL_SCREEN }
-        }
-        // 旧版本 400×500 窗口（windowW=400 或无 windowW）：球圆心 (345, 55)
-        return { x: data.x + 345, y: data.y + 55, displayKey: data.displayKey, windowW: POSITION_VERSION_BALL_SCREEN }
-      }
-    }
-  } catch (err) {
-    console.warn('[FlowTask] Failed to load widget position:', err)
-  }
-  return null
-}
-
-function saveWidgetPosition(pos: WidgetPosition): void {
-  try {
-    const dir = app.getPath('userData')
-    if (!existsSync(dir)) {
-      return
-    }
-    writeFileSync(
-      getWidgetPositionPath(),
-      JSON.stringify({ ...pos, windowW: POSITION_VERSION_BALL_SCREEN }, null, 2),
-      'utf-8'
-    )
-  } catch (err) {
-    console.warn('[FlowTask] Failed to save widget position:', err)
-  }
-}
-
-/** 校验球屏幕位置是否在某个显示器可视区域内 */
-function isPositionInSomeDisplay(x: number, y: number): boolean {
-  const displays = screen.getAllDisplays()
-  return displays.some((d) => {
-    const { x: dx, y: dy, width, height } = d.bounds
-    // 球屏幕位置需在显示器内（留 60px 边距，确保球可见）
-    return x >= dx - 60 && x <= dx + width + 60 && y >= dy - 60 && y <= dy + height + 60
-  })
-}
-
-/** 计算悬浮球默认位置：主显示器右下角，球距右边 20px，距底部 100px */
-function getDefaultWidgetPosition(): { x: number; y: number } {
-  const primaryDisplay = screen.getPrimaryDisplay()
-  const { width, height } = primaryDisplay.workAreaSize
-  const { x: dx, y: dy } = primaryDisplay.workArea
-  // 球屏幕位置：距右边 20px，距底部 100px（球圆心）
-  return {
-    x: dx + width - 20 - 30,
-    y: dy + height - 100 - 30
-  }
-}
-
-/**
- * 根据球屏幕位置计算窗口左上角位置
- * @param ballScreenX 球屏幕位置 X
- * @param ballScreenY 球屏幕位置 Y
- * @param ballCenterX 球圆心在窗口内的 X 坐标
- * @param ballCenterY 球圆心在窗口内的 Y 坐标
- */
-function getWindowPositionFromBall(
-  ballScreenX: number,
-  ballScreenY: number,
-  ballCenterX: number,
-  ballCenterY: number
-): { x: number; y: number } {
-  return {
-    x: ballScreenX - ballCenterX,
-    y: ballScreenY - ballCenterY
-  }
-}
-
-/**
- * 创建悬浮球窗口（圆形透明置顶，支持多显示器跨屏显示）
- *
- * 说明：
- * - 纯圆球形态由渲染进程 CSS 实现（border-radius:50%），窗口本身为正方形透明区域
- * - alwaysOnTop + level:'screen-saver' 确保悬浮球层级始终置顶
- * - 拖拽由渲染进程通过 mousedown + IPC move-window 实现，主进程通过 'move' 事件持久化位置
- */
-function createWidgetWindow(): void {
-  if (widgetWindow && !widgetWindow.isDestroyed()) {
-    if (widgetVisible) {
-      widgetWindow.hide()
-      widgetVisible = false
-    } else {
-      widgetWindow.show()
-      widgetVisible = true
-    }
-    updateTrayMenu()
-    return
-  }
-
-  // 恢复上次保存的球屏幕位置，若位置无效则使用默认位置
-  const savedPos = loadWidgetPosition()
-  const defaultPos = getDefaultWidgetPosition()
-  const ballScreenX = savedPos && isPositionInSomeDisplay(savedPos.x, savedPos.y) ? savedPos.x : defaultPos.x
-  const ballScreenY = savedPos && isPositionInSomeDisplay(savedPos.x, savedPos.y) ? savedPos.y : defaultPos.y
-
-  // 窗口位置 = 球屏幕位置 - 球圆心偏移（345, 55）
-  const windowPos = getWindowPositionFromBall(
-    ballScreenX,
-    ballScreenY,
-    BALL_CENTER_X,
-    BALL_CENTER_Y
-  )
-
-  widgetWindow = new BrowserWindow({
-    width: WIDGET_WIDTH,
-    height: WIDGET_HEIGHT,
-    x: windowPos.x,
-    y: windowPos.y,
-    alwaysOnTop: true,
-    // 置顶层级：高于普通置顶窗口，确保桌面悬浮
-    type: 'toolbar',
-    frame: false,
-    resizable: false,
-    transparent: true,
-    skipTaskbar: true,
-    hasShadow: false,
-    icon: nativeImage.createFromPath(join(__dirname, '../../resources/icon.ico')),
-    // 禁止全屏（悬浮球不应进入全屏）
-    fullscreenable: false,
-    // 禁用窗口默认拖拽（由渲染进程控制 -webkit-app-region: drag）
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
-    }
-  })
-
-  // 设置置顶层级（screen-saver 高于 normal/dock 等级）
-  widgetWindow.setAlwaysOnTop(true, 'screen-saver')
-
-  // Mac 平台：悬浮球显示在所有工作区（多桌面/全屏场景兼容）
-  if (process.platform === 'darwin' && widgetWindow.setVisibleOnAllWorkspaces) {
-    widgetWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-  }
-
-  // 初始为收缩态：setShape 限制窗口只有球区域可见可点击，其余区域不显示不接收事件
-  // 这等效于鼠标穿透但无 setIgnoreMouseEvents forward 模式的光标闪烁问题
-  widgetWindow.setShape(WIDGET_SHAPE_COLLAPSED)
-
-  // 拖拽后保存位置（带去抖，避免频繁写文件）
-  // 保存的是球屏幕位置 = 当前窗口左上角 + 球圆心偏移（345, 55）
-  let moveSaveTimer: ReturnType<typeof setTimeout> | null = null
-  widgetWindow.on('move', () => {
-    if (!widgetWindow) return
-    if (moveSaveTimer) clearTimeout(moveSaveTimer)
-    moveSaveTimer = setTimeout(() => {
-      if (!widgetWindow) return
-      const [x, y] = widgetWindow.getPosition()
-      // 窗口尺寸固定，球圆心偏移固定 (345, 55)
-      const ballX = x + BALL_CENTER_X
-      const ballY = y + BALL_CENTER_Y
-      const display = screen.getDisplayMatching({ x: ballX, y: ballY, width: 60, height: 60 })
-      saveWidgetPosition({
-        x: ballX,
-        y: ballY,
-        displayKey: `${display.bounds.x},${display.bounds.y}`
-      })
-    }, 300)
-  })
-
-  widgetWindow.on('close', (e) => {
-    e.preventDefault()
-    widgetWindow?.hide()
-    widgetVisible = false
-    updateTrayMenu()
-  })
-
-  widgetWindow.on('closed', () => {
-    widgetWindow = null
-  })
-
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    widgetWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] + '/src/widget.html')
-  } else {
-    widgetWindow.loadFile(join(__dirname, '../renderer/src/widget.html'))
-  }
-
-  widgetVisible = true
-  updateTrayMenu()
-}
-
 /**
  * 构建 FlowTask 通用菜单模板
  *
- * 托盘右键菜单与悬浮球右键菜单共用此模板，确保两处菜单项完全一致。
- * 包含：显示主窗口、新建任务、显示悬浮窗(状态切换)、在线/离线模式、退出。
- * 注意：不使用 checkbox 类型，避免 Windows 原生菜单为整个图标列预留空间导致左侧空白。
+ * 包含：显示主窗口、新建任务、退出。
  */
 function buildFlowTaskMenuTemplate(): Electron.MenuItemConstructorOptions[] {
   return [
@@ -571,15 +334,6 @@ function buildFlowTaskMenuTemplate(): Electron.MenuItemConstructorOptions[] {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('new-task')
         }
-      }
-    },
-    { type: 'separator' },
-    {
-      // 不使用 checkbox 类型（会触发 Windows 原生菜单预留整列图标位，导致左侧空白）
-      // 改为普通项 + ✓ 前缀表示开启状态
-      label: `${widgetVisible ? '✓ ' : ''}显示悬浮窗`,
-      click: () => {
-        createWidgetWindow()
       }
     },
     { type: 'separator' },
@@ -718,9 +472,6 @@ if (!gotTheLock) {
     createWindow()
     createTray()
 
-    // 启动后自动显示悬浮球（默认显示于桌面）
-    createWidgetWindow()
-
     // 启动任务到期检查
     startTaskDueCheck()
 
@@ -732,15 +483,11 @@ if (!gotTheLock) {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('mcp-tasks-changed')
       }
-      // 同步通知悬浮球刷新任务数据
-      forwardTaskChangeToWidget()
     })
     taskEventEmitter.on(TASK_EVENTS.TASK_UPDATED, () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('mcp-tasks-changed')
       }
-      // 同步通知悬浮球刷新任务数据
-      forwardTaskChangeToWidget()
     })
 
     // 监听 MCP 工具调用通知事件，转发给渲染进程显示消息通知
@@ -752,12 +499,6 @@ if (!gotTheLock) {
     }) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('mcp-notification', data)
-      }
-      // 同步通知悬浮窗，触发通知列表与未读数实时刷新
-      // 注意：不检查 widgetVisible——悬浮窗隐藏期间 webContents 仍存活，
-      // 持续接收事件可保持 store 与数据库一致，重新显示时无需补发
-      if (widgetWindow && !widgetWindow.isDestroyed()) {
-        widgetWindow.webContents.send('mcp-notification', data)
       }
     })
 
@@ -820,9 +561,6 @@ if (!gotTheLock) {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('update-config-changed', config)
       }
-      if (widgetWindow && !widgetWindow.isDestroyed()) {
-        widgetWindow.webContents.send('update-config-changed', config)
-      }
     })
 
     app.on('activate', function () {
@@ -867,14 +605,6 @@ app.on('before-quit', async (event) => {
       // 忽略已销毁的错误
     }
     tray = null
-  }
-  if (widgetWindow) {
-    try {
-      widgetWindow.destroy()
-    } catch {
-      // 忽略
-    }
-    widgetWindow = null
   }
   if (mainWindow) {
     try {
@@ -999,370 +729,6 @@ ipcMain.on('update-notification-settings', (_event, settings: NotificationSettin
   notifiedTasks.clear()
 })
 
-// ===== AI 流式请求 IPC 接口 =====
-
-// 流式聊天请求：主进程使用 electron.net 发起请求，逐 chunk 转发给渲染进程
-ipcMain.handle('ai-stream-chat', async (event, { url, apiKey, body }: {
-  url: string
-  apiKey: string
-  body: string
-}) => {
-  try {
-    const request = net.request({
-      url,
-      method: 'POST'
-    })
-
-    request.setHeader('Content-Type', 'application/json')
-    request.setHeader('Authorization', `Bearer ${apiKey}`)
-
-    let requestClosed = false
-    const sender = event.sender
-
-    request.on('response', (response) => {
-      const statusCode = response.statusCode
-      console.log('[AI Stream] Response received, status:', statusCode)
-
-      if (statusCode !== 200) {
-        let errorBody = ''
-        response.on('data', (chunk: Buffer) => {
-          errorBody += chunk.toString()
-        })
-        response.on('end', () => {
-          if (!requestClosed && !sender.isDestroyed()) {
-            sender.send('ai-stream-error', { statusCode, body: errorBody })
-          }
-        })
-        return
-      }
-
-      let buffer = ''
-
-      response.on('data', (chunk: Buffer) => {
-        if (requestClosed) return
-
-        buffer += chunk.toString()
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
-
-        for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed || !trimmed.startsWith('data:')) continue
-          const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed.slice(5)
-          if (data === '[DONE]') {
-            console.log('[AI Stream] Done signal received')
-            if (!sender.isDestroyed()) {
-              sender.send('ai-stream-done')
-            }
-            continue
-          }
-
-          try {
-            const parsed = JSON.parse(data)
-            const delta = parsed.choices?.[0]?.delta?.content
-            if (delta) {
-              if (!sender.isDestroyed()) {
-                sender.send('ai-stream-delta', { content: delta })
-              }
-            }
-          } catch {
-            // skip malformed JSON chunks
-          }
-        }
-      })
-
-      response.on('end', () => {
-        console.log('[AI Stream] Response ended')
-        if (!requestClosed && !sender.isDestroyed()) {
-          sender.send('ai-stream-done')
-        }
-      })
-
-      response.on('error', (error: Error) => {
-        console.error('[AI Stream] Response error:', error.message)
-        if (!requestClosed && !sender.isDestroyed()) {
-          sender.send('ai-stream-error', { statusCode: 0, body: error.message })
-        }
-      })
-    })
-
-    request.on('error', (error: Error) => {
-      console.error('[AI Stream] Request error:', error.message)
-      if (!requestClosed && !sender.isDestroyed()) {
-        sender.send('ai-stream-error', { statusCode: 0, body: error.message })
-      }
-    })
-
-    request.write(body)
-    request.end()
-    console.log('[AI Stream] Request sent to:', url)
-
-    // 当渲染进程取消请求时（如组件卸载），清理请求
-    ;(sender as Electron.WebContents & { once: (event: string, listener: () => void) => void }).once('ai-stream-cancel', () => {
-      requestClosed = true
-      request.abort()
-    })
-
-    return true
-  } catch (error) {
-    console.error('[AI Stream] Exception:', error)
-    if (!event.sender.isDestroyed()) {
-      event.sender.send('ai-stream-error', { statusCode: 0, body: (error as Error).message })
-    }
-    return false
-  }
-})
-
-// ===== 悬浮窗 IPC 接口 =====
-
-ipcMain.on('toggle-widget', () => {
-  createWidgetWindow()
-})
-
-ipcMain.on('widget-navigate-task', (_event, taskId: string) => {
-  showMainWindow()
-  if (taskId === '__new_task__') {
-    mainWindow?.webContents.send('new-task')
-  } else {
-    mainWindow?.webContents.send('navigate-task', taskId)
-  }
-})
-
-ipcMain.on('tasks-changed', () => {
-  // 悬浮窗隐藏期间也转发，保持 store 与数据库一致
-  if (widgetWindow && !widgetWindow.isDestroyed()) {
-    widgetWindow.webContents.send('widget-refresh')
-  }
-})
-
-// 悬浮球双击：打开 FlowTask 主程序窗口
-ipcMain.on('widget-ball-double-click', () => {
-  showMainWindow()
-})
-
-// 悬浮球右键：在悬浮球窗口上弹出与托盘右键菜单一致的原生菜单
-// 仅在收缩态由渲染进程触发（展开态不发送），菜单模板与托盘菜单共用
-ipcMain.on('widget-show-context-menu', () => {
-  if (!widgetWindow || widgetWindow.isDestroyed()) return
-  const menu = Menu.buildFromTemplate(buildFlowTaskMenuTemplate())
-  menu.popup({ window: widgetWindow })
-})
-
-// 悬浮球单击：转发给渲染进程触发面板展开/收缩
-// 主进程不维护面板状态，由渲染进程自行管理，主进程只做事件透传
-ipcMain.on('widget-ball-single-click', () => {
-  if (widgetWindow && !widgetWindow.isDestroyed()) {
-    widgetWindow.webContents.send('widget-toggle-panel')
-  }
-})
-
-/**
- * 悬浮球/面板拖拽：主进程接管模式
- *
- * mousedown 时渲染进程一次性发送 widget-start-drag，主进程立即启动拖拽循环：
- * 用 screen.getCursorScreenPoint() 直接读取鼠标屏幕坐标并 setPosition，
- * 全程 0 次 IPC 往返，避免 mousemove IPC 带来的 16~30ms 延迟，
- * 接近 Windows 原生窗口拖动体验。
- *
- * mouseup 时渲染进程发送 widget-end-drag 结束循环。
- */
-let widgetDragging = false
-let widgetDragOffsetX = 0
-let widgetDragOffsetY = 0
-let widgetDragPrevX = 0
-let widgetDragPrevY = 0
-let widgetDragTimer: NodeJS.Immediate | null = null
-
-ipcMain.on('widget-start-drag', () => {
-  if (!widgetWindow || widgetWindow.isDestroyed()) return
-  // 已在拖拽中，避免重复启动
-  if (widgetDragging) return
-
-  const cursor = screen.getCursorScreenPoint()
-  const [winX, winY] = widgetWindow.getPosition()
-  // 鼠标相对窗口左上角的偏移，拖拽过程中保持不变
-  widgetDragOffsetX = cursor.x - winX
-  widgetDragOffsetY = cursor.y - winY
-  widgetDragPrevX = winX
-  widgetDragPrevY = winY
-  widgetDragging = true
-
-  // 用 setImmediate 驱动循环，频率接近系统定时器分辨率（~16ms / 60fps），
-  // 且不会阻塞主进程事件循环（I/O、其他 IPC 仍可正常处理）
-  const tick = (): void => {
-    if (!widgetDragging || !widgetWindow || widgetWindow.isDestroyed()) {
-      widgetDragTimer = null
-      return
-    }
-    const cur = screen.getCursorScreenPoint()
-    const newX = cur.x - widgetDragOffsetX
-    const newY = cur.y - widgetDragOffsetY
-    const dx = newX - widgetDragPrevX
-    const dy = newY - widgetDragPrevY
-
-    // 仅在位置变化时 setPosition，减少系统调用
-    if (dx !== 0 || dy !== 0) {
-      widgetWindow.setPosition(newX, newY, false)
-      widgetDragPrevX = newX
-      widgetDragPrevY = newY
-    }
-    widgetDragTimer = setImmediate(tick)
-  }
-  tick()
-})
-
-ipcMain.on('widget-end-drag', () => {
-  widgetDragging = false
-  if (widgetDragTimer) {
-    clearImmediate(widgetDragTimer)
-    widgetDragTimer = null
-  }
-})
-
-/**
- * 获取悬浮球窗口当前位置（用于展开/收缩动画中计算球在面板内的相对位置）
- */
-ipcMain.handle('get-widget-position', () => {
-  if (!widgetWindow || widgetWindow.isDestroyed()) return { x: 0, y: 0 }
-  const [x, y] = widgetWindow.getPosition()
-  return { x, y }
-})
-
-/**
- * 悬浮球窗口形状切换：在收缩态（只球区域）与展开态（全窗口）之间切换
- *
- * 窗口尺寸始终 400×500 不变，通过 setShape 控制可见可点击区域：
- * - 收缩态：setShape(球区域) — 只球区域可见可点击，等效于鼠标穿透但无光标闪烁
- * - 展开态：setShape(全窗口) — 整个窗口可见可点击
- *
- * 不改变窗口尺寸 → 不需要 setBounds → 不需要 setOpacity 隐藏 → 无 DWM 拉伸闪烁
- *
- * 参数：
- * - expanded: true=展开态(全窗口)，false=收缩态(只球区域)
- */
-function setWidgetShape(expanded: boolean): { success: boolean; x?: number; y?: number } {
-  if (!widgetWindow || widgetWindow.isDestroyed()) {
-    return { success: false }
-  }
-
-  try {
-    widgetWindow.setShape(expanded ? WIDGET_SHAPE_EXPANDED : WIDGET_SHAPE_COLLAPSED)
-    const [x, y] = widgetWindow.getPosition()
-    return { success: true, x, y }
-  } catch (err) {
-    console.warn('[FlowTask] Failed to set widget shape:', err)
-    return { success: false }
-  }
-}
-
-ipcMain.handle('widget-resize', async (_event, params: {
-  expanded: boolean
-}): Promise<{ success: boolean; x?: number; y?: number }> => {
-  return setWidgetShape(params.expanded)
-})
-
-/**
- * 强制收缩窗口（兼容旧 IPC 调用，转发到 setWidgetShape）
- */
-ipcMain.handle('widget-force-shrink', async (): Promise<{ success: boolean }> => {
-  return { success: setWidgetShape(false).success }
-})
-
-/**
- * 悬浮球窗口设置忽略鼠标事件（保留 IPC 兼容渲染进程旧调用，但新方案不再需要）
- * 新方案通过动态调整窗口尺寸消除透明穿透区域，无需 setIgnoreMouseEvents
- */
-ipcMain.handle('widget-set-ignore-mouse', async (_event, _params: { ignore: boolean }) => {
-  // 新方案无需穿透切换：收缩态窗口仅 110×110 覆盖球区域，展开态面板不透明覆盖整个窗口
-  // 保留 IPC 接口避免渲染进程调用报错，但实际不执行任何操作
-})
-
-/**
- * 设置悬浮球窗口的整体不透明度
- * 用于在窗口 resize 期间临时隐藏窗口（opacity=0），避免 DWM 拉伸旧 backing surface 导致闪烁。
- * setOpacity 是 Win32 layered window alpha，DWM 立即应用，不依赖 GPU paint 时序，
- * 因此能彻底消除首次 resize 时的合成层延迟问题。
- */
-ipcMain.handle('widget-set-opacity', async (_event, { opacity }: { opacity: number }) => {
-  if (!widgetWindow || widgetWindow.isDestroyed()) return
-  try {
-    widgetWindow.setOpacity(opacity)
-  } catch {
-    // 部分平台不支持 setOpacity，忽略错误
-  }
-})
-
-/**
- * 悬浮球请求跳转到主窗口指定路由
- * 用于悬浮球面板中的 AI 对话、头脑风暴等动作按钮，
- * 收起悬浮球后打开主窗口并导航到对应页面。
- * 若路由为 /ai-chat，额外发送 focus-ai-input 事件以聚焦输入框。
- */
-ipcMain.on('widget-navigate-route', (_event, route: string) => {
-  showMainWindow()
-  mainWindow?.webContents.send('navigate-route', route)
-  if (route === '/ai-chat') {
-    // 延迟发送聚焦事件，等待路由切换和组件渲染完成
-    setTimeout(() => {
-      mainWindow?.webContents.send('focus-ai-input')
-    }, 300)
-  }
-})
-
-/**
- * 悬浮球请求打开主程序窗口
- * 用于悬浮球面板中的"打开主程序"按钮，与双击悬浮球效果一致
- */
-ipcMain.on('widget-open-main', () => {
-  showMainWindow()
-})
-
-/**
- * 任务变更通知悬浮球
- * 主窗口任务变更后调用，触发悬浮球刷新任务数据
- * 此接口暴露给主窗口使用，与 'tasks-changed' 互补
- */
-ipcMain.on('notify-widget-refresh', () => {
-  // 悬浮窗隐藏期间也转发，保持 store 与数据库一致
-  if (widgetWindow && !widgetWindow.isDestroyed()) {
-    widgetWindow.webContents.send('widget-refresh')
-  }
-})
-
-/**
- * 悬浮窗通知已读同步到主窗口
- * 悬浮窗点击「全部已读」后，通知主窗口更新通知状态
- */
-ipcMain.on('widget-notifications-mark-all-read', () => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('notifications-mark-all-read')
-  }
-})
-
-/**
- * 主窗口通知数据变更同步到悬浮窗
- * 主窗口执行「全部已读 / 标记单条已读 / 删除 / 清空」等操作后调用，
- * 通知悬浮窗强制重新拉取数据库，使徽标、列表、状态实时同步
- */
-ipcMain.on('notify-widget-notifications-changed', () => {
-  // 悬浮窗隐藏期间也转发，保持 store 与数据库一致
-  if (widgetWindow && !widgetWindow.isDestroyed()) {
-    widgetWindow.webContents.send('widget-notifications-changed')
-  }
-})
-
-/**
- * MCP 任务变更事件转发到悬浮球
- * 主进程监听 taskEventEmitter 的 TASK_CREATED/TASK_UPDATED 事件时，
- * 同时通知悬浮球窗口刷新任务数据
- */
-function forwardTaskChangeToWidget(): void {
-  // 悬浮窗隐藏期间也转发，保持 store 与数据库一致
-  if (widgetWindow && !widgetWindow.isDestroyed()) {
-    widgetWindow.webContents.send('widget-refresh')
-  }
-}
-
 // ===== 自动更新 IPC 接口 =====
 
 // 检查更新
@@ -1397,10 +763,6 @@ ipcMain.handle('install-update', async () => {
   if (tray) {
     try { tray.destroy() } catch { /* 忽略 */ }
     tray = null
-  }
-  if (widgetWindow) {
-    try { widgetWindow.destroy() } catch { /* 忽略 */ }
-    widgetWindow = null
   }
   if (mainWindow) {
     try { mainWindow.removeAllListeners(); mainWindow.destroy() } catch { /* 忽略 */ }

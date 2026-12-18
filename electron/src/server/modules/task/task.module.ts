@@ -8,18 +8,15 @@ import { IssueAcceptanceCriterion } from '../../entities/issue-acceptance-criter
 import { AcceptanceCriteriaModule } from '../acceptance-criteria/acceptance-criteria.module'
 import { TaskService } from './task.service'
 import { TaskController } from './task.controller'
-import { AILogModule } from '../ai-log/ai-log.module'
 import { OperationLogModule } from '../operation-log/operation-log.module'
-import { AIOperationLogInterceptor } from '../../common/interceptors/ai-operation-log.interceptor'
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Task, TaskDependency, AcceptanceCriterion, Issue, IssueAcceptanceCriterion]),
-    AILogModule,
     AcceptanceCriteriaModule,
     OperationLogModule
   ],
   controllers: [TaskController],
-  providers: [TaskService, AIOperationLogInterceptor]
+  providers: [TaskService]
 })
 export class TaskModule {}

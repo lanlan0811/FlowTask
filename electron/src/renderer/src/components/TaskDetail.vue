@@ -2,9 +2,8 @@
 import { ref, reactive, computed, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Close, Check, MagicStick, Promotion, ArrowUp, ArrowDown, Plus, Delete } from '@element-plus/icons-vue'
+import { Close, Check, MagicStick, ArrowUp, ArrowDown, Plus, Delete } from '@element-plus/icons-vue'
 import { useTaskStore } from '@/stores/task'
-import { useAIStore } from '@/stores/ai'
 import type { Task, AcceptanceCriterion, AcceptanceCriterionStatus } from '@/api/task'
 import {
   fetchAcceptanceCriteria,
@@ -16,7 +15,6 @@ import IssuePanel from './IssuePanel.vue'
 import TaskOperationLogPanel from './TaskOperationLogPanel.vue'
 
 const store = useTaskStore()
-const aiStore = useAIStore()
 const router = useRouter()
 
 // 编辑状态
@@ -460,48 +458,6 @@ const acceptanceStats = computed(() => {
   return { total, passed, rejected, pending }
 })
 
-// ===== AI 拆解和推荐 =====
-const decomposing = ref(false)
-const recommending = ref(false)
-
-async function handleAIDecompose() {
-  if (!task.value) return
-  if (!aiStore.hasApiKey) {
-    ElMessage.warning('请先在 AI 对话页面配置 API Key')
-    return
-  }
-  decomposing.value = true
-  try {
-    // 使用 Tool Call 架构：AI 会自动调用 decompose_task 再调用 create_task
-    await aiStore.sendMessage(`请帮我拆解任务：「${task.value.title}」${task.value.description ? `\n描述：${task.value.description}` : ''}`)
-    ElMessage.success('已向 AI 发起拆解请求，请在 AI 对话页面查看结果')
-  } catch {
-    ElMessage.error('AI 拆解请求失败')
-  } finally {
-    decomposing.value = false
-  }
-}
-
-async function handleAIRecommend() {
-  if (!task.value) return
-  if (!aiStore.hasApiKey) {
-    ElMessage.warning('请先在 AI 对话页面配置 API Key')
-    return
-  }
-  recommending.value = true
-  try {
-    // 通过 Tool Call 架构让 AI 分析任务并给出建议
-    await aiStore.sendMessage(
-      `请分析以下任务并给出优化建议：\n任务：${task.value.title}\n描述：${task.value.description || '无'}\n优先级：${task.value.priority || '中'}\n状态：${task.value.status || '待开始'}`
-    )
-    ElMessage.success('已向 AI 发起建议请求，请在 AI 对话页面查看结果')
-  } catch {
-    ElMessage.error('AI 推荐请求失败')
-  } finally {
-    recommending.value = false
-  }
-}
-
 // 跳转到头脑风暴页面（任务级入口）
 function handleOpenBrainstorm() {
   if (!task.value) return
@@ -916,20 +872,6 @@ function handleOpenBrainstorm() {
       <!-- 底部操作区 -->
       <div class="panel-footer">
         <div class="footer-left">
-          <el-button
-            :icon="MagicStick"
-            :loading="decomposing"
-            @click="handleAIDecompose"
-          >
-            AI 拆解
-          </el-button>
-          <el-button
-            :icon="Promotion"
-            :loading="recommending"
-            @click="handleAIRecommend"
-          >
-            AI 推荐
-          </el-button>
         </div>
         <div class="footer-right">
           <el-button

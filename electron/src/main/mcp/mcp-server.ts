@@ -1703,7 +1703,7 @@ export class McpServer {
     }
   }
 
-  /** 发起 HTTP 请求到内嵌服务（MCP 服务作为用户管理工具，不带 AI 请求头，不受 AI 白名单限制） */
+  /** 发起 HTTP 请求到内嵌服务（通过 x-mcp-source 标识 MCP 调用来源） */
   private async httpRequest(
     url: string,
     method: string,

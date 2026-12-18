@@ -6,9 +6,7 @@ import {
   Delete,
   Body,
   Param,
-  Query,
-  UseGuards,
-  UseInterceptors
+  Query
 } from '@nestjs/common'
 import { BrainstormService } from './brainstorm.service'
 import {
@@ -17,12 +15,8 @@ import {
   QueryBrainstormDto,
   ForkBrainstormDto
 } from './brainstorm.dto'
-import { AIWhitelistGuard } from '../../common/guards/ai-whitelist.guard'
-import { AIOperationLogInterceptor } from '../../common/interceptors/ai-operation-log.interceptor'
 
 @Controller('api')
-@UseGuards(AIWhitelistGuard)
-@UseInterceptors(AIOperationLogInterceptor)
 export class BrainstormController {
   constructor(private readonly service: BrainstormService) {}
 

@@ -1,6 +1,5 @@
 export { useThemeStore } from './theme'
 export { useTaskStore } from './task'
-export { useAIStore } from './ai'
 export { useAppStore } from './app'
 export { useNotificationStore } from './notification'
 export { useOnboardingStore } from './onboarding'

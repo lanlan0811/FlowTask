@@ -130,59 +130,6 @@ interface Api {
   getLocalIpAddresses: () => Promise<string[]>
   onNewTask: (callback: () => void) => () => void
   showNotification: (title: string, body: string) => void
-  toggleWidget: () => void
-  onNavigateTask: (callback: (taskId: string) => void) => () => void
-  widgetNavigateTask: (taskId: string) => void
-  /** 悬浮球：请求跳转到主窗口指定路由（AI 对话、头脑风暴等） */
-  widgetNavigateRoute: (route: string) => void
-  /** 主窗口：监听悬浮窗路由跳转事件 */
-  onNavigateRoute: (callback: (route: string) => void) => () => void
-  /** AIChatView：监听聚焦输入框事件（悬浮球跳转 AI 对话时触发） */
-  onFocusAiInput: (callback: () => void) => () => void
-  onWidgetRefresh: (callback: () => void) => () => void
-  notifyTasksChanged: () => void
-
-  // 悬浮球 IPC 通道
-  /** 通知主进程悬浮球被双击（用于打开主程序窗口） */
-  widgetBallDoubleClick: () => void
-  /** 通知主进程在悬浮球窗口弹出右键菜单（仅收缩态调用，菜单与托盘右键菜单一致） */
-  widgetShowContextMenu: () => void
-  /** 通知主进程悬浮球被单击（主进程透传给渲染进程触发面板展开/收缩） */
-  widgetBallSingleClick: () => void
-  /** 监听主进程的面板展开/收缩事件 */
-  onWidgetTogglePanel: (callback: () => void) => () => void
-  /** 请求改变悬浮球窗口尺寸（面板展开/收缩时调用）
-   *  expanded=true 切换到展开态(400×500)，expanded=false 切换到收缩态(110×110)
-   *  以球屏幕位置为锚点，保持球在屏幕上的位置不变
-   */
-  widgetResize: (params: {
-    expanded: boolean
-  }) => Promise<{ success: boolean; x?: number; y?: number }>
-  /** 设置窗口忽略鼠标事件（true=透明区域穿透到下层窗口, false=正常接收） */
-  widgetSetIgnoreMouseEvents: (ignore: boolean) => Promise<void>
-  /** 设置窗口整体不透明度（0=完全透明，1=完全不透明）。用于 resize 期间临时隐藏窗口避免闪烁 */
-  widgetSetOpacity: (opacity: number) => Promise<void>
-  /** 强制缩小窗口到球大小（独立收缩路径，确保收缩可靠） */
-  widgetForceShrink: () => Promise<{ success: boolean }>
-  /** 悬浮球：开始拖拽（主进程接管，无 IPC 往返，接近原生窗口拖动体验） */
-  widgetStartDrag: () => void
-  /** 悬浮球：结束拖拽（通知主进程停止拖拽循环） */
-  widgetEndDrag: () => void
-  /** 悬浮球：获取当前窗口位置（用于动画计算球在展开面板中的相对位置） */
-  getWidgetPosition: () => Promise<{ x: number; y: number }>
-  /** 请求打开主程序窗口 */
-  widgetOpenMain: () => void
-  /** 通知悬浮球刷新任务数据 */
-  notifyWidgetRefresh: () => void
-  /** 悬浮窗：通知主窗口已全部标记已读 */
-  widgetNotificationsMarkAllRead: () => void
-  /** 主窗口：监听悬浮窗通知已读同步事件 */
-  onWidgetNotificationsMarkAllRead: (callback: () => void) => () => void
-  /** 主窗口：通知悬浮窗通知数据已变更（已读/删除/清空等操作后调用） */
-  notifyWidgetNotificationsChanged: () => void
-  /** 悬浮窗：监听主窗口通知数据变更事件，返回取消监听函数 */
-  onWidgetNotificationsChanged: (callback: () => void) => () => void
-
   // 通知设置
   updateNotificationSettings: (settings: Record<string, unknown>) => void
 
@@ -262,13 +209,6 @@ interface Api {
   // 自启动
   setAutoLaunch: (enabled: boolean) => Promise<boolean>
   getAutoLaunch: () => Promise<boolean>
-
-  // AI 流式请求
-  aiStreamChat: (url: string, apiKey: string, body: string) => Promise<boolean>
-  onAiStreamDelta: (callback: (data: { content: string }) => void) => () => void
-  onAiStreamDone: (callback: () => void) => () => void
-  onAiStreamError: (callback: (data: { statusCode: number; body: string }) => void) => () => void
-  cancelAiStream: () => void
 
   // 开发者工具
   openDevTools: () => void

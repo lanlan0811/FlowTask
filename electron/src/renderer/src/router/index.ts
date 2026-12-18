@@ -1,7 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import TaskView from '@/views/TaskView.vue'
 import TaskDetailView from '@/views/TaskDetailView.vue'
-import AIChatView from '@/views/AIChatView.vue'
 import BrainstormView from '@/views/BrainstormView.vue'
 import McpView from '@/views/McpView.vue'
 import LogView from '@/views/LogView.vue'
@@ -23,11 +22,6 @@ const router = createRouter({
       props: true
     },
     {
-      path: '/ai-chat',
-      name: 'ai-chat',
-      component: AIChatView
-    },
-    {
       path: '/brainstorm',
       name: 'brainstorm',
       component: BrainstormView
@@ -41,14 +35,6 @@ const router = createRouter({
       path: '/logs',
       name: 'logs',
       component: LogView
-    },
-    {
-      path: '/ai-logs',
-      redirect: '/logs'
-    },
-    {
-      path: '/request-logs',
-      redirect: '/logs'
     },
     {
       path: '/settings',
