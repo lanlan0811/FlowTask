@@ -50,7 +50,7 @@ idle（回到空闲，等待下一轮）
 
 ### 2.1 IASRService（语音识别层）
 
-**文件**: `server/src/modules/ai-asr/adapters/asr-adapter.interface.ts`
+**文件**: `electron/src/server/modules/ai-asr/adapters/asr-adapter.interface.ts`
 
 ```typescript
 interface IAsrService {
@@ -67,7 +67,7 @@ interface IAsrService {
 
 ### 2.2 ILLMService（大模型层）
 
-**文件**: `server/src/modules/ai-proxy/adapter.interface.ts`
+**文件**: `electron/src/server/modules/ai-proxy/adapter.interface.ts`
 
 ```typescript
 interface IAIAdapter {
@@ -83,7 +83,7 @@ interface IAIAdapter {
 
 ### 2.3 ITTSService（语音合成层）
 
-**文件**: `server/src/modules/ai-tts/adapters/tts-adapter.interface.ts`
+**文件**: `electron/src/server/modules/ai-tts/adapters/tts-adapter.interface.ts`
 
 ```typescript
 interface ITtsService {

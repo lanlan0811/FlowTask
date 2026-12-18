@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common'
-import { Repository, Like } from 'typeorm'
+import { InjectDataSource } from '@nestjs/typeorm'
+import { DataSource, Repository, Like } from 'typeorm'
 import { Brainstorm } from '../../entities/brainstorm.entity'
 import {
   type BrainstormNode,
@@ -14,17 +15,16 @@ import {
   QueryBrainstormDto,
   ForkBrainstormDto
 } from './brainstorm.dto'
-import { DataSourceManagerService } from '../../database/data-source-manager.service'
 
 @Injectable()
 export class BrainstormService {
   constructor(
-    private readonly dsm: DataSourceManagerService
+    @InjectDataSource() private readonly dataSource: DataSource
   ) {}
 
-  /** Repository 动态路由到当前活跃数据源 */
+  /** 头脑风暴仓储 */
   private get repository(): Repository<Brainstorm> {
-    return this.dsm.getRepository(Brainstorm)
+    return this.dataSource.getRepository(Brainstorm)
   }
 
   /**

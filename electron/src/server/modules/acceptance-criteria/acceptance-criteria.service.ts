@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common'
-import { Repository } from 'typeorm'
+import { InjectDataSource } from '@nestjs/typeorm'
+import { DataSource, Repository } from 'typeorm'
 import { AcceptanceCriterion } from '../../entities/acceptance-criterion.entity'
 import {
   CreateAcceptanceCriterionDto,
@@ -8,18 +9,17 @@ import {
 } from './acceptance-criteria.dto'
 import { taskEventEmitter, TASK_EVENTS } from '../task/task-event-emitter'
 import { OperationLogService } from '../operation-log/operation-log.service'
-import { DataSourceManagerService } from '../../database/data-source-manager.service'
 
 @Injectable()
 export class AcceptanceCriteriaService {
   constructor(
-    private readonly dsm: DataSourceManagerService,
+    @InjectDataSource() private readonly dataSource: DataSource,
     private readonly operationLogService: OperationLogService
   ) {}
 
-  /** Repository 动态路由到当前活跃数据源 */
+  /** 验收标准仓储 */
   private get repository(): Repository<AcceptanceCriterion> {
-    return this.dsm.getRepository(AcceptanceCriterion)
+    return this.dataSource.getRepository(AcceptanceCriterion)
   }
 
   /**

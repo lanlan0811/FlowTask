@@ -11,13 +11,13 @@ interface McpProcessInfo {
 }
 
 /**
- * MCP 进程管理服务（demo 模式专用）
+ * MCP 进程管理服务
  *
- * 替代 Electron 主进程中的 IPC 接口：
- * - mcp-start → POST /api/mcp/services/:id/start
- * - mcp-stop → POST /api/mcp/services/:id/stop
- * - mcp-status → GET /api/mcp/services/:id/status
- * - mcp-generate-config → POST /api/mcp/generate-config
+ * 提供 HTTP 接口用于启动/停止/查询 MCP 服务进程：
+ * - POST /api/mcp/services/:id/start
+ * - POST /api/mcp/services/:id/stop
+ * - GET /api/mcp/services/:id/status
+ * - POST /api/mcp/generate-config
  */
 @Injectable()
 export class McpProcessService {

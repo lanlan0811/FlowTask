@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common'
+import { InjectDataSource } from '@nestjs/typeorm'
 import { Repository, IsNull, DataSource, In } from 'typeorm'
 import { randomUUID } from 'crypto'
 import { Task } from '../../entities/task.entity'
@@ -8,7 +9,6 @@ import { Issue } from '../../entities/issue.entity'
 import { IssueAcceptanceCriterion } from '../../entities/issue-acceptance-criterion.entity'
 import { AcceptanceCriteriaService } from '../acceptance-criteria/acceptance-criteria.service'
 import { OperationLogService } from '../operation-log/operation-log.service'
-import { DataSourceManagerService } from '../../database/data-source-manager.service'
 import { taskEventEmitter, TASK_EVENTS } from './task-event-emitter'
 
 /** 验收标准输入项（任务创建/更新时一并传入） */
@@ -104,30 +104,26 @@ export interface PaginatedTasks {
 @Injectable()
 export class TaskService {
   constructor(
-    private readonly dsm: DataSourceManagerService,
+    @InjectDataSource() private readonly dataSource: DataSource,
     private readonly acceptanceCriteriaService: AcceptanceCriteriaService,
     private readonly operationLogService: OperationLogService
   ) {}
 
-  /** Repository 动态路由到当前活跃数据源 */
+  /** 任务仓储 */
   private get taskRepository(): Repository<Task> {
-    return this.dsm.getRepository(Task)
+    return this.dataSource.getRepository(Task)
   }
   private get dependencyRepository(): Repository<TaskDependency> {
-    return this.dsm.getRepository(TaskDependency)
+    return this.dataSource.getRepository(TaskDependency)
   }
   private get criterionRepository(): Repository<AcceptanceCriterion> {
-    return this.dsm.getRepository(AcceptanceCriterion)
+    return this.dataSource.getRepository(AcceptanceCriterion)
   }
   private get issueRepository(): Repository<Issue> {
-    return this.dsm.getRepository(Issue)
+    return this.dataSource.getRepository(Issue)
   }
   private get issueCriterionRepository(): Repository<IssueAcceptanceCriterion> {
-    return this.dsm.getRepository(IssueAcceptanceCriterion)
-  }
-  /** 活跃数据源（用于事务等场景） */
-  private get dataSource(): DataSource {
-    return this.dsm.getActiveDataSource()
+    return this.dataSource.getRepository(IssueAcceptanceCriterion)
   }
 
   // ===== Task CRUD =====

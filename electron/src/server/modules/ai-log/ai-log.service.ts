@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common'
-import { Repository, Like, FindOptionsWhere, MoreThanOrEqual, LessThanOrEqual, Between } from 'typeorm'
+import { InjectDataSource } from '@nestjs/typeorm'
+import { DataSource, Repository, Like, FindOptionsWhere, MoreThanOrEqual, LessThanOrEqual, Between } from 'typeorm'
 import { AIOperationLog } from '../../entities/ai-operation-log.entity'
 import { AISnapshot } from '../../entities/ai-snapshot.entity'
 import { Task } from '../../entities/task.entity'
-import { DataSourceManagerService } from '../../database/data-source-manager.service'
 
 // 日志查询筛选条件
 export interface LogFilter {
@@ -28,18 +28,18 @@ export interface SnapshotFilter {
 @Injectable()
 export class AIOperationLogService {
   constructor(
-    private readonly dsm: DataSourceManagerService
+    @InjectDataSource() private readonly dataSource: DataSource
   ) {}
 
-  /** Repository 动态路由到当前活跃数据源 */
+  /** AI 操作日志仓储 */
   private get logRepository(): Repository<AIOperationLog> {
-    return this.dsm.getRepository(AIOperationLog)
+    return this.dataSource.getRepository(AIOperationLog)
   }
   private get snapshotRepository(): Repository<AISnapshot> {
-    return this.dsm.getRepository(AISnapshot)
+    return this.dataSource.getRepository(AISnapshot)
   }
   private get taskRepository(): Repository<Task> {
-    return this.dsm.getRepository(Task)
+    return this.dataSource.getRepository(Task)
   }
 
   // 记录 AI 操作日志

@@ -2,7 +2,7 @@
 # FlowTask Release 回滚脚本
 #
 # 用途：手动回滚到上一个 release 版本
-# 使用：sudo bash server/scripts/rollback-release.sh [backup-name]
+# 使用：sudo bash electron/scripts/rollback-release.sh [backup-name]
 #
 # 不传 backup-name 时回滚到最近一次备份
 # 传入 backup-name 时回滚到指定备份（如 release-20260704T100000Z）

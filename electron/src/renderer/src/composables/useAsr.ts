@@ -271,15 +271,8 @@ const SILENCE_AUTO_STOP_MS = 5000
  */
 async function getAsrWebSocketUrl(): Promise<string> {
   const baseUrl = await getApiBaseUrl()
-  // baseUrl 形如 "/api" 或 "http://localhost:3456/api"
-  // 需要替换为 "/asr-ws" 或 "ws://localhost:3456/asr-ws"
-  if (baseUrl.startsWith('http://') || baseUrl.startsWith('https://')) {
-    return baseUrl.replace(/^http/, 'ws').replace(/\/api$/, '/asr-ws')
-  }
-  // 相对路径模式（demo 模式）
-  // 使用当前页面协议
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${protocol}//${window.location.host}/asr-ws`
+  // baseUrl 形如 "http://localhost:3456/api"，替换为 WebSocket 端点
+  return baseUrl.replace(/^http/, 'ws').replace(/\/api$/, '/asr-ws')
 }
 
 /**

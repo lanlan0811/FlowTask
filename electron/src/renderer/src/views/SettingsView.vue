@@ -1,17 +1,10 @@
 <script setup lang="ts">
 import { useThemeStore } from '@/stores/theme'
-import { useAppStore, type AppMode, type DbStrategy } from '@/stores/app'
+import { useAppStore } from '@/stores/app'
 import { useAIStore } from '@/stores/ai'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { useNotificationStore } from '@/stores/notification'
-import {
-  detectDataDiff,
-  mergeData,
-  type SyncDiffItem,
-  type SyncConflictItem,
-  type MergeResolution
-} from '@/api/sync'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { Sunny, Moon } from '@element-plus/icons-vue'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -33,11 +26,6 @@ watch(
       activeTab.value = tab
     }
   }
-)
-
-// 判断是否为 demo 模式（Web 部署）
-const isDemoMode = Boolean(
-  (import.meta as any).env?.VITE_DEMO_MODE === 'true'
 )
 
 function handleOpenDevTools() {
@@ -172,128 +160,6 @@ function handleThemeChange() {
   ElMessage.success(themeStore.isDark ? '已切换为深色模式' : '已切换为浅色模式')
 }
 
-// ===== 运行模式切换 =====
-// 使用 computed 双向绑定，模式切换时调用 store.switchMode 通知主进程切换数据源
-// 本地→在线：若外部访问已开启，先提示用户确认关闭，再切换模式（避免脏状态）
-// 在线→本地：直接切换，外部访问按已持久化的状态恢复（默认关闭）
-const modeValue = computed<AppMode>({
-  get: () => appStore.mode,
-  set: (value: AppMode) => {
-    if (value === 'online') {
-      attemptSwitchToOnline()
-      return
-    }
-    attemptSwitchToLocal()
-  }
-})
-
-async function attemptSwitchToLocal() {
-  // 从在线模式切换回本地模式：不自动开启外部访问，按上次存储的状态恢复（默认关闭）
-  // exposeApi 状态已由 server-config.ts 持久化，无需额外处理
-  const ok = await appStore.switchMode('local')
-  if (ok) {
-    ElMessage.success('已切换到本地模式')
-  } else {
-    ElMessage.error('切换到本地模式失败')
-  }
-}
-
-async function attemptSwitchToOnline() {
-  // 本地模式切换到在线模式前，若外部访问已开启，需提示用户切换后将关闭外部访问
-  if (appStore.exposeApi) {
-    try {
-      await ElMessageBox.confirm(
-        '切换到在线模式将关闭外部访问，监听地址恢复为 127.0.0.1，是否继续？',
-        '切换确认',
-        {
-          confirmButtonText: '继续切换',
-          cancelButtonText: '取消',
-          type: 'warning'
-        }
-      )
-    } catch {
-      // 用户取消，模式保持本地
-      return
-    }
-    // 关闭外部访问，监听地址恢复为 127.0.0.1（先于模式切换执行，避免脏状态）
-    const closeOk = await appStore.setExposeApi(false)
-    if (!closeOk) {
-      ElMessage.error('关闭外部访问失败，无法切换到在线模式')
-      return
-    }
-  }
-
-  const url = serviceUrlValue.value.trim()
-  if (!url) {
-    ElMessage.warning('请先配置服务地址')
-    return
-  }
-  const testOk = await window.api.testConnection(url)
-  if (!testOk) {
-    ElMessage.warning('服务地址无法连接，无法切换到在线模式')
-    return
-  }
-  const switched = await appStore.switchMode('online')
-  if (switched) {
-    ElMessage.success('已切换到在线模式')
-  } else {
-    ElMessage.error('切换到在线模式失败，已回滚到本地模式')
-  }
-}
-
-// 服务地址测试连接
-const testingServiceUrl = ref(false)
-async function handleTestServiceUrl() {
-  const url = serviceUrlValue.value.trim()
-  if (!url) {
-    ElMessage.warning('请先填写服务地址')
-    return
-  }
-  testingServiceUrl.value = true
-  try {
-    const ok = await window.api.testConnection(url)
-    if (ok) {
-      ElMessage.success('服务地址连接成功')
-    } else {
-      ElMessage.error('服务地址连接失败，请检查地址是否正确')
-    }
-  } catch (err) {
-    ElMessage.error(`测试失败: ${(err as Error).message}`)
-  } finally {
-    testingServiceUrl.value = false
-  }
-}
-
-// 服务地址修改（防抖保存）
-let serviceUrlTimer: ReturnType<typeof setTimeout> | null = null
-const serviceUrlValue = ref(appStore.serviceUrl)
-function handleServiceUrlChange(value: string) {
-  if (serviceUrlTimer) clearTimeout(serviceUrlTimer)
-  serviceUrlTimer = setTimeout(() => {
-    appStore.setServiceUrl(value.trim())
-    ElMessage.success('服务地址已保存')
-  }, 500)
-}
-
-// ===== 本地模式数据库策略 =====
-const localStrategyValue = computed<DbStrategy>({
-  get: () => appStore.localStrategy,
-  set: async (value: DbStrategy) => {
-    const success = await appStore.setLocalStrategy(value)
-    if (success) {
-      ElMessage.success(
-        value === 'online-pg' ? '已切换为 PostgreSQL 数据库' : '已切换为本地 SQLite'
-      )
-    } else {
-      ElMessage.error(
-        value === 'online-pg'
-          ? '切换为 PostgreSQL 数据库失败，请检查数据库配置后重试'
-          : '切换为本地 SQLite 失败，请重试'
-      )
-    }
-  }
-})
-
 // ===== 开放本地服务 API =====
 const localIpAddresses = ref<string[]>([])
 
@@ -314,253 +180,6 @@ async function handleExposeApiChange(value: boolean): Promise<void> {
     }
   } else {
     ElMessage.error('切换服务配置失败，请重试')
-  }
-}
-
-// ===== PostgreSQL 配置 =====
-const pgForm = reactive({
-  host: appStore.pgConfig.host,
-  port: appStore.pgConfig.port,
-  username: appStore.pgConfig.username,
-  password: appStore.pgConfig.password,
-  database: appStore.pgConfig.database,
-  ssl: appStore.pgConfig.ssl
-})
-
-const showPgPassword = ref(false)
-const testingPg = ref(false)
-const savingPg = ref(false)
-
-/** 测试 PostgreSQL 连接 */
-async function handleTestPgConnection(): Promise<void> {
-  if (!pgForm.host || !pgForm.database) {
-    ElMessage.warning('请填写主机地址和数据库名')
-    return
-  }
-  testingPg.value = true
-  try {
-    const ok = await appStore.testDbConnection({
-      host: pgForm.host,
-      port: pgForm.port,
-      username: pgForm.username,
-      password: pgForm.password,
-      database: pgForm.database,
-      ssl: pgForm.ssl
-    })
-    if (ok) {
-      ElMessage.success('PostgreSQL 连接成功')
-    } else {
-      ElMessage.error('PostgreSQL 连接失败，请检查配置')
-    }
-  } finally {
-    testingPg.value = false
-  }
-}
-
-/** 保存 PostgreSQL 配置并应用（重启 NestJS 应用） */
-async function handleSavePgConfig(): Promise<void> {
-  if (!pgForm.host || !pgForm.database) {
-    ElMessage.warning('请填写主机地址和数据库名')
-    return
-  }
-  savingPg.value = true
-  try {
-    appStore.setPgConfig({
-      host: pgForm.host.trim(),
-      port: pgForm.port,
-      username: pgForm.username.trim(),
-      password: pgForm.password,
-      database: pgForm.database.trim(),
-      ssl: pgForm.ssl
-    })
-    // 通知主进程重新初始化数据源
-    await appStore.switchDatabase(appStore.mode, appStore.pgConfig)
-    ElMessage.success('PostgreSQL 配置已保存并应用')
-  } finally {
-    savingPg.value = false
-  }
-}
-
-// ===== 数据同步（SQLite ↔ PostgreSQL 差异检测与合并） =====
-/** 是否正在执行同步（检测或合并） */
-const syncing = ref(false)
-/** 仅本地存在的任务（SQLite 有，PG 无） */
-const syncLocalOnly = ref<SyncDiffItem[]>([])
-/** 仅远程存在的任务（PG 有，SQLite 无） */
-const syncRemoteOnly = ref<SyncDiffItem[]>([])
-/** 字段冲突任务（两边都有但字段不同） */
-const syncConflicts = ref<SyncConflictItem[]>([])
-/** 是否显示差异合并对话框 */
-const showDiffDialog = ref(false)
-/** 合并方案：taskId → 'local' | 'remote' | 'ignore' */
-const mergeResolutions = reactive<Record<string, 'local' | 'remote' | 'ignore'>>({})
-
-/** 是否显示数据同步按钮（本地模式 + online-pg 策略 + 已配置 PG） */
-const canShowSyncButton = computed(() =>
-  appStore.isLocalMode &&
-  appStore.localStrategy === 'online-pg' &&
-  !!appStore.pgConfig.host &&
-  !!appStore.pgConfig.database
-)
-
-/** 差异条目总数 */
-const totalDiffCount = computed(
-  () =>
-    syncLocalOnly.value.length +
-    syncRemoteOnly.value.length +
-    syncConflicts.value.length
-)
-
-/**
- * 触发数据同步：先检测差异，弹出对话框让用户选择合并方案
- */
-async function handleSync(): Promise<void> {
-  if (syncing.value) return
-  syncing.value = true
-  try {
-    const result = await detectDataDiff()
-    if (!result.success) {
-      ElMessage.error(`检测失败：${result.error || '未知错误'}`)
-      await notificationStore.notifySystem('数据同步失败', result.error || '未知错误', 'error')
-      return
-    }
-
-    // 无差异：直接提示
-    if (
-      result.localOnly.length === 0 &&
-      result.remoteOnly.length === 0 &&
-      result.conflicts.length === 0
-    ) {
-      ElMessage.success('本地与 PostgreSQL 数据已一致，无需同步')
-      await notificationStore.notifySystem(
-        '数据同步',
-        '本地与 PostgreSQL 数据已一致，无需同步',
-        'success'
-      )
-      return
-    }
-
-    // 有差异：弹出对话框让用户选择
-    syncLocalOnly.value = result.localOnly
-    syncRemoteOnly.value = result.remoteOnly
-    syncConflicts.value = result.conflicts
-    // 重置合并方案（默认全部 ignore，强制用户选择）
-    Object.keys(mergeResolutions).forEach((k) => delete mergeResolutions[k])
-    showDiffDialog.value = true
-
-    const total =
-      result.localOnly.length + result.remoteOnly.length + result.conflicts.length
-    ElMessage.warning(
-      `检测到 ${total} 个差异（仅本地 ${result.localOnly.length} / 仅远程 ${result.remoteOnly.length} / 冲突 ${result.conflicts.length}），请选择合并方案`
-    )
-  } catch (err) {
-    const msg = (err as Error).message
-    ElMessage.error(`检测失败：${msg}`)
-    await notificationStore.notifySystem('数据同步失败', msg, 'error')
-  } finally {
-    syncing.value = false
-  }
-}
-
-/**
- * 应用合并方案：根据用户选择执行合并
- */
-async function applyMergeResolutions(): Promise<void> {
-  // 收集所有差异项 ID（localOnly + remoteOnly + conflicts）
-  const allIds = new Set<string>([
-    ...syncLocalOnly.value.map((i) => i.id),
-    ...syncRemoteOnly.value.map((i) => i.id),
-    ...syncConflicts.value.map((c) => c.id)
-  ])
-
-  // 检查是否所有差异项都已选择方案
-  const unresolved: string[] = []
-  for (const id of allIds) {
-    if (!mergeResolutions[id]) {
-      unresolved.push(id)
-    }
-  }
-  if (unresolved.length > 0) {
-    ElMessage.warning(`还有 ${unresolved.length} 个差异项未选择方案（可手动选「忽略」）`)
-    return
-  }
-
-  showDiffDialog.value = false
-  syncing.value = true
-  try {
-    const resolutions: MergeResolution[] = Array.from(allIds).map((id) => ({
-      id,
-      action: mergeResolutions[id]
-    }))
-
-    const result = await mergeData(resolutions)
-    if (result.success) {
-      const summary = `合并完成：成功 ${result.merged} 个，忽略 ${result.ignored} 个${
-        result.failed > 0 ? `，失败 ${result.failed} 个` : ''
-      }`
-      ElMessage.success(summary)
-      await notificationStore.notifySystem('数据同步完成', summary, 'success')
-      if (result.errors.length > 0) {
-        console.error('[Sync] 合并错误详情：', result.errors)
-      }
-    } else {
-      const msg = result.errors.join('；') || '未知错误'
-      ElMessage.error(`合并失败：${msg}`)
-      await notificationStore.notifySystem('数据同步失败', msg, 'error')
-    }
-    // 清空差异列表
-    resetDiffState()
-  } catch (err) {
-    const msg = (err as Error).message
-    ElMessage.error(`合并失败：${msg}`)
-    await notificationStore.notifySystem('数据同步失败', msg, 'error')
-  } finally {
-    syncing.value = false
-  }
-}
-
-/** 关闭差异对话框 */
-function closeDiffDialog(): void {
-  showDiffDialog.value = false
-  resetDiffState()
-}
-
-/** 重置差异检测状态 */
-function resetDiffState(): void {
-  syncLocalOnly.value = []
-  syncRemoteOnly.value = []
-  syncConflicts.value = []
-  Object.keys(mergeResolutions).forEach((k) => delete mergeResolutions[k])
-}
-
-/** 为差异项设置合并方案 */
-function setResolution(
-  id: string,
-  resolution: 'local' | 'remote' | 'ignore'
-): void {
-  mergeResolutions[id] = resolution
-}
-
-/** 批量设置某一类差异的合并方案 */
-function setBatchResolution(
-  type: 'localOnly' | 'remoteOnly' | 'conflicts',
-  resolution: 'local' | 'remote' | 'ignore'
-): void {
-  const items =
-    type === 'localOnly'
-      ? syncLocalOnly.value
-      : type === 'remoteOnly'
-        ? syncRemoteOnly.value
-        : syncConflicts.value
-  for (const item of items) {
-    mergeResolutions[item.id] = resolution
-  }
-}
-
-/** 批量设置所有差异项的合并方案 */
-function setAllResolutions(resolution: 'local' | 'remote' | 'ignore'): void {
-  for (const item of [...syncLocalOnly.value, ...syncRemoteOnly.value, ...syncConflicts.value]) {
-    mergeResolutions[item.id] = resolution
   }
 }
 
@@ -876,52 +495,8 @@ onUnmounted(() => {
           </div>
           <div class="settings-section">
             <h3 class="section-title">服务</h3>
-            <div class="setting-item">
-              <div class="setting-label">
-                <span>运行模式</span>
-                <span class="setting-desc">本地模式使用内嵌后端（SQLite 或 PostgreSQL 数据库）；在线模式连接公网服务</span>
-              </div>
-              <el-radio-group v-model="modeValue" :disabled="appStore.isSwitchingDatabase">
-                <el-radio value="local">本地模式</el-radio>
-                <el-radio value="online">在线模式</el-radio>
-              </el-radio-group>
-            </div>
-            <!-- 在线模式：服务地址（设置后使用线上后端） -->
-            <div v-if="appStore.isOnlineMode" class="setting-item">
-              <div class="setting-label">
-                <span>服务地址</span>
-                <span class="setting-desc">在线模式下的公网 API 地址，设置后使用线上后端</span>
-              </div>
-              <div class="service-url-row">
-                <el-input
-                  v-model="serviceUrlValue"
-                  placeholder="https://api.flowtask.com"
-                  clearable
-                  style="max-width: 320px"
-                  @input="handleServiceUrlChange"
-                />
-                <el-button
-                  size="small"
-                  :loading="testingServiceUrl"
-                  @click="handleTestServiceUrl"
-                >
-                  测试连接
-                </el-button>
-              </div>
-            </div>
-            <!-- 本地模式：数据库策略选择 -->
-            <div v-if="appStore.isLocalMode" class="setting-item vertical-item">
-              <div class="setting-label">
-                <span>本地数据库策略</span>
-                <span class="setting-desc">本地模式下可选择使用 SQLite 或 PostgreSQL 数据库；选择 PostgreSQL 后可在下方配置连接信息</span>
-              </div>
-              <el-radio-group v-model="localStrategyValue" :disabled="appStore.isSwitchingDatabase">
-                <el-radio value="sqlite">本地 SQLite</el-radio>
-                <el-radio value="online-pg">PostgreSQL 数据库</el-radio>
-              </el-radio-group>
-            </div>
             <!-- 本地模式：开放本地服务 API -->
-            <div v-if="appStore.isLocalMode" class="setting-item vertical-item">
+            <div class="setting-item vertical-item">
               <div class="setting-label">
                 <span>开放本地服务 API</span>
                 <span class="setting-desc">开启后允许局域网内其他设备通过本机 IP 访问内嵌后端服务（监听地址切换为 0.0.0.0），关闭后仅本机可访问</span>
@@ -947,105 +522,7 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
-          <!-- PostgreSQL 连接配置：仅在本地模式且选中 PostgreSQL 策略时显示 -->
-          <div
-            v-if="appStore.isLocalMode && localStrategyValue === 'online-pg'"
-            class="settings-section"
-          >
-            <h3 class="section-title">PostgreSQL 连接配置</h3>
-            <div class="pg-config-form">
-              <div class="pg-form-row">
-                <div class="pg-form-item">
-                  <label class="pg-form-label">主机地址</label>
-                  <el-input
-                    v-model="pgForm.host"
-                    placeholder="如 127.0.0.1 或 db.example.com"
-                    clearable
-                  />
-                </div>
-                <div class="pg-form-item pg-form-port">
-                  <label class="pg-form-label">端口</label>
-                  <el-input-number
-                    v-model="pgForm.port"
-                    :min="1"
-                    :max="65535"
-                    controls-position="right"
-                    style="width: 100%"
-                  />
-                </div>
-              </div>
-              <div class="pg-form-row">
-                <div class="pg-form-item">
-                  <label class="pg-form-label">用户名</label>
-                  <el-input
-                    v-model="pgForm.username"
-                    placeholder="数据库用户名"
-                    clearable
-                  />
-                </div>
-                <div class="pg-form-item">
-                  <label class="pg-form-label">密码</label>
-                  <el-input
-                    v-model="pgForm.password"
-                    :type="showPgPassword ? 'text' : 'password'"
-                    placeholder="数据库密码"
-                    show-password
-                  />
-                </div>
-              </div>
-              <div class="pg-form-row">
-                <div class="pg-form-item">
-                  <label class="pg-form-label">数据库名</label>
-                  <el-input
-                    v-model="pgForm.database"
-                    placeholder="如 flowtask"
-                    clearable
-                  />
-                </div>
-                <div class="pg-form-item pg-form-ssl">
-                  <label class="pg-form-label">SSL 连接</label>
-                  <el-switch v-model="pgForm.ssl" />
-                </div>
-              </div>
-              <div class="pg-form-actions">
-                <el-button
-                  :loading="testingPg"
-                  @click="handleTestPgConnection"
-                >
-                  测试连接
-                </el-button>
-                <el-button
-                  type="primary"
-                  :loading="savingPg || appStore.isSwitchingDatabase"
-                  @click="handleSavePgConfig"
-                >
-                  保存并应用
-                </el-button>
-              </div>
-            </div>
-          </div>
-          <!-- 数据同步：PostgreSQL 数据库策略下，检测 SQLite 与 PG 的差异并合并 -->
-          <div
-            v-if="canShowSyncButton"
-            class="settings-section"
-          >
-            <h3 class="section-title">数据同步</h3>
-            <div class="setting-item">
-              <div class="setting-label">
-                <span>SQLite ↔ PostgreSQL 数据合并</span>
-                <span class="setting-desc">检测本地 SQLite 与 PostgreSQL 数据库的数据差异，逐项选择保留本地/保留远程/忽略，实现两库数据合并</span>
-              </div>
-              <el-button
-                type="primary"
-                :loading="syncing"
-                :disabled="syncing"
-                @click="handleSync"
-              >
-                立即同步
-              </el-button>
-            </div>
-          </div>
-          <div v-if="!isDemoMode" class="settings-section">
+          <div class="settings-section">
             <h3 class="section-title">系统</h3>
             <div class="setting-item">
               <div class="setting-label">
@@ -1232,7 +709,7 @@ onUnmounted(() => {
             <div class="setting-item">
               <div class="setting-label">
                 <span>系统通知</span>
-                <span class="setting-desc">数据同步、网络状态等系统事件通知</span>
+                <span class="setting-desc">系统事件通知</span>
               </div>
               <el-switch
                 :model-value="notificationStore.settings.system"
@@ -1309,15 +786,11 @@ onUnmounted(() => {
               <div v-if="updateError" class="about-row">
                 <span class="update-result-error">{{ updateError }}</span>
               </div>
-              <div v-if="isDemoMode" class="about-row">
-                <span class="about-label">运行模式</span>
-                <span class="about-value">Web Demo</span>
-              </div>
             </div>
           </div>
 
           <!-- A4.3: 更新配置区域 -->
-          <div v-if="!isDemoMode" class="settings-section">
+          <div class="settings-section">
             <h3 class="section-title">更新配置</h3>
             <div class="setting-item">
               <div class="setting-label">
@@ -1363,7 +836,7 @@ onUnmounted(() => {
           </div>
 
           <!-- A4.3: 跳过版本列表 -->
-          <div v-if="!isDemoMode && updateConfig.skippedVersions.length > 0" class="settings-section">
+          <div v-if="updateConfig.skippedVersions.length > 0" class="settings-section">
             <h3 class="section-title">跳过的版本</h3>
             <div class="skipped-versions-list">
               <div
@@ -1383,7 +856,7 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
-          <div v-else-if="!isDemoMode && updateConfig.skippedVersions.length === 0" class="settings-section">
+          <div v-else-if="updateConfig.skippedVersions.length === 0" class="settings-section">
             <h3 class="section-title">跳过的版本</h3>
             <div class="about-info">
               <div class="about-row">
@@ -1393,7 +866,7 @@ onUnmounted(() => {
           </div>
 
           <!-- A4.1: 下载/安装进度 -->
-          <div v-if="!isDemoMode && (updateDownloading || updateDownloaded)" class="settings-section">
+          <div v-if="updateDownloading || updateDownloaded" class="settings-section">
             <h3 class="section-title">更新进度</h3>
             <div class="update-section">
               <div v-if="updateDownloading" class="update-status">
@@ -1419,172 +892,6 @@ onUnmounted(() => {
         </el-tab-pane>
       </el-tabs>
     </div>
-    <!-- 数据差异合并对话框 -->
-    <el-dialog
-      v-model="showDiffDialog"
-      title="数据差异合并"
-      width="780px"
-      :close-on-click-modal="false"
-      :close-on-press-escape="false"
-      @close="closeDiffDialog"
-    >
-      <div class="diff-dialog-body">
-        <div class="diff-tip">
-          检测到 {{ totalDiffCount }} 个差异项（仅本地 {{ syncLocalOnly.length }} / 仅远程 {{ syncRemoteOnly.length }} / 冲突 {{ syncConflicts.length }}），请为每项选择处理方式。
-        </div>
-        <div class="diff-batch-actions">
-          <span class="batch-label">全部应用：</span>
-          <el-button size="small" @click="setAllResolutions('local')">全部保留本地</el-button>
-          <el-button size="small" @click="setAllResolutions('remote')">全部保留远程</el-button>
-          <el-button size="small" @click="setAllResolutions('ignore')">全部忽略</el-button>
-        </div>
-
-        <!-- 仅本地存在的任务（SQLite → PostgreSQL） -->
-        <div v-if="syncLocalOnly.length > 0" class="diff-section">
-          <div class="diff-section-header">
-            <span class="diff-section-title">仅在本地存在（{{ syncLocalOnly.length }}）</span>
-            <div class="diff-section-actions">
-              <el-button size="small" @click="setBatchResolution('localOnly', 'local')">全部保留本地</el-button>
-              <el-button size="small" @click="setBatchResolution('localOnly', 'ignore')">全部忽略</el-button>
-            </div>
-          </div>
-          <div class="diff-list">
-            <div
-              v-for="item in syncLocalOnly"
-              :key="item.id"
-              class="diff-item"
-            >
-              <div class="diff-item-header">
-                <span class="diff-item-title">{{ item.title }}</span>
-                <el-tag size="small" type="info">仅本地</el-tag>
-              </div>
-              <div class="diff-item-meta">
-                <span>状态：{{ item.status }}</span>
-                <span>进度：{{ item.progress }}%</span>
-                <span>更新：{{ item.updatedAt }}</span>
-              </div>
-              <div class="diff-item-actions">
-                <el-button
-                  size="small"
-                  :type="mergeResolutions[item.id] === 'local' ? 'primary' : 'default'"
-                  @click="setResolution(item.id, 'local')"
-                >
-                  保留本地
-                </el-button>
-                <el-button
-                  size="small"
-                  :type="mergeResolutions[item.id] === 'ignore' ? 'info' : 'default'"
-                  @click="setResolution(item.id, 'ignore')"
-                >
-                  忽略
-                </el-button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 仅远程存在的任务（PostgreSQL → SQLite） -->
-        <div v-if="syncRemoteOnly.length > 0" class="diff-section">
-          <div class="diff-section-header">
-            <span class="diff-section-title">仅在远程存在（{{ syncRemoteOnly.length }}）</span>
-            <div class="diff-section-actions">
-              <el-button size="small" @click="setBatchResolution('remoteOnly', 'remote')">全部保留远程</el-button>
-              <el-button size="small" @click="setBatchResolution('remoteOnly', 'ignore')">全部忽略</el-button>
-            </div>
-          </div>
-          <div class="diff-list">
-            <div
-              v-for="item in syncRemoteOnly"
-              :key="item.id"
-              class="diff-item"
-            >
-              <div class="diff-item-header">
-                <span class="diff-item-title">{{ item.title }}</span>
-                <el-tag size="small" type="success">仅远程</el-tag>
-              </div>
-              <div class="diff-item-meta">
-                <span>状态：{{ item.status }}</span>
-                <span>进度：{{ item.progress }}%</span>
-                <span>更新：{{ item.updatedAt }}</span>
-              </div>
-              <div class="diff-item-actions">
-                <el-button
-                  size="small"
-                  :type="mergeResolutions[item.id] === 'remote' ? 'primary' : 'default'"
-                  @click="setResolution(item.id, 'remote')"
-                >
-                  保留远程
-                </el-button>
-                <el-button
-                  size="small"
-                  :type="mergeResolutions[item.id] === 'ignore' ? 'info' : 'default'"
-                  @click="setResolution(item.id, 'ignore')"
-                >
-                  忽略
-                </el-button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 字段冲突任务（两边都有但字段不同） -->
-        <div v-if="syncConflicts.length > 0" class="diff-section">
-          <div class="diff-section-header">
-            <span class="diff-section-title">字段冲突（{{ syncConflicts.length }}）</span>
-            <div class="diff-section-actions">
-              <el-button size="small" @click="setBatchResolution('conflicts', 'local')">全部保留本地</el-button>
-              <el-button size="small" @click="setBatchResolution('conflicts', 'remote')">全部保留远程</el-button>
-              <el-button size="small" @click="setBatchResolution('conflicts', 'ignore')">全部忽略</el-button>
-            </div>
-          </div>
-          <div class="diff-list">
-            <div
-              v-for="conflict in syncConflicts"
-              :key="conflict.id"
-              class="diff-item"
-            >
-              <div class="diff-item-header">
-                <span class="diff-item-title">{{ conflict.title }}</span>
-                <el-tag size="small" type="warning">
-                  {{ conflict.fields.map(f => f.field).join('、') }}
-                </el-tag>
-              </div>
-              <div class="diff-item-meta">
-                <span>本地更新：{{ conflict.localUpdatedAt }}</span>
-                <span>远程更新：{{ conflict.remoteUpdatedAt }}</span>
-              </div>
-              <div class="diff-item-actions">
-                <el-button
-                  size="small"
-                  :type="mergeResolutions[conflict.id] === 'local' ? 'primary' : 'default'"
-                  @click="setResolution(conflict.id, 'local')"
-                >
-                  保留本地
-                </el-button>
-                <el-button
-                  size="small"
-                  :type="mergeResolutions[conflict.id] === 'remote' ? 'primary' : 'default'"
-                  @click="setResolution(conflict.id, 'remote')"
-                >
-                  保留远程
-                </el-button>
-                <el-button
-                  size="small"
-                  :type="mergeResolutions[conflict.id] === 'ignore' ? 'info' : 'default'"
-                  @click="setResolution(conflict.id, 'ignore')"
-                >
-                  忽略
-                </el-button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <el-button @click="closeDiffDialog">取消</el-button>
-        <el-button type="primary" @click="applyMergeResolutions">应用并合并</el-button>
-      </template>
-    </el-dialog>
 
     <!-- A4.2: 更新提示弹窗 -->
     <UpdatePromptDialog
@@ -1745,12 +1052,6 @@ onUnmounted(() => {
   gap: 8px;
 }
 
-.service-url-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 /* ===== 开放本地服务 API ===== */
 .expose-api-info {
   margin-top: 8px;
@@ -1781,46 +1082,6 @@ onUnmounted(() => {
   color: var(--el-text-color-secondary);
 }
 
-/* ===== PostgreSQL 配置表单 ===== */
-.pg-config-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.pg-form-row {
-  display: flex;
-  gap: 12px;
-}
-
-.pg-form-item {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.pg-form-port {
-  max-width: 140px;
-}
-
-.pg-form-ssl {
-  max-width: 120px;
-  justify-content: flex-end;
-  align-items: flex-start;
-}
-
-.pg-form-label {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.pg-form-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
-}
-
 @media (max-width: 700px) {
   .setting-item {
     flex-direction: column;
@@ -1830,15 +1091,6 @@ onUnmounted(() => {
 
   .settings-section {
     padding: 16px;
-  }
-
-  .pg-form-row {
-    flex-direction: column;
-  }
-
-  .pg-form-port,
-  .pg-form-ssl {
-    max-width: none;
   }
 
   .silent-period-row {
@@ -1912,100 +1164,4 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
-/* ===== 数据差异合并对话框 ===== */
-.diff-dialog-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.diff-tip {
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.diff-batch-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.diff-batch-actions .batch-label {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.diff-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.diff-section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.diff-section-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.diff-section-actions {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.diff-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 280px;
-  overflow-y: auto;
-}
-
-.diff-item {
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background-color: var(--el-fill-color-lighter);
-}
-
-.diff-item-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.diff-item-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.diff-item-meta {
-  display: flex;
-  gap: 16px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  flex-wrap: wrap;
-}
-
-.diff-item-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 </style>

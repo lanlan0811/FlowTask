@@ -9,9 +9,6 @@ import { getDataDir } from '../paths'
  * 1. DB_SQLITE_PATH 环境变量（完整文件路径，含文件名）
  * 2. FLOWTASK_DATA_DIR 环境变量目录 + flowtask.db
  * 3. ~/.flowtask/flowtask.db（默认）
- *
- * 与 PostgreSQL 模式互斥：当 DB_TYPE=postgres 时不调用本函数
- * （由 database.config.ts 的 getDatabaseConfigFromEnv 统一调度）
  */
 export const getSqliteConfig = (): TypeOrmModuleOptions => {
   // 优先使用 DB_SQLITE_PATH 完整路径，其次使用数据目录 + 默认文件名

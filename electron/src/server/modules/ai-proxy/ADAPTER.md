@@ -225,7 +225,7 @@ console.log(result.success, result.message)
 
 ### 步骤 2：创建适配器文件
 
-在 `electron/src/main/server/modules/ai-proxy/adapters/` 下创建 `{provider}.adapter.ts`。
+在 `electron/src/server/modules/ai-proxy/adapters/` 下创建 `{provider}.adapter.ts`。
 
 #### 示例：兼容 OpenAI 格式的厂商
 
@@ -338,7 +338,7 @@ node out/server/modules/ai-proxy/adapters/__tests__/adapters.test.js
 ## 文件结构
 
 ```
-electron/src/main/server/modules/ai-proxy/
+electron/src/server/modules/ai-proxy/
 ├── types.ts                          # 统一类型定义
 ├── adapter.interface.ts              # 适配器抽象接口 IAIAdapter + BaseAIAdapter
 ├── adapter.registry.ts               # 适配器注册表 AdapterRegistry

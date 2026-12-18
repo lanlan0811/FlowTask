@@ -17,8 +17,7 @@
 ```
 
 - **服务器目录**：`/var/www/flowtask/releases/`
-- **Nginx 配置**：[`server/config/nginx/flowtask-updates.conf`](../../server/config/nginx/flowtask-updates.conf)
-- **初始化脚本**：[`server/config/nginx/setup-releases-dir.sh`](../../server/config/nginx/setup-releases-dir.sh)
+- **Nginx 配置**：按 3.4 与第 6 节的说明在服务器上创建
 
 ## 2. 前置条件
 
@@ -45,14 +44,19 @@ sudo systemctl enable nginx
 ### 3.2 初始化发布目录
 
 ```bash
-# 进入项目根目录
-cd /path/to/FlowTask
+# 创建发布目录
+sudo mkdir -p /var/www/flowtask/releases
+sudo chmod 755 /var/www/flowtask/releases
 
-# 执行初始化脚本
-sudo bash server/config/nginx/setup-releases-dir.sh
+# 创建占位 latest.json
+sudo touch /var/www/flowtask/releases/latest.json
+sudo chmod 644 /var/www/flowtask/releases/latest.json
+
+# 按 Nginx 实际运行用户调整属组（常见为 nginx 或 www-data）
+sudo chown -R root:nginx /var/www/flowtask/releases
 ```
 
-脚本会：
+完成后应具备：
 - 创建 `/var/www/flowtask/releases/` 目录
 - 创建占位 `latest.json`
 - 设置正确的文件权限（目录 755，文件 644）
@@ -77,10 +81,7 @@ sudo certbot --nginx -d updates.your-domain.com
 ### 3.4 部署 Nginx 配置
 
 ```bash
-# 复制配置文件
-sudo cp server/config/nginx/flowtask-updates.conf /etc/nginx/conf.d/
-
-# 编辑配置，修改以下字段：
+# 创建配置文件并编辑（配置要点见第 6 节）
 sudo vim /etc/nginx/conf.d/flowtask-updates.conf
 ```
 
@@ -155,7 +156,7 @@ sha256sum /var/www/flowtask/releases/FlowTask-Setup-v1.2.0.exe
 sudo vim /var/www/flowtask/releases/latest.json
 
 # 校验 latest.json 格式
-node server/scripts/validate-latest-json.mjs /var/www/flowtask/releases/latest.json
+node electron/scripts/validate-latest-json.mjs /var/www/flowtask/releases/latest.json
 ```
 
 ### 4.2 自动化部署

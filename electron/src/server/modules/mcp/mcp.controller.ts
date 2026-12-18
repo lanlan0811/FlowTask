@@ -154,7 +154,7 @@ export class McpController {
     return this.mcpService.getStats()
   }
 
-  // ===== 进程管理接口（demo 模式新增）=====
+  // ===== 进程管理接口 =====
 
   /**
    * 启动 MCP 服务

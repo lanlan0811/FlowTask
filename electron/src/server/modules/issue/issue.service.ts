@@ -1,11 +1,11 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common'
-import { Repository } from 'typeorm'
+import { InjectDataSource } from '@nestjs/typeorm'
+import { DataSource, Repository } from 'typeorm'
 import { Issue, IssueSeverity, IssueStatus, IssueAcceptanceMode, IssueContextEntry } from '../../entities/issue.entity'
 import { IssueAcceptanceCriterion } from '../../entities/issue-acceptance-criterion.entity'
 import { Task } from '../../entities/task.entity'
 import { CreateIssueDto, UpdateIssueDto, UpdateIssueStatusDto, VerifyIssueDto, QueryIssueDto, IssueAcceptanceCriterionItem } from './issue.dto'
 import { OperationLogService } from '../operation-log/operation-log.service'
-import { DataSourceManagerService } from '../../database/data-source-manager.service'
 
 // 严重级别排序权重（数值越小优先级越高）
 const SEVERITY_ORDER: Record<IssueSeverity, number> = {
@@ -26,16 +26,16 @@ const STATUS_TRANSITIONS: Record<IssueStatus, IssueStatus[]> = {
 @Injectable()
 export class IssueService {
   constructor(
-    private readonly dsm: DataSourceManagerService,
+    @InjectDataSource() private readonly dataSource: DataSource,
     private readonly operationLogService: OperationLogService
   ) {}
 
-  /** Repository 动态路由到当前活跃数据源 */
+  /** 问题仓储 */
   private get issueRepository(): Repository<Issue> {
-    return this.dsm.getRepository(Issue)
+    return this.dataSource.getRepository(Issue)
   }
   private get taskRepository(): Repository<Task> {
-    return this.dsm.getRepository(Task)
+    return this.dataSource.getRepository(Task)
   }
 
   // ===== 问题 CRUD =====

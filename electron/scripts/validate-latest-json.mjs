@@ -4,7 +4,7 @@
  *
  * 用途：校验 latest.json 文件是否符合规范
  * 用法：
- *   node server/scripts/validate-latest-json.mjs [path/to/latest.json]
+ *   node electron/scripts/validate-latest-json.mjs [path/to/latest.json]
  *
  * 不传参数时默认校验 docs/updates/latest.example.json
  *

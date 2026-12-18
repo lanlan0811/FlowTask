@@ -22,9 +22,9 @@ webhook 自动部署链路架构：
         Nginx 静态服务（HTTPS 访问）
 ```
 
-- **webhook 接收端**：[`server/scripts/webhook-server.mjs`](../../server/scripts/webhook-server.mjs)
-- **部署脚本**：[`server/scripts/deploy-release.sh`](../../server/scripts/deploy-release.sh)
-- **回滚脚本**：[`server/scripts/rollback-release.sh`](../../server/scripts/rollback-release.sh)
+- **webhook 接收端**：[`electron/scripts/webhook-server.mjs`](../../electron/scripts/webhook-server.mjs)
+- **部署脚本**：[`electron/scripts/deploy-release.sh`](../../electron/scripts/deploy-release.sh)
+- **回滚脚本**：[`electron/scripts/rollback-release.sh`](../../electron/scripts/rollback-release.sh)
 
 ## 2. 前置条件
 
@@ -59,7 +59,7 @@ sudo tee /etc/flowtask/webhook.env <<'EOF'
 # Webhook 服务配置
 WEBHOOK_PORT=7777
 WEBHOOK_SECRET=your-webhook-secret-here
-WEBHOOK_DEPLOY_SCRIPT=/path/to/FlowTask/server/scripts/deploy-release.sh
+WEBHOOK_DEPLOY_SCRIPT=/path/to/FlowTask/electron/scripts/deploy-release.sh
 WEBHOOK_LOG_FILE=/var/log/flowtask-webhook.log
 WEBHOOK_REPO_DIR=/opt/flowtask
 
@@ -92,7 +92,7 @@ After=network.target
 Type=simple
 User=root
 EnvironmentFile=/etc/flowtask/webhook.env
-ExecStart=/usr/bin/node /opt/flowtask/server/scripts/webhook-server.mjs
+ExecStart=/usr/bin/node /opt/flowtask/electron/scripts/webhook-server.mjs
 Restart=always
 RestartSec=5
 StandardOutput=journal
@@ -178,7 +178,7 @@ FlowTask/
 ├── releases/
 │   ├── latest.json                    # 版本清单
 │   └── FlowTask-Setup-v1.2.0.exe      # 安装包
-├── server/
+├── electron/
 │   └── scripts/
 │       ├── webhook-server.mjs
 │       ├── deploy-release.sh
@@ -209,7 +209,7 @@ vim releases/latest.json
 # 填入新版本号、URL、SHA256、releaseNotes 等
 
 # 4. 校验 latest.json 格式
-node server/scripts/validate-latest-json.mjs releases/latest.json
+node electron/scripts/validate-latest-json.mjs releases/latest.json
 
 # 5. 复制安装包到 releases 目录
 cp dist/FlowTask-Setup-v1.2.0.exe releases/
@@ -289,13 +289,13 @@ sudo grep "\[ERROR\]" /var/log/flowtask-deploy.log
 
 ```bash
 # 列出可用备份并回滚到最近一次
-sudo bash server/scripts/rollback-release.sh
+sudo bash electron/scripts/rollback-release.sh
 
 # 回滚到指定备份
-sudo bash server/scripts/rollback-release.sh release-20260704T100000Z
+sudo bash electron/scripts/rollback-release.sh release-20260704T100000Z
 
 # 使用备份路径
-sudo bash server/scripts/rollback-release.sh /var/www/flowtask/backups/release-20260704T100000Z
+sudo bash electron/scripts/rollback-release.sh /var/www/flowtask/backups/release-20260704T100000Z
 ```
 
 ### 7.3 备份管理

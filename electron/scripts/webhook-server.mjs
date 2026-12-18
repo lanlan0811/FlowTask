@@ -14,12 +14,12 @@
  *   6. 部署失败时发送通知
  *
  * 启动：
- *   node server/scripts/webhook-server.mjs
+ *   node electron/scripts/webhook-server.mjs
  *
  * 环境变量：
  *   WEBHOOK_PORT          监听端口（默认 7777）
  *   WEBHOOK_SECRET        webhook 签名密钥（必填，与 Git 平台配置一致）
- *   WEBHOOK_DEPLOY_SCRIPT 部署脚本路径（默认 server/scripts/deploy-release.sh）
+ *   WEBHOOK_DEPLOY_SCRIPT 部署脚本路径（默认 electron/scripts/deploy-release.sh）
  *   WEBHOOK_LOG_FILE      日志文件路径（默认 /var/log/flowtask-webhook.log）
  *   WEBHOOK_NOTIFY_URL    通知 webhook URL（可选，企业微信/钉钉/Telegram）
  *   WEBHOOK_IP_WHITELIST  IP 白名单（逗号分隔，可选，默认允许 GitHub IP 段）

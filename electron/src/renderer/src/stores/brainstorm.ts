@@ -924,12 +924,9 @@ export const useBrainstormStore = defineStore('brainstorm', {
       let reqLogId: string | null = null
       let reqStartTime = 0
       try {
-        // 获取服务端口（demo 模式跳过检查）
-        const isDemo = (import.meta as any).env?.VITE_DEMO_MODE === 'true'
-        if (!isDemo) {
-          const port = await getServerPortSafe()
-          if (!port) throw new Error('本地服务未启动')
-        }
+        // 获取服务端口
+        const port = await getServerPortSafe()
+        if (!port) throw new Error('本地服务未启动')
 
         // 调用 AI 流式接口（不使用工具，纯文本响应）
         const requestBody = {
@@ -1236,12 +1233,9 @@ export const useBrainstormStore = defineStore('brainstorm', {
       let reqLogId: string | null = null
       let reqStartTime = 0
       try {
-        // 获取服务端口（demo 模式跳过检查）
-        const isDemo = (import.meta as any).env?.VITE_DEMO_MODE === 'true'
-        if (!isDemo) {
-          const port = await getServerPortSafe()
-          if (!port) throw new Error('本地服务未启动')
-        }
+        // 获取服务端口
+        const port = await getServerPortSafe()
+        if (!port) throw new Error('本地服务未启动')
 
         // 构建梳理消息（携带原任务结构上下文）
         const sourceTaskTree = await getSourceTaskTreeText(this.source, this.taskId)

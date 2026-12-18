@@ -44,8 +44,5 @@ Thumbs.db
 *.db
 *.db-journal
 
-# Compiled JS (TypeScript build artifacts with .ts counterparts)
-server/src/**/*.js
-
 # Electron build data
 electron/.electron-data/

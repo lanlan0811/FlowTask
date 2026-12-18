@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common'
-import { Repository } from 'typeorm'
+import { InjectDataSource } from '@nestjs/typeorm'
+import { DataSource, Repository } from 'typeorm'
 import { Issue, IssueSeverity } from '../../entities/issue.entity'
 import { Task } from '../../entities/task.entity'
 import { IssueService } from './issue.service'
-import { DataSourceManagerService } from '../../database/data-source-manager.service'
 
 /**
  * AI 生成的问题清单项结构
@@ -36,16 +36,16 @@ export class IssueAcceptanceService {
   private readonly logger = new Logger(IssueAcceptanceService.name)
 
   constructor(
-    private readonly dsm: DataSourceManagerService,
+    @InjectDataSource() private readonly dataSource: DataSource,
     private issueService: IssueService
   ) {}
 
-  /** Repository 动态路由到当前活跃数据源 */
+  /** 问题仓储 */
   private get issueRepository(): Repository<Issue> {
-    return this.dsm.getRepository(Issue)
+    return this.dataSource.getRepository(Issue)
   }
   private get taskRepository(): Repository<Task> {
-    return this.dsm.getRepository(Task)
+    return this.dataSource.getRepository(Task)
   }
 
   /**

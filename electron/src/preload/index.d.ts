@@ -1,11 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 
-interface SyncStatus {
-  lastSyncTime: string | null
-  syncing: boolean
-  conflictCount: number
-}
-
 interface UpdateCheckResult {
   available: boolean
   version?: string
@@ -108,24 +102,6 @@ interface McpStatus {
   listenPort: number | null
 }
 
-/** PostgreSQL 连接配置 */
-interface PgConfig {
-  host: string
-  port: number
-  username: string
-  password: string
-  database: string
-  ssl: boolean
-}
-
-/** 数据库模式切换参数 */
-interface SwitchDatabaseModeParams {
-  mode: 'local' | 'online'
-  pgConfig: PgConfig
-  localStrategy: 'sqlite' | 'online-pg'
-  isOnline: boolean
-}
-
 interface Api {
   getVersion: () => string
   getServerPort: () => Promise<number | null>
@@ -207,22 +183,6 @@ interface Api {
   /** 悬浮窗：监听主窗口通知数据变更事件，返回取消监听函数 */
   onWidgetNotificationsChanged: (callback: () => void) => () => void
 
-  // 双模式切换 & 网络检测
-  checkNetwork: () => Promise<boolean>
-  testConnection: (url: string) => Promise<boolean>
-  onNetworkStatusChange: (callback: (online: boolean) => void) => () => void
-  onModeAutoSwitch: (callback: (mode: string) => void) => () => void
-
-  // 数据库模式切换（动态数据源）
-  switchDatabaseMode: (params: SwitchDatabaseModeParams) => Promise<boolean>
-  testDbConnection: (config: PgConfig) => Promise<boolean>
-
-  // 数据同步
-  syncData: () => Promise<boolean>
-  getSyncStatus: () => Promise<SyncStatus>
-  onSyncStatusChange: (callback: (status: SyncStatus) => void) => () => void
-  resolveSyncConflicts: (resolutions: Record<string, 'local' | 'remote'>) => void
-
   // 通知设置
   updateNotificationSettings: (settings: Record<string, unknown>) => void
 
@@ -290,7 +250,7 @@ interface Api {
   onUpdateConfigChanged: (callback: (config: Record<string, unknown>) => void) => () => void
   onMcpTasksChanged: (callback: () => void) => () => void
   onMcpNotification: (callback: (data: McpNotificationData) => void) => () => void
-  /** 操作日志写入失败事件订阅（demo 模式 SSE / Electron 模式 IPC） */
+  /** 操作日志写入失败事件订阅 */
   onOperationLogError: (callback: (data: {
     message: string
     stack?: string

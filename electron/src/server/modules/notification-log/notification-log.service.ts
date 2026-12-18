@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common'
-import { Repository } from 'typeorm'
+import { InjectDataSource } from '@nestjs/typeorm'
+import { DataSource, Repository } from 'typeorm'
 import { NotificationLog } from '../../entities/notification-log.entity'
-import { DataSourceManagerService } from '../../database/data-source-manager.service'
 
 export interface CreateNotificationLogDto {
   type: string
@@ -16,12 +16,12 @@ export interface CreateNotificationLogDto {
 @Injectable()
 export class NotificationLogService {
   constructor(
-    private readonly dsm: DataSourceManagerService
+    @InjectDataSource() private readonly dataSource: DataSource
   ) {}
 
-  /** Repository 动态路由到当前活跃数据源 */
+  /** 通知日志仓储 */
   private get logRepository(): Repository<NotificationLog> {
-    return this.dsm.getRepository(NotificationLog)
+    return this.dataSource.getRepository(NotificationLog)
   }
 
   async create(dto: CreateNotificationLogDto): Promise<NotificationLog> {

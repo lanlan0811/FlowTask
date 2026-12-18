@@ -15,7 +15,7 @@ FlowTask 版本发布流程：
 - **规范文档**：[`latest-spec.md`](./latest-spec.md)
 - **Nginx 部署**：[`nginx-deployment.md`](./nginx-deployment.md)
 - **Webhook 部署**：[`webhook-deployment.md`](./webhook-deployment.md)
-- **校验脚本**：[`server/scripts/validate-latest-json.mjs`](../../server/scripts/validate-latest-json.mjs)
+- **校验脚本**：[`electron/scripts/validate-latest-json.mjs`](../../electron/scripts/validate-latest-json.mjs)
 
 ## 2. 发布前准备检查清单
 
@@ -269,10 +269,10 @@ echo "https://updates.your-domain.com/releases/FlowTask-Setup-v$(jq -r '.version
 
 ```bash
 # 校验 releases/latest.json
-node server/scripts/validate-latest-json.mjs releases/latest.json
+node electron/scripts/validate-latest-json.mjs releases/latest.json
 
 # 校验默认示例文件
-node server/scripts/validate-latest-json.mjs
+node electron/scripts/validate-latest-json.mjs
 ```
 
 ### 7.2 预期输出
@@ -442,7 +442,7 @@ ssh user@server
 cd /opt/flowtask
 
 # 列出可用备份
-sudo bash server/scripts/rollback-release.sh
+sudo bash electron/scripts/rollback-release.sh
 
 # 输出示例：
 # 可用备份列表（按时间倒序）：
@@ -450,10 +450,10 @@ sudo bash server/scripts/rollback-release.sh
 #   2. release-20260701T150000Z  (version: 1.0.1, time: 2026-07-01 15:00:00)
 
 # 回滚到最近一次（按 y 确认）
-sudo bash server/scripts/rollback-release.sh
+sudo bash electron/scripts/rollback-release.sh
 
 # 或回滚到指定备份
-sudo bash server/scripts/rollback-release.sh release-20260701T150000Z
+sudo bash electron/scripts/rollback-release.sh release-20260701T150000Z
 ```
 
 ### 10.3 验证回滚结果
@@ -535,7 +535,7 @@ vim releases/latest.json
 # ============================================================
 # Step 7: 校验 latest.json
 # ============================================================
-node server/scripts/validate-latest-json.mjs releases/latest.json
+node electron/scripts/validate-latest-json.mjs releases/latest.json
 # 预期输出: ━━━ 校验结果: 通过 ━━━
 
 # ============================================================
@@ -619,7 +619,7 @@ git push origin release
 # 在服务器上执行回滚
 ssh user@server
 cd /opt/flowtask
-sudo bash server/scripts/rollback-release.sh
+sudo bash electron/scripts/rollback-release.sh
 ```
 
 回滚后客户端会检测到上一个版本（如版本号更低则不会提示更新，需配合 minRequiredVersion 强制更新）。
@@ -635,10 +635,10 @@ sudo bash server/scripts/rollback-release.sh
 | [`latest.example.json`](./latest.example.json) | 示例文件 |
 | [`nginx-deployment.md`](./nginx-deployment.md) | Nginx 部署文档 |
 | [`webhook-deployment.md`](./webhook-deployment.md) | Webhook 部署文档 |
-| [`../../server/scripts/validate-latest-json.mjs`](../../server/scripts/validate-latest-json.mjs) | 校验脚本 |
-| [`../../server/scripts/webhook-server.mjs`](../../server/scripts/webhook-server.mjs) | Webhook 接收端 |
-| [`../../server/scripts/deploy-release.sh`](../../server/scripts/deploy-release.sh) | 部署脚本 |
-| [`../../server/scripts/rollback-release.sh`](../../server/scripts/rollback-release.sh) | 回滚脚本 |
+| [`../../electron/scripts/validate-latest-json.mjs`](../../electron/scripts/validate-latest-json.mjs) | 校验脚本 |
+| [`../../electron/scripts/webhook-server.mjs`](../../electron/scripts/webhook-server.mjs) | Webhook 接收端 |
+| [`../../electron/scripts/deploy-release.sh`](../../electron/scripts/deploy-release.sh) | 部署脚本 |
+| [`../../electron/scripts/rollback-release.sh`](../../electron/scripts/rollback-release.sh) | 回滚脚本 |
 
 ### 13.2 速查命令
 
@@ -650,7 +650,7 @@ date -u +"%Y-%m-%dT%H:%M:%SZ"
 sha256sum file.exe | awk '{print $1}'
 
 # 校验 latest.json
-node server/scripts/validate-latest-json.mjs releases/latest.json
+node electron/scripts/validate-latest-json.mjs releases/latest.json
 
 # 查看部署日志
 sudo tail -f /var/log/flowtask-deploy.log
@@ -659,7 +659,7 @@ sudo tail -f /var/log/flowtask-deploy.log
 sudo journalctl -u flowtask-webhook -f
 
 # 手动回滚
-sudo bash server/scripts/rollback-release.sh
+sudo bash electron/scripts/rollback-release.sh
 
 # 验证 latest.json 可访问
 curl -s https://updates.your-domain.com/releases/latest.json | jq

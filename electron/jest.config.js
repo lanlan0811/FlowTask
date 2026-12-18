@@ -4,6 +4,8 @@ module.exports = {
   testEnvironment: 'node',
   roots: ['<rootDir>/src'],
   testMatch: ['**/*.spec.ts', '**/*.test.ts'],
+  // 后端目录内含独立 assert 脚本（非 Jest 用例），不纳入 Jest 发现范围
+  testPathIgnorePatterns: ['/node_modules/', '<rootDir>/src/server/'],
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json'],
   // electron 模块在测试环境中不可用，需 mock
   moduleNameMapper: {

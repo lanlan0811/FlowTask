@@ -1,28 +1,11 @@
-import { useAppStore } from '@/stores/app'
 import { getApiBaseUrl } from './base'
 
-async function getBaseURL(): Promise<string> {
-  const appStore = useAppStore()
-
-  // online 模式使用公网服务地址
-  if (appStore.mode === 'online') {
-    return `${appStore.serviceUrl}/api`
-  }
-
-  // local 模式通过 getApiBaseUrl 获取
-  // demo 模式下返回相对路径 /api，Electron 模式下返回 http://localhost:{port}/api
-  return getApiBaseUrl()
-}
-
 export async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const baseURL = await getBaseURL()
-  const appStore = useAppStore()
+  const baseURL = await getApiBaseUrl()
   // 注入 x-operator 头，用于操作日志记录操作人
-  // 本地模式默认 'local-user'，在线模式默认 'online-user'
-  const operator = appStore.mode === 'online' ? 'online-user' : 'local-user'
   const headers = {
     'Content-Type': 'application/json',
-    'x-operator': operator,
+    'x-operator': 'local-user',
     ...(options?.headers || {})
   }
   try {
@@ -36,26 +19,6 @@ export async function request<T>(url: string, options?: RequestInit): Promise<T>
     }
     return response.json()
   } catch (error) {
-    // 在线模式请求失败时，回退到本地服务处理当前请求
-    // 但不自动切换模式，避免覆盖用户的手动选择
-    if (appStore.mode === 'online') {
-      const fallbackURL = `${await getApiBaseUrl()}${url}`
-      try {
-        const response = await fetch(fallbackURL, {
-          ...options,
-          headers
-        })
-        if (!response.ok) {
-          const text = await response.text()
-          throw new Error(`API Error ${response.status}: ${text}`)
-        }
-        // 回退成功，仅处理当前请求，不改变模式
-        return response.json()
-      } catch {
-        // 回退也失败，抛出原始错误
-        throw error
-      }
-    }
     throw error
   }
 }

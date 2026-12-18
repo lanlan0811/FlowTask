@@ -126,12 +126,9 @@ export function useConversationSummary(
       // 构建消息
       const messages = buildSummaryMessages({ conversation, includeActions })
 
-      // 获取服务端口（demo 模式跳过检查）
-      const isDemo = (import.meta as any).env?.VITE_DEMO_MODE === 'true'
-      if (!isDemo) {
-        const port = await getServerPortSafe()
-        if (!port) throw new Error('本地服务未启动')
-      }
+      // 获取服务端口
+      const port = await getServerPortSafe()
+      if (!port) throw new Error('本地服务未启动')
 
       // 构建请求
       const requestUrl = `${await getApiBaseUrl()}/ai/chat/stream`

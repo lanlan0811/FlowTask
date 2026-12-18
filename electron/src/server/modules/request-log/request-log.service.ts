@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common'
-import { Repository } from 'typeorm'
+import { InjectDataSource } from '@nestjs/typeorm'
+import { DataSource, Repository } from 'typeorm'
 import { RequestLog } from '../../entities/request-log.entity'
-import { DataSourceManagerService } from '../../database/data-source-manager.service'
 
 export interface CreateRequestLogDto {
   url: string
@@ -20,12 +20,12 @@ export interface CreateRequestLogDto {
 @Injectable()
 export class RequestLogService {
   constructor(
-    private readonly dsm: DataSourceManagerService
+    @InjectDataSource() private readonly dataSource: DataSource
   ) {}
 
-  /** Repository 动态路由到当前活跃数据源 */
+  /** 请求日志仓储 */
   private get logRepository(): Repository<RequestLog> {
-    return this.dsm.getRepository(RequestLog)
+    return this.dataSource.getRepository(RequestLog)
   }
 
   async create(dto: CreateRequestLogDto): Promise<RequestLog> {

@@ -1,10 +1,10 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common'
-import { Repository } from 'typeorm'
+import { InjectDataSource } from '@nestjs/typeorm'
+import { DataSource, Repository } from 'typeorm'
 import { OperationLog } from '../../entities/operation-log.entity'
 import { Task } from '../../entities/task.entity'
 import { getCurrentOperationLogContext } from './operation-log.context'
 import { taskEventEmitter, TASK_EVENTS } from '../task/task-event-emitter'
-import { DataSourceManagerService } from '../../database/data-source-manager.service'
 
 /**
  * 操作日志查询参数
@@ -100,7 +100,7 @@ export interface HealthCheckResult {
  * 提供统一的 logOperation() 方法，供各业务 service 调用，记录字段级变更。
  * - source/operator 默认从请求上下文（AsyncLocalStorage）获取
  * - 字段级 diff 算法仅记录实际变更的字段，忽略未变更字段
- * - 日志写入失败仅记录错误日志，不阻塞主业务流程（容错），并通过 SSE 通知前端
+ * - 日志写入失败仅记录错误日志，不阻塞主业务流程（容错），并发出写入失败事件
  */
 @Injectable()
 export class OperationLogService {
@@ -111,21 +111,21 @@ export class OperationLogService {
   private lastError: string | null = null
 
   constructor(
-    private readonly dsm: DataSourceManagerService
+    @InjectDataSource() private readonly dataSource: DataSource
   ) {}
 
-  /** Repository 动态路由到当前活跃数据源 */
+  /** 操作日志仓储 */
   private get logRepository(): Repository<OperationLog> {
-    return this.dsm.getRepository(OperationLog)
+    return this.dataSource.getRepository(OperationLog)
   }
   private get taskRepository(): Repository<Task> {
-    return this.dsm.getRepository(Task)
+    return this.dataSource.getRepository(Task)
   }
 
   /**
    * 记录一条操作日志
    * 写入失败仅 logger.error，不抛出异常，保证不阻塞主业务流程。
-   * 失败时通过 SSE 事件通知前端展示告警，并更新内存健康标记。
+   * 失败时发出写入失败事件，并更新内存健康标记。
    */
   async logOperation(params: LogOperationParams): Promise<void> {
     try {

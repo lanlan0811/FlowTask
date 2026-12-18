@@ -114,7 +114,7 @@ function isInSilentPeriod(silentStart: string, silentEnd: string): boolean {
 
 /**
  * 触发操作系统原生通知
- * 优先通过 window.api.showNotification（Electron IPC 或 Demo API）
+ * 通过 window.api.showNotification（Electron IPC）
  * 失败时回退到浏览器 Notification API
  * 受静默时段控制：静默开关开启且处于静默时段时不触发系统弹窗
  */

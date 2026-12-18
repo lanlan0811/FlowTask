@@ -6,7 +6,7 @@
     "src/preload/**/*"
   ],
   "exclude": [
-    "src/main/server",
+    "src/server",
     "src/main/**/*.spec.ts"
   ],
   "compilerOptions": {

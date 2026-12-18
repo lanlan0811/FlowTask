@@ -62,8 +62,7 @@ onMounted(() => {
   // 首次启动检测：未完成引导则自动显示引导页
   onboardingStore.checkAndShow()
 
-  // 初始化应用：获取服务端口、检查网络、同步持久化的数据库配置到主进程
-  // 修复 PostgreSQL 配置重启后失效的问题（主进程启动时仅设置 isOnline，未恢复用户保存的配置）
+  // 初始化应用：获取本地服务端口与服务监听配置
   appStore.initApp()
 
   // 加载多厂商 AI 配置（厂商列表 + 持久化 Key 配置）

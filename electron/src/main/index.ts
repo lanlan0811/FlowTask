@@ -46,44 +46,6 @@ const {
   resolveListenHost: (config: { host: string; exposeApi: boolean }) => string
 }
 
-// 数据库配置服务：用于模式切换时更新运行时状态
-const { setDbRuntimeState, testPostgresConnection, loadRuntimeStateFromFile } = require('../server/database/db-config.service') as {
-  setDbRuntimeState: (partial: {
-    mode?: 'local' | 'online'
-    localStrategy?: 'sqlite' | 'online-pg'
-    pgConfig?: {
-      host: string
-      port: number
-      username: string
-      password: string
-      database: string
-      ssl?: boolean
-    } | null
-    isOnline?: boolean
-  }) => void
-  loadRuntimeStateFromFile: () => {
-    mode: 'local' | 'online'
-    localStrategy: 'sqlite' | 'online-pg'
-    pgConfig: {
-      host: string
-      port: number
-      username: string
-      password: string
-      database: string
-      ssl?: boolean
-    } | null
-    isOnline: boolean
-  } | null
-  testPostgresConnection: (config: {
-    host: string
-    port: number
-    username: string
-    password: string
-    database: string
-    ssl?: boolean
-  }) => Promise<boolean>
-}
-
 let mainWindow: BrowserWindow | null = null
 let widgetWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -116,11 +78,6 @@ autoUpdater.on('error', (error) => {
   mainWindow?.webContents.send('update-error', error?.message || 'Unknown error')
 })
 
-// ===== 网络状态检测 =====
-let isOnline = false
-let networkCheckTimer: ReturnType<typeof setInterval> | null = null
-let serviceUrl = 'https://api.flowtask.com'
-
 // ===== 任务到期检查 =====
 let taskCheckTimer: ReturnType<typeof setInterval> | null = null
 const notifiedTasks = new Set<string>() // 已通知的任务ID，防止重复提醒
@@ -143,11 +100,6 @@ let notificationSettings: NotificationSettings = {
   silentStart: '22:00',
   silentEnd: '08:00'
 }
-
-// ===== 同步状态 =====
-let lastSyncTime: string | null = null
-let syncing = false
-let conflictCount = 0
 
 function createTrayIcon(): Electron.NativeImage {
   const iconPath = join(__dirname, '../../resources/icon.png')
@@ -215,89 +167,6 @@ function crc32(buf: Buffer): number {
     }
   }
   return (crc ^ 0xffffffff) >>> 0
-}
-
-// ===== 网络连通性检测 =====
-// 使用可靠的公共网站检测网络连通性，而非用户配置的 serviceUrl
-const NETWORK_CHECK_URL = 'https://www.baidu.com'
-
-async function checkNetworkConnectivity(): Promise<boolean> {
-  try {
-    const request = net.request({
-      url: NETWORK_CHECK_URL,
-      method: 'HEAD'
-    })
-    return new Promise((resolve) => {
-      const timeout = setTimeout(() => {
-        request.abort()
-        resolve(false)
-      }, 5000)
-
-      request.on('response', () => {
-        clearTimeout(timeout)
-        resolve(true)
-      })
-      request.on('error', () => {
-        clearTimeout(timeout)
-        resolve(false)
-      })
-      request.end()
-    })
-  } catch {
-    return false
-  }
-}
-
-async function testConnectionUrl(url: string): Promise<boolean> {
-  try {
-    const request = net.request({
-      url,
-      method: 'HEAD'
-    })
-    return new Promise((resolve) => {
-      const timeout = setTimeout(() => {
-        request.abort()
-        resolve(false)
-      }, 5000)
-
-      request.on('response', () => {
-        clearTimeout(timeout)
-        resolve(true)
-      })
-      request.on('error', () => {
-        clearTimeout(timeout)
-        resolve(false)
-      })
-      request.end()
-    })
-  } catch {
-    return false
-  }
-}
-
-function startNetworkCheck(): void {
-  if (networkCheckTimer) return
-  // 每 30 秒检查一次网络连通性
-  networkCheckTimer = setInterval(async () => {
-    const wasOnline = isOnline
-    isOnline = await checkNetworkConnectivity()
-
-    // 同步更新数据库运行时状态
-    setDbRuntimeState({ isOnline })
-
-    if (wasOnline !== isOnline) {
-      // 网络状态变化时通知渲染进程
-      mainWindow?.webContents.send('network-status-change', isOnline)
-      // 不再自动切换模式，由渲染进程的防抖逻辑处理
-    }
-  }, 30000)
-}
-
-function stopNetworkCheck(): void {
-  if (networkCheckTimer) {
-    clearInterval(networkCheckTimer)
-    networkCheckTimer = null
-  }
 }
 
 // ===== 桌面通知推送 =====
@@ -441,74 +310,6 @@ function stopTaskDueCheck(): void {
   if (taskCheckTimer) {
     clearInterval(taskCheckTimer)
     taskCheckTimer = null
-  }
-}
-
-// ===== 数据同步 =====
-async function performSync(): Promise<boolean> {
-  if (syncing || !isOnline) return false
-  // serviceUrl 未配置或为默认占位符时，跳过云端同步避免 fetch 失败
-  // 本地模式的双写同步（SQLite→PostgreSQL）由用户在设置页手动触发（A5：自动转手动）
-  if (!serviceUrl || serviceUrl === 'https://api.flowtask.com') {
-    console.log('[FlowTask] serviceUrl 未配置或为默认占位符，跳过云端同步')
-    return false
-  }
-  syncing = true
-
-  try {
-    const port = getServerPort()
-    if (!port) return false
-
-    // 1. 获取本地增量变更
-    const since = lastSyncTime || new Date(0).toISOString()
-    const localChangesResp = await fetch(
-      `http://localhost:${port}/api/sync/changes?since=${encodeURIComponent(since)}`
-    )
-    if (!localChangesResp.ok) return false
-    const localChanges = await localChangesResp.json()
-
-    // 2. 推送本地变更到云端
-    const pushResp = await fetch(`${serviceUrl}/api/sync/merge`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(localChanges)
-    })
-
-    if (!pushResp.ok) return false
-    await pushResp.json()
-
-    // 3. 获取云端增量变更
-    const remoteChangesResp = await fetch(
-      `${serviceUrl}/api/sync/changes?since=${encodeURIComponent(since)}`
-    )
-    if (!remoteChangesResp.ok) return false
-    const remoteChanges = await remoteChangesResp.json()
-
-    // 4. 合并云端变更到本地（当前支持 tasks 和 dependencies 同步）
-    if (remoteChanges.tasks?.length || remoteChanges.dependencies?.length) {
-      const mergeResp = await fetch(`http://localhost:${port}/api/sync/merge`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(remoteChanges)
-      })
-      if (!mergeResp.ok) return false
-      const mergeResult = await mergeResp.json()
-      conflictCount = mergeResult.conflicts?.length || 0
-    }
-
-    lastSyncTime = new Date().toISOString()
-    mainWindow?.webContents.send('sync-status-change', {
-      lastSyncTime,
-      syncing: false,
-      conflictCount
-    })
-
-    return true
-  } catch (error) {
-    console.error('[FlowTask] Sync failed:', error)
-    return false
-  } finally {
-    syncing = false
   }
 }
 
@@ -783,11 +584,6 @@ function buildFlowTaskMenuTemplate(): Electron.MenuItemConstructorOptions[] {
     },
     { type: 'separator' },
     {
-      label: isOnline ? '在线模式' : '离线模式',
-      enabled: false
-    },
-    { type: 'separator' },
-    {
       label: '退出',
       click: () => {
         if (isQuitting) return
@@ -908,13 +704,6 @@ if (!gotTheLock) {
     Menu.setApplicationMenu(null)
 
     // 启动内嵌 NestJS 服务
-    // 先从持久化文件恢复 runtimeState，避免重启后数据库配置丢失
-    const restoredState = loadRuntimeStateFromFile()
-    if (restoredState) {
-      setDbRuntimeState(restoredState)
-      console.log(`[FlowTask] 已从文件恢复数据库运行时状态: mode=${restoredState.mode}, strategy=${restoredState.localStrategy}`)
-    }
-
     try {
       const port = await startServer(3456)
       console.log(`[FlowTask] Server started on port ${port}`)
@@ -931,12 +720,6 @@ if (!gotTheLock) {
 
     // 启动后自动显示悬浮球（默认显示于桌面）
     createWidgetWindow()
-
-    // 启动网络状态检测
-    isOnline = await checkNetworkConnectivity()
-    // 初始化数据库运行时状态（网络连通性）
-    setDbRuntimeState({ isOnline })
-    startNetworkCheck()
 
     // 启动任务到期检查
     startTaskDueCheck()
@@ -1103,8 +886,7 @@ app.on('before-quit', async (event) => {
     mainWindow = null
   }
 
-  // 2. 同步清理：停止网络检查、任务检查、更新器、MCP 子进程
-  stopNetworkCheck()
+  // 2. 同步清理：停止任务检查、更新器、MCP 子进程
   stopTaskDueCheck()
   stopUpdater()
   stopAllMcpProcesses()
@@ -1210,116 +992,11 @@ ipcMain.handle('get-local-ip-addresses', (): string[] => {
   return ips
 })
 
-// 检查网络连通性
-ipcMain.handle('check-network', async () => {
-  isOnline = await checkNetworkConnectivity()
-  // 同步更新数据库运行时状态
-  setDbRuntimeState({ isOnline })
-  return isOnline
-})
-
-// 测试指定 URL 连接
-ipcMain.handle('test-connection', async (_event, url: string) => {
-  return testConnectionUrl(url)
-})
-
-// ===== 数据库模式切换 IPC 接口 =====
-
-/**
- * 切换数据库模式（双 DataSource 热切换，不重启服务）
- *
- * 通过 HTTP 调用 NestJS 的 /api/system/db-mode 端点，由 DataSourceManagerService
- * 执行热切换（含 PG 连接测试、懒加载初始化、活跃策略指针更新、runtimeState 持久化）。
- * 切换失败时 DSM 自动回滚到原策略，确保服务始终可用。
- */
-ipcMain.handle('switch-database-mode', async (_event, params: {
-  mode: 'local' | 'online'
-  pgConfig: {
-    host: string
-    port: number
-    username: string
-    password: string
-    database: string
-    ssl: boolean
-  }
-  localStrategy: 'sqlite' | 'online-pg'
-  isOnline: boolean
-}): Promise<boolean> => {
-  console.log(`[FlowTask] 切换数据库模式（热切换）: ${params.mode}, 本地策略: ${params.localStrategy}`)
-
-  const port = getServerPort()
-  if (!port) {
-    console.error('[FlowTask] NestJS 服务未启动，无法切换数据库')
-    return false
-  }
-
-  try {
-    // 通过 HTTP 调用 NestJS 端点执行热切换（DSM 处理所有逻辑：连接测试、初始化、回滚、持久化）
-    const resp = await fetch(`http://localhost:${port}/api/system/db-mode`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params)
-    })
-
-    if (!resp.ok) {
-      console.error(`[FlowTask] 热切换 HTTP 请求失败: ${resp.status} ${resp.statusText}`)
-      return false
-    }
-
-    const data = await resp.json() as { success: boolean }
-    if (data.success) {
-      console.log('[FlowTask] 数据库模式热切换完成')
-    } else {
-      console.error('[FlowTask] 数据库模式热切换失败（DSM 已回滚）')
-    }
-    return data.success
-  } catch (error) {
-    console.error('[FlowTask] 数据库模式热切换异常:', error)
-    return false
-  }
-})
-
-/**
- * 测试 PostgreSQL 数据库连接是否可用
- * 使用 pg 客户端直接发起连接测试，不依赖 NestJS 上下文
- */
-ipcMain.handle('test-db-connection', async (_event, config: {
-  host: string
-  port: number
-  username: string
-  password: string
-  database: string
-  ssl: boolean
-}): Promise<boolean> => {
-  return testPostgresConnection(config)
-})
-
-// 执行数据同步
-ipcMain.handle('sync-data', async () => {
-  return performSync()
-})
-
-// 获取同步状态
-ipcMain.handle('get-sync-status', () => {
-  return {
-    lastSyncTime,
-    syncing,
-    conflictCount
-  }
-})
-
 // 更新通知设置
 ipcMain.on('update-notification-settings', (_event, settings: NotificationSettings) => {
   notificationSettings = { ...notificationSettings, ...settings }
   // 清除已通知任务记录（设置变更后重新检查）
   notifiedTasks.clear()
-})
-
-// 解决同步冲突
-ipcMain.on('resolve-sync-conflicts', (_event, _resolutions: Record<string, 'local' | 'remote'>) => {
-  // 冲突解决后重新同步
-  conflictCount = 0
-  // 实际场景中需要根据 resolutions 重新合并数据
 })
 
 // ===== AI 流式请求 IPC 接口 =====
@@ -1731,7 +1408,6 @@ ipcMain.handle('install-update', async () => {
   }
 
   try {
-    stopNetworkCheck()
     stopTaskDueCheck()
     stopUpdater()
     stopAllMcpProcesses()

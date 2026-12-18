@@ -627,15 +627,11 @@ export const useAIStore = defineStore('ai', {
 
     // ===== 核心 SSE 流式请求 + 工具调用循环 =====
     async _streamWithTools(msgIndex: number, continueFollowup = false, maxToolRounds = 5) {
-      // demo 模式下服务始终就绪，Electron 模式下检查端口
-      const isDemo = (import.meta as any).env?.VITE_DEMO_MODE === 'true'
-      if (!isDemo) {
-        const port = await getServerPortSafe()
-        if (!port) {
-          this.conversations[msgIndex].content = '本地服务未启动，请稍后重试'
-          this.loading = false
-          return
-        }
+      const port = await getServerPortSafe()
+      if (!port) {
+        this.conversations[msgIndex].content = '本地服务未启动，请稍后重试'
+        this.loading = false
+        return
       }
 
       const taskStore = useTaskStore()

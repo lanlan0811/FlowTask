@@ -1,11 +1,11 @@
 import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common'
-import { Repository, Between } from 'typeorm'
+import { InjectDataSource } from '@nestjs/typeorm'
+import { DataSource, Repository, Between } from 'typeorm'
 import { Issue, IssueSeverity } from '../../entities/issue.entity'
 import { IssueVerifyLog, VerifyMethod } from '../../entities/issue-verify-log.entity'
 import { join } from 'path'
 import { getDataDir } from '../../paths'
 import * as fs from 'fs'
-import { DataSourceManagerService } from '../../database/data-source-manager.service'
 
 /**
  * 混合验收配置：哪些严重级别需要人工验收（默认硬编码值，最低优先级）
@@ -67,15 +67,15 @@ export class IssueVerifyLogService {
   private cachedSeverities: IssueSeverity[] | null = null
 
   constructor(
-    private readonly dsm: DataSourceManagerService
+    @InjectDataSource() private readonly dataSource: DataSource
   ) {}
 
-  /** Repository 动态路由到当前活跃数据源 */
+  /** 验收记录仓储 */
   private get verifyLogRepository(): Repository<IssueVerifyLog> {
-    return this.dsm.getRepository(IssueVerifyLog)
+    return this.dataSource.getRepository(IssueVerifyLog)
   }
   private get issueRepository(): Repository<Issue> {
-    return this.dsm.getRepository(Issue)
+    return this.dataSource.getRepository(Issue)
   }
 
   /**

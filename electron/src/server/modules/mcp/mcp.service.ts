@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common'
-import { Repository } from 'typeorm'
+import { InjectDataSource } from '@nestjs/typeorm'
+import { DataSource, Repository } from 'typeorm'
 import { McpConfig } from '../../entities/mcp-config.entity'
 import { McpLog } from '../../entities/mcp-log.entity'
-import { DataSourceManagerService } from '../../database/data-source-manager.service'
 
 /** 默认暴露的 MCP 工具列表 */
 export const DEFAULT_MCP_TOOLS = [
@@ -17,15 +17,15 @@ export const DEFAULT_MCP_TOOLS = [
 @Injectable()
 export class McpService {
   constructor(
-    private readonly dsm: DataSourceManagerService
+    @InjectDataSource() private readonly dataSource: DataSource
   ) {}
 
-  /** Repository 动态路由到当前活跃数据源 */
+  /** MCP 配置仓储 */
   private get configRepository(): Repository<McpConfig> {
-    return this.dsm.getRepository(McpConfig)
+    return this.dataSource.getRepository(McpConfig)
   }
   private get logRepository(): Repository<McpLog> {
-    return this.dsm.getRepository(McpLog)
+    return this.dataSource.getRepository(McpLog)
   }
 
   // ===== 配置管理 =====

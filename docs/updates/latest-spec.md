@@ -85,14 +85,14 @@
 
 ## 5. 校验工具
 
-提供 Node.js 校验脚本 [`validate-latest-json.mjs`](../../server/scripts/validate-latest-json.mjs)，使用方法：
+提供 Node.js 校验脚本 [`validate-latest-json.mjs`](../../electron/scripts/validate-latest-json.mjs)，使用方法：
 
 ```bash
 # 校验指定文件
-node server/scripts/validate-latest-json.mjs path/to/latest.json
+node electron/scripts/validate-latest-json.mjs path/to/latest.json
 
 # 校验默认示例文件
-node server/scripts/validate-latest-json.mjs
+node electron/scripts/validate-latest-json.mjs
 ```
 
 校验脚本会：

@@ -502,14 +502,14 @@ Root (R)                          [pending]  executionOrder=[A, B, C]
 
 | 文件 | 关键内容 | 行号 |
 | --- | --- | --- |
-| `electron/src/main/server/entities/task.entity.ts` | `executionOrder` 字段定义 | 43-46 |
-| `electron/src/main/server/entities/task.entity.ts` | `blockDeep` 字段定义 | 48-51 |
-| `electron/src/main/server/entities/task.entity.ts` | `order` 字段定义 | 40-41 |
-| `electron/src/main/server/entities/task-dependency.entity.ts` | `TaskDependency` 实体（dependencies） | 3-16 |
-| `electron/src/main/server/modules/task/task.service.ts` | `updateExecutionFlow` 方法 | 205-236 |
-| `electron/src/main/server/modules/task/task.service.ts` | `resolveExecutionOrder` 方法 | 244-280 |
-| `electron/src/main/server/modules/task/task.service.ts` | `findNextInTask` 算法（5 个分支） | 288-346 |
-| `electron/src/main/server/modules/task/task.service.ts` | `findNextTask` 入口方法 | 351-403 |
+| `electron/src/server/entities/task.entity.ts` | `executionOrder` 字段定义 | 43-46 |
+| `electron/src/server/entities/task.entity.ts` | `blockDeep` 字段定义 | 48-51 |
+| `electron/src/server/entities/task.entity.ts` | `order` 字段定义 | 40-41 |
+| `electron/src/server/entities/task-dependency.entity.ts` | `TaskDependency` 实体（dependencies） | 3-16 |
+| `electron/src/server/modules/task/task.service.ts` | `updateExecutionFlow` 方法 | 205-236 |
+| `electron/src/server/modules/task/task.service.ts` | `resolveExecutionOrder` 方法 | 244-280 |
+| `electron/src/server/modules/task/task.service.ts` | `findNextInTask` 算法（5 个分支） | 288-346 |
+| `electron/src/server/modules/task/task.service.ts` | `findNextTask` 入口方法 | 351-403 |
 | `electron/src/main/mcp/mcp-server.ts` | `get_next_task` MCP 工具定义 | 192-208 |
 | `electron/src/main/mcp/mcp-server.ts` | `get_next_task` 工具实现 | 1210-1235 |
 

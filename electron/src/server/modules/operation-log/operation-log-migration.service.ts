@@ -1,8 +1,8 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common'
+import { InjectDataSource } from '@nestjs/typeorm'
 import { Repository, DataSource } from 'typeorm'
 import { OperationLog } from '../../entities/operation-log.entity'
 import { AIOperationLog } from '../../entities/ai-operation-log.entity'
-import { DataSourceManagerService } from '../../database/data-source-manager.service'
 
 /**
  * 操作日志迁移结果
@@ -39,19 +39,15 @@ export class OperationLogMigrationService implements OnApplicationBootstrap {
   private readonly logger = new Logger(OperationLogMigrationService.name)
 
   constructor(
-    private readonly dsm: DataSourceManagerService
+    @InjectDataSource() private readonly dataSource: DataSource
   ) {}
 
-  /** Repository 动态路由到当前活跃数据源 */
+  /** 操作日志仓储 */
   private get operationLogRepository(): Repository<OperationLog> {
-    return this.dsm.getRepository(OperationLog)
+    return this.dataSource.getRepository(OperationLog)
   }
   private get aiLogRepository(): Repository<AIOperationLog> {
-    return this.dsm.getRepository(AIOperationLog)
-  }
-  /** 活跃数据源（用于事务等场景） */
-  private get dataSource(): DataSource {
-    return this.dsm.getActiveDataSource()
+    return this.dataSource.getRepository(AIOperationLog)
   }
 
   /**
@@ -245,19 +241,9 @@ export class OperationLogMigrationService implements OnApplicationBootstrap {
 
     try {
       const queryRunner = this.dataSource.createQueryRunner()
-      let indexes: { name: string }[] = []
-      if (this.dataSource.options.type === 'postgres') {
-        const result = await queryRunner.query(
-          `SELECT indexname as name FROM pg_indexes WHERE tablename = 'operation_logs'`
-        )
-        indexes = result
-      } else {
-        // sqlite
-        const result = await queryRunner.query(
-          `SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='operation_logs'`
-        )
-        indexes = result
-      }
+      const indexes: { name: string }[] = await queryRunner.query(
+        `SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='operation_logs'`
+      )
       await queryRunner.release()
 
       const indexNames = new Set(indexes.map((i) => i.name))
