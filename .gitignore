@@ -1,0 +1,51 @@
+# Trae IDE
+.trae/
+
+# Dependencies
+**/node_modules/
+
+# Build output
+**/dist/
+**/out/
+**/build/
+
+# TypeScript
+*.tsbuildinfo
+
+# Coverage
+**/coverage/
+
+# Python
+__pycache__/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Archives
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Database
+*.db
+*.db-journal
+
+# Compiled JS (TypeScript build artifacts with .ts counterparts)
+server/src/**/*.js
+
+# Electron build data
+electron/.electron-data/

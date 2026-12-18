@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flowtask.app/schemas/latest.json",
+  "title": "FlowTask latest.json Version Manifest",
+  "description": "Version manifest for FlowTask desktop auto-update",
+  "type": "object",
+  "required": ["version", "releaseDate", "url", "sha256", "releaseNotes", "isCritical"],
+  "additionalProperties": true,
+  "properties": {
+    "version": {
+      "type": "string",
+      "description": "Semantic version number (x.y.z)",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+      "examples": ["1.0.0", "1.2.3", "2.0.0-beta.1"]
+    },
+    "releaseDate": {
+      "type": "string",
+      "description": "Release time in ISO 8601 UTC format (must end with Z)",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$",
+      "examples": ["2026-07-04T10:00:00Z"]
+    },
+    "url": {
+      "type": "string",
+      "description": "Download URL of the installer (must be HTTPS)",
+      "format": "uri",
+      "pattern": "^https://",
+      "examples": ["https://updates.flowtask.app/releases/FlowTask-Setup-v1.0.0.exe"]
+    },
+    "sha256": {
+      "type": "string",
+      "description": "SHA256 hash of the installer (lowercase hex, 64 chars)",
+      "pattern": "^[a-f0-9]{64}$",
+      "minLength": 64,
+      "maxLength": 64,
+      "examples": ["a3f5b8c9d2e1f4a7b6c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0"]
+    },
+    "releaseNotes": {
+      "type": "string",
+      "description": "Release notes text, supports \\n line breaks",
+      "minLength": 1,
+      "examples": ["新增任务看板视图\n修复若干已知问题\n优化性能"]
+    },
+    "isCritical": {
+      "type": "boolean",
+      "description": "Whether this is a critical update that should be highlighted",
+      "default": false
+    },
+    "minRequiredVersion": {
+      "type": "string",
+      "description": "Minimum compatible version; clients below this must update",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
+    },
+    "signature": {
+      "type": "string",
+      "description": "Manifest signature (reserved for future integrity verification)"
+    }
+  }
+}

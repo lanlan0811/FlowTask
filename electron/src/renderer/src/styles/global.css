@@ -1,0 +1,133 @@
+:root {
+  /* 浅色主题 */
+  --primary-color: #409eff;
+  --primary-color-light: #66b1ff;
+  --primary-color-dark: #337ecc;
+
+  --sidebar-bg: #ffffff;
+  --content-bg: #f5f5f5;
+  --header-bg: #ffffff;
+  --border-color: #e4e7ed;
+  --text-primary: #333333;
+  --text-secondary: #909399;
+  --bg-color: #f5f5f5;
+  --card-bg: #ffffff;
+  --hover-bg: #f5f7fa;
+  --active-bg: #ecf5ff;
+  --shadow-color: rgba(0, 0, 0, 0.06);
+
+  /* Element Plus 主题色关联 */
+  --el-color-primary: #409eff;
+  --el-bg-color: #f5f5f5;
+  --el-bg-color-overlay: #ffffff;
+  --el-text-color-primary: #333333;
+  --el-text-color-regular: #606266;
+  --el-border-color: #e4e7ed;
+  --el-fill-color-blank: #ffffff;
+}
+
+html.dark {
+  --primary-color: #0f3460;
+  --primary-color-light: #1a4a7a;
+  --primary-color-dark: #0a2540;
+
+  --sidebar-bg: #16213e;
+  --content-bg: #1a1a2e;
+  --header-bg: #16213e;
+  --border-color: #2a2a4a;
+  --text-primary: #e0e0e0;
+  --text-secondary: #a0a0b0;
+  --bg-color: #1a1a2e;
+  --card-bg: #1e1e36;
+  --hover-bg: #1e2a4a;
+  --active-bg: #0f3460;
+  --shadow-color: rgba(0, 0, 0, 0.3);
+
+  /* Element Plus 深色主题色关联 */
+  --el-color-primary: #409eff;
+  --el-bg-color: #1a1a2e;
+  --el-bg-color-overlay: #1e1e36;
+  --el-text-color-primary: #e0e0e0;
+  --el-text-color-regular: #c0c0d0;
+  --el-border-color: #2a2a4a;
+  --el-fill-color-blank: #1e1e36;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', '微软雅黑', Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+body {
+  background-color: var(--bg-color);
+  color: var(--text-primary);
+  transition: background-color 0.3s, color 0.3s;
+}
+
+/* Element Plus 菜单样式覆盖 */
+.el-menu {
+  --el-menu-bg-color: transparent;
+  --el-menu-hover-bg-color: var(--hover-bg);
+  --el-menu-text-color: var(--text-primary);
+  --el-menu-active-color: var(--primary-color);
+}
+
+html.dark .el-menu {
+  --el-menu-hover-bg-color: var(--hover-bg);
+}
+
+/* 滚动条美化 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c0c4cc;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #909399;
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: #4c4d4f;
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #6c6d6f;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 路由过渡动画 */
+.fade-slide-enter-active,
+.fade-slide-leave-active {
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.fade-slide-enter-from {
+  opacity: 0;
+  transform: translateX(12px);
+}
+
+.fade-slide-leave-to {
+  opacity: 0;
+  transform: translateX(-12px);
+}

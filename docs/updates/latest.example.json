@@ -1,0 +1,9 @@
+{
+  "version": "1.2.0",
+  "releaseDate": "2026-07-04T10:00:00Z",
+  "url": "https://updates.flowtask.app/releases/FlowTask-Setup-v1.2.0.exe",
+  "sha256": "a3f5b8c9d2e1f4a7b6c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0",
+  "releaseNotes": "【新增】任务看板拖拽排序\n【新增】AI 智能拆解任务功能\n【修复】修复同步异常导致的数据丢失问题\n【优化】优化大任务列表的渲染性能",
+  "isCritical": false,
+  "minRequiredVersion": "1.0.0"
+}
