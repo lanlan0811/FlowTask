@@ -1,5 +1,6 @@
-# Trae IDE
+# AI-tools
 .trae/
+.dsh/
 
 # Dependencies
 **/node_modules/
