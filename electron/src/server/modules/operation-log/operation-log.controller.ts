@@ -1,7 +1,8 @@
 import { Controller, Get, Post, Body, Param, Query, Headers } from '@nestjs/common'
-import { OperationLogService, RollbackParams, HealthCheckResult } from './operation-log.service'
+import { OperationLogService, HealthCheckResult } from './operation-log.service'
 import { OperationLog } from '../../entities/operation-log.entity'
 import { Task } from '../../entities/task.entity'
+import { RollbackDto } from './operation-log.dto'
 
 /**
  * 操作日志控制器
@@ -69,7 +70,7 @@ export class OperationLogController {
   @Post('operation-logs/:id/rollback')
   async rollback(
     @Param('id') id: string,
-    @Body() body: RollbackParams = {},
+    @Body() body: RollbackDto = {},
     @Headers('x-operator') operator?: string
   ): Promise<Task> {
     return this.operationLogService.rollback(id, {

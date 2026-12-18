@@ -1,11 +1,13 @@
-import { getApiBaseUrl } from './base'
+import { getApiBaseUrl, getApiToken } from './base'
 
 export async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const baseURL = await getApiBaseUrl()
   // 注入 x-operator 头，用于操作日志记录操作人
+  const apiToken = await getApiToken()
   const headers = {
     'Content-Type': 'application/json',
     'x-operator': 'local-user',
+    'x-flowtask-token': apiToken,
     ...(options?.headers || {})
   }
   try {

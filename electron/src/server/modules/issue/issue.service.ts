@@ -4,8 +4,9 @@ import { DataSource, Repository } from 'typeorm'
 import { Issue, IssueSeverity, IssueStatus, IssueAcceptanceMode, IssueContextEntry } from '../../entities/issue.entity'
 import { IssueAcceptanceCriterion } from '../../entities/issue-acceptance-criterion.entity'
 import { Task } from '../../entities/task.entity'
-import { CreateIssueDto, UpdateIssueDto, UpdateIssueStatusDto, VerifyIssueDto, QueryIssueDto, IssueAcceptanceCriterionItem } from './issue.dto'
+import { CreateIssueDto, UpdateIssueDto, UpdateIssueStatusDto, VerifyIssueDto, QueryIssueDto } from './issue.dto'
 import { OperationLogService } from '../operation-log/operation-log.service'
+import { areAllIssuesAccepted as areAllIssuesAcceptedList } from './issue-status.util'
 
 // 严重级别排序权重（数值越小优先级越高）
 const SEVERITY_ORDER: Record<IssueSeverity, number> = {
@@ -63,45 +64,45 @@ export class IssueService {
     // 兼容旧字段：将数组第一项 content 存入旧的 text 字段
     const legacyCriteriaText = dto.acceptanceCriteria[0].content
 
-    const issue = this.issueRepository.create({
-      taskId: dto.taskId,
-      title: dto.title,
-      description: dto.description || '',
-      severity: dto.severity || 'normal',
-      status: 'pending',
-      acceptanceCriteria: legacyCriteriaText, // 兼容旧字段
-      acceptanceMode: dto.acceptanceMode || 'ai_self',
-      accepted: false,
-      contextHistory: null,
-      order: dto.order ?? this.getDefaultOrder(dto.severity || 'normal'),
-      fixedAt: null
-    })
-    const savedIssue = await this.issueRepository.save(issue)
+    return this.dataSource.transaction(async (manager) => {
+      const issueRepo = manager.getRepository(Issue)
+      const criterionRepo = manager.getRepository(IssueAcceptanceCriterion)
 
-    // 创建 IssueAcceptanceCriterion 记录
-    const criteriaRecords = dto.acceptanceCriteria.map((item, idx) => ({
-      issueId: savedIssue.id,
-      content: item.content,
-      status: item.status || 'pending',
-      notes: item.notes || null,
-      order: idx
-    }))
-    // 使用 query builder 批量插入（避免循环 save）
-    await this.issueRepository.manager.createQueryBuilder()
-      .insert()
-      .into(IssueAcceptanceCriterion)
-      .values(criteriaRecords)
-      .execute()
+      const issue = issueRepo.create({
+        taskId: dto.taskId,
+        title: dto.title,
+        description: dto.description || '',
+        severity: dto.severity || 'normal',
+        status: 'pending',
+        acceptanceCriteria: legacyCriteriaText, // 兼容旧字段
+        acceptanceMode: dto.acceptanceMode || 'ai_self',
+        accepted: false,
+        contextHistory: null,
+        order: dto.order ?? this.getDefaultOrder(dto.severity || 'normal'),
+        fixedAt: null
+      })
+      const savedIssue = await issueRepo.save(issue)
 
-    // 重新加载返回（含 acceptanceCriteriaList）
-    const reloaded = await this.issueRepository.findOne({
-      where: { id: savedIssue.id },
-      relations: { acceptanceCriteriaList: true }
+      const criteriaRecords = dto.acceptanceCriteria.map((item, idx) =>
+        criterionRepo.create({
+          issueId: savedIssue.id,
+          content: item.content,
+          status: item.status || 'pending',
+          notes: item.notes || null,
+          order: idx
+        })
+      )
+      await criterionRepo.save(criteriaRecords)
+
+      const reloaded = await issueRepo.findOne({
+        where: { id: savedIssue.id },
+        relations: { acceptanceCriteriaList: true }
+      })
+      if (!reloaded) {
+        throw new Error(`Issue 重载失败：id=${savedIssue.id}`)
+      }
+      return reloaded
     })
-    if (!reloaded) {
-      throw new Error(`Issue 重载失败：id=${savedIssue.id}`)
-    }
-    return reloaded
   }
 
   /**
@@ -211,8 +212,41 @@ export class IssueService {
   async update(id: string, dto: UpdateIssueDto): Promise<Issue> {
     const issue = await this.findOne(id)
     const beforeSnapshot = OperationLogService.toSnapshot(issue)
-    Object.assign(issue, dto)
-    const savedIssue = await this.issueRepository.save(issue)
+    const { acceptanceCriteria } = dto
+
+    const savedIssue = await this.dataSource.transaction(async (manager) => {
+      const issueRepo = manager.getRepository(Issue)
+      const criterionRepo = manager.getRepository(IssueAcceptanceCriterion)
+
+      if (dto.title !== undefined) issue.title = dto.title
+      if (dto.description !== undefined) issue.description = dto.description
+      if (dto.severity !== undefined) issue.severity = dto.severity
+      if (dto.order !== undefined) issue.order = dto.order
+
+      if (acceptanceCriteria !== undefined) {
+        await criterionRepo.delete({ issueId: id })
+        const criteriaRecords = acceptanceCriteria.map((item, idx) =>
+          criterionRepo.create({
+            issueId: id,
+            content: item.content,
+            status: item.status || 'pending',
+            notes: item.notes || null,
+            order: idx
+          })
+        )
+        await criterionRepo.save(criteriaRecords)
+        // 兼容旧字段：同步保存首条标准文本
+        issue.acceptanceCriteria = acceptanceCriteria[0]?.content ?? null
+      }
+
+      const saved = await issueRepo.save(issue)
+      const reloaded = await issueRepo.findOne({
+        where: { id: saved.id },
+        relations: { acceptanceCriteriaList: true }
+      })
+      return reloaded ?? saved
+    })
+
     await this.operationLogService.logOperation({
       taskId: issue.taskId,
       operationType: 'issue_change',
@@ -228,13 +262,19 @@ export class IssueService {
    */
   async remove(id: string): Promise<void> {
     const issue = await this.findOne(id)
+    const beforeSnapshot = OperationLogService.toSnapshot(issue)
+
+    await this.dataSource.transaction(async (manager) => {
+      await manager.getRepository(IssueAcceptanceCriterion).delete({ issueId: id })
+      await manager.getRepository(Issue).delete(id)
+    })
+
     await this.operationLogService.logOperation({
       taskId: issue.taskId,
       operationType: 'issue_change',
-      before: OperationLogService.toSnapshot(issue),
+      before: beforeSnapshot,
       description: `删除问题「${issue.title}」`
     })
-    await this.issueRepository.remove(issue)
   }
 
   // ===== 状态流转 =====
@@ -336,10 +376,7 @@ export class IssueService {
    */
   async areAllIssuesAccepted(taskId: string): Promise<boolean> {
     const issues = await this.issueRepository.find({ where: { taskId } })
-    if (issues.length === 0) {
-      return true
-    }
-    return issues.every((issue) => issue.accepted && issue.status === 'verified')
+    return areAllIssuesAcceptedList(issues)
   }
 
   /**

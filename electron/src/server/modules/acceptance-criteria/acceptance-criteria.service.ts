@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
-import { DataSource, Repository } from 'typeorm'
+import { DataSource, EntityManager, Repository } from 'typeorm'
 import { AcceptanceCriterion } from '../../entities/acceptance-criterion.entity'
 import {
   CreateAcceptanceCriterionDto,
@@ -188,6 +188,35 @@ export class AcceptanceCriteriaService {
       description: `批量保存验收标准（旧 ${oldCount} 条 → 新 ${savedArr.length} 条）`
     })
     return saved
+  }
+
+  /**
+   * 事务内批量替换验收标准（不写操作日志、不发事件，由调用方事务提交后统一处理）
+   */
+  async batchSaveWithManager(
+    manager: EntityManager,
+    taskId: string,
+    dto: BatchSaveAcceptanceCriteriaDto
+  ): Promise<AcceptanceCriterion[]> {
+    const repo = manager.getRepository(AcceptanceCriterion)
+    await repo.delete({ taskId })
+
+    const items = dto.items ?? []
+    if (items.length === 0) {
+      return []
+    }
+
+    const entities = items.map((item, idx) =>
+      repo.create({
+        taskId,
+        content: item.content,
+        status: item.status || 'pending',
+        order: item.order ?? idx,
+        notes: item.notes ?? null,
+        requireManualReview: item.requireManualReview ?? false
+      })
+    )
+    return repo.save(entities)
   }
 
   /**

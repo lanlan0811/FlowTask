@@ -10,10 +10,14 @@ import {
 } from '@nestjs/common'
 import { BrainstormService } from './brainstorm.service'
 import {
+  AppendAIHistoryDto,
   CreateBrainstormDto,
   UpdateBrainstormDto,
   QueryBrainstormDto,
-  ForkBrainstormDto
+  ForkBrainstormDto,
+  SaveFinalSchemeDto,
+  UpdateMappedTasksDto,
+  UpdateNodeTreeDto
 } from './brainstorm.dto'
 
 @Controller('api')
@@ -88,7 +92,7 @@ export class BrainstormController {
   @Put('brainstorms/:id/node-tree')
   async updateNodeTree(
     @Param('id') id: string,
-    @Body() body: { nodeTree: unknown[] }
+    @Body() body: UpdateNodeTreeDto
   ) {
     return this.service.updateNodeTree(id, body.nodeTree as any)
   }
@@ -100,7 +104,7 @@ export class BrainstormController {
   @Post('brainstorms/:id/ai-history')
   async appendAIHistory(
     @Param('id') id: string,
-    @Body() body: { history: unknown }
+    @Body() body: AppendAIHistoryDto
   ) {
     return this.service.appendAIHistory(id, body.history as any)
   }
@@ -112,7 +116,7 @@ export class BrainstormController {
   @Put('brainstorms/:id/final-scheme')
   async saveFinalScheme(
     @Param('id') id: string,
-    @Body() body: { scheme: unknown }
+    @Body() body: SaveFinalSchemeDto
   ) {
     return this.service.saveFinalScheme(id, body.scheme as any)
   }
@@ -124,7 +128,7 @@ export class BrainstormController {
   @Put('brainstorms/:id/mapped-tasks')
   async updateMappedTaskIds(
     @Param('id') id: string,
-    @Body() body: { taskIds: string[] }
+    @Body() body: UpdateMappedTasksDto
   ) {
     return this.service.updateMappedTaskIds(id, body.taskIds)
   }

@@ -26,6 +26,8 @@ export interface UpdateConfig {
   skippedVersions: string[]
   /** 更新通道（stable/beta） */
   updateChannel: string
+  /** 已下载并通过校验、等待安装的安装包记录（跨重启保留） */
+  pendingInstall: { version: string; sha256: string } | null
 }
 
 /** 默认检查间隔：24 小时 */
@@ -36,10 +38,13 @@ export const DEFAULT_UPDATE_CONFIG: UpdateConfig = {
   enableAutoCheck: true,
   checkInterval: DEFAULT_CHECK_INTERVAL,
   checkIntervalHours: 24,
-  manifestUrl: '',
+  manifestUrl:
+    process.env.FLOWTASK_UPDATE_MANIFEST_URL ||
+    'https://updates.flowtask.app/releases/latest.json',
   lastCheckTime: null,
   skippedVersions: [],
-  updateChannel: 'stable'
+  updateChannel: 'stable',
+  pendingInstall: null
 }
 
 const CONFIG_FILE = 'update-config.json'
@@ -62,11 +67,26 @@ export function loadUpdateConfig(): UpdateConfig {
     const data = JSON.parse(content) as Partial<UpdateConfig>
 
     // 合并默认值，确保字段完整
+    const pending = data.pendingInstall
+    const validPending =
+      pending &&
+      typeof pending === 'object' &&
+      typeof pending.version === 'string' &&
+      typeof pending.sha256 === 'string'
+        ? { version: pending.version, sha256: pending.sha256 }
+        : null
+
     return {
       ...DEFAULT_UPDATE_CONFIG,
       ...data,
+      // 旧版本配置里 manifestUrl 可能为空字符串，回填默认更新地址
+      manifestUrl:
+        typeof data.manifestUrl === 'string' && data.manifestUrl.trim().length > 0
+          ? data.manifestUrl.trim()
+          : DEFAULT_UPDATE_CONFIG.manifestUrl,
       // 确保 skippedVersions 是数组
-      skippedVersions: Array.isArray(data.skippedVersions) ? data.skippedVersions : []
+      skippedVersions: Array.isArray(data.skippedVersions) ? data.skippedVersions : [],
+      pendingInstall: validPending
     }
   } catch (err) {
     console.warn('[Updater] Failed to load update config:', err)

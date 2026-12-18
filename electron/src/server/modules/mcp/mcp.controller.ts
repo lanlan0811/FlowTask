@@ -1,49 +1,12 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query } from '@nestjs/common'
 import { McpService } from './mcp.service'
-import { McpProcessService } from './mcp-process.service'
 import { McpConfig } from '../../entities/mcp-config.entity'
 import { McpLog } from '../../entities/mcp-log.entity'
-
-interface CreateConfigDto {
-  name: string
-  transport?: string
-  host?: string
-  publicHost?: string | null
-  port?: number | null
-  exposePort?: boolean
-  enabled?: boolean
-  exposedTools?: string
-  rateLimit?: number
-  logEnabled?: boolean
-  useWhitelist?: boolean
-  lastRunning?: boolean
-  lastListenPort?: number | null
-  description?: string | null
-}
-
-interface UpdateConfigDto {
-  name?: string
-  transport?: string
-  host?: string
-  publicHost?: string | null
-  port?: number | null
-  exposePort?: boolean
-  enabled?: boolean
-  exposedTools?: string
-  rateLimit?: number
-  logEnabled?: boolean
-  useWhitelist?: boolean
-  lastRunning?: boolean
-  lastListenPort?: number | null
-  description?: string | null
-}
+import { CreateMcpConfigDto, CreateMcpLogDto, UpdateMcpConfigDto } from './mcp.dto'
 
 @Controller('api/mcp')
 export class McpController {
-  constructor(
-    private readonly mcpService: McpService,
-    private readonly mcpProcessService: McpProcessService
-  ) {}
+  constructor(private readonly mcpService: McpService) {}
 
   // ===== 配置接口 =====
 
@@ -58,7 +21,7 @@ export class McpController {
   }
 
   @Post('configs')
-  async createConfig(@Body() dto: CreateConfigDto): Promise<McpConfig> {
+  async createConfig(@Body() dto: CreateMcpConfigDto): Promise<McpConfig> {
     return this.mcpService.createConfig({
       name: dto.name,
       transport: dto.transport ?? 'stdio',
@@ -86,15 +49,13 @@ export class McpController {
   @Put('configs/:id')
   async updateConfig(
     @Param('id') id: string,
-    @Body() dto: UpdateConfigDto
+    @Body() dto: UpdateMcpConfigDto
   ): Promise<McpConfig> {
     return this.mcpService.updateConfig(id, dto)
   }
 
   @Delete('configs/:id')
   async deleteConfig(@Param('id') id: string): Promise<{ success: boolean }> {
-    // 删除前先停止进程
-    await this.mcpProcessService.stopProcess(id)
     await this.mcpService.removeConfig(id)
     return { success: true }
   }
@@ -118,14 +79,7 @@ export class McpController {
   }
 
   @Post('logs')
-  async createLog(@Body() dto: {
-    configId: string
-    logType: string
-    level: string
-    message: string
-    details?: string | null
-    duration?: number | null
-  }): Promise<McpLog> {
+  async createLog(@Body() dto: CreateMcpLogDto): Promise<McpLog> {
     return this.mcpService.log({
       configId: dto.configId,
       logType: dto.logType,
@@ -152,81 +106,5 @@ export class McpController {
     errorCount: number
   }> {
     return this.mcpService.getStats()
-  }
-
-  // ===== 进程管理接口 =====
-
-  /**
-   * 启动 MCP 服务
-   * 替代 IPC: mcp-start
-   */
-  @Post('services/:id/start')
-  async startService(
-    @Param('id') id: string,
-    @Body() body: { serverPort?: number }
-  ): Promise<{ success: boolean }> {
-    const serverPort = body.serverPort || parseInt(process.env.PORT || '3456', 10)
-    const success = await this.mcpProcessService.startProcess(id, serverPort)
-    return { success }
-  }
-
-  /**
-   * 停止 MCP 服务
-   * 替代 IPC: mcp-stop
-   */
-  @Post('services/:id/stop')
-  async stopService(@Param('id') id: string): Promise<{ success: boolean }> {
-    const success = await this.mcpProcessService.stopProcess(id)
-    return { success }
-  }
-
-  /**
-   * 查询 MCP 服务状态
-   * 替代 IPC: mcp-status
-   */
-  @Get('services/:id/status')
-  async getStatus(@Param('id') id: string): Promise<{
-    running: boolean
-    startedAt: number | null
-    listenPort: number | null
-  }> {
-    return this.mcpProcessService.getStatus(id)
-  }
-
-  /**
-   * 生成 AI IDE 配置 JSON
-   * 替代 IPC: mcp-generate-config
-   */
-  @Post('generate-config')
-  async generateConfig(@Body() params: {
-    transport: string
-    host: string
-    publicHost?: string | null
-    port: number | null
-    exposePort?: boolean
-    exposedTools: string[]
-    rateLimit: number
-    logEnabled: boolean
-    useWhitelist: boolean
-    serverPort?: number
-    configId?: string
-    configName?: string
-  }): Promise<{ config: string }> {
-    const serverPort = params.serverPort || parseInt(process.env.PORT || '3456', 10)
-    const config = this.mcpProcessService.generateConfigJson({
-      transport: params.transport,
-      host: params.host,
-      publicHost: params.publicHost ?? null,
-      port: params.port,
-      exposePort: params.exposePort ?? false,
-      exposedTools: params.exposedTools,
-      rateLimit: params.rateLimit,
-      logEnabled: params.logEnabled,
-      useWhitelist: params.useWhitelist,
-      serverPort,
-      configId: params.configId,
-      configName: params.configName
-    })
-    return { config }
   }
 }

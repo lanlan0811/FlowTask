@@ -2,6 +2,20 @@ import { Controller, Get, Post, Put, Delete, Body, Param, Query, Headers } from 
 import { TaskService } from './task.service'
 import { Task } from '../../entities/task.entity'
 import { TaskDependency } from '../../entities/task-dependency.entity'
+import {
+  BatchDeleteDto,
+  BatchMoveDto,
+  BatchPriorityDto,
+  BatchStatusDto,
+  BatchTagsDto,
+  CreateDependencyDto,
+  CreateTaskDto,
+  QueryTasksDto,
+  SubmitAcceptanceDto,
+  UpdateExecutionFlowDto,
+  UpdateProgressDto,
+  UpdateTaskDto
+} from './task.dto'
 
 @Controller('api')
 export class TaskController {
@@ -10,24 +24,8 @@ export class TaskController {
   // ===== Task endpoints =====
 
   @Get('tasks')
-  async getTasks(
-    @Query('parentId') parentId?: string,
-    @Query('status') status?: string,
-    @Query('priority') priority?: string,
-    @Query('keyword') keyword?: string,
-    @Query('tag') tag?: string,
-    @Query('page') page?: string,
-    @Query('pageSize') pageSize?: string
-  ): Promise<{ items: Task[]; total: number; page: number; pageSize: number }> {
-    return this.taskService.findAll({
-      parentId,
-      status,
-      priority,
-      keyword,
-      tag,
-      page: page ? Number(page) : undefined,
-      pageSize: pageSize ? Number(pageSize) : undefined
-    })
+  async getTasks(@Query() query: QueryTasksDto): Promise<{ items: Task[]; total: number; page: number; pageSize: number }> {
+    return this.taskService.findAll(query)
   }
 
   // 执行流程规划：获取下一个待执行任务（混合策略递归查找）
@@ -66,7 +64,7 @@ export class TaskController {
 
   @Post('tasks')
   async createTask(
-    @Body() taskData: Partial<Task>,
+    @Body() taskData: CreateTaskDto,
     @Headers('x-mcp-source') mcpSource?: string
   ): Promise<Task> {
     return this.taskService.create(taskData, { source: mcpSource === 'true' ? 'mcp' : 'manual' })
@@ -75,7 +73,7 @@ export class TaskController {
   @Put('tasks/:id')
   async updateTask(
     @Param('id') id: string,
-    @Body() taskData: Partial<Task>,
+    @Body() taskData: UpdateTaskDto,
     @Headers('x-mcp-source') mcpSource?: string
   ): Promise<Task> {
     return this.taskService.update(id, taskData, { source: mcpSource === 'true' ? 'mcp' : 'manual' })
@@ -92,7 +90,7 @@ export class TaskController {
   // 批量修改优先级
   @Post('tasks/batch/priority')
   async batchUpdatePriority(
-    @Body() body: { taskIds: string[]; priority: string }
+    @Body() body: BatchPriorityDto
   ): Promise<{ success: boolean; count: number }> {
     return this.taskService.batchUpdatePriority(body.taskIds, body.priority)
   }
@@ -100,7 +98,7 @@ export class TaskController {
   // 批量修改状态
   @Post('tasks/batch/status')
   async batchUpdateStatus(
-    @Body() body: { taskIds: string[]; status: string }
+    @Body() body: BatchStatusDto
   ): Promise<{ success: boolean; count: number }> {
     return this.taskService.batchUpdateStatus(body.taskIds, body.status)
   }
@@ -108,7 +106,7 @@ export class TaskController {
   // 批量删除（含二次确认）
   @Post('tasks/batch/delete')
   async batchDelete(
-    @Body() body: { taskIds: string[]; confirm: boolean }
+    @Body() body: BatchDeleteDto
   ): Promise<{ success?: boolean; count: number; needConfirm?: boolean }> {
     return this.taskService.batchDelete(body.taskIds, body.confirm)
   }
@@ -116,7 +114,7 @@ export class TaskController {
   // 批量调整标签
   @Post('tasks/batch/tags')
   async batchUpdateTags(
-    @Body() body: { taskIds: string[]; tags: string[]; mode: 'replace' | 'add' | 'remove' }
+    @Body() body: BatchTagsDto
   ): Promise<{ success: boolean; count: number }> {
     return this.taskService.batchUpdateTags(body.taskIds, body.tags, body.mode)
   }
@@ -124,7 +122,7 @@ export class TaskController {
   // 批量移动任务（修改 parentId）
   @Post('tasks/batch/move')
   async batchMove(
-    @Body() body: { taskIds: string[]; parentId: string | null }
+    @Body() body: BatchMoveDto
   ): Promise<{ success: boolean; count: number }> {
     return this.taskService.batchMove(body.taskIds, body.parentId)
   }
@@ -139,7 +137,7 @@ export class TaskController {
   @Put('tasks/:id/progress')
   async updateTaskProgress(
     @Param('id') id: string,
-    @Body() body: { progress: number },
+    @Body() body: UpdateProgressDto,
     @Headers('x-mcp-source') mcpSource?: string
   ): Promise<Task> {
     return this.taskService.update(id, { progress: body.progress }, { source: mcpSource === 'true' ? 'mcp' : 'manual' })
@@ -149,7 +147,7 @@ export class TaskController {
   @Put('tasks/:id/execution-flow')
   async updateExecutionFlow(
     @Param('id') id: string,
-    @Body() body: { executionOrder?: string[] | null; blockDeep?: boolean }
+    @Body() body: UpdateExecutionFlowDto
   ): Promise<Task> {
     return this.taskService.updateExecutionFlow(id, body)
   }
@@ -160,16 +158,7 @@ export class TaskController {
   @Post('tasks/:id/acceptance')
   async submitAcceptance(
     @Param('id') id: string,
-    @Body() body: {
-      passed: boolean
-      notes?: string
-      criteriaCheckResult?: Array<{
-        criterionId: string
-        actualStatus: 'passed' | 'rejected' | 'pending'
-        evidence?: string
-      }>
-      acceptanceMode?: 'ai_self' | 'user_spot' | 'user_manual'
-    },
+    @Body() body: SubmitAcceptanceDto,
     @Headers('x-mcp-source') mcpSource?: string
   ): Promise<Task> {
     return this.taskService.submitAcceptance(id, body.passed, body.notes, {
@@ -196,7 +185,7 @@ export class TaskController {
   @Post('tasks/:id/dependencies')
   async addDependency(
     @Param('id') id: string,
-    @Body() body: { dependsOnTaskId: string }
+    @Body() body: CreateDependencyDto
   ): Promise<TaskDependency> {
     return this.taskService.createDependency(id, body.dependsOnTaskId)
   }

@@ -4,14 +4,13 @@ module.exports = {
   testEnvironment: 'node',
   roots: ['<rootDir>/src'],
   testMatch: ['**/*.spec.ts', '**/*.test.ts'],
-  // 后端目录内含独立 assert 脚本（非 Jest 用例），不纳入 Jest 发现范围
-  testPathIgnorePatterns: ['/node_modules/', '<rootDir>/src/server/'],
+  testPathIgnorePatterns: ['/node_modules/'],
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json'],
   // electron 模块在测试环境中不可用，需 mock
   moduleNameMapper: {
     '^electron$': '<rootDir>/src/main/updater/__mocks__/electron-mock.ts'
   },
-  // 使用独立的 tsconfig，仅编译 updater 目录
+  // 统一 tsconfig，支持服务端 DTO 装饰器与所有单测
   transform: {
     '^.+\\.tsx?$': ['ts-jest', { tsconfig: 'tsconfig.jest.json' }]
   },

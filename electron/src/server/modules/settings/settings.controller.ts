@@ -1,5 +1,6 @@
 import { Controller, Get, Put, Body } from '@nestjs/common'
 import { SettingsService } from './settings.service'
+import { UpdateNotificationSettingsDto } from './settings.dto'
 
 @Controller('api/settings')
 export class SettingsController {
@@ -18,7 +19,7 @@ export class SettingsController {
    * 替代 IPC: update-notification-settings
    */
   @Put('notifications')
-  updateNotificationSettings(@Body() settings: Record<string, unknown>) {
+  updateNotificationSettings(@Body() settings: UpdateNotificationSettingsDto) {
     return this.settingsService.updateNotificationSettings(settings)
   }
 }

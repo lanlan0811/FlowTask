@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import { useMcpStore, DEFAULT_MCP_TOOLS, TOOL_LABELS, TOOL_DEFINITIONS, TOOL_GROUPS } from '@/stores/mcp'
 import { useAppStore } from '@/stores/app'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -35,13 +36,19 @@ const skillText = ref('')
 const currentSkillName = ref('')
 // SKILL 文档视图模式：'preview' 渲染预览 / 'source' 源码
 const skillViewMode = ref<'preview' | 'source'>('preview')
-// 渲染后的 HTML（marked 解析）。内容由应用自身生成，可信，无需 XSS 防护
+// 渲染后的 HTML（marked 解析后经 DOMPurify 净化，防止潜在 XSS）
 const skillPreviewHtml = computed(() => {
   if (!skillText.value) return ''
   try {
-    return marked.parse(skillText.value) as string
+    return DOMPurify.sanitize(marked.parse(skillText.value) as string)
   } catch {
-    return `<pre>${skillText.value}</pre>`
+    const escaped = skillText.value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+    return `<pre>${escaped}</pre>`
   }
 })
 

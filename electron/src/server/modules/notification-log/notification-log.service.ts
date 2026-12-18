@@ -2,16 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { DataSource, Repository } from 'typeorm'
 import { NotificationLog } from '../../entities/notification-log.entity'
-
-export interface CreateNotificationLogDto {
-  type: string
-  title: string
-  message: string
-  source: string
-  timestamp?: number
-  read?: boolean
-  taskId?: string | null
-}
+import { CreateNotificationLogDto } from './notification-log.dto'
 
 @Injectable()
 export class NotificationLogService {

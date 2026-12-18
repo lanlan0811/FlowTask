@@ -5,11 +5,17 @@ import { spawn, ChildProcess } from 'child_process'
 import { existsSync } from 'fs'
 import { networkInterfaces } from 'os'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
-import { autoUpdater } from 'electron-updater'
 import { startUpdater, stopUpdater } from './updater/checker'
-import { registerUpdaterIpc } from './updater/ipc'
+import {
+  registerUpdaterIpc,
+  getPendingUpdateInfo,
+  verifyPendingUpdateForInstall,
+  clearPendingUpdateInstall
+} from './updater/ipc'
 import { getUpdateConfigService, UPDATE_CONFIG_EVENTS } from './updater/config-service'
-import { cleanupOldDownloads, cleanupInstallerFile, getInstallerPath } from './updater/downloader'
+import { cleanupOldDownloads, getInstallerPath } from './updater/downloader'
+import { buildInstallerArgs } from './updater/installer'
+import { generateMcpConfigJson } from './mcp/config-generator'
 
 // NestJS server 使用运行时 require 加载，避免 rollup 打包导致装饰器元数据丢失
 // server 代码通过 tsc 独立编译到 out/server/ 目录
@@ -45,35 +51,35 @@ const {
   resolveListenHost: (config: { host: string; exposeApi: boolean }) => string
 }
 
+// 本地 API 访问令牌（编译后的内嵌服务与主进程共用 server/api-token 模块）
+const { getApiToken, rotateApiToken } = require('../server/api-token') as {
+  getApiToken: () => string
+  rotateApiToken: () => string
+}
+
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let isQuitting = false
 
-// ===== 自动更新 =====
-autoUpdater.autoDownload = false
-autoUpdater.autoInstallOnAppQuit = true
-
-autoUpdater.on('update-available', (info) => {
-  mainWindow?.webContents.send('update-available', info)
-  // 系统通知统一由渲染进程的 useNotificationStore 触发（受开关/静默时段/持久化控制）
-})
-
-autoUpdater.on('update-not-available', () => {
-  mainWindow?.webContents.send('update-not-available')
-})
-
-autoUpdater.on('download-progress', (progressInfo) => {
-  mainWindow?.webContents.send('download-progress', progressInfo)
-})
-
-autoUpdater.on('update-downloaded', (info) => {
-  mainWindow?.webContents.send('update-downloaded', info)
-})
-
-autoUpdater.on('error', (error) => {
-  console.error('[FlowTask] Auto update error:', error)
-  mainWindow?.webContents.send('update-error', error?.message || 'Unknown error')
-})
+/**
+ * 携带本地 API 访问令牌的主进程请求辅助函数
+ */
+async function apiFetch(
+  pathname: string,
+  init: { method?: string; headers?: Record<string, string>; body?: string } = {}
+): Promise<Response> {
+  const port = getServerPort()
+  if (!port) {
+    throw new Error('内嵌服务尚未启动')
+  }
+  return fetch(`http://localhost:${port}${pathname}`, {
+    ...init,
+    headers: {
+      ...(init.headers || {}),
+      'x-flowtask-token': getApiToken()
+    }
+  })
+}
 
 // ===== 任务到期检查 =====
 let taskCheckTimer: ReturnType<typeof setInterval> | null = null
@@ -241,9 +247,7 @@ async function checkDueTasks(): Promise<void> {
     const checkUntil = new Date(now.getTime() + advanceMs)
 
     // 通过内嵌 NestJS API 查询到期任务
-    const response = await fetch(
-      `http://localhost:${port}/api/tasks`
-    )
+    const response = await apiFetch('/api/tasks')
     if (!response.ok) return
 
     const responseBody = await response.json()
@@ -427,8 +431,28 @@ function createWindow(): void {
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    try {
+      const parsed = new URL(details.url)
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        shell.openExternal(details.url)
+      }
+    } catch {
+      // 非法 URL 直接拒绝
+    }
     return { action: 'deny' }
+  })
+
+  // 阻止页面导航到应用外地址（如被注入的链接/重定向）
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    try {
+      const parsed = new URL(url)
+      const devUrl = process.env['ELECTRON_RENDERER_URL']
+      if (devUrl && parsed.origin === new URL(devUrl).origin) return
+      if (parsed.protocol === 'file:' && parsed.pathname.endsWith('/renderer/index.html')) return
+    } catch {
+      // 非法 URL 不允许导航
+    }
+    event.preventDefault()
   })
 
   if (process.env['ELECTRON_RENDERER_URL']) {
@@ -520,8 +544,9 @@ if (!gotTheLock) {
     // 注册手动检查 IPC 接口（update:check-for-updates）
     registerUpdaterIpc()
 
-    // 清理临时目录中未完成的下载文件
-    cleanupOldDownloads()
+    // 清理临时目录中未完成的下载文件（保留待安装的更新包）
+    const pendingUpdate = getPendingUpdateInfo()
+    cleanupOldDownloads(pendingUpdate ? getInstallerPath(pendingUpdate.version) : undefined)
     console.log('[FlowTask] Cleaned up old downloads')
 
     // ===== A2: 版本号读取 IPC 接口 =====
@@ -729,37 +754,12 @@ ipcMain.on('update-notification-settings', (_event, settings: NotificationSettin
   notifiedTasks.clear()
 })
 
-// ===== 自动更新 IPC 接口 =====
+// ===== 自动更新：安装已校验的安装包 =====
 
-// 检查更新
-ipcMain.handle('check-update', async () => {
-  try {
-    const result = await autoUpdater.checkForUpdates()
-    return { available: true, version: result?.updateInfo?.version }
-  } catch (error) {
-    return { available: false, error: (error as Error).message }
-  }
-})
-
-// 下载更新
-ipcMain.handle('download-update', async () => {
-  try {
-    await autoUpdater.downloadUpdate()
-    return true
-  } catch (error) {
-    console.error('[FlowTask] Download update failed:', error)
-    return false
-  }
-})
-
-// 安装更新（退出并安装）
-// 必须先异步停止 NestJS 服务再调用 quitAndInstall，避免 before-quit 异步清理阻塞安装流程
-ipcMain.handle('install-update', async () => {
-  if (isQuitting) return
-  isQuitting = true
-  isCleaningUp = true // 标记清理中，跳过 before-quit 的异步清理逻辑
-
-  // 销毁托盘和窗口
+/**
+ * 退出前清理并启动安装程序（沿用原安装前清理流程）
+ */
+async function shutdownForPendingUpdate(): Promise<void> {
   if (tray) {
     try { tray.destroy() } catch { /* 忽略 */ }
     tray = null
@@ -773,7 +773,6 @@ ipcMain.handle('install-update', async () => {
     stopTaskDueCheck()
     stopUpdater()
     stopAllMcpProcesses()
-    // 加 3 秒超时保护，避免 stopServer 卡住导致更新无法安装
     await Promise.race([
       stopServer(),
       new Promise<void>((_, reject) =>
@@ -784,14 +783,78 @@ ipcMain.handle('install-update', async () => {
   } catch (err) {
     console.error('[FlowTask] Failed to stop server before install update:', err)
   }
-  autoUpdater.quitAndInstall()
+
+  clearPendingUpdateInstall()
+  console.log('[FlowTask] Installer launched, exiting for update')
+  app.exit(0)
+}
+
+// 安装已下载并通过校验的更新包（仅 Windows NSIS 打包）
+ipcMain.handle('update:install-downloaded', async (): Promise<{ success: boolean; error?: string }> => {
+  if (process.platform !== 'win32') {
+    return { success: false, error: '仅支持 Windows 安装包' }
+  }
+  if (isQuitting) {
+    return { success: false, error: '应用正在退出' }
+  }
+
+  const verification = verifyPendingUpdateForInstall()
+  if (!verification.success) {
+    return { success: false, error: verification.error }
+  }
+
+  // 先尝试启动安装程序，启动失败则保持应用继续运行
+  let testChild: ChildProcess
+  try {
+    testChild = spawn(verification.filePath, buildInstallerArgs(), {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    })
+  } catch (err) {
+    return { success: false, error: `启动安装程序失败：${(err as Error).message}` }
+  }
+
+  const spawnFailed = await new Promise<Error | null>((resolve) => {
+    testChild.once('spawn', () => resolve(null))
+    testChild.once('error', (err) => resolve(err))
+  })
+  if (spawnFailed) {
+    return { success: false, error: `启动安装程序失败：${spawnFailed.message}` }
+  }
+  testChild.unref()
+
+  isQuitting = true
+  isCleaningUp = true // 跳过 before-quit 的异步清理，由下方流程统一处理
+  setImmediate(() => {
+    void shutdownForPendingUpdate()
+  })
+  return { success: true }
 })
 
-// 清理临时安装文件
-ipcMain.handle('update:cleanup-installer', (_event, version: string) => {
+// ===== 本地 API 令牌 IPC 接口 =====
+
+ipcMain.handle('api-token:get', () => {
+  return getApiToken()
+})
+
+ipcMain.handle('api-token:regenerate', async (): Promise<{
+  success: boolean
+  token?: string
+  error?: string
+}> => {
   try {
-    cleanupInstallerFile(getInstallerPath(version))
-    return { success: true }
+    const token = rotateApiToken()
+    // 令牌轮换后，旧的 MCP 子进程持旧令牌无法访问 API，停止并标记为未运行
+    const runningIds = [...mcpProcesses.keys()]
+    for (const configId of runningIds) {
+      stopMcpProcess(configId)
+      await updateMcpLastRunning(configId, false)
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('api-token-changed', token)
+    }
+    return { success: true, token }
   } catch (err) {
     return { success: false, error: (err as Error).message }
   }
@@ -934,6 +997,7 @@ function startMcpProcess(params: {
     MCP_RATE_LIMIT: String(params.rateLimit),
     MCP_LOG_ENABLED: String(params.logEnabled),
     MCP_USE_WHITELIST: String(params.useWhitelist),
+    FLOWTASK_API_TOKEN: getApiToken(),
     // 让 Electron 二进制以纯 node 模式运行 MCP 脚本，避免触发 GUI 初始化导致进程退出
     ELECTRON_RUN_AS_NODE: '1'
   }
@@ -1039,7 +1103,7 @@ async function autoStartMcpServices(): Promise<void> {
   }
 
   try {
-    const response = await fetch(`http://localhost:${port}/api/mcp/configs`)
+    const response = await apiFetch('/api/mcp/configs')
     if (!response.ok) {
       console.warn('[FlowTask] Failed to fetch MCP configs for auto-start')
       return
@@ -1099,7 +1163,7 @@ async function updateMcpLastRunning(configId: string, lastRunning: boolean): Pro
   const port = getServerPort()
   if (!port) return
   try {
-    await fetch(`http://localhost:${port}/api/mcp/configs/${configId}`, {
+    await apiFetch(`/api/mcp/configs/${configId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ lastRunning })
@@ -1117,7 +1181,7 @@ async function updateMcpLastListenPort(configId: string, lastListenPort: number)
   const port = getServerPort()
   if (!port) return
   try {
-    await fetch(`http://localhost:${port}/api/mcp/configs/${configId}`, {
+    await apiFetch(`/api/mcp/configs/${configId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ lastListenPort })
@@ -1144,85 +1208,6 @@ function getMcpProcessStatus(configId: string): { running: boolean; startedAt: n
  * 2. 不输出 MCP_HOST/MCP_PORT 等仅 HTTP/SSE 模式需要的环境变量
  * 3. MCP_EXPOSED_TOOLS 使用逗号分隔字符串（业界通用约定，非 JSON 数组字符串）
  */
-function generateMcpConfigJson(params: {
-  transport: string
-  host: string
-  publicHost?: string | null
-  port: number | null
-  exposePort?: boolean
-  exposedTools: string[]
-  rateLimit: number
-  logEnabled: boolean
-  useWhitelist: boolean
-  configId?: string
-  configName?: string
-}): string {
-  const serverPort = getServerPort() || 3456
-  // dev 模式下路径解析不可靠，统一使用 resolveMcpScriptPath（详见 startMcpProcess 注释）
-  const mcpScriptPath = resolveMcpScriptPath()
-
-  // IDE 配置中的服务名称：flowtask-{configName}
-  // configName 缺省时回退为 "default"，保证向后兼容
-  // 多 MCP 配置并存时，用户可通过服务名称区分不同配置
-  const serviceName = `flowtask-${params.configName || 'default'}`
-
-  // 公共环境变量（所有传输模式都需要）
-  const baseEnv = {
-    MCP_CONFIG_ID: params.configId || serviceName,
-    MCP_TRANSPORT: params.transport,
-    MCP_SERVER_PORT: String(serverPort),
-    MCP_EXPOSED_TOOLS: params.exposedTools.join(','),
-    MCP_RATE_LIMIT: String(params.rateLimit),
-    MCP_LOG_ENABLED: String(params.logEnabled),
-    MCP_USE_WHITELIST: String(params.useWhitelist)
-  }
-
-  // publicHost 存在时用于生成 IDE 配置 URL，host 仍用于服务端监听绑定
-  const urlHost = params.publicHost || params.host
-
-  let config: Record<string, unknown>
-
-  if (params.transport === 'stdio') {
-    // stdio 模式：使用 node 运行，避免 Electron/Chromium 污染 stdout
-    // 仅输出 stdio 模式必需的环境变量，不输出 MCP_HOST/MCP_PORT
-    config = {
-      mcpServers: {
-        [serviceName]: {
-          command: 'node',
-          args: [mcpScriptPath],
-          env: baseEnv
-        }
-      }
-    }
-  } else if (params.transport === 'sse') {
-    // SSE 模式：URL 形式
-    // IDE 直连场景必须含端口：自动分配端口 / 非 80 端口均需显式指定
-    // exposePort=false 仅适用于反向代理场景（Nginx 转发 80/443），不适用于 IDE 配置
-    const port = params.port ?? 3100
-    config = {
-      mcpServers: {
-        [serviceName]: {
-          url: `http://${urlHost}:${port}/sse`,
-          transport: 'sse'
-        }
-      }
-    }
-  } else {
-    // HTTP 模式：URL 形式（同上，IDE 配置始终含端口）
-    const port = params.port ?? 3200
-    config = {
-      mcpServers: {
-        [serviceName]: {
-          url: `http://${urlHost}:${port}/mcp`,
-          transport: 'http'
-        }
-      }
-    }
-  }
-
-  return JSON.stringify(config, null, 2)
-}
-
 // 启动 MCP 服务
 ipcMain.handle('mcp-start', async (_event, params: {
   configId: string
@@ -1273,7 +1258,11 @@ ipcMain.handle('mcp-generate-config', (_event, params: {
   configId?: string
   configName?: string
 }): string => {
-  return generateMcpConfigJson(params)
+  return generateMcpConfigJson(params, {
+    mcpScriptPath: resolveMcpScriptPath(),
+    serverPort: getServerPort() || 3456,
+    apiToken: getApiToken()
+  })
 })
 
 // 应用退出前清理已在统一的 before-quit 处理函数中完成（stopAllMcpProcesses + stopServer）

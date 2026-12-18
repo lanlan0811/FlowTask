@@ -18,6 +18,8 @@
 
 import * as readline from 'readline'
 import * as http from 'http'
+import { PendingRequestRegistry } from './pending-registry'
+import { evaluateMcpRequestGuard, isAllowedMcpOrigin } from './transport-guard'
 
 // Node.js 18+ 内置全局 fetch，无需额外导入
 
@@ -438,8 +440,19 @@ class HttpTransport implements Transport {
     resolve: (messages: JsonRpcResponse[]) => void
     timer: NodeJS.Timeout
   }> = []
-  /** 当前 POST 请求的响应 resolver（用于同步返回响应） */
-  private pendingResponseResolver: ((response: JsonRpcResponse) => void) | null = null
+  /** 并发 JSON-RPC 请求注册表：内部 key → 原始请求 id（避免并发请求互相覆盖） */
+  private readonly pending = new PendingRequestRegistry<{
+    resolve: (result: { response: JsonRpcResponse; timedOut: boolean }) => void
+  }>(30000, (entry) => {
+    entry.context.resolve({
+      response: {
+        jsonrpc: '2.0',
+        id: entry.originalId,
+        error: { code: -32000, message: 'Request timeout' }
+      },
+      timedOut: true
+    })
+  })
   private actualPort: number | null = null
 
   constructor(
@@ -497,10 +510,22 @@ class HttpTransport implements Transport {
   }
 
   private handleRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
-    // CORS 头
-    res.setHeader('Access-Control-Allow-Origin', '*')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+    const originHeader = req.headers.origin
+    const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader
+    const guard = evaluateMcpRequestGuard(origin, req.headers.host, this.host)
+    if (!guard.allowed) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: guard.reason || 'Forbidden' }))
+      return
+    }
+
+    // 仅反射允许的本地 loopback Origin，不再输出通配 CORS 头
+    if (origin && isAllowedMcpOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin)
+      res.setHeader('Vary', 'Origin')
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+    }
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204)
@@ -576,44 +601,40 @@ class HttpTransport implements Transport {
       }
 
       // 请求消息：等待处理结果后同步返回
-      const requestId = message.id
-      const responsePromise = new Promise<JsonRpcResponse>((resolve) => {
-        this.pendingResponseResolver = (response) => {
-          response.id = requestId
-          resolve(response)
+      const originalId = message.id as string | number
+      let resolvePromise!: (result: { response: JsonRpcResponse; timedOut: boolean }) => void
+      const responsePromise = new Promise<{ response: JsonRpcResponse; timedOut: boolean }>((resolve) => {
+        resolvePromise = resolve
+      })
+
+      const internalKey = this.pending.register(originalId, { resolve: resolvePromise })
+      const forwardMessage = { ...message, id: internalKey } as JsonRpcRequest
+
+      let completed = false
+      res.on('close', () => {
+        if (!completed) {
+          this.pending.remove(internalKey)
         }
       })
 
-      // 超时保护（30 秒）
-      const timeoutPromise = new Promise<null>((resolve) =>
-        setTimeout(() => resolve(null), 30000)
-      )
-
       // 触发异步处理
-      this.handler!(message)
+      this.handler!(forwardMessage)
 
       // 等待响应或超时
-      Promise.race([responsePromise, timeoutPromise])
-        .then((response) => {
-          this.pendingResponseResolver = null
-          if (response) {
-            res.writeHead(200, { 'Content-Type': 'application/json' })
+      responsePromise
+        .then(({ response, timedOut }) => {
+          completed = true
+          if (!res.writableEnded) {
+            res.writeHead(timedOut ? 504 : 200, { 'Content-Type': 'application/json' })
             res.end(JSON.stringify(response))
-          } else {
-            res.writeHead(504, { 'Content-Type': 'application/json' })
-            res.end(
-              JSON.stringify({
-                jsonrpc: '2.0',
-                id: requestId,
-                error: { code: -32000, message: 'Request timeout' }
-              })
-            )
           }
         })
         .catch(() => {
-          this.pendingResponseResolver = null
-          res.writeHead(500, { 'Content-Type': 'application/json' })
-          res.end(JSON.stringify({ error: 'Internal error' }))
+          completed = true
+          if (!res.writableEnded) {
+            res.writeHead(500, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ error: 'Internal error' }))
+          }
         })
     })
   }
@@ -647,10 +668,11 @@ class HttpTransport implements Transport {
   }
 
   send(response: JsonRpcResponse): void {
-    // 优先：如果 POST 请求正在等待响应，直接返回给 POST
-    if (this.pendingResponseResolver) {
-      this.pendingResponseResolver(response)
-      this.pendingResponseResolver = null
+    // 优先：按内部请求 key 精确匹配等待中的 POST 请求并还原原始 id
+    const entry = this.pending.take(String(response.id))
+    if (entry) {
+      response.id = entry.originalId
+      entry.context.resolve({ response, timedOut: false })
       return
     }
 
@@ -670,7 +692,7 @@ class HttpTransport implements Transport {
     }
     this.waitingLongPolls = []
     this.pendingPushes = []
-    this.pendingResponseResolver = null
+    this.pending.clear()
 
     if (this.server) {
       this.server.close()
@@ -693,8 +715,17 @@ class SseTransport implements Transport {
   private handler: ((message: JsonRpcRequest | JsonRpcNotification) => void) | null = null
   /** SSE 客户端连接映射：sessionId → 响应对象 */
   private clients: Map<string, http.ServerResponse> = new Map()
-  /** 当前请求的 sessionId 和响应 resolver（用于将响应推送到正确的 SSE 客户端） */
-  private pendingResponse: { sessionId: string; resolver: (response: JsonRpcResponse) => void } | null = null
+  /** 并发 JSON-RPC 请求注册表：内部 key → 目标 SSE 会话 */
+  private readonly pending = new PendingRequestRegistry<{ sessionId: string | null }>(
+    30000,
+    (entry) => {
+      this.pushToClient(entry.context.sessionId, {
+        jsonrpc: '2.0',
+        id: entry.originalId,
+        error: { code: -32000, message: 'Request timeout' }
+      })
+    }
+  )
   private actualPort: number | null = null
 
   constructor(
@@ -752,10 +783,21 @@ class SseTransport implements Transport {
   }
 
   private handleRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
-    // CORS 头
-    res.setHeader('Access-Control-Allow-Origin', '*')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+    const originHeader = req.headers.origin
+    const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader
+    const guard = evaluateMcpRequestGuard(origin, req.headers.host, this.host)
+    if (!guard.allowed) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: guard.reason || 'Forbidden' }))
+      return
+    }
+
+    if (origin && isAllowedMcpOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin)
+      res.setHeader('Vary', 'Origin')
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+    }
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204)
@@ -798,8 +840,7 @@ class SseTransport implements Transport {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
-      'Access-Control-Allow-Origin': '*'
+      Connection: 'keep-alive'
     })
 
     // 首条消息：告知客户端 POST 端点地址（含 sessionId）
@@ -888,45 +929,14 @@ class SseTransport implements Transport {
       }
 
       // 请求消息：设置 pendingResponse，等待 send 被调用后通过 SSE 推送
-      const requestId = message.id
+      const requestId = message.id as string | number
       const targetSessionId = sessionId || null
 
-      const responsePromise = new Promise<JsonRpcResponse>((resolve) => {
-        this.pendingResponse = {
-          sessionId: targetSessionId || '',
-          resolver: (response) => {
-            response.id = requestId
-            resolve(response)
-          }
-        }
-      })
-
-      // 超时保护（30 秒）
-      const timeoutPromise = new Promise<null>((resolve) =>
-        setTimeout(() => resolve(null), 30000)
-      )
+      const internalKey = this.pending.register(requestId, { sessionId: targetSessionId })
+      const forwardMessage = { ...message, id: internalKey } as JsonRpcRequest
 
       // 触发异步处理
-      this.handler!(message)
-
-      // 等待响应或超时，然后通过 SSE 推送
-      Promise.race([responsePromise, timeoutPromise])
-        .then((response) => {
-          this.pendingResponse = null
-          if (response) {
-            this.pushToClient(targetSessionId, response)
-          } else {
-            // 超时：推送错误响应
-            this.pushToClient(targetSessionId, {
-              jsonrpc: '2.0',
-              id: requestId,
-              error: { code: -32000, message: 'Request timeout' }
-            })
-          }
-        })
-        .catch(() => {
-          this.pendingResponse = null
-        })
+      this.handler!(forwardMessage)
 
       // POST 请求立即返回 202，响应通过 SSE 推送
       res.writeHead(202, { 'Content-Type': 'application/json' })
@@ -958,10 +968,11 @@ class SseTransport implements Transport {
   }
 
   send(response: JsonRpcResponse): void {
-    // 如果有等待中的 POST 请求响应，通过 resolver 触发推送
-    if (this.pendingResponse) {
-      this.pendingResponse.resolver(response)
-      this.pendingResponse = null
+    // 按内部请求 key 精确匹配等待中的请求并还原原始 id，推送到对应 SSE 会话
+    const entry = this.pending.take(String(response.id))
+    if (entry) {
+      response.id = entry.originalId
+      this.pushToClient(entry.context.sessionId, response)
       return
     }
 
@@ -979,7 +990,7 @@ class SseTransport implements Transport {
       }
     }
     this.clients.clear()
-    this.pendingResponse = null
+    this.pending.clear()
 
     if (this.server) {
       this.server.close()
@@ -1712,7 +1723,8 @@ export class McpServer {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       // 标记本次请求来源为 MCP，供后端区分通知来源（手动创建/更新不显示为 MCP 通知）
-      'x-mcp-source': 'true'
+      'x-mcp-source': 'true',
+      'x-flowtask-token': process.env.FLOWTASK_API_TOKEN || ''
     }
 
     const options: RequestInit = {
@@ -1784,7 +1796,10 @@ export class McpServer {
       // 通过 HTTP 写入 NestJS 服务的日志接口
       await fetch(`http://localhost:${this.config.serverPort}/api/mcp/logs`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-flowtask-token': process.env.FLOWTASK_API_TOKEN || ''
+        },
         body: JSON.stringify(logEntry)
       })
     } catch {

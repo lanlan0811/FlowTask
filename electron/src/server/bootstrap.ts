@@ -1,9 +1,10 @@
 import 'reflect-metadata'
 import { NestFactory } from '@nestjs/core'
-import { INestApplication } from '@nestjs/common'
+import { INestApplication, ValidationPipe } from '@nestjs/common'
 import { NestExpressApplication } from '@nestjs/platform-express'
 import { AppModule } from './app.module'
 import { loadServerConfig, resolveListenHost } from './server-config'
+import { isAllowedRendererOrigin } from './common/cors-origin'
 
 export { taskEventEmitter, TASK_EVENTS } from './modules/task/task-event-emitter'
 
@@ -38,7 +39,28 @@ export async function startServer(port = 3456): Promise<number> {
   app.useBodyParser('json', { limit: '10mb' })
   app.useBodyParser('urlencoded', { limit: '10mb', extended: true })
 
-  app.enableCors()
+  // 全局请求体校验：白名单过滤未知字段并做类型/枚举约束
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true
+    })
+  )
+
+  // CORS 白名单：仅打包渲染页(file:// -> null)、无 Origin 的内部调用与开发模式渲染地址
+  const devRendererUrl = process.env['ELECTRON_RENDERER_URL']
+  app.enableCors({
+    origin: (
+      origin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void
+    ) => {
+      callback(null, isAllowedRendererOrigin(origin, devRendererUrl))
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'x-flowtask-token', 'x-mcp-source', 'x-operator'],
+    credentials: false
+  })
 
   const host = getListenHost()
   await app.listen(port, host)

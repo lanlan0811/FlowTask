@@ -1,10 +1,11 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm'
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 'typeorm'
 
 /**
  * MCP 服务日志实体
  * 记录 MCP 服务的连接、工具调用、错误等日志
  */
 @Entity('mcp_logs')
+@Index('idx_mcp_logs_config_timestamp', ['configId', 'timestamp'])
 export class McpLog {
   @PrimaryGeneratedColumn('uuid')
   id: string

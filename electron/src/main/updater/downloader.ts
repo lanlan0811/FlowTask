@@ -211,12 +211,16 @@ export function getInstallerPath(version: string): string {
   return join(dir, buildInstallerFileName(version))
 }
 
-export function cleanupOldDownloads(): void {
+export function cleanupOldDownloads(preservePath?: string): void {
   const dir = getTempDownloadPath()
+  const normalizedPreserve = preservePath ? join(preservePath) : null
   try {
     const files = readdirSync(dir)
     for (const file of files) {
       const filePath = join(dir, file)
+      if (normalizedPreserve && join(filePath) === normalizedPreserve) {
+        continue
+      }
       try {
         rmSync(filePath, { recursive: true, force: true })
       } catch {

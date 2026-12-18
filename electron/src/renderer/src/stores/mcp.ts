@@ -439,6 +439,13 @@ export const useMcpStore = defineStore('mcp', {
     },
 
     async deleteConfig(id: string) {
+      // 先停止可能仍在运行的 MCP 子进程（进程管理只在主进程）
+      try {
+        await window.api.mcpStop(id)
+      } catch {
+        // 未运行时忽略
+      }
+      delete this.processStatus[id]
       await deleteMcpConfig(id)
       this.configs = this.configs.filter((c) => c.id !== id)
       // 删除关联日志

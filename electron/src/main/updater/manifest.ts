@@ -155,7 +155,7 @@ function httpRequest(url: string, timeoutMs: number): Promise<{ statusCode: numb
  * 验证 latest.json 数据结构合法性
  * 校验必填字段类型与格式，遵循 docs/updates/latest.schema.json 规范
  */
-function validateManifest(data: unknown): { valid: boolean; error?: string } {
+export function validateManifest(data: unknown): { valid: boolean; error?: string } {
   if (!data || typeof data !== 'object') {
     return { valid: false, error: 'Manifest is not an object' }
   }

@@ -1,4 +1,5 @@
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common'
+import { APP_GUARD } from '@nestjs/core'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { getSqliteConfig } from './database/sqlite.config'
 import { TaskModule } from './modules/task/task.module'
@@ -10,6 +11,7 @@ import { BrainstormModule } from './modules/brainstorm/brainstorm.module'
 import { SettingsModule } from './modules/settings/settings.module'
 import { NotificationLogModule } from './modules/notification-log/notification-log.module'
 import { OperationLogContextMiddleware } from './common/middleware/operation-log-context.middleware'
+import { ApiAuthGuard } from './common/guards/api-auth.guard'
 
 /**
  * Electron 内嵌后端根模块
@@ -29,6 +31,12 @@ import { OperationLogContextMiddleware } from './common/middleware/operation-log
     BrainstormModule,
     SettingsModule,
     NotificationLogModule
+  ],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: ApiAuthGuard
+    }
   ]
 })
 export class AppModule implements NestModule {

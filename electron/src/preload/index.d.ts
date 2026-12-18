@@ -107,6 +107,12 @@ interface Api {
   getServerPort: () => Promise<number | null>
   /** 获取内嵌服务监听地址（'127.0.0.1' / '0.0.0.0'） */
   getServerHost: () => Promise<string | null>
+  /** 获取本地 API 访问令牌 */
+  getApiToken: () => Promise<string>
+  /** 重置本地 API 访问令牌（同时停止运行中的 MCP 服务） */
+  regenerateApiToken: () => Promise<{ success: boolean; token?: string; error?: string }>
+  /** 订阅 API 令牌变更事件 */
+  onApiTokenChanged: (callback: (token: string) => void) => () => void
   /** 获取服务配置（监听地址、是否开放 API） */
   getServerConfig: () => Promise<{ host: string; exposeApi: boolean }>
   /** 更新服务配置（主进程按需重启服务，失败时回滚配置） */
@@ -137,13 +143,12 @@ interface Api {
   onTaskDueReminder: (callback: (data: { taskId: string; title: string; endTime: string }) => void) => () => void
 
   // 自动更新
-  checkUpdate: () => Promise<UpdateCheckResult>
-  downloadUpdate: () => Promise<boolean>
-  installUpdate: () => Promise<void>
-  /** 清理指定版本的安装文件 */
-  cleanupInstaller: (version: string) => Promise<{ success: boolean; error?: string }>
   /** 手动检查更新（A3.4）：调用 update:check-for-updates IPC，强制忽略 skippedVersions */
   checkForUpdates: () => Promise<ManualCheckResult | ManualCheckError>
+  /** 获取已下载并校验通过、等待安装的更新 */
+  getPendingUpdate: () => Promise<{ version: string; sha256: string } | null>
+  /** 安装已下载并通过校验的更新包（Windows 安装后退出应用） */
+  installDownloadedUpdate: () => Promise<{ success: boolean; error?: string }>
   /** 订阅 update-available 事件（兼容新旧 payload：旧格式 {version}，新格式 {manifest, currentVersion, incompatible}） */
   onUpdateAvailable: (callback: (info: UpdateAvailablePayload | UpdateInfo) => void) => () => void
   /** 订阅 update-not-available 事件（兼容新旧 payload：旧格式无参数，新格式 {currentVersion}） */

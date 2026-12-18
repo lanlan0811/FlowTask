@@ -1,6 +1,7 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm'
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 'typeorm'
 
 @Entity('notification_logs')
+@Index('idx_notification_logs_timestamp', ['timestamp'])
 export class NotificationLog {
   @PrimaryGeneratedColumn('uuid')
   id: string

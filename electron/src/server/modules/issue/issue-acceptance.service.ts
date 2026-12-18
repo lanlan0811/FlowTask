@@ -28,7 +28,8 @@ export class IssueAcceptanceService {
 
   /**
    * 场景2：问题全量验证通过 → 触发关联任务重新验收
-   * 当某任务下所有问题状态变为 verified 时触发
+   * 当任务下所有问题均通过验收（verified/completed 且 accepted=true）时触发
+   * 无问题清单的任务不触发，避免误把任务改为 in_progress
    * @param taskId 关联任务 ID
    * @returns 是否触发了重新验收
    */

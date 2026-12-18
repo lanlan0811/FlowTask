@@ -1,8 +1,11 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, OneToMany } from 'typeorm'
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, OneToMany, Index } from 'typeorm'
 import { AcceptanceCriterion } from './acceptance-criterion.entity'
 import { Issue } from './issue.entity'
 
 @Entity('tasks')
+@Index('idx_tasks_parent_id', ['parentId'])
+@Index('idx_tasks_status', ['status'])
+@Index('idx_tasks_parent_order', ['parentId', 'order', 'createdAt'])
 export class Task {
   @PrimaryGeneratedColumn('uuid')
   id: string

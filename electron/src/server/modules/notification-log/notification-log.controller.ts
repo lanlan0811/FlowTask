@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Delete, Body, Param, Query } from '@nestjs/common'
-import { NotificationLogService, CreateNotificationLogDto } from './notification-log.service'
+import { NotificationLogService } from './notification-log.service'
+import { CreateNotificationLogDto } from './notification-log.dto'
 import { NotificationLog } from '../../entities/notification-log.entity'
 
 @Controller('api/notification-logs')

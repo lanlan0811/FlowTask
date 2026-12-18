@@ -3,11 +3,12 @@ import { useThemeStore } from '@/stores/theme'
 import { useAppStore } from '@/stores/app'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { useNotificationStore } from '@/stores/notification'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Sunny, Moon } from '@element-plus/icons-vue'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import UpdatePromptDialog from '@/components/UpdatePromptDialog.vue'
+import { invalidateApiTokenCache } from '@/api/base'
 
 const themeStore = useThemeStore()
 const appStore = useAppStore()
@@ -42,6 +43,58 @@ function handleThemeChange() {
 // ===== 开放本地服务 API =====
 const localIpAddresses = ref<string[]>([])
 
+// ===== 本地 API 访问令牌 =====
+const apiToken = ref('')
+const apiTokenVisible = ref(false)
+
+function maskToken(token: string): string {
+  if (!token) return ''
+  if (token.length <= 12) return '••••••••'
+  return `${token.slice(0, 6)}••••••••${token.slice(-4)}`
+}
+
+async function loadApiToken(): Promise<void> {
+  try {
+    apiToken.value = await window.api.getApiToken()
+  } catch {
+    apiToken.value = ''
+  }
+}
+
+async function handleCopyApiToken(): Promise<void> {
+  if (!apiToken.value) return
+  try {
+    await navigator.clipboard.writeText(apiToken.value)
+    ElMessage.success('访问令牌已复制')
+  } catch {
+    ElMessage.error('复制失败，请手动选择令牌文本')
+  }
+}
+
+async function handleRegenerateApiToken(): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      '重置后旧令牌立即失效：运行中的 MCP 服务会被停止，已生成的 IDE 配置与局域网客户端需使用新令牌重新配置。是否继续？',
+      '重置访问令牌',
+      { type: 'warning', confirmButtonText: '重置', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    const result = await window.api.regenerateApiToken()
+    if (!result.success) {
+      ElMessage.error(result.error || '重置令牌失败')
+      return
+    }
+    invalidateApiTokenCache()
+    apiToken.value = result.token || (await window.api.getApiToken())
+    ElMessage.success('访问令牌已重置，运行中的 MCP 服务已停止')
+  } catch (err) {
+    ElMessage.error(`重置令牌失败：${(err as Error).message}`)
+  }
+}
+
 async function loadLocalIpAddresses(): Promise<void> {
   try {
     localIpAddresses.value = await window.api.getLocalIpAddresses()
@@ -67,9 +120,20 @@ const autoLaunchEnabled = ref(false)
 
 onMounted(async () => {
   autoLaunchEnabled.value = await window.api.getAutoLaunch()
+  await loadApiToken()
   // 若已开放本地服务 API，加载局域网 IP 用于展示外部访问地址
   if (appStore.exposeApi) {
     await loadLocalIpAddresses()
+  }
+  // 恢复重启前已下载完成的更新包状态
+  try {
+    const pendingUpdate = await window.api.getPendingUpdate()
+    if (pendingUpdate) {
+      updateDownloaded.value = true
+      updateVersion.value = pendingUpdate.version
+    }
+  } catch {
+    // 忽略恢复失败
   }
 })
 
@@ -258,7 +322,12 @@ async function handleDownloadUpdate(): Promise<void> {
   updateDownloading.value = true
   updateError.value = ''
 
-  if (pendingCheckResult.value) {
+  try {
+    if (!pendingCheckResult.value) {
+      updateError.value = '缺少更新清单信息，请重新检查更新'
+      updateDownloading.value = false
+      return
+    }
     const result = await window.api.startDownload({
       url: pendingCheckResult.value.url,
       version: pendingCheckResult.value.latestVersion,
@@ -268,17 +337,23 @@ async function handleDownloadUpdate(): Promise<void> {
       updateError.value = result.error || '下载更新失败'
       updateDownloading.value = false
     }
-  } else {
-    const result = await window.api.downloadUpdate()
-    if (!result) {
-      updateError.value = '下载更新失败'
-      updateDownloading.value = false
-    }
+  } catch (err) {
+    updateError.value = `下载更新失败：${(err as Error).message}`
+    updateDownloading.value = false
   }
 }
 
-function handleInstallUpdate(): void {
-  window.api.installUpdate()
+async function handleInstallUpdate(): Promise<void> {
+  try {
+    const result = await window.api.installDownloadedUpdate()
+    if (!result.success) {
+      ElMessage.error(result.error || '启动安装失败')
+      return
+    }
+    ElMessage.success('正在退出应用并启动安装程序...')
+  } catch (err) {
+    ElMessage.error(`启动安装失败：${(err as Error).message}`)
+  }
 }
 
 // 监听更新事件
@@ -394,6 +469,28 @@ onUnmounted(() => {
                 <div v-else class="expose-api-empty">
                   未检测到可用的局域网 IP 地址
                 </div>
+              </div>
+            </div>
+            <div class="setting-item vertical-item">
+              <div class="setting-label">
+                <span>本地 API 访问令牌</span>
+                <span class="setting-desc">所有 /api 接口均需在请求头携带 x-flowtask-token；局域网访问与 MCP 客户端也依赖此令牌</span>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">
+                <el-input
+                  :model-value="apiTokenVisible ? apiToken : maskToken(apiToken)"
+                  readonly
+                  size="small"
+                  style="flex: 1; min-width: 240px; max-width: 420px;"
+                />
+                <el-button size="small" @click="apiTokenVisible = !apiTokenVisible">
+                  {{ apiTokenVisible ? '隐藏' : '显示' }}
+                </el-button>
+                <el-button size="small" :disabled="!apiToken" @click="handleCopyApiToken">复制</el-button>
+                <el-button size="small" type="danger" plain @click="handleRegenerateApiToken">重置令牌</el-button>
+              </div>
+              <div class="expose-api-hint">
+                重置令牌会停止运行中的 MCP 服务并立即使旧令牌失效；已生成的 IDE 配置需重新生成，MCP 工具需重启后使用新令牌。
               </div>
             </div>
           </div>

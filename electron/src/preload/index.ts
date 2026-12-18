@@ -91,6 +91,21 @@ const electronApi = {
   getServerHost: (): Promise<string | null> => {
     return ipcRenderer.invoke('get-server-host')
   },
+  /** 获取本地 API 访问令牌（用于渲染进程请求头 x-flowtask-token） */
+  getApiToken: (): Promise<string> => {
+    return ipcRenderer.invoke('api-token:get')
+  },
+  /** 重置本地 API 访问令牌（主进程会同时停止运行中的 MCP 服务） */
+  regenerateApiToken: (): Promise<{ success: boolean; token?: string; error?: string }> => {
+    return ipcRenderer.invoke('api-token:regenerate')
+  },
+  onApiTokenChanged: (callback: (token: string) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, token: string): void => callback(token)
+    ipcRenderer.on('api-token-changed', handler)
+    return (): void => {
+      ipcRenderer.removeListener('api-token-changed', handler)
+    }
+  },
   getServerConfig: (): Promise<{ host: string; exposeApi: boolean }> => {
     return ipcRenderer.invoke('server-config:get')
   },
@@ -187,12 +202,17 @@ const electronApi = {
   },
 
   // ===== 自动更新 =====
-  checkUpdate: (): Promise<{ available: boolean; version?: string; error?: string }> => {
-    return ipcRenderer.invoke('check-update')
-  },
   // 手动检查更新（A3.4）：调用 update:check-for-updates IPC，强制忽略 skippedVersions
   checkForUpdates: (): Promise<ManualCheckResult | ManualCheckError> => {
     return ipcRenderer.invoke('update:check-for-updates')
+  },
+  /** 获取已下载并通过校验、等待安装的更新信息 */
+  getPendingUpdate: (): Promise<{ version: string; sha256: string } | null> => {
+    return ipcRenderer.invoke('update:get-pending')
+  },
+  /** 安装已下载并校验通过的更新包（Windows） */
+  installDownloadedUpdate: (): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('update:install-downloaded')
   },
 
   // ===== A2: 版本号读取 =====
@@ -231,15 +251,6 @@ const electronApi = {
     return (): void => {
       ipcRenderer.removeListener('update-config-changed', handler)
     }
-  },
-  downloadUpdate: (): Promise<boolean> => {
-    return ipcRenderer.invoke('download-update')
-  },
-  installUpdate: (): Promise<void> => {
-    return ipcRenderer.invoke('install-update')
-  },
-  cleanupInstaller: (version: string): Promise<{ success: boolean; error?: string }> => {
-    return ipcRenderer.invoke('update:cleanup-installer', version)
   },
   // 订阅 update-available 事件（兼容新旧 payload：旧格式 {version}，新格式 {manifest, currentVersion, incompatible}）
   onUpdateAvailable: (callback: (info: UpdateAvailablePayload | { version: string }) => void): (() => void) => {

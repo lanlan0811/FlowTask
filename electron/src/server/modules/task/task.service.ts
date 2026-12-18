@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
-import { Repository, IsNull, DataSource, In } from 'typeorm'
+import { Repository, DataSource, In, EntityManager } from 'typeorm'
 import { randomUUID } from 'crypto'
 import { Task } from '../../entities/task.entity'
 import { TaskDependency } from '../../entities/task-dependency.entity'
@@ -10,15 +10,13 @@ import { IssueAcceptanceCriterion } from '../../entities/issue-acceptance-criter
 import { AcceptanceCriteriaService } from '../acceptance-criteria/acceptance-criteria.service'
 import { OperationLogService } from '../operation-log/operation-log.service'
 import { taskEventEmitter, TASK_EVENTS } from './task-event-emitter'
-
-/** 验收标准输入项（任务创建/更新时一并传入） */
-export interface AcceptanceCriterionInput {
-  content: string
-  status?: 'pending' | 'passed' | 'rejected'
-  order?: number
-  notes?: string | null
-  requireManualReview?: boolean
-}
+import { CreateTaskDto, UpdateTaskDto } from './task.dto'
+import {
+  findNextCandidate,
+  validateNewDependency,
+  ROOT_KEY,
+  SchedulerTask
+} from './task-scheduler'
 
 /** 导出的验收标准节点（剥离 ID 和 taskId，导入时重新生成） */
 export interface ExportedAcceptanceCriterion {
@@ -101,6 +99,23 @@ export interface PaginatedTasks {
   pageSize: number
 }
 
+/** 事务内收集的进度重算日志条目（提交后统一写入操作日志） */
+interface ProgressLogEntry {
+  taskId: string
+  operationType: string
+  before?: Record<string, unknown> | null
+  after?: Record<string, unknown> | null
+  description: string
+}
+
+/** 单次子树进度节点 */
+interface ProgressNode {
+  id: string
+  progress: number
+  weightedProgress: number
+  children: ProgressNode[]
+}
+
 @Injectable()
 export class TaskService {
   constructor(
@@ -124,6 +139,233 @@ export class TaskService {
   }
   private get issueCriterionRepository(): Repository<IssueAcceptanceCriterion> {
     return this.dataSource.getRepository(IssueAcceptanceCriterion)
+  }
+
+  // ===== 内部工具 =====
+
+  /**
+   * 从 DTO 中提取允许写入任务的字段（白名单），并做标签/日期规范化
+   * - 明确排除 id/createdAt/updatedAt/acceptanceMode/executionOrder/acceptanceCriteria（单独处理）
+   */
+  private pickTaskFields(dto: CreateTaskDto | UpdateTaskDto): Partial<Task> {
+    const payload: Partial<Task> = {}
+    const allowedFields = [
+      'title',
+      'description',
+      'parentId',
+      'priority',
+      'status',
+      'startTime',
+      'endTime',
+      'actualStartTime',
+      'actualEndTime',
+      'duration',
+      'order',
+      'blockDeep',
+      'progress',
+      'tags',
+      'projectId'
+    ] as const
+
+    const source = dto as Record<string, unknown>
+    for (const field of allowedFields) {
+      if (source[field] === undefined) continue
+      ;(payload as Record<string, unknown>)[field] = source[field]
+    }
+
+    // 空字符串 parentId 归一化为 null（根任务）
+    if (typeof payload.parentId === 'string' && payload.parentId.trim() === '') {
+      payload.parentId = null
+    }
+
+    // 日期字段：字符串转为 Date 对象，空字符串由 DTO 转为 null
+    for (const field of ['startTime', 'endTime', 'actualStartTime', 'actualEndTime'] as const) {
+      const value = payload[field]
+      if (typeof value === 'string') {
+        const date = new Date(value)
+        if (Number.isNaN(date.getTime())) {
+          throw new BadRequestException(`${field} 不是合法的日期时间`)
+        }
+        ;(payload as Record<string, unknown>)[field] = date
+      }
+    }
+
+    // 标签字段：字符串保持（JSON 数组字符串），数组序列化，空字符串清空
+    if (payload.tags !== undefined) {
+      const rawTags = payload.tags as unknown
+      if (rawTags === null) {
+        payload.tags = null
+      } else if (Array.isArray(rawTags)) {
+        payload.tags = JSON.stringify(rawTags)
+      } else if (typeof rawTags === 'string') {
+        payload.tags = rawTags.trim() === '' ? null : rawTags
+      } else {
+        throw new BadRequestException('tags 必须为字符串数组或 JSON 字符串')
+      }
+    }
+
+    return payload
+  }
+
+  /**
+   * 规范化并校验 executionOrder 入参（支持 JSON 字符串或字符串数组）
+   * 返回 null 表示清空；undefined 表示未传
+   */
+  private async normalizeExecutionOrder(
+    id: string,
+    raw: string | string[] | null | undefined,
+    manager?: EntityManager
+  ): Promise<string | null | undefined> {
+    if (raw === undefined) return undefined
+    if (raw === null) return null
+
+    let ids: unknown
+    if (typeof raw === 'string') {
+      if (raw.trim() === '') return null
+      try {
+        ids = JSON.parse(raw)
+      } catch {
+        throw new BadRequestException('executionOrder 必须为合法的 JSON 字符串数组')
+      }
+    } else {
+      ids = raw
+    }
+
+    if (!Array.isArray(ids) || ids.some((item) => typeof item !== 'string')) {
+      throw new BadRequestException('executionOrder 必须为字符串数组')
+    }
+    if (ids.length === 0) return null
+
+    const repo = manager ? manager.getRepository(Task) : this.taskRepository
+    const children = await repo.find({ where: { parentId: id }, select: { id: true } })
+    const childIds = new Set(children.map((c) => c.id))
+    const invalidIds = (ids as string[]).filter((cid) => !childIds.has(cid))
+    if (invalidIds.length > 0) {
+      throw new BadRequestException(
+        `executionOrder 中存在不属于该任务直接子任务的 ID: ${[...new Set(invalidIds)].join(', ')}`
+      )
+    }
+
+    // 去重并保留首次出现顺序
+    return JSON.stringify([...new Set(ids as string[])])
+  }
+
+  /**
+   * 载入全部任务并建立索引（一次查询，避免 N+1）
+   */
+  private async loadAllTasks(manager?: EntityManager): Promise<{
+    tasks: Task[]
+    byId: Map<string, Task>
+    childrenByParent: Map<string, Task[]>
+  }> {
+    const repo = manager ? manager.getRepository(Task) : this.taskRepository
+    const tasks = await repo.find({ order: { order: 'ASC', createdAt: 'ASC' } })
+    const byId = new Map<string, Task>()
+    const childrenByParent = new Map<string, Task[]>()
+    for (const task of tasks) {
+      byId.set(task.id, task)
+      if (task.parentId) {
+        const list = childrenByParent.get(task.parentId) ?? []
+        list.push(task)
+        childrenByParent.set(task.parentId, list)
+      }
+    }
+    return { tasks, byId, childrenByParent }
+  }
+
+  /**
+   * 计算某任务子树中叶子任务的完成进度
+   * 进度 = 已完成叶子任务数 / 叶子任务总数 × 100
+   */
+  private computeLeafProgress(
+    taskId: string,
+    byId: Map<string, Task>,
+    childrenByParent: Map<string, Task[]>,
+    visited: Set<string> = new Set()
+  ): { total: number; completed: number } {
+    if (visited.has(taskId)) return { total: 0, completed: 0 }
+    visited.add(taskId)
+    const children = childrenByParent.get(taskId) ?? []
+    if (children.length === 0) {
+      const task = byId.get(taskId)
+      return { total: 1, completed: task?.status === 'completed' ? 1 : 0 }
+    }
+    let total = 0
+    let completed = 0
+    for (const child of children) {
+      const res = this.computeLeafProgress(child.id, byId, childrenByParent, visited)
+      total += res.total
+      completed += res.completed
+    }
+    return { total, completed }
+  }
+
+  private calcLeafProgressNumber(
+    taskId: string,
+    byId: Map<string, Task>,
+    childrenByParent: Map<string, Task[]>
+  ): number {
+    const { total, completed } = this.computeLeafProgress(taskId, byId, childrenByParent)
+    if (total === 0) return 0
+    return Math.round((completed / total) * 100)
+  }
+
+  /**
+   * 递归重算祖先任务进度（在内存中完成叶子统计）
+   * - 返回进度变化日志条目，由调用方决定事务内暂存或提交后写入
+   * - 若传入 manager 则使用事务内仓储，保证与任务变更同事务
+   */
+  private async recalcAncestorProgress(
+    parentId: string | null,
+    manager?: EntityManager
+  ): Promise<ProgressLogEntry[]> {
+    if (!parentId) return []
+
+    const repo = manager ? manager.getRepository(Task) : this.taskRepository
+    const { tasks, byId, childrenByParent } = await this.loadAllTasks(manager)
+    void tasks
+    const pendingLogs: ProgressLogEntry[] = []
+    const processed = new Set<string>()
+    let currentId: string | null = parentId
+
+    while (currentId && !processed.has(currentId)) {
+      processed.add(currentId)
+      const parent = byId.get(currentId)
+      if (!parent) break
+      const children = childrenByParent.get(parent.id) ?? []
+      if (children.length === 0) break
+
+      const newProgress = this.calcLeafProgressNumber(parent.id, byId, childrenByParent)
+      if (parent.progress === newProgress) break
+
+      const oldProgress = parent.progress
+      const beforeSnapshot = OperationLogService.toSnapshot(parent)
+      parent.progress = newProgress
+      await repo.save(parent)
+      pendingLogs.push({
+        taskId: parent.id,
+        operationType: 'progress_recalc',
+        before: beforeSnapshot,
+        after: OperationLogService.toSnapshot(parent),
+        description: `父任务进度自动重算：${oldProgress}% → ${newProgress}%`
+      })
+      currentId = parent.parentId
+    }
+
+    return pendingLogs
+  }
+
+  /** 批量写入进度重算日志（失败不阻塞主流程由 OperationLogService 保证） */
+  private async writeProgressLogs(logs: ProgressLogEntry[]): Promise<void> {
+    for (const log of logs) {
+      await this.operationLogService.logOperation(log)
+    }
+  }
+
+  /** 基于当前全量任务计算某任务的叶子进度（供事务中使用） */
+  private async calcProgressByLeafTasks(taskId: string, manager?: EntityManager): Promise<number> {
+    const { byId, childrenByParent } = await this.loadAllTasks(manager)
+    return this.calcLeafProgressNumber(taskId, byId, childrenByParent)
   }
 
   // ===== Task CRUD =====
@@ -203,46 +445,77 @@ export class TaskService {
   }
 
   async getTaskTree(id: string): Promise<Task & { children: Task[] }> {
-    const task = await this.taskRepository.findOne({
-      where: { id }
-    })
-    if (!task) {
+    const { byId, childrenByParent } = await this.loadAllTasks()
+    const root = byId.get(id)
+    if (!root) {
       throw new NotFoundException(`Task with id "${id}" not found`)
     }
-    const children = await this.taskRepository.find({
-      where: { parentId: id },
-      order: { order: 'ASC', createdAt: 'ASC' }
-    })
-    const childrenWithTree = await Promise.all(children.map((child) => this.getTaskTree(child.id)))
-    return { ...task, children: childrenWithTree }
+
+    const buildNode = (task: Task, path: Set<string>): Task & { children: Task[] } => {
+      const nextPath = new Set(path)
+      nextPath.add(task.id)
+      const children = (childrenByParent.get(task.id) ?? [])
+        .filter((child) => !nextPath.has(child.id))
+        .map((child) => buildNode(child, nextPath))
+      return { ...task, children }
+    }
+
+    return buildNode(root, new Set())
   }
 
   async create(
-    taskData: Partial<Task> & { acceptanceCriteria?: AcceptanceCriterionInput[] },
+    taskData: CreateTaskDto,
     options: { source?: 'mcp' | 'manual' } = {}
   ): Promise<Task> {
-    // 剥离验收标准，先创建任务
     const acceptanceCriteriaInput = taskData.acceptanceCriteria
-    delete taskData.acceptanceCriteria
+    const payload = this.pickTaskFields(taskData)
 
-    const task = this.taskRepository.create(taskData)
-    const saved = await this.taskRepository.save(task)
-
-    // 联动创建验收标准
-    if (acceptanceCriteriaInput && acceptanceCriteriaInput.length > 0) {
-      await this.acceptanceCriteriaService.batchSave(saved.id, {
-        items: acceptanceCriteriaInput.map((item) => ({
-          content: item.content,
-          status: item.status || 'pending',
-          order: item.order ?? 0,
-          notes: item.notes ?? null,
-          requireManualReview: item.requireManualReview ?? false
-        }))
-      })
+    // executionOrder 仅用于父任务对直接子任务排序，新任务创建时没有子任务
+    if (taskData.executionOrder !== undefined && taskData.executionOrder !== null) {
+      const raw = taskData.executionOrder
+      const empty = raw === '[]' || raw === '' || (Array.isArray(raw) && raw.length === 0)
+      if (!empty) {
+        throw new BadRequestException('新建任务时不能设置 executionOrder（该字段属于已有子任务的父任务）')
+      }
     }
 
-    // 新增子任务后重算父任务进度
-    await this.recalcAncestorProgress(saved.parentId)
+    if (payload.parentId) {
+      const parent = await this.taskRepository.findOne({ where: { id: payload.parentId } })
+      if (!parent) {
+        throw new BadRequestException(`父任务 "${payload.parentId}" 不存在`)
+      }
+    }
+
+    const { saved, progressLogs } = await this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(Task)
+      const task = repo.create(payload)
+      const savedTask = await repo.save(task)
+
+      if (acceptanceCriteriaInput && acceptanceCriteriaInput.length > 0) {
+        await this.acceptanceCriteriaService.batchSaveWithManager(manager, savedTask.id, {
+          items: acceptanceCriteriaInput.map((item) => ({
+            content: item.content,
+            status: item.status || 'pending',
+            order: item.order ?? 0,
+            notes: item.notes ?? null,
+            requireManualReview: item.requireManualReview ?? false
+          }))
+        })
+      }
+
+      const logs = await this.recalcAncestorProgress(savedTask.parentId, manager)
+      return { saved: savedTask, progressLogs: logs }
+    })
+
+    await this.writeProgressLogs(progressLogs)
+
+    if (acceptanceCriteriaInput && acceptanceCriteriaInput.length > 0) {
+      await this.operationLogService.logOperation({
+        taskId: saved.id,
+        operationType: 'acceptance_criteria_change',
+        description: `创建任务时批量保存验收标准（共 ${acceptanceCriteriaInput.length} 条）`
+      })
+    }
 
     taskEventEmitter.emit(TASK_EVENTS.TASK_CREATED, { taskId: saved.id, action: 'created' })
 
@@ -270,12 +543,11 @@ export class TaskService {
 
   async update(
     id: string,
-    taskData: Partial<Task> & { acceptanceCriteria?: AcceptanceCriterionInput[] },
+    taskData: UpdateTaskDto,
     options: { source?: 'mcp' | 'manual' } = {}
   ): Promise<Task> {
-    // 剥离验收标准
     const acceptanceCriteriaInput = taskData.acceptanceCriteria
-    delete taskData.acceptanceCriteria
+    const payload = this.pickTaskFields(taskData)
 
     const task = await this.taskRepository.findOne({ where: { id } })
     if (!task) {
@@ -284,13 +556,13 @@ export class TaskService {
 
     // ===== MCP 来源安全校验 =====
     // 1. 禁止 MCP 修改 progress（进度由 status 自动联动，避免 AI 绕过状态机直接刷进度）
-    if (options.source === 'mcp' && taskData.progress !== undefined) {
+    if (options.source === 'mcp' && payload.progress !== undefined) {
       throw new BadRequestException(
         'MCP 服务不允许直接修改任务进度（progress）。进度由任务状态自动联动：叶子任务标记 completed 时进度自动置 100，父任务进度由子任务自动计算。'
       )
     }
     // 2. MCP 标记 completed 前校验验收标准：存在未通过的标准时拒绝，引导 AI 改用 submit_acceptance
-    if (options.source === 'mcp' && taskData.status === 'completed' && task.status !== 'completed') {
+    if (options.source === 'mcp' && payload.status === 'completed' && task.status !== 'completed') {
       const criteriaList = await this.acceptanceCriteriaService.listByTask(id)
       if (criteriaList.length > 0) {
         const notPassed = criteriaList.filter((c) => c.status !== 'passed')
@@ -306,67 +578,96 @@ export class TaskService {
     }
 
     // ===== parentId 变更校验 =====
-    if (taskData.parentId !== undefined && taskData.parentId !== task.parentId) {
-      const newParentId = taskData.parentId
+    if (payload.parentId !== undefined && payload.parentId !== task.parentId) {
+      const newParentId = payload.parentId ?? null
       // 防止将任务移动到自身下
       if (newParentId === id) {
-        throw new Error('不能将任务移动到自身下')
+        throw new BadRequestException('不能将任务移动到自身下')
       }
       // 环检测：新 parentId 不能是当前任务的子孙
       if (newParentId) {
+        const newParent = await this.taskRepository.findOne({ where: { id: newParentId } })
+        if (!newParent) {
+          throw new BadRequestException(`父任务 "${newParentId}" 不存在`)
+        }
         const descendantIds = await this.collectTaskIdsRecursive([id])
         if (descendantIds.includes(newParentId)) {
-          throw new Error('不能将任务移动到其子任务下')
+          throw new BadRequestException('不能将任务移动到其子任务下')
         }
       }
     }
 
-    // ===== 进度自动计算 =====
-    // 父任务（有子任务）：progress 由子任务完成情况自动计算，忽略传入值
-    // 叶子任务（无子任务）：未显式传 progress 时，按 status 联动
-    const children = await this.taskRepository.find({
-      where: { parentId: id },
-      order: { order: 'ASC', createdAt: 'ASC' }
-    })
-
-    if (children.length > 0) {
-      // 父任务：progress = 已完成叶子任务数 / 总叶子任务数 × 100
-      taskData.progress = await this.calcProgressByLeafTasks(id)
-    } else if (taskData.progress === undefined && taskData.status !== undefined) {
-      // 叶子任务：按 status 联动 progress
-      taskData.progress = this.calcProgressByStatus(taskData.status, task.progress)
-    }
-
     // 记录旧 parentId 和旧 status，用于更新后重算进度和通知
-    const oldParentId = task.parentId
+    const oldParentId = task.parentId ?? null
     const oldStatus = task.status
     // 操作日志：保存变更前快照
     const beforeSnapshot = OperationLogService.toSnapshot(task)
 
-    Object.assign(task, taskData)
+    const { saved, progressLogs, criteriaReplaced } = await this.dataSource.transaction(
+      async (manager) => {
+        const repo = manager.getRepository(Task)
+        const current = await repo.findOne({ where: { id } })
+        if (!current) {
+          throw new NotFoundException(`Task with id "${id}" not found`)
+        }
 
-    const saved = await this.taskRepository.save(task)
+        // ===== 进度自动计算 =====
+        // 父任务（有子任务）：progress 由子任务完成情况自动计算，忽略传入值
+        // 叶子任务（无子任务）：未显式传 progress 时，按 status 联动
+        const children = await repo.find({ where: { parentId: id } })
+        if (children.length > 0) {
+          payload.progress = await this.calcProgressByLeafTasks(id, manager)
+        } else if (payload.progress === undefined && payload.status !== undefined) {
+          payload.progress = this.calcProgressByStatus(payload.status, current.progress)
+        }
 
-    // 联动更新验收标准（全量替换语义）
-    if (acceptanceCriteriaInput !== undefined) {
-      await this.acceptanceCriteriaService.batchSave(id, {
-        items: acceptanceCriteriaInput.map((item) => ({
-          content: item.content,
-          status: item.status || 'pending',
-          order: item.order ?? 0,
-          notes: item.notes ?? null,
-          requireManualReview: item.requireManualReview ?? false
-        }))
+        // executionOrder 规范化校验
+        if (taskData.executionOrder !== undefined) {
+          const normalized = await this.normalizeExecutionOrder(id, taskData.executionOrder, manager)
+          if (normalized !== undefined) {
+            current.executionOrder = normalized
+          }
+        }
+
+        Object.assign(current, payload)
+        const savedTask = await repo.save(current)
+
+        // 联动更新验收标准（全量替换语义）
+        if (acceptanceCriteriaInput !== undefined) {
+          await this.acceptanceCriteriaService.batchSaveWithManager(manager, id, {
+            items: acceptanceCriteriaInput.map((item) => ({
+              content: item.content,
+              status: item.status || 'pending',
+              order: item.order ?? 0,
+              notes: item.notes ?? null,
+              requireManualReview: item.requireManualReview ?? false
+            }))
+          })
+        }
+
+        const logs: ProgressLogEntry[] = []
+        if (savedTask.parentId !== oldParentId) {
+          logs.push(...(await this.recalcAncestorProgress(oldParentId, manager)))
+          logs.push(...(await this.recalcAncestorProgress(savedTask.parentId, manager)))
+        } else {
+          logs.push(...(await this.recalcAncestorProgress(savedTask.parentId, manager)))
+        }
+
+        return {
+          saved: savedTask,
+          progressLogs: logs,
+          criteriaReplaced: acceptanceCriteriaInput !== undefined
+        }
+      }
+    )
+
+    await this.writeProgressLogs(progressLogs)
+    if (criteriaReplaced && acceptanceCriteriaInput) {
+      await this.operationLogService.logOperation({
+        taskId: id,
+        operationType: 'acceptance_criteria_change',
+        description: `更新任务时批量保存验收标准（共 ${acceptanceCriteriaInput.length} 条）`
       })
-    }
-
-    // parentId 变更时，需重算旧父任务及其祖先的进度
-    if (saved.parentId !== oldParentId) {
-      await this.recalcAncestorProgress(oldParentId)
-      await this.recalcAncestorProgress(saved.parentId)
-    } else {
-      // 递归向上重算所有祖先任务的进度
-      await this.recalcAncestorProgress(saved.parentId)
     }
 
     taskEventEmitter.emit(TASK_EVENTS.TASK_UPDATED, { taskId: saved.id, action: 'updated' })
@@ -375,10 +676,10 @@ export class TaskService {
     // 仅当来源为 MCP 时才 emit，避免手动更新任务也被标记为 MCP 通知
     if (options.source === 'mcp') {
       let message = `任务「${saved.title}」已更新`
-      if (taskData.status && taskData.status !== oldStatus) {
-        if (taskData.status === 'completed') {
+      if (payload.status && payload.status !== oldStatus) {
+        if (payload.status === 'completed') {
           message = `任务「${saved.title}」验收通过`
-        } else if (taskData.status === 'in_progress' && oldStatus === 'completed') {
+        } else if (payload.status === 'in_progress' && oldStatus === 'completed') {
           message = `任务「${saved.title}」验收未通过`
         }
       }
@@ -393,16 +694,16 @@ export class TaskService {
     // 操作日志：根据 status 变化推断 operationType
     let logOperationType = 'update'
     let logDescription = `更新任务「${saved.title}」`
-    if (taskData.status !== undefined && taskData.status !== oldStatus) {
-      if (taskData.status === 'completed') {
+    if (payload.status !== undefined && payload.status !== oldStatus) {
+      if (payload.status === 'completed') {
         logOperationType = 'accept'
         logDescription = `任务「${saved.title}」验收通过`
-      } else if (taskData.status === 'in_progress' && oldStatus === 'completed') {
+      } else if (payload.status === 'in_progress' && oldStatus === 'completed') {
         logOperationType = 'status_change'
         logDescription = `任务「${saved.title}」验收打回为进行中`
       } else {
         logOperationType = 'status_change'
-        logDescription = `任务「${saved.title}」状态变更: ${oldStatus} → ${taskData.status}`
+        logDescription = `任务「${saved.title}」状态变更: ${oldStatus} → ${payload.status}`
       }
     }
     await this.operationLogService.logOperation({
@@ -510,28 +811,37 @@ export class TaskService {
 
     const beforeSnapshot = OperationLogService.toSnapshot(task)
 
-    if (passed) {
-      // 验收通过：标记完成
-      task.status = 'completed'
-      task.progress = 100
-    } else {
-      // 验收未通过：回退为进行中，notes 追加到描述
-      task.status = 'in_progress'
-      if (notes && notes.trim()) {
-        const issueNote = `\n\n【验收未通过】${new Date().toISOString()}\n${notes.trim()}`
-        task.description = `${task.description || ''}${issueNote}`
+    const { saved, progressLogs } = await this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(Task)
+      const current = await repo.findOne({ where: { id: taskId } })
+      if (!current) {
+        throw new NotFoundException(`Task with id "${taskId}" not found`)
       }
-    }
 
-    // 记录验收模式
-    if (options.acceptanceMode) {
-      task.acceptanceMode = options.acceptanceMode
-    }
+      if (passed) {
+        // 验收通过：标记完成
+        current.status = 'completed'
+        current.progress = 100
+      } else {
+        // 验收未通过：回退为进行中，notes 追加到描述
+        current.status = 'in_progress'
+        if (notes && notes.trim()) {
+          const issueNote = `\n\n【验收未通过】${new Date().toISOString()}\n${notes.trim()}`
+          current.description = `${current.description || ''}${issueNote}`
+        }
+      }
 
-    const saved = await this.taskRepository.save(task)
+      // 记录验收模式
+      if (options.acceptanceMode) {
+        current.acceptanceMode = options.acceptanceMode
+      }
 
-    // 递归向上重算所有祖先任务的进度
-    await this.recalcAncestorProgress(saved.parentId)
+      const savedTask = await repo.save(current)
+      const logs = await this.recalcAncestorProgress(savedTask.parentId, manager)
+      return { saved: savedTask, progressLogs: logs }
+    })
+
+    await this.writeProgressLogs(progressLogs)
 
     taskEventEmitter.emit(TASK_EVENTS.TASK_UPDATED, { taskId: saved.id, action: 'updated' })
 
@@ -566,42 +876,6 @@ export class TaskService {
   }
 
   /**
-   * 基于叶子任务计算父任务进度
-   * 进度 = 该分支下已完成叶子任务数 / 所有叶子任务总数 × 100
-   * 每个叶子任务权重相等
-   */
-  private async calcProgressByLeafTasks(taskId: string): Promise<number> {
-    const { total, completed } = await this.countLeafTasks(taskId)
-    if (total === 0) return 0
-    return Math.round((completed / total) * 100)
-  }
-
-  /**
-   * 递归统计某任务下所有叶子任务的完成情况
-   * 叶子任务 = 没有子任务的任务
-   */
-  private async countLeafTasks(taskId: string): Promise<{ total: number; completed: number }> {
-    const children = await this.taskRepository.find({
-      where: { parentId: taskId }
-    })
-
-    if (children.length === 0) {
-      const task = await this.taskRepository.findOne({ where: { id: taskId } })
-      const isCompleted = task?.status === 'completed'
-      return { total: 1, completed: isCompleted ? 1 : 0 }
-    }
-
-    let total = 0
-    let completed = 0
-    for (const child of children) {
-      const result = await this.countLeafTasks(child.id)
-      total += result.total
-      completed += result.completed
-    }
-    return { total, completed }
-  }
-
-  /**
    * 根据 status 联动叶子任务进度
    * - completed → 100
    * - pending / cancelled → 0
@@ -620,112 +894,126 @@ export class TaskService {
     }
   }
 
-  /**
-   * 递归向上重算祖先任务进度
-   * 父任务进度 = 已完成叶子任务数 / 总叶子任务数 × 100，仅在进度变化时更新并继续向上
-   *
-   * 进度变化时记录 operationType='progress_recalc' 日志，包含 before/after progress 对比，
-   * 避免父任务进度重算被「无变更跳过」逻辑静默吞掉（P0 修复）。
-   */
-  private async recalcAncestorProgress(parentId: string | null): Promise<void> {
-    if (!parentId) return
+  async remove(id: string): Promise<void> {
+    const { byId, childrenByParent } = await this.loadAllTasks()
+    const target = byId.get(id)
+    if (!target) return
 
-    const parent = await this.taskRepository.findOne({ where: { id: parentId } })
-    if (!parent) return
+    // 在内存中收集待删除子树（防历史脏数据成环）
+    const collected: string[] = []
+    const visited = new Set<string>()
+    const queue: string[] = [id]
+    while (queue.length > 0) {
+      const currentId = queue.shift()!
+      if (visited.has(currentId)) continue
+      visited.add(currentId)
+      collected.push(currentId)
+      for (const child of childrenByParent.get(currentId) ?? []) {
+        queue.push(child.id)
+      }
+    }
 
-    const siblings = await this.taskRepository.find({
-      where: { parentId: parent.id },
-      order: { order: 'ASC', createdAt: 'ASC' }
+    const allIds = collected
+    const affectedParentIds = new Set<string>()
+    for (const currentId of allIds) {
+      const task = byId.get(currentId)
+      if (task?.parentId && !visited.has(task.parentId)) {
+        affectedParentIds.add(task.parentId)
+      }
+    }
+
+    const beforeTasks = allIds
+      .map((currentId) => byId.get(currentId))
+      .filter((t): t is Task => Boolean(t))
+      .map((t) => ({
+        taskId: t.id,
+        title: t.title,
+        snapshot: OperationLogService.toSnapshot(t)
+      }))
+
+    const progressLogs = await this.dataSource.transaction(async (manager) => {
+      // 清理依赖、验收标准、问题清单及问题验收标准，避免悬挂数据
+      await manager.delete(TaskDependency, { taskId: In(allIds) })
+      await manager.delete(TaskDependency, { dependsOnTaskId: In(allIds) })
+
+      const issues = await manager.getRepository(Issue).find({
+        where: { taskId: In(allIds) },
+        select: { id: true }
+      })
+      if (issues.length > 0) {
+        await manager
+          .getRepository(IssueAcceptanceCriterion)
+          .delete({ issueId: In(issues.map((i) => i.id)) })
+      }
+      await manager.getRepository(Issue).delete({ taskId: In(allIds) })
+      await manager.getRepository(AcceptanceCriterion).delete({ taskId: In(allIds) })
+      await manager.getRepository(Task).delete({ id: In(allIds) })
+
+      const logs: ProgressLogEntry[] = []
+      for (const pid of affectedParentIds) {
+        logs.push(...(await this.recalcAncestorProgress(pid, manager)))
+      }
+      return logs
     })
 
-    if (siblings.length === 0) return
+    await this.writeProgressLogs(progressLogs)
 
-    const newProgress = await this.calcProgressByLeafTasks(parent.id)
-    if (parent.progress !== newProgress) {
-      // 保存旧进度用于日志 before 快照
-      const oldProgress = parent.progress
-      const beforeSnapshot = OperationLogService.toSnapshot(parent)
-
-      parent.progress = newProgress
-      await this.taskRepository.save(parent)
-
-      // 记录 progress_recalc 日志（包含 before/after progress 字段对比）
-      const afterSnapshot = OperationLogService.toSnapshot(parent)
+    for (const before of beforeTasks) {
       await this.operationLogService.logOperation({
-        taskId: parent.id,
-        operationType: 'progress_recalc',
-        before: beforeSnapshot,
-        after: afterSnapshot,
-        description: `父任务进度自动重算：${oldProgress}% → ${newProgress}%`
-      })
-
-      await this.recalcAncestorProgress(parent.parentId)
-    }
-  }
-
-  async remove(id: string): Promise<void> {
-    const task = await this.taskRepository.findOne({ where: { id } })
-    const parentId = task?.parentId ?? null
-
-    // 先记录父任务删除日志（确保父任务日志时序早于子任务，符合时间轴展示直觉）
-    if (task) {
-      await this.operationLogService.logOperation({
-        taskId: id,
+        taskId: before.taskId,
         operationType: 'delete',
-        before: OperationLogService.toSnapshot(task),
-        description: `删除任务「${task.title}」`
+        before: before.snapshot,
+        description: `删除任务「${before.title}」`
       })
     }
 
-    // 递归删除子任务
-    const children = await this.taskRepository.find({ where: { parentId: id } })
-    for (const child of children) {
-      await this.remove(child.id)
-    }
-
-    await this.taskRepository.delete(id)
-    // 删除子任务后重算父任务进度
-    await this.recalcAncestorProgress(parentId)
     taskEventEmitter.emit(TASK_EVENTS.TASK_UPDATED, { taskId: id, action: 'updated' })
   }
 
   async getProgress(id: string): Promise<{ id: string; progress: number; weightedProgress: number; children: unknown[] }> {
-    const task = await this.taskRepository.findOne({ where: { id } })
+    const { byId, childrenByParent } = await this.loadAllTasks()
+    const task = byId.get(id)
     if (!task) {
       throw new NotFoundException(`Task with id "${id}" not found`)
     }
 
-    const children = await this.taskRepository.find({ where: { parentId: id } })
-    if (children.length === 0) {
+    const computeNode = (taskId: string, path: Set<string>): ProgressNode => {
+      const current = byId.get(taskId)!
+      const nextPath = new Set(path)
+      nextPath.add(taskId)
+      const children = (childrenByParent.get(taskId) ?? []).filter((c) => !nextPath.has(c.id))
+      if (children.length === 0) {
+        return {
+          id: taskId,
+          progress: current.progress,
+          weightedProgress: current.progress,
+          children: []
+        }
+      }
+
+      const childNodes = children.map((child) => computeNode(child.id, nextPath))
+      const totalDuration = childNodes.reduce((sum, cp) => {
+        const childTask = byId.get(cp.id)
+        return sum + (childTask?.duration || 1)
+      }, 0)
+      const weighted =
+        totalDuration > 0
+          ? childNodes.reduce((sum, cp) => {
+              const childTask = byId.get(cp.id)
+              const weight = (childTask?.duration || 1) / totalDuration
+              return sum + cp.weightedProgress * weight
+            }, 0)
+          : childNodes.reduce((sum, cp) => sum + cp.weightedProgress, 0) / childNodes.length
+
       return {
-        id,
-        progress: task.progress,
-        weightedProgress: task.progress,
-        children: []
+        id: taskId,
+        progress: current.progress,
+        weightedProgress: Math.round(weighted * 100) / 100,
+        children: childNodes
       }
     }
 
-    const childProgresses = await Promise.all(children.map((child) => this.getProgress(child.id)))
-    const totalDuration = childProgresses.reduce((sum, cp) => {
-      const childTask = children.find((c) => c.id === cp.id)
-      return sum + (childTask?.duration || 1)
-    }, 0)
-
-    const weightedProgress =
-      totalDuration > 0
-        ? childProgresses.reduce((sum, cp) => {
-            const childTask = children.find((c) => c.id === cp.id)
-            const weight = (childTask?.duration || 1) / totalDuration
-            return sum + cp.weightedProgress * weight
-          }, 0)
-        : childProgresses.reduce((sum, cp) => sum + cp.weightedProgress, 0) / childProgresses.length
-
-    return {
-      id,
-      progress: task.progress,
-      weightedProgress: Math.round(weightedProgress * 100) / 100,
-      children: childProgresses
-    }
+    return computeNode(id, new Set())
   }
 
   // ===== Dependency CRUD =====
@@ -739,8 +1027,34 @@ export class TaskService {
   }
 
   async createDependency(taskId: string, dependsOnTaskId: string): Promise<TaskDependency> {
+    if (taskId === dependsOnTaskId) {
+      throw new BadRequestException('任务不能依赖自身')
+    }
+    const [task, dependsOnTask, existingDependencies] = await Promise.all([
+      this.taskRepository.findOne({ where: { id: taskId } }),
+      this.taskRepository.findOne({ where: { id: dependsOnTaskId } }),
+      this.dependencyRepository.find()
+    ])
+    if (!task) {
+      throw new BadRequestException(`任务 "${taskId}" 不存在`)
+    }
+    if (!dependsOnTask) {
+      throw new BadRequestException(`被依赖任务 "${dependsOnTaskId}" 不存在`)
+    }
+    const error = validateNewDependency(taskId, dependsOnTaskId, existingDependencies)
+    if (error) {
+      throw new BadRequestException(error)
+    }
     const dep = this.dependencyRepository.create({ taskId, dependsOnTaskId })
-    return this.dependencyRepository.save(dep)
+    try {
+      return await this.dependencyRepository.save(dep)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      if (/unique|duplicate/i.test(message)) {
+        throw new BadRequestException('该依赖关系已存在')
+      }
+      throw err
+    }
   }
 
   async deleteDependency(id: string): Promise<void> {
@@ -820,7 +1134,7 @@ export class TaskService {
       ...new Set(beforeTasks.map((t) => t.parentId).filter((id): id is string => id !== null))
     ]
 
-    const result = await this.dataSource.transaction(async (manager) => {
+    const { result, progressLogs } = await this.dataSource.transaction(async (manager) => {
       const updateData: { status: string; progress?: number } = { status }
       if (status === 'completed') {
         updateData.progress = 100
@@ -828,13 +1142,14 @@ export class TaskService {
         updateData.progress = 0
       }
       const result = await manager.update(Task, taskIds, updateData)
-      return { success: true, count: result.affected || 0 }
+      const logs: ProgressLogEntry[] = []
+      for (const pid of parentIds) {
+        logs.push(...(await this.recalcAncestorProgress(pid, manager)))
+      }
+      return { result: { success: true, count: result.affected || 0 }, progressLogs: logs }
     })
 
-    // 重算所有受影响父任务的进度
-    for (const pid of parentIds) {
-      await this.recalcAncestorProgress(pid)
-    }
+    await this.writeProgressLogs(progressLogs)
 
     // 记录操作日志（逐条）
     const afterTasks = await this.taskRepository.find({
@@ -887,19 +1202,35 @@ export class TaskService {
       ...new Set(beforeTasks.map((t) => t.parentId).filter((id): id is string => id !== null))
     ]
 
-    const result = await this.dataSource.transaction(async (manager) => {
+    const { result, progressLogs } = await this.dataSource.transaction(async (manager) => {
       // 先删除关联的依赖关系
       await manager.delete(TaskDependency, { taskId: In(allIds) })
       await manager.delete(TaskDependency, { dependsOnTaskId: In(allIds) })
+      // 清理问题清单、验收标准及问题验收标准，避免悬挂数据
+      const issues = await manager.getRepository(Issue).find({
+        where: { taskId: In(allIds) },
+        select: { id: true }
+      })
+      if (issues.length > 0) {
+        await manager
+          .getRepository(IssueAcceptanceCriterion)
+          .delete({ issueId: In(issues.map((i) => i.id)) })
+      }
+      await manager.getRepository(Issue).delete({ taskId: In(allIds) })
+      await manager.getRepository(AcceptanceCriterion).delete({ taskId: In(allIds) })
       // 再删除任务
-      const result = await manager.delete(Task, allIds)
-      return { success: true, count: result.affected || 0 }
+      const deleteResult = await manager.delete(Task, { id: In(allIds) })
+      const logs: ProgressLogEntry[] = []
+      for (const pid of parentIds) {
+        logs.push(...(await this.recalcAncestorProgress(pid, manager)))
+      }
+      return {
+        result: { success: true, count: deleteResult.affected || 0 },
+        progressLogs: logs
+      }
     })
 
-    // 删除后重算所有受影响父任务的进度
-    for (const pid of parentIds) {
-      await this.recalcAncestorProgress(pid)
-    }
+    await this.writeProgressLogs(progressLogs)
 
     // 记录操作日志（逐条，仅 before 快照）
     for (const before of beforeTasks) {
@@ -1007,21 +1338,26 @@ export class TaskService {
       ...new Set(beforeTasks.map((t) => t.parentId).filter((id): id is string => id !== null))
     ]
 
-    const result = await this.dataSource.transaction(async (manager) => {
-      const result = await manager.update(Task, taskIds, { parentId })
-      return { success: true, count: result.affected || 0 }
-    })
-
-    // 重算所有受影响的父任务进度（原父任务 + 新父任务）
     const affectedParentIds = [
       ...new Set([
         ...oldParentIds,
         ...(parentId ? [parentId] : [])
       ])
     ]
-    for (const pid of affectedParentIds) {
-      await this.recalcAncestorProgress(pid)
-    }
+
+    const { result, progressLogs } = await this.dataSource.transaction(async (manager) => {
+      const result = await manager.update(Task, taskIds, { parentId })
+      const logs: ProgressLogEntry[] = []
+      for (const pid of affectedParentIds) {
+        logs.push(...(await this.recalcAncestorProgress(pid, manager)))
+      }
+      return {
+        result: { success: true, count: result.affected || 0 },
+        progressLogs: logs
+      }
+    })
+
+    await this.writeProgressLogs(progressLogs)
 
     // 记录操作日志（逐条）
     const afterTasks = await this.taskRepository.find({
@@ -1062,16 +1398,16 @@ export class TaskService {
    * 递归收集任务及其所有子孙任务 ID
    */
   private async collectTaskIdsRecursive(rootIds: string[]): Promise<string[]> {
-    const result = [...rootIds]
+    const { childrenByParent } = await this.loadAllTasks()
+    const result: string[] = []
+    const visited = new Set<string>()
     const queue = [...rootIds]
     while (queue.length > 0) {
       const currentId = queue.shift()!
-      const children = await this.taskRepository.find({
-        where: { parentId: currentId },
-        select: { id: true }
-      })
-      for (const child of children) {
-        result.push(child.id)
+      if (visited.has(currentId)) continue
+      visited.add(currentId)
+      result.push(currentId)
+      for (const child of childrenByParent.get(currentId) ?? []) {
         queue.push(child.id)
       }
     }
@@ -1096,19 +1432,9 @@ export class TaskService {
     }
 
     if (data.executionOrder !== undefined) {
-      // 校验：executionOrder 中的 ID 必须是该任务的直接子任务
-      if (data.executionOrder === null || data.executionOrder.length === 0) {
-        task.executionOrder = null
-      } else {
-        const children = await this.taskRepository.find({ where: { parentId: id } })
-        const childIds = new Set(children.map((c) => c.id))
-        const invalidIds = data.executionOrder.filter((cid) => !childIds.has(cid))
-        if (invalidIds.length > 0) {
-          throw new Error(
-            `executionOrder 中存在不属于该任务直接子任务的 ID: ${invalidIds.join(', ')}`
-          )
-        }
-        task.executionOrder = JSON.stringify(data.executionOrder)
+      const normalized = await this.normalizeExecutionOrder(id, data.executionOrder)
+      if (normalized !== undefined) {
+        task.executionOrder = normalized
       }
     }
 
@@ -1119,50 +1445,6 @@ export class TaskService {
     const saved = await this.taskRepository.save(task)
     taskEventEmitter.emit(TASK_EVENTS.TASK_UPDATED, { taskId: id, action: 'updated' })
     return saved
-  }
-
-  /**
-   * 解析任务的 executionOrder 字段，返回有序的子任务列表
-   * - executionOrder 为空或解析失败：回退到 order ASC, createdAt ASC
-   * - executionOrder 中遗漏的子任务按 order 排序追加到末尾
-   * - executionOrder 中无效的 ID 被跳过
-   */
-  private resolveExecutionOrder(parentTask: Task, children: Task[]): Task[] {
-    if (!parentTask.executionOrder || parentTask.executionOrder === '[]') {
-      return [...children].sort(
-        (a, b) => a.order - b.order || a.createdAt.getTime() - b.createdAt.getTime()
-      )
-    }
-
-    let orderedIds: string[]
-    try {
-      orderedIds = JSON.parse(parentTask.executionOrder) as string[]
-      if (!Array.isArray(orderedIds)) throw new Error('not array')
-    } catch {
-      return [...children].sort(
-        (a, b) => a.order - b.order || a.createdAt.getTime() - b.createdAt.getTime()
-      )
-    }
-
-    const result: Task[] = []
-    const remaining = [...children]
-
-    for (const id of orderedIds) {
-      const idx = remaining.findIndex((c) => c.id === id)
-      if (idx >= 0) {
-        result.push(remaining[idx])
-        remaining.splice(idx, 1)
-      }
-    }
-
-    if (remaining.length > 0) {
-      remaining.sort(
-        (a, b) => a.order - b.order || a.createdAt.getTime() - b.createdAt.getTime()
-      )
-      result.push(...remaining)
-    }
-
-    return result
   }
 
   // ===== 项目导入导出 =====
@@ -1483,7 +1765,7 @@ export class TaskService {
     }
 
     // 校验 priority（可选，若存在必须为合法值）
-    if (node.priority !== undefined && !['low', 'medium', 'high'].includes(node.priority)) {
+    if (node.priority !== undefined && !['low', 'medium', 'high', 'urgent'].includes(node.priority)) {
       throw new Error(`导入数据格式错误：${path} 的优先级（priority）不合法`)
     }
 
@@ -1511,73 +1793,53 @@ export class TaskService {
   }
 
   /**
-   * 混合策略查找算法：从根任务逐层向下查找当前应执行的未完成叶子任务
-   * - 深度优先：优先深入子任务层
-   * - 支持阻塞：blockDeep=true 的任务不深入，直接返回
-   * - 支持回溯：某层全部完成时回溯到上一层
+   * 构造调度器所需的纯数据快照
    */
-  private async findNextInTask(
-    currentTask: Task,
-    currentPath: Array<{ id: string; title: string; status: string }>,
-    depth: number
-  ): Promise<{ task: Task | null; path: Array<{ id: string; title: string; status: string }> }> {
-    // 防止递归过深
-    if (depth > 20) {
-      return { task: currentTask, path: currentPath }
+  private buildSchedulerMaps(
+    tasks: Task[],
+    dependencies: TaskDependency[]
+  ): {
+    tasksById: Map<string, SchedulerTask>
+    childrenByParent: Map<string, string[]>
+    dependenciesByTask: Map<string, string[]>
+  } {
+    const tasksById = new Map<string, SchedulerTask>()
+    const childrenByParent = new Map<string, string[]>()
+
+    for (const task of tasks) {
+      tasksById.set(task.id, {
+        id: task.id,
+        title: task.title,
+        status: task.status,
+        parentId: task.parentId ?? null,
+        order: task.order,
+        createdAt:
+          task.createdAt instanceof Date
+            ? task.createdAt.getTime()
+            : new Date(task.createdAt as unknown as string).getTime(),
+        executionOrder: task.executionOrder ?? null,
+        blockDeep: Boolean(task.blockDeep)
+      })
+      const parentKey = task.parentId ?? ROOT_KEY
+      const siblings = childrenByParent.get(parentKey) ?? []
+      siblings.push(task.id)
+      childrenByParent.set(parentKey, siblings)
     }
 
-    // 分支1：叶子节点判定（无下级任务）
-    const children = await this.taskRepository.find({
-      where: { parentId: currentTask.id },
-      order: { order: 'ASC', createdAt: 'ASC' }
-    })
-
-    if (children.length === 0) {
-      if (currentTask.status === 'pending' || currentTask.status === 'in_progress') {
-        return { task: currentTask, path: currentPath }
-      }
-      return { task: null, path: [] }
+    const dependenciesByTask = new Map<string, string[]>()
+    for (const dep of dependencies) {
+      const list = dependenciesByTask.get(dep.taskId) ?? []
+      list.push(dep.dependsOnTaskId)
+      dependenciesByTask.set(dep.taskId, list)
     }
 
-    // 分支2：阻塞返回（blockDeep=true 且未完成）
-    if (currentTask.blockDeep) {
-      if (currentTask.status === 'pending' || currentTask.status === 'in_progress') {
-        return { task: currentTask, path: currentPath }
-      }
-      return { task: null, path: [] }
-    }
-
-    // 分支3：按 executionOrder 顺序遍历子任务
-    const orderedChildren = this.resolveExecutionOrder(currentTask, children)
-
-    for (const child of orderedChildren) {
-      // 跳过已完成的子任务
-      if (child.status === 'completed' || child.status === 'cancelled') {
-        continue
-      }
-
-      // 分支4：递归向下
-      const childPath = [
-        ...currentPath,
-        { id: child.id, title: child.title, status: child.status }
-      ]
-      const result = await this.findNextInTask(child, childPath, depth + 1)
-      if (result.task) {
-        return result
-      }
-
-      // 子任务的所有下级都已完成，但子任务自身可能未完成
-      if (child.status === 'pending' || child.status === 'in_progress') {
-        return { task: child, path: childPath }
-      }
-    }
-
-    // 分支5：全部子任务已完成，回溯上一层
-    return { task: null, path: [] }
+    return { tasksById, childrenByParent, dependenciesByTask }
   }
 
   /**
-   * 获取下一个待执行的任务（混合策略递归查找）
+   * 获取下一个待执行的任务
+   * - 深度优先 + executionOrder + blockDeep + 依赖满足性校验
+   * - 一次性加载任务与依赖快照，在内存中调度（无 N+1 查询）
    */
   async findNextTask(
     rootTaskId: string,
@@ -1587,48 +1849,28 @@ export class TaskService {
     task: Task | null
     path?: Array<{ id: string; title: string; status: string }>
   }> {
-    // 无 rootTaskId 时，查找第一个未完成的根任务作为入口
-    if (!rootTaskId) {
-      const rootTasks = await this.taskRepository.find({
-        where: { parentId: IsNull() },
-        order: { order: 'ASC', createdAt: 'ASC' }
-      })
-      const unfinishedRoot = rootTasks.find(
-        (t) => t.status === 'pending' || t.status === 'in_progress'
-      )
-      if (!unfinishedRoot) {
-        return { message: '没有待执行的任务', task: null, path: [] }
-      }
-      const result = await this.findNextInTask(
-        unfinishedRoot,
-        [{ id: unfinishedRoot.id, title: unfinishedRoot.title, status: unfinishedRoot.status }],
-        0
-      )
-      return {
-        message: result.task ? '找到待执行任务' : '没有待执行的任务',
-        task: result.task,
-        path: includePath ? result.path : undefined
-      }
-    }
+    const trimmedRootId = rootTaskId?.trim() || ''
+    const [tasks, dependencies] = await Promise.all([
+      this.taskRepository.find(),
+      this.dependencyRepository.find()
+    ])
+    const byId = new Map(tasks.map((t) => [t.id, t]))
 
-    const rootTask = await this.taskRepository.findOne({ where: { id: rootTaskId } })
-    if (!rootTask) {
+    if (trimmedRootId && !byId.has(trimmedRootId)) {
       return { message: '根任务不存在', task: null, path: [] }
     }
 
-    if (rootTask.status === 'completed' || rootTask.status === 'cancelled') {
-      return { message: '没有待执行的任务', task: null, path: [] }
-    }
-
-    const result = await this.findNextInTask(
-      rootTask,
-      [{ id: rootTask.id, title: rootTask.title, status: rootTask.status }],
-      0
-    )
+    const maps = this.buildSchedulerMaps(tasks, dependencies)
+    const result = findNextCandidate({
+      ...maps,
+      rootTaskId: trimmedRootId || null,
+      includePath
+    })
+    const task = result.task ? byId.get(result.task.id) ?? null : null
 
     return {
-      message: result.task ? '找到待执行任务' : '没有待执行的任务',
-      task: result.task,
+      message: task ? '找到待执行任务' : '没有待执行的任务',
+      task,
       path: includePath ? result.path : undefined
     }
   }

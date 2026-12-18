@@ -4,9 +4,13 @@
     "module": "CommonJS",
     "moduleResolution": "Node",
     "esModuleInterop": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
     "strict": true,
+    "strictPropertyInitialization": false,
     "skipLibCheck": true,
+    "resolveJsonModule": true,
     "types": ["jest", "node"]
   },
-  "include": ["src/main/updater/**/*.ts"]
+  "include": ["src/**/*.ts"]
 }

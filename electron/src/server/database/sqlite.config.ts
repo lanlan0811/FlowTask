@@ -18,7 +18,10 @@ export const getSqliteConfig = (): TypeOrmModuleOptions => {
     type: 'better-sqlite3',
     database: dbPath,
     entities: [join(__dirname, '..', 'entities', '*.{ts,js}')],
-    synchronize: true,
+    migrations: [join(__dirname, '..', 'migrations', '*.{ts,js}')],
+    migrationsRun: true,
+    migrationsTableName: 'migrations',
+    synchronize: false,
     logging: process.env.DB_LOGGING === 'true'
   }
 }

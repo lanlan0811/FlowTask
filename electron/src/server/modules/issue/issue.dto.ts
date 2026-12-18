@@ -1,80 +1,254 @@
-import { IssueSeverity, IssueStatus, IssueAcceptanceMode } from '../../entities/issue.entity'
+import {
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+  ValidateNested
+} from 'class-validator'
+import { Type, Transform } from 'class-transformer'
+import {
+  IssueAcceptanceMode,
+  IssueSeverity,
+  IssueStatus
+} from '../../entities/issue.entity'
+
+export const ISSUE_SEVERITIES: IssueSeverity[] = ['fatal', 'serious', 'normal', 'suggestion']
+export const ISSUE_STATUSES: IssueStatus[] = ['pending', 'fixing', 'verified', 'completed']
+export const ISSUE_ACCEPTANCE_MODES: IssueAcceptanceMode[] = ['ai_self', 'user_spot', 'user_manual']
 
 /**
- * 验收标准数组项结构
+ * 归一化 acceptanceCriteria 入参：
+ * - 新旧客户端兼容：非空字符串视为单条验收标准内容（如编辑器手动输入）
+ * - 数组形式原样透传给后续嵌套校验
  */
-export interface IssueAcceptanceCriterionItem {
+const normalizeAcceptanceCriteria = ({ value }: { value: unknown }): unknown => {
+  if (typeof value === 'string') {
+    const content = value.trim()
+    if (content.length > 0) {
+      return [Object.assign(new IssueAcceptanceCriterionDto(), { content })]
+    }
+    return []
+  }
+  return value
+}
+
+/** 验收标准数组项结构 */
+export class IssueAcceptanceCriterionDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
   content: string
+
+  @IsOptional()
+  @IsIn(['pending', 'passed', 'failed'])
   status?: 'pending' | 'passed' | 'failed'
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
   notes?: string
 }
 
-/**
- * 创建问题 DTO
- */
+/** 创建问题 DTO */
 export class CreateIssueDto {
+  @IsString()
+  @IsNotEmpty()
   taskId: string
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
   title: string
-  description: string
-  severity: IssueSeverity
-  // 改为数组结构，与 create_task/update_task 的 acceptanceCriteria 数组类型统一
-  acceptanceCriteria: IssueAcceptanceCriterionItem[]
-  acceptanceMode?: IssueAcceptanceMode
-  order?: number
-}
 
-/**
- * 更新问题 DTO
- */
-export class UpdateIssueDto {
-  title?: string
+  @IsOptional()
+  @IsString()
+  @MaxLength(20000)
   description?: string
+
+  @IsOptional()
+  @IsIn(ISSUE_SEVERITIES)
   severity?: IssueSeverity
-  // 改为数组结构（全量替换语义）
-  acceptanceCriteria?: IssueAcceptanceCriterionItem[]
+
+  // 支持数组结构；兼容旧字符串入参自动归一化为单条验收标准
+  @Transform(normalizeAcceptanceCriteria)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => IssueAcceptanceCriterionDto)
+  acceptanceCriteria: IssueAcceptanceCriterionDto[]
+
+  @IsOptional()
+  @IsIn(ISSUE_ACCEPTANCE_MODES)
+  acceptanceMode?: IssueAcceptanceMode
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
   order?: number
 }
 
-/**
- * 状态流转 DTO
- */
+/** 更新问题 DTO */
+export class UpdateIssueDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  title?: string
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20000)
+  description?: string
+
+  @IsOptional()
+  @IsIn(ISSUE_SEVERITIES)
+  severity?: IssueSeverity
+
+  // 全量替换语义；兼容旧字符串入参
+  @IsOptional()
+  @Transform(normalizeAcceptanceCriteria)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => IssueAcceptanceCriterionDto)
+  acceptanceCriteria?: IssueAcceptanceCriterionDto[]
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  order?: number
+}
+
+/** 状态流转 DTO */
 export class UpdateIssueStatusDto {
+  @IsIn(ISSUE_STATUSES)
   status: IssueStatus
+
+  @IsOptional()
+  @IsString()
   notes?: string
 }
 
-/**
- * 验收判定 DTO
- */
+/** 验收判定 DTO */
 export class VerifyIssueDto {
-  /** 是否通过验收 */
+  @IsBoolean()
   passed: boolean
-  /** 验收说明 */
+
+  @IsOptional()
+  @IsString()
   notes?: string
-  /** 验收模式：ai_self（AI 自验）/ user_spot（用户抽查）/ user_manual（人工验收） */
+
+  @IsOptional()
+  @IsIn(ISSUE_ACCEPTANCE_MODES)
   mode?: IssueAcceptanceMode
-  /** 修复失败时补充的上下文信息（passed=false 时使用） */
+
+  @IsOptional()
+  @IsString()
   contextAppend?: string
 }
 
-/**
- * 列表查询 DTO
- */
+/** 列表查询 DTO */
 export class QueryIssueDto {
-  /** 按关联任务过滤 */
+  @IsOptional()
+  @IsString()
   taskId?: string
-  /** 按主任务过滤（筛选属于该主任务及其所有子任务的问题） */
+
+  @IsOptional()
+  @IsString()
   mainTaskId?: string
-  /** 按状态筛选 */
+
+  @IsOptional()
+  @IsIn(ISSUE_STATUSES)
   status?: IssueStatus
-  /** 按严重级别筛选 */
+
+  @IsOptional()
+  @IsIn(ISSUE_SEVERITIES)
   severity?: IssueSeverity
-  /** 排序字段：severity（默认）/ status / createdAt */
+
+  @IsOptional()
+  @IsIn(['severity', 'status', 'createdAt'])
   sortBy?: 'severity' | 'status' | 'createdAt'
-  /** 排序方向 */
+
+  @IsOptional()
+  @IsIn(['ASC', 'DESC'])
   order?: 'ASC' | 'DESC'
-  /** 页码（从 1 开始） */
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
   page?: number
-  /** 每页数量 */
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
   pageSize?: number
+}
+
+/** 追加问题上下文 */
+export class AppendContextDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4000)
+  content: string
+
+  @IsOptional()
+  @IsString()
+  source?: string
+}
+
+/** AI 自验 */
+export class SelfCheckDto {
+  @IsBoolean()
+  passed: boolean
+
+  @IsOptional()
+  @IsString()
+  notes?: string
+
+  @IsOptional()
+  @IsString()
+  contextAppend?: string
+}
+
+/** 用户抽查 */
+export class SpotCheckDto {
+  @IsBoolean()
+  passed: boolean
+
+  @IsString()
+  @IsNotEmpty()
+  verifier: string
+
+  @IsOptional()
+  @IsString()
+  notes?: string
+}
+
+/** 核心问题人工验收 */
+export class ManualVerifyDto {
+  @IsBoolean()
+  passed: boolean
+
+  @IsString()
+  @IsNotEmpty()
+  verifier: string
+
+  @IsOptional()
+  @IsString()
+  notes?: string
+}
+
+/** 混合验收人工复核级别配置 */
+export class UpdateVerifyConfigDto {
+  @IsArray()
+  @IsString({ each: true })
+  manualVerifySeverities: string[]
 }

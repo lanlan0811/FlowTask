@@ -7,22 +7,30 @@ import {
   Delete,
   Body,
   Param,
-  Query
+  Query,
+  Logger
 } from '@nestjs/common'
 import { IssueService } from './issue.service'
 import { IssueAcceptanceService } from './issue-acceptance.service'
 import { IssueVerifyLogService } from './issue-verify-log.service'
 import { Issue } from '../../entities/issue.entity'
 import {
+  AppendContextDto,
   CreateIssueDto,
+  ManualVerifyDto,
+  SelfCheckDto,
+  SpotCheckDto,
   UpdateIssueDto,
   UpdateIssueStatusDto,
+  UpdateVerifyConfigDto,
   VerifyIssueDto,
   QueryIssueDto
 } from './issue.dto'
 
 @Controller('api')
 export class IssueController {
+  private readonly logger = new Logger(IssueController.name)
+
   constructor(
     private readonly issueService: IssueService,
     private readonly issueAcceptanceService: IssueAcceptanceService,
@@ -99,7 +107,9 @@ export class IssueController {
    */
   @Post('issues/:id/verify')
   async verify(@Param('id') id: string, @Body() dto: VerifyIssueDto): Promise<Issue> {
-    return this.issueService.verify(id, dto)
+    const issue = await this.issueService.verify(id, dto)
+    await this.triggerReacceptanceQuietly(issue.taskId)
+    return issue
   }
 
   // ===== 任务关联查询 =====
@@ -145,7 +155,7 @@ export class IssueController {
   @Post('issues/:id/append-context')
   async appendContext(
     @Param('id') id: string,
-    @Body() body: { content: string; source?: string }
+    @Body() body: AppendContextDto
   ): Promise<Issue> {
     return this.issueAcceptanceService.appendContextOnFailure(
       id,
@@ -165,7 +175,7 @@ export class IssueController {
   @Post('issues/:id/self-check')
   async aiSelfCheck(
     @Param('id') id: string,
-    @Body() body: { passed: boolean; notes?: string; contextAppend?: string }
+    @Body() body: SelfCheckDto
   ) {
     const result = await this.verifyLogService.aiSelfCheck(
       id,
@@ -173,6 +183,7 @@ export class IssueController {
       body.notes,
       body.contextAppend
     )
+    await this.triggerReacceptanceQuietly(result.issue.taskId)
     return {
       issue: result.issue,
       log: result.log,
@@ -192,7 +203,7 @@ export class IssueController {
   @Post('issues/:id/spot-check')
   async userSpotCheck(
     @Param('id') id: string,
-    @Body() body: { passed: boolean; verifier: string; notes?: string }
+    @Body() body: SpotCheckDto
   ) {
     const result = await this.verifyLogService.userSpotCheck(
       id,
@@ -200,6 +211,7 @@ export class IssueController {
       body.verifier,
       body.notes
     )
+    await this.triggerReacceptanceQuietly(result.issue.taskId)
     return {
       issue: result.issue,
       log: result.log,
@@ -214,7 +226,7 @@ export class IssueController {
   @Post('issues/:id/manual-verify')
   async manualVerify(
     @Param('id') id: string,
-    @Body() body: { passed: boolean; verifier: string; notes?: string }
+    @Body() body: ManualVerifyDto
   ) {
     const result = await this.verifyLogService.manualVerify(
       id,
@@ -222,6 +234,7 @@ export class IssueController {
       body.verifier,
       body.notes
     )
+    await this.triggerReacceptanceQuietly(result.issue.taskId)
     return {
       issue: result.issue,
       log: result.log,
@@ -275,7 +288,7 @@ export class IssueController {
    * 此接口的更新在环境变量移除后才会生效。
    */
   @Put('issue-verify-config')
-  async updateVerifyConfig(@Body() body: { manualVerifySeverities: string[] }) {
+  async updateVerifyConfig(@Body() body: UpdateVerifyConfigDto) {
     const manualVerifySeverities = this.verifyLogService.setManualVerifySeverities(
       body.manualVerifySeverities
     )
@@ -283,6 +296,17 @@ export class IssueController {
       manualVerifySeverities,
       message: '混合验收配置已更新，立即生效',
       description: '这些严重级别的问题需要人工验收确认'
+    }
+  }
+
+  /** 所有 Issue 验收通过后自动触发任务重新验收（失败不推翻验收结果） */
+  private async triggerReacceptanceQuietly(taskId: string): Promise<void> {
+    try {
+      await this.issueAcceptanceService.checkAndTriggerTaskReacceptance(taskId)
+    } catch (err) {
+      this.logger.warn(
+        `自动触发任务重新验收失败（taskId=${taskId}）: ${err instanceof Error ? err.message : String(err)}`
+      )
     }
   }
 }

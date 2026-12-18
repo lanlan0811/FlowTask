@@ -14,17 +14,77 @@
  */
 
 import { ipcMain } from 'electron'
+import { existsSync } from 'fs'
 import { getUpdateChecker, CheckResult } from './checker'
 import { LatestManifest, ManifestFetchError } from './manifest'
-import { getDownloadManager, getInstallerPath, downloadWithRetry, cleanupOldDownloads } from './downloader'
+import {
+  getDownloadManager,
+  getInstallerPath,
+  downloadWithRetry,
+  cleanupOldDownloads,
+  computeFileSha256
+} from './downloader'
+import { loadUpdateConfig, patchUpdateConfig } from './config'
+import { isSafeInstallerVersion, validatePendingInstaller } from './installer'
 
 /** IPC 通道名称 */
 export const UPDATE_IPC_CHANNELS = {
   CHECK_FOR_UPDATES: 'update:check-for-updates',
   START_DOWNLOAD: 'update:start-download',
   CANCEL_DOWNLOAD: 'update:cancel-download',
-  CLEANUP_DOWNLOAD: 'update:cleanup-download'
+  CLEANUP_DOWNLOAD: 'update:cleanup-download',
+  GET_PENDING: 'update:get-pending'
 } as const
+
+/** 待安装更新信息（下载已通过 SHA-256 校验并持久化） */
+export interface PendingUpdateInfo {
+  version: string
+  sha256: string
+}
+
+/** 获取待安装更新；记录非法或安装包缺失时清理记录并返回 null */
+export function getPendingUpdateInfo(): PendingUpdateInfo | null {
+  const record = loadUpdateConfig().pendingInstall
+  if (!record) return null
+  if (!isSafeInstallerVersion(record.version) || !/^[a-f0-9]{64}$/.test(record.sha256)) {
+    patchUpdateConfig({ pendingInstall: null })
+    return null
+  }
+  if (!existsSync(getInstallerPath(record.version))) {
+    patchUpdateConfig({ pendingInstall: null })
+    return null
+  }
+  return { version: record.version, sha256: record.sha256 }
+}
+
+/** 校验待安装记录与磁盘安装包（安装前调用，防止文件被替换） */
+export function verifyPendingUpdateForInstall():
+  | { success: true; filePath: string }
+  | { success: false; error: string } {
+  const record = loadUpdateConfig().pendingInstall
+  if (!record) {
+    return { success: false, error: '没有待安装的更新包' }
+  }
+  if (!isSafeInstallerVersion(record.version)) {
+    return { success: false, error: '待安装版本号不合法' }
+  }
+  const filePath = getInstallerPath(record.version)
+  const exists = existsSync(filePath)
+  const result = validatePendingInstaller(
+    record,
+    exists,
+    exists ? () => computeFileSha256(filePath) : null
+  )
+  if (!result.success) {
+    return { success: false, error: result.error || '安装包校验失败' }
+  }
+  return { success: true, filePath }
+}
+
+/** 清除待安装记录 */
+export function clearPendingUpdateInstall(): void {
+  patchUpdateConfig({ pendingInstall: null })
+}
 
 /** 调用频率限制间隔（毫秒），间隔不少于 30 秒 */
 const RATE_LIMIT_INTERVAL = 30 * 1000
@@ -199,10 +259,22 @@ export function registerUpdaterIpc(): void {
     version: string
     expectedSha256: string
   }): Promise<{ success: boolean; error?: string }> => {
+    if (!params || typeof params.url !== 'string' || !params.url.startsWith('https://')) {
+      return { success: false, error: '下载地址必须为 HTTPS' }
+    }
+    if (!isSafeInstallerVersion(params.version)) {
+      return { success: false, error: '版本号不合法' }
+    }
+    if (!/^[a-f0-9]{64}$/.test(params.expectedSha256 || '')) {
+      return { success: false, error: '缺少合法的 SHA256 校验值' }
+    }
+
     const savePath = getInstallerPath(params.version)
     const sender = event.sender
 
+    // 新下载开始前清理旧安装包与待安装记录
     cleanupOldDownloads()
+    patchUpdateConfig({ pendingInstall: null })
 
     const result = await downloadWithRetry({
       url: params.url,
@@ -228,27 +300,48 @@ export function registerUpdaterIpc(): void {
     })
 
     if (result.success) {
-      sender.send('download-complete', {
-        filePath: result.filePath,
-        sha256: result.sha256,
-        version: params.version
+      const verifiedSha256 = result.sha256 || params.expectedSha256
+      if (verifiedSha256 !== params.expectedSha256) {
+        const message = '下载文件校验失败：SHA256 与版本清单不一致'
+        if (!sender.isDestroyed()) {
+          sender.send('download-error', { error: message, version: params.version })
+        }
+        return { success: false, error: message }
+      }
+      patchUpdateConfig({
+        pendingInstall: { version: params.version, sha256: verifiedSha256 }
       })
+      if (!sender.isDestroyed()) {
+        sender.send('download-complete', {
+          filePath: result.filePath,
+          sha256: verifiedSha256,
+          version: params.version
+        })
+      }
       return { success: true }
     }
 
-    sender.send('download-error', { error: result.error, version: params.version })
+    if (!sender.isDestroyed()) {
+      sender.send('download-error', { error: result.error, version: params.version })
+    }
     return { success: false, error: result.error }
   })
 
   ipcMain.handle(UPDATE_IPC_CHANNELS.CANCEL_DOWNLOAD, () => {
     const manager = getDownloadManager()
     manager.cancel()
+    patchUpdateConfig({ pendingInstall: null })
     return { success: true }
   })
 
   ipcMain.handle(UPDATE_IPC_CHANNELS.CLEANUP_DOWNLOAD, () => {
     cleanupOldDownloads()
+    patchUpdateConfig({ pendingInstall: null })
     return { success: true }
+  })
+
+  ipcMain.handle(UPDATE_IPC_CHANNELS.GET_PENDING, (): PendingUpdateInfo | null => {
+    return getPendingUpdateInfo()
   })
 
   console.log('[Updater IPC] Manual check IPC handler registered')
@@ -260,4 +353,8 @@ export function registerUpdaterIpc(): void {
  */
 export function unregisterUpdaterIpc(): void {
   ipcMain.removeHandler(UPDATE_IPC_CHANNELS.CHECK_FOR_UPDATES)
+  ipcMain.removeHandler(UPDATE_IPC_CHANNELS.START_DOWNLOAD)
+  ipcMain.removeHandler(UPDATE_IPC_CHANNELS.CANCEL_DOWNLOAD)
+  ipcMain.removeHandler(UPDATE_IPC_CHANNELS.CLEANUP_DOWNLOAD)
+  ipcMain.removeHandler(UPDATE_IPC_CHANNELS.GET_PENDING)
 }
