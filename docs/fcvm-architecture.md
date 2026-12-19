@@ -90,16 +90,18 @@ sequenceDiagram
     C-->>O: 返回事实数据
     O->>O: Evaluate + Decide
     O->>I: CONTINUE
-    I->>C: 获取下一项可执行任务
+    I->>C: 读取下一项可执行任务与上下文（只读）
     C-->>I: 返回任务上下文
-    I->>C: 开始任务
-    I->>X: 交付任务
-    X-->>I: 提交结果
-    I->>C: submitAcceptance
-    C-->>I: 返回验收结果
-    I-->>O: 反馈执行结果
+    I->>X: 交付任务上下文，等待外部执行
+    X->>C: 按既有领域规则开始任务（UI/MCP/REST）
+    X-->>I: 提交结果与证据（经 Core 领域入口）
+    X->>C: submitAcceptance
+    C-->>X: 返回验收结果
+    I-->>O: 反馈认知内环状态
     O->>C: 重新感知并验证
 ```
+
+> 注：图中内环 `I` 只负责读取事实、推导认知状态并向外部执行者交付上下文；将任务置为 `in_progress`、提交证据以及调用 `submitAcceptance` 均由外部执行者 `X` 通过现有 Core 领域入口完成，FCVM 不直接写任务状态。
 
 外环采用事件驱动，不使用无休止的高频轮询。进入 WAIT 后保存等待原因和唤醒条件。
 

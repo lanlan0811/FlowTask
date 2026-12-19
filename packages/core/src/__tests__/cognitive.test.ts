@@ -1,6 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import type { DomainEvent } from '@flowtask/contracts'
-import { createCore } from '..'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  COGNITIVE_SCHEMA_VERSION,
+  CognitiveInnerLoopSchema,
+  CognitivePolicyInputSchema,
+  type DomainEvent
+} from '@flowtask/contracts'
+import { createCore, resolveCognitivePolicy } from '..'
+import { retryDelayMs } from '../services/cognitive/policy'
 import { createTestCore, errorCode, fcvm, mcp, ui, type TestCore } from './helpers'
 
 interface TestClock {
@@ -302,6 +308,7 @@ describe('FCVM 人工边界与完成门禁', () => {
     expect(detail.state?.state.control.requiresHuman).toBe(true)
     expect(detail.state?.state.control.wakeKind).toBe('event')
     expect(detail.state?.state.control.wakeEvents).toContain('tasks.changed')
+    expect(detail.state?.state.control.wakeEvents).toContain('git.changed')
 
     expect(
       errorCode(() =>
@@ -644,5 +651,180 @@ describe('FCVM 严格验收补充', () => {
     )
     expect(code).toBe('STATE_CONFLICT')
     expect(core.cognitive.getSession(session.id).state?.revision).toBe(1)
+  })
+
+  it('周期预算耗尽后恢复被拒绝，不产生新周期也不改变任务状态', () => {
+    const test = setup()
+    const core = test.core
+    const root = core.tasks.create({ title: '预算恢复目标' }, ui())
+    const { session } = createSession(test, root.id, { ...POLICY, maxCyclesPerSession: 1 })
+    core.cognitive.start(session.id, 'start-1', fcvm())
+    core.cognitive.step(session.id, 'step-1', fcvm())
+    const before = core.cognitive.getSession(session.id)
+    expect(before.session.status).toBe('escalated')
+    expect(before.state?.state.control.waitReason).toBe('cycle_budget_exhausted')
+    const cyclesBefore = before.cycleCount
+
+    expect(errorCode(() => core.cognitive.resume(session.id, 'resume-budget', fcvm()))).toBe(
+      'STATE_CONFLICT'
+    )
+    const after = core.cognitive.getSession(session.id)
+    expect(after.session.status).toBe('escalated')
+    expect(after.cycleCount).toBe(cyclesBefore)
+    expect(after.state?.state.control.cyclesRun).toBe(before.state?.state.control.cyclesRun)
+    expect(core.tasks.detail(root.id).task.status).toBe('pending')
+  })
+
+  it('从停滞升级恢复后以恢复时刻为新停滞基准，不立即再次升级', () => {
+    const test = setup()
+    const core = test.core
+    const blocker = core.tasks.create({ title: '前置任务' }, ui())
+    core.tasks.update({ taskId: blocker.id, status: 'cancelled' }, ui())
+    const root = core.tasks.create({ title: '阻塞根任务' }, ui())
+    const child = core.tasks.create({ title: '依赖子任务', parentId: root.id }, ui())
+    core.tasks.setDependencies({ taskId: child.id, dependsOnTaskIds: [blocker.id] }, ui())
+    core.tasks.update({ taskId: root.id, status: 'completed' }, ui())
+
+    const { session } = createSession(test, root.id)
+    core.cognitive.start(session.id, 'start-blocked', fcvm())
+    test.clock.advance(POLICY.stallThresholdMs)
+    expect(core.cognitive.handleDueTimers(test.clock.now())).toHaveLength(1)
+    let detail = core.cognitive.getSession(session.id)
+    expect(detail.session.status).toBe('escalated')
+
+    const resumedAt = test.clock.now()
+    detail = core.cognitive.resume(session.id, 'resume-stalled', fcvm())
+    expect(detail.session.status).toBe('waiting')
+    expect(detail.state?.state.control.lastDecision).toBe('wait')
+    expect(detail.state?.state.control.waitReason).toBe('blocked_by_dependencies')
+    expect(detail.state?.state.control.stallResetAt).toBe(resumedAt.toISOString())
+    expect(detail.state?.state.control.wakeAt).toBe(
+      new Date(resumedAt.getTime() + POLICY.stallThresholdMs).toISOString()
+    )
+    const latest = core.cognitive.listCycles({ sessionId: session.id }).items[0]!
+    expect(latest.evaluation.stagnation.stalled).toBe(false)
+  })
+
+  it('retryBaseDelayMs 不允许为 0：契约拒绝、运行时钳制为最小 1ms 退避', () => {
+    const test = setup()
+    const core = test.core
+    const root = core.tasks.create({ title: '退避目标' }, ui())
+    expect(CognitivePolicyInputSchema.safeParse({ retryBaseDelayMs: 0 }).success).toBe(false)
+    expect(CognitivePolicyInputSchema.safeParse({ retryBaseDelayMs: 1 }).success).toBe(true)
+    expect(resolveCognitivePolicy({ retryBaseDelayMs: 0 }).retryBaseDelayMs).toBe(1)
+    expect(retryDelayMs({ ...resolveCognitivePolicy(), retryBaseDelayMs: 0 }, 0)).toBe(1)
+    const detail = core.cognitive.createSession(
+      { rootTaskId: root.id, policy: { ...POLICY, retryBaseDelayMs: 0 } },
+      fcvm()
+    )
+    expect(detail.session.policy.retryBaseDelayMs).toBe(1)
+  })
+
+  it('到期定时唤醒执行失败时推进过期 wakeAt，避免 0ms 重入', () => {
+    const test = setup()
+    const core = test.core
+    const root = core.tasks.create({ title: '定时失败目标' }, ui())
+    const { session } = createSession(test, root.id)
+    core.cognitive.start(session.id, 'start-1', fcvm())
+    test.clock.advance(POLICY.stallThresholdMs)
+    const dueAt = test.clock.now()
+    const internal = core.cognitive as unknown as {
+      executeCycle: (sessionId: string, trigger: unknown, now: Date) => unknown
+    }
+    const original = internal.executeCycle
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    internal.executeCycle = () => {
+      throw new Error('模拟周期执行失败')
+    }
+    try {
+      expect(core.cognitive.handleDueTimers(dueAt)).toHaveLength(0)
+    } finally {
+      internal.executeCycle = original
+      errorSpy.mockRestore()
+    }
+    const afterFailure = core.cognitive.getSession(session.id)
+    expect(afterFailure.state?.state.control.wakeAt).toBe(
+      new Date(dueAt.getTime() + 1).toISOString()
+    )
+    expect(core.cognitive.handleDueTimers(dueAt)).toHaveLength(0)
+
+    test.clock.advance(1)
+    expect(core.cognitive.handleDueTimers(test.clock.now())).toHaveLength(1)
+  })
+
+  it('重复的过期定时触发键只推进唤醒指针，不重复生成周期', () => {
+    const test = setup()
+    const core = test.core
+    const root = core.tasks.create({ title: '重复定时目标' }, ui())
+    const { session } = createSession(test, root.id)
+    core.cognitive.start(session.id, 'start-1', fcvm())
+    test.clock.advance(POLICY.stallThresholdMs)
+    const dueAt = test.clock.now()
+    expect(core.cognitive.handleDueTimers(dueAt)).toHaveLength(1)
+    const afterFirst = core.cognitive.getSession(session.id)
+    const cyclesBefore = afterFirst.cycleCount
+    const staleState = afterFirst.state!.state
+    staleState.control.wakeAt = dueAt.toISOString()
+    core.sqlite
+      .prepare('UPDATE cognitive_states SET state = ? WHERE session_id = ?')
+      .run(JSON.stringify(staleState), session.id)
+
+    expect(core.cognitive.handleDueTimers(dueAt)).toHaveLength(0)
+    const afterRepeat = core.cognitive.getSession(session.id)
+    expect(afterRepeat.cycleCount).toBe(cyclesBefore)
+    expect(afterRepeat.state?.state.control.wakeAt).toBe(
+      new Date(dueAt.getTime() + 1).toISOString()
+    )
+    expect(core.cognitive.handleDueTimers(dueAt)).toHaveLength(0)
+    test.clock.advance(1)
+    expect(core.cognitive.handleDueTimers(test.clock.now())).toHaveLength(1)
+  })
+
+  it('内环 JSON 与持久化状态携带 schemaVersion，契约校验通过', () => {
+    const test = setup()
+    const core = test.core
+    const { root } = createTree(test)
+    const { session } = createSession(test, root.id)
+    core.cognitive.start(session.id, 'start-1', fcvm())
+    const detail = core.cognitive.getSession(session.id)
+    const cycle = core.cognitive.listCycles({ sessionId: session.id }).items[0]!
+    expect(detail.state?.state.execution.innerLoop.schemaVersion).toBe(COGNITIVE_SCHEMA_VERSION)
+    expect(cycle.innerLoop.schemaVersion).toBe(COGNITIVE_SCHEMA_VERSION)
+    expect(CognitiveInnerLoopSchema.safeParse(cycle.innerLoop).success).toBe(true)
+    const withoutVersion: Record<string, unknown> = { ...cycle.innerLoop }
+    delete withoutVersion.schemaVersion
+    expect(CognitiveInnerLoopSchema.safeParse(withoutVersion).success).toBe(false)
+  })
+
+  it('等待态监听 git.changed，并可被 Git 活动事件唤醒重新评估', () => {
+    const test = setup()
+    const core = test.core
+    const blocker = core.tasks.create({ title: '前置任务' }, ui())
+    core.tasks.update({ taskId: blocker.id, status: 'cancelled' }, ui())
+    const root = core.tasks.create({ title: '阻塞根任务' }, ui())
+    const child = core.tasks.create({ title: '依赖子任务', parentId: root.id }, ui())
+    core.tasks.setDependencies({ taskId: child.id, dependsOnTaskIds: [blocker.id] }, ui())
+    core.tasks.update({ taskId: root.id, status: 'completed' }, ui())
+
+    const { session } = createSession(test, root.id)
+    core.cognitive.start(session.id, 'start-git-wait', fcvm())
+    let detail = core.cognitive.getSession(session.id)
+    expect(detail.session.status).toBe('waiting')
+    expect(detail.state?.state.control.wakeKind).toBe('event')
+    expect(detail.state?.state.control.wakeEvents).toContain('git.changed')
+    const cyclesBefore = detail.cycleCount
+    const event: DomainEvent = {
+      type: 'git.changed',
+      action: 'git.commit.record',
+      entityId: child.id,
+      source: 'ui',
+      createdAt: test.clock.now().toISOString()
+    }
+    const outcomes = core.cognitive.handleDomainEvent(event, test.clock.now())
+    expect(outcomes).toHaveLength(1)
+    detail = core.cognitive.getSession(session.id)
+    expect(detail.cycleCount).toBe(cyclesBefore + 1)
+    expect(detail.session.status).toBe('waiting')
+    expect(detail.state?.state.control.wakeEvents).toContain('git.changed')
   })
 })
