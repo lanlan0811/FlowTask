@@ -148,7 +148,7 @@ function registerRestRoutes(app: FastifyInstance, core: FlowTaskCore, tools: Too
   app.get('/health', async () => ({
     status: 'ok',
     name: 'FlowTask',
-    version: '2.1.0',
+    version: '2.2.0',
     time: new Date().toISOString()
   }))
 

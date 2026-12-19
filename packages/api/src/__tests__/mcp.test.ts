@@ -23,7 +23,7 @@ const cleanups: Array<() => Promise<void>> = []
 async function startServer(): Promise<RunningTest> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-mcp-test-'))
   const core = createCore({ dataDir: dir })
-  const server = new LocalApiServer(core, core.configStore, { version: '2.1.0' })
+  const server = new LocalApiServer(core, core.configStore, { version: '2.2.0' })
   const port = await server.start()
   const token = core.configStore.get().apiToken
   const cleanup = async () => {
