@@ -149,6 +149,7 @@ function deriveInnerLoop(
     detail = evaluation.blocked ? '当前无可执行任务' : null
   }
   return {
+    schemaVersion: COGNITIVE_SCHEMA_VERSION,
     state,
     attempt,
     taskId: activeTask?.id ?? null,
@@ -490,6 +491,12 @@ export class CognitiveService {
       }
       const wasEscalated = session.status === 'escalated'
       const stateRow = this.getStateRow(sessionId)
+      if (wasEscalated && stateRow?.state.control.waitReason === 'cycle_budget_exhausted') {
+        throw new FlowTaskError(
+          'STATE_CONFLICT',
+          '周期预算已耗尽，不能恢复当前会话；请新建认知会话继续运行'
+        )
+      }
       if (stateRow) {
         const previous = stateRow.state
         const execution: CognitiveExecution = wasEscalated
@@ -510,7 +517,8 @@ export class CognitiveService {
             wakeEvents: [],
             wakeAt: null,
             requiresHuman: false,
-            reassessRequested: false
+            reassessRequested: false,
+            stallResetAt: nowIso
           }
         }
         const revision = this.persistState(sessionId, stateRow.revision, state, nowIso)
@@ -709,6 +717,16 @@ export class CognitiveService {
       if (!control.wakeAt) continue
       if (Date.parse(control.wakeAt) > now.getTime()) continue
       try {
+        const existingTimer = this.findCycleByTrigger(
+          row.session.id,
+          `timer:${row.session.id}:${control.wakeAt}`
+        )
+        if (existingTimer) {
+          // 到期指针已执行过（例如上次异常后重试）但状态仍停留旧 wakeAt：
+          // 只把等待指针推进到当前时间之后，避免 0ms 定时器空转，不伪造新的决策周期。
+          this.advanceStaleWake(row.session.id, now)
+          continue
+        }
         const outcome = this.runCycleInternal(
           row.session.id,
           {
@@ -724,9 +742,35 @@ export class CognitiveService {
           `[flowtask] 认知会话 ${row.session.id} 处理定时唤醒失败:`,
           error instanceof Error ? error.message : error
         )
+        this.advanceStaleWake(row.session.id, now)
       }
     }
     return outcomes
+  }
+
+  /**
+   * 定时唤醒无法推进状态时（触发键已存在或执行抛错），把旧 wakeAt 指针推进到 now+1ms，
+   * 防止运行时对过期 wakeAt 反复 0ms 唤醒；不修改任务事实，也不生成新的决策记录。
+   */
+  private advanceStaleWake(sessionId: string, now: Date): void {
+    try {
+      this.ctx.runWrite(() => {
+        const fresh = this.getStateRow(sessionId)
+        const freshSession = this.getSessionRow(sessionId)
+        if (!fresh) return
+        if (freshSession.status !== 'running' && freshSession.status !== 'waiting') return
+        const wakeAt = fresh.state.control.wakeAt
+        if (!wakeAt || Date.parse(wakeAt) > now.getTime()) return
+        const nextWakeAt = new Date(now.getTime() + 1).toISOString()
+        const state = this.withControl(fresh.state, { wakeAt: nextWakeAt })
+        this.persistState(sessionId, fresh.revision, state, now.toISOString())
+      })
+    } catch (error) {
+      console.error(
+        `[flowtask] 认知会话 ${sessionId} 推进过期唤醒指针失败:`,
+        error instanceof Error ? error.message : error
+      )
+    }
   }
 
   recover(now: Date = this.ctx.nowDate()): CognitiveCycleOutcome[] {
@@ -886,7 +930,14 @@ export class CognitiveService {
     const perception = this.perceive(session, now)
 
     // EVALUATE
-    const evaluation = evaluatePerception(perception, session.policy, previousState, now)
+    // 停滞基准取会话开始/恢复时刻与任务最近活动时间的较晚者：旧任务首次启动或人工恢复后
+    // 从新的基准计时，避免把会话尚未观察的历史闲置误判为当前停滞；任务事实不被修改。
+    const stallBaselineAt = maxIso([
+      session.startedAt,
+      previousState?.control.stallResetAt ?? null,
+      perception.lastActivityAt
+    ])
+    const evaluation = evaluatePerception(perception, session.policy, previousState, now, stallBaselineAt)
 
     // DECIDE
     const outcome = decideCognitive({
@@ -968,7 +1019,8 @@ export class CognitiveService {
       wakeEvents: outcome.wakeEvents,
       wakeAt: outcome.wakeAt,
       requiresHuman: outcome.requiresHuman,
-      reassessRequested: false
+      reassessRequested: false,
+      stallResetAt: stallBaselineAt
     }
     const state: CognitiveStatePayload = {
       schemaVersion: COGNITIVE_SCHEMA_VERSION,

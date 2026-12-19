@@ -194,7 +194,7 @@ function DecisionItem({ decision }: { decision: CognitiveDecisionRecord }) {
           {COGNITIVE_SESSION_STATUS_LABEL[action.sessionStatusAfter]}
         </div>
         <div>
-          重试预算：{action.retriesUsed ?? 0}/{action.attempt ?? '—'} · 唤醒：
+          重试 {action.retriesUsed ?? 0} 次 · 第 {action.attempt ?? '—'} 次尝试 · 唤醒：
           {action.wakeKind ? COGNITIVE_WAKE_KIND_LABEL[action.wakeKind] : '—'}
         </div>
         <div className="sm:col-span-2">

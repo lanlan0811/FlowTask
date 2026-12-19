@@ -597,6 +597,30 @@ describe('FCVM 严格验收补充', () => {
     expect(restoreLog).toBeTruthy()
   })
 
+  it('放置较久的任务首次启动会话不应直接判定停滞或消耗重试预算', () => {
+    const test = setup()
+    const core = test.core
+    const { root, child } = createTree(test)
+    test.clock.advance(6 * 60_000)
+    const startedAt = test.clock.now()
+    const { session } = createSession(test, root.id)
+    core.cognitive.start(session.id, 'start-stale', fcvm())
+
+    const detail = core.cognitive.getSession(session.id)
+    expect(detail.session.status).toBe('running')
+    expect(detail.state?.state.control.lastDecision).toBe('continue')
+    expect(detail.state?.state.execution.retriesUsed).toBe(0)
+    expect(detail.state?.state.execution.innerLoop.attempt).toBe(1)
+    expect(detail.state?.state.control.wakeAt).toBe(
+      new Date(startedAt.getTime() + POLICY.stallThresholdMs).toISOString()
+    )
+    const firstCycle = core.cognitive.listCycles({ sessionId: session.id }).items[0]!
+    expect(firstCycle.decision).toBe('continue')
+    expect(firstCycle.action?.reasonCode).toBe('task_ready')
+    expect(firstCycle.evaluation.stagnation.stalled).toBe(false)
+    expect(firstCycle.perception.tasks.map((task) => task.id)).toContain(child.id)
+  })
+
   it('过期 revision 写入被乐观锁拒绝', () => {
     const test = setup()
     const core = test.core

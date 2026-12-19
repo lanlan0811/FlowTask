@@ -24,7 +24,8 @@ export function evaluatePerception(
   perception: CognitivePerception,
   policy: CognitivePolicy,
   previousState: CognitiveStatePayload | null,
-  now: Date
+  now: Date,
+  stallBaselineAt: string | null = perception.lastActivityAt
 ): CognitiveEvaluation {
   const tasks = perception.tasks
   const rootMissing = !perception.rootExists
@@ -66,8 +67,11 @@ export function evaluatePerception(
   const coverageRatio =
     tasksWithCriteria === 0 ? 1 : ratio(Math.min(1, tasksWithEvidence / tasksWithCriteria))
 
-  const lastActivityAt = perception.lastActivityAt
-  const lastActivityMs = lastActivityAt ? Date.parse(lastActivityAt) : null
+  const rawLastActivityAt = perception.lastActivityAt
+  // 停滞基准取“最近任务活动时间”与会话开始/恢复基准（stallBaselineAt）的较晚者，
+  // 避免对放置较久的历史任务首次启动会话时立即判定停滞。任务事实本身不变。
+  const stallReferenceAt = stallBaselineAt ?? rawLastActivityAt
+  const lastActivityMs = stallReferenceAt ? Date.parse(stallReferenceAt) : null
   const idleMs = lastActivityMs === null ? 0 : Math.max(0, now.getTime() - lastActivityMs)
   const stalled = lastActivityMs !== null && idleMs >= policy.stallThresholdMs
 
@@ -130,7 +134,7 @@ export function evaluatePerception(
       blocked,
       unfinished,
       completionRatio: total === 0 ? 0 : ratio(completed / total),
-      lastActivityAt
+      lastActivityAt: rawLastActivityAt
     },
     dependencyHealth: {
       schemaVersion: COGNITIVE_SCHEMA_VERSION,
@@ -160,7 +164,7 @@ export function evaluatePerception(
       stalled,
       idleMs,
       thresholdMs: policy.stallThresholdMs,
-      lastActivityAt
+      lastActivityAt: stallReferenceAt
     },
     momentum,
     riskLevel,

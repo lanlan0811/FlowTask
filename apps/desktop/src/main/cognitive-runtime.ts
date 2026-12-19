@@ -9,6 +9,7 @@ const RELEVANT_EVENTS = new Set<DomainEvent['type']>([
 ])
 const EVENT_DEBOUNCE_MS = 40
 const MAX_TIMER_DELAY_MS = 2_147_483_647
+const MIN_WAKE_DELAY_MS = 3
 
 /**
  * FCVM 桌面运行时：领域事件经短去抖后驱动认知周期，定时器只在有明确唤醒时间时存在，
@@ -96,7 +97,7 @@ export class CognitiveRuntime {
     }
     if (!next) return
     const delay = Math.min(
-      Math.max(Date.parse(next) - Date.now(), 0),
+      Math.max(Date.parse(next) - Date.now(), MIN_WAKE_DELAY_MS),
       MAX_TIMER_DELAY_MS
     )
     this.wakeTimer = setTimeout(() => {

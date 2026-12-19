@@ -93,7 +93,7 @@ export type CognitiveWakeKind = z.infer<typeof CognitiveWakeKindSchema>
 export const CognitivePolicySchema = z.object({
   schemaVersion: SchemaVersionSchema,
   maxRetriesPerTask: z.number().int().min(0).max(50),
-  retryBaseDelayMs: z.number().int().min(0).max(86_400_000),
+  retryBaseDelayMs: z.number().int().min(1).max(86_400_000),
   stallThresholdMs: z.number().int().min(1).max(604_800_000),
   maxCyclesPerSession: z.number().int().min(1).max(100_000)
 })
@@ -101,7 +101,7 @@ export type CognitivePolicy = z.infer<typeof CognitivePolicySchema>
 
 export const CognitivePolicyInputSchema = z.object({
   maxRetriesPerTask: z.number().int().min(0).max(50).optional(),
-  retryBaseDelayMs: z.number().int().min(0).max(86_400_000).optional(),
+  retryBaseDelayMs: z.number().int().min(1).max(86_400_000).optional(),
   stallThresholdMs: z.number().int().min(1).max(604_800_000).optional(),
   maxCyclesPerSession: z.number().int().min(1).max(100_000).optional()
 })
@@ -277,6 +277,7 @@ export const CognitiveEvaluationSchema = z.object({
 export type CognitiveEvaluation = z.infer<typeof CognitiveEvaluationSchema>
 
 export const CognitiveInnerLoopSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
   state: CognitiveInnerStateSchema,
   attempt: z.number().int().min(1),
   taskId: UUIDSchema.nullable(),
@@ -325,7 +326,9 @@ export const CognitiveControlStateSchema = z.object({
   wakeEvents: z.array(z.string()),
   wakeAt: ISODateTimeSchema.nullable(),
   requiresHuman: z.boolean(),
-  reassessRequested: z.boolean()
+  reassessRequested: z.boolean(),
+  /** 最近一次停滞基准/恢复时刻（ISO），用于重置会话内停滞计时，不改变任务事实 */
+  stallResetAt: ISODateTimeSchema.nullable()
 })
 export type CognitiveControlState = z.infer<typeof CognitiveControlStateSchema>
 

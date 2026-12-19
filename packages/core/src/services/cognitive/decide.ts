@@ -127,7 +127,7 @@ export function decideCognitive(input: CognitiveDecisionInput): CognitiveDecisio
   if (cyclesRun >= policy.maxCyclesPerSession) {
     return escalate(
       'cycle_budget_exhausted',
-      `已达到最大认知周期数 ${policy.maxCyclesPerSession}，需要人工介入`
+      `已达到最大认知周期数 ${policy.maxCyclesPerSession}，需要人工介入；可新建认知会话继续运行`
     )
   }
 
@@ -138,7 +138,7 @@ export function decideCognitive(input: CognitiveDecisionInput): CognitiveDecisio
         reasonCode: 'manual_reassess_requested',
         reasonText: '收到人工重新评估请求，重新感知任务树与运行状态',
         wakeKind: 'timer',
-        wakeAt: stallWakeAt(perception.lastActivityAt, policy, now),
+        wakeAt: stallWakeAt(evaluation.stagnation.lastActivityAt, policy, now),
         followUpReassess: true
       })
     }
@@ -148,7 +148,7 @@ export function decideCognitive(input: CognitiveDecisionInput): CognitiveDecisio
         reasonCode: 'task_structure_changed',
         reasonText: '任务树结构或验收标准发生变化，重新评估运行状态',
         wakeKind: 'timer',
-        wakeAt: stallWakeAt(perception.lastActivityAt, policy, now),
+        wakeAt: stallWakeAt(evaluation.stagnation.lastActivityAt, policy, now),
         followUpReassess: true
       })
     }
@@ -189,8 +189,8 @@ export function decideCognitive(input: CognitiveDecisionInput): CognitiveDecisio
       waitReason: reasonCode,
       waitReasonText: reasonText,
       wakeKind: 'event',
-      wakeEvents: ['tasks.changed', 'issues.changed', 'evidence.changed'],
-      wakeAt: stallWakeAt(perception.lastActivityAt, policy, now)
+      wakeEvents: ['tasks.changed', 'issues.changed', 'evidence.changed', 'git.changed'],
+      wakeAt: stallWakeAt(evaluation.stagnation.lastActivityAt, policy, now)
     })
   }
 
@@ -220,8 +220,8 @@ export function decideCognitive(input: CognitiveDecisionInput): CognitiveDecisio
       waitReason: 'manual_review_pending',
       waitReasonText: `任务「${activeTask.title}」等待界面人工验收`,
       wakeKind: 'event',
-      wakeEvents: ['tasks.changed', 'issues.changed'],
-      wakeAt: stallWakeAt(perception.lastActivityAt, policy, now),
+      wakeEvents: ['tasks.changed', 'issues.changed', 'git.changed'],
+      wakeAt: stallWakeAt(evaluation.stagnation.lastActivityAt, policy, now),
       requiresHuman: true
     })
   }
@@ -284,6 +284,6 @@ export function decideCognitive(input: CognitiveDecisionInput): CognitiveDecisio
         : `任务「${activeTask.title}」等待外部执行者领取`,
     taskId: activeTaskId,
     wakeKind: 'timer',
-    wakeAt: stallWakeAt(perception.lastActivityAt, policy, now)
+    wakeAt: stallWakeAt(evaluation.stagnation.lastActivityAt, policy, now)
   })
 }
