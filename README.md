@@ -117,4 +117,4 @@ Electron、electron-vite、React、TypeScript 严格模式、Tailwind CSS、shad
 
 ## License
 
-MIT
+本项目基于 [MIT License](LICENSE) 开源。
