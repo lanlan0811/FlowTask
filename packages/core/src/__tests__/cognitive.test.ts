@@ -567,3 +567,58 @@ describe('FCVM 风险、重新评估与恢复', () => {
     }
   })
 })
+
+describe('FCVM 严格验收补充', () => {
+  it('状态缺失时从最新检查点恢复并重新感知事实', () => {
+    const test = setup()
+    const core = test.core
+    const { root } = createTree(test)
+    const { session } = createSession(test, root.id)
+    core.cognitive.start(session.id, 'start-1', fcvm())
+    core.cognitive.step(session.id, 'step-before-corruption', fcvm())
+    const restoredFrom = core.cognitive.getSession(session.id).state!
+    expect(restoredFrom.revision).toBe(2)
+
+    core.sqlite.prepare('DELETE FROM cognitive_states WHERE session_id = ?').run(session.id)
+    expect(core.cognitive.getSession(session.id).state).toBeNull()
+
+    const outcomes = core.cognitive.recover(test.clock.now())
+    expect(outcomes.length).toBeGreaterThanOrEqual(1)
+    const after = core.cognitive.getSession(session.id)
+    expect(after.state).not.toBeNull()
+    expect(after.state!.revision).toBeGreaterThan(restoredFrom.revision)
+    const latestCycle = core.cognitive.listCycles({ sessionId: session.id }).items[0]!
+    expect(latestCycle.triggerKind).toBe('recovery')
+    expect(latestCycle.verify.ok).toBe(true)
+    expect(latestCycle.decision).toBe('continue')
+    const restoreLog = core.logs
+      .audit({ limit: 50 })
+      .items.find((item) => item.action === 'cognitive.checkpoint.restore')
+    expect(restoreLog).toBeTruthy()
+  })
+
+  it('过期 revision 写入被乐观锁拒绝', () => {
+    const test = setup()
+    const core = test.core
+    const { root } = createTree(test)
+    const { session } = createSession(test, root.id)
+    core.cognitive.start(session.id, 'start-1', fcvm())
+    const current = core.cognitive.getSession(session.id)
+    expect(current.state?.revision).toBe(1)
+    const internal = core.cognitive as unknown as {
+      persistState: (
+        sessionId: string,
+        previousRevision: number | null,
+        state: unknown,
+        nowIso: string
+      ) => number
+    }
+    const code = errorCode(() =>
+      core.context.runWrite(() =>
+        internal.persistState(session.id, 0, current.state!.state, test.clock.now().toISOString())
+      )
+    )
+    expect(code).toBe('STATE_CONFLICT')
+    expect(core.cognitive.getSession(session.id).state?.revision).toBe(1)
+  })
+})

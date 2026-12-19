@@ -118,6 +118,7 @@ function AuditPanel() {
               <SelectItem value="ui">界面</SelectItem>
               <SelectItem value="rest">REST</SelectItem>
               <SelectItem value="mcp">MCP</SelectItem>
+              <SelectItem value="fcvm">FCVM</SelectItem>
             </SelectContent>
           </Select>
         </div>

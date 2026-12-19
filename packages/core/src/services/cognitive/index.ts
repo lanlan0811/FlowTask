@@ -738,7 +738,10 @@ export class CognitiveService {
     const outcomes: CognitiveCycleOutcome[] = []
     for (const session of sessions) {
       try {
-        const stateRow = this.getStateRow(session.id)
+        let stateRow = this.getStateRow(session.id)
+        if (!stateRow) {
+          stateRow = this.restoreStateFromCheckpoint(session.id, now.toISOString())
+        }
         if (session.status === 'running' || !stateRow) {
           const lastCycle = this.ctx.db
             .select({ seq: cognitiveCycles.seq })
@@ -781,6 +784,53 @@ export class CognitiveService {
       }
     }
     return outcomes
+  }
+
+  /**
+   * 状态行缺失（例如异常退出或外部损坏）时，用最新检查点恢复认知状态；
+   * 恢复后仍由调用方重新感知任务事实，检查点仅提供上一次已提交的认知解释。
+   */
+  private restoreStateFromCheckpoint(sessionId: string, nowIso: string): StateRow | null {
+    return this.ctx.runWrite(() => {
+      const existing = this.getStateRow(sessionId)
+      if (existing) return existing
+      const checkpoint = this.ctx.db
+        .select()
+        .from(cognitiveCheckpoints)
+        .where(eq(cognitiveCheckpoints.sessionId, sessionId))
+        .orderBy(
+          desc(cognitiveCheckpoints.revision),
+          desc(cognitiveCheckpoints.createdAt),
+          desc(cognitiveCheckpoints.id)
+        )
+        .limit(1)
+        .get()
+      if (!checkpoint) return null
+      this.ctx.db
+        .insert(cognitiveStates)
+        .values({
+          sessionId,
+          revision: checkpoint.revision,
+          state: checkpoint.state,
+          updatedAt: nowIso
+        })
+        .run()
+      writeAudit(this.ctx, {
+        entityType: 'cognitive_session',
+        entityId: sessionId,
+        action: 'cognitive.checkpoint.restore',
+        summary: `从检查点恢复认知状态（revision ${checkpoint.revision}）`,
+        before: null,
+        after: {
+          schemaVersion: COGNITIVE_SCHEMA_VERSION,
+          checkpointId: checkpoint.id,
+          revision: checkpoint.revision
+        },
+        wc: ENGINE_WC
+      })
+      this.ctx.emitEvent('cognitive.changed', 'cognitive.checkpoint.restore', 'fcvm', sessionId)
+      return this.getStateRow(sessionId)
+    })
   }
 
   // ---------------------------------------------------------------------------
@@ -1623,7 +1673,11 @@ export class CognitiveService {
       .select({ id: cognitiveCheckpoints.id })
       .from(cognitiveCheckpoints)
       .where(eq(cognitiveCheckpoints.sessionId, sessionId))
-      .orderBy(desc(cognitiveCheckpoints.createdAt), desc(cognitiveCheckpoints.id))
+      .orderBy(
+        desc(cognitiveCheckpoints.revision),
+        desc(cognitiveCheckpoints.createdAt),
+        desc(cognitiveCheckpoints.id)
+      )
       .all()
     const excess = rows.slice(MAX_CHECKPOINTS).map((row) => row.id)
     if (excess.length > 0) {

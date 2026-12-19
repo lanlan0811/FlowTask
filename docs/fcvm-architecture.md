@@ -264,7 +264,7 @@ Decide 产生决策，Control 执行动作，Verify 验证结果。
 - `packages/core` 新增六张认知表与 `0001_cognitive` 迁移；认知表对任务只保存 `taskId`/标题快照，不建立级联删除外键，因此任务删除与回滚不会静默删除认知历史。
 - `packages/core/src/services/cognitive/` 实现确定性 `evaluatePerception`、`decideCognitive` 与 `CognitiveService`。外环每个周期按 `PERCEIVE → EVALUATE → DECIDE → CONTROL → VERIFY` 执行并写入周期、决策、信号与检查点；控制只写认知状态与决策记录，不改任务状态机，不代替 `submitAcceptance`。
 - 内环状态由任务事实推导（`ready/executing/feedback/blocked/completed/failed` 等），与任务 `status` 分离；每次重试在周期记录中保留新的 `attempt`，旧尝试不被覆盖。重试采用指数退避，受 `maxRetriesPerTask` 与 `maxCyclesPerSession` 限制，预算耗尽升级为 `escalated`。
-- 外环由桌面 main 的 `CognitiveRuntime` 驱动：领域事件短去抖后触发周期，`cognitive.changed`/`logs.changed` 只用于重算下一次定时唤醒时间；定时器只存在于明确的 `wakeAt`，不使用高频轮询。启动时调用 `recover` 重感知运行中会话并处理到期等待。
+- 外环由桌面 main 的 `CognitiveRuntime` 驱动：领域事件短去抖后触发周期，`cognitive.changed`/`logs.changed` 只用于重算下一次定时唤醒时间；定时器只存在于明确的 `wakeAt`，不使用高频轮询。启动时调用 `recover` 重感知运行中会话并处理到期等待；若状态行缺失，先从最新检查点恢复认知状态，再重新感知任务事实。
 - `WAIT` 同时保存等待原因、唤醒事件与停滞复核时间；事件可提前唤醒，超过停滞阈值未恢复则升级人工。
 - 只通过桌面 IPC 暴露查询与控制（`cognitive.*`），不新增 MCP 工具、REST 控制面或外部执行者回调；外部执行者继续通过现有 UI/MCP/REST 提交验收与证据。
 - 认知写入使用 `source: 'fcvm'`。人工复核仍只接受 `ui` 来源；FCVM 不能把 `requireManualReview` 标准或 `fatal/serious` 问题伪装成人工通过。

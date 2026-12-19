@@ -187,4 +187,5 @@
 - 等待条件：`blocked_by_dependencies`、`unresolved_issues_waiting`、`manual_review_pending` 等以领域事件唤醒，并保存停滞复核时间；`retry_backoff` 以定时器唤醒。
 - 认知写入来源为 `fcvm`；人工验收边界不变：`requireManualReview` 标准只能由 `ui` 来源以非 `ai_self` 模式标为通过，`fatal/serious` 问题禁止 `ai_self` 验收。
 - 认知表不建立对任务的级联外键，任务删除/回滚不会删除认知会话与历史；认知历史不参与任务回滚快照。
+- 重启恢复：运行中会话重新感知任务事实；状态行缺失时先从最新检查点恢复认知状态，再重新感知事实；`Verify` 与 `completed` 检查始终以任务事实为准。
 - 所有认知周期、决策、信号、检查点通过 `packages/core` 认知服务写入并写审计；MCP 仍固定 7 个工具，不新增 FCVM 外部控制面。

@@ -1,7 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import Database from 'better-sqlite3'
 import { createCore, createBackup, listBackups } from '..'
+import { INITIAL_MIGRATION_SQL } from '../db/migrations'
 import { createTestCore, errorCode, ui, type TestCore } from './helpers'
 
 const cleanups: Array<() => void> = []
@@ -118,6 +120,54 @@ describe('迁移、备份与配置', () => {
       '0001_cognitive'
     ])
     expect(second.migrationBackupPath).toBeNull()
+  })
+
+  it('从 0000_init 旧库升级：自动备份、应用 0001_cognitive 且保留旧数据', () => {
+    const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? '/tmp', 'flowtask-upgrade-'))
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }))
+    const legacy = new Database(path.join(dir, 'flowtask-v2.db'))
+    legacy.pragma('journal_mode = WAL')
+    legacy.pragma('foreign_keys = ON')
+    legacy.exec(
+      'CREATE TABLE __flowtask_migrations (id TEXT PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL)'
+    )
+    for (const statement of INITIAL_MIGRATION_SQL) legacy.exec(statement)
+    legacy
+      .prepare('INSERT INTO __flowtask_migrations (id, applied_at) VALUES (?, ?)')
+      .run('0000_init', '2026-01-01T00:00:00.000Z')
+    legacy
+      .prepare(
+        `INSERT INTO tasks (id, parent_id, title, description, status, priority, block_deep, position, tags, created_at, updated_at)
+         VALUES (?, NULL, ?, ?, 'pending', 'medium', 0, 0, '[]', ?, ?)`
+      )
+      .run('legacy-task', '旧任务', '升级前数据', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
+    legacy.close()
+
+    const migrated = createCore({
+      dataDir: dir,
+      now: () => new Date('2026-01-02T00:00:00.000Z')
+    })
+    cleanups.push(() => migrated.close())
+    expect(migrated.migrationBackupPath).not.toBeNull()
+    expect(migrated.migrationBackupPath).toContain('backups')
+    expect(fs.existsSync(migrated.migrationBackupPath!)).toBe(true)
+    expect(migrated.tasks.list().items.map((task) => task.title)).toContain('旧任务')
+    const tables = migrated.sqlite
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'cognitive_%'")
+      .all() as Array<{ name: string }>
+    expect(tables).toHaveLength(6)
+    const migrations = migrated.sqlite
+      .prepare('SELECT id FROM __flowtask_migrations ORDER BY id')
+      .all() as Array<{ id: string }>
+    expect(migrations.map((migration) => migration.id)).toEqual(['0000_init', '0001_cognitive'])
+    migrated.close()
+
+    const reopened = createCore({
+      dataDir: dir,
+      now: () => new Date('2026-01-03T00:00:00.000Z')
+    })
+    cleanups.push(() => reopened.close())
+    expect(reopened.migrationBackupPath).toBeNull()
   })
 
   it('VACUUM INTO 备份保留最近 10 份', () => {
