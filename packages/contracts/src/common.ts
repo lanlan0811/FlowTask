@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const SOURCES = ['ui', 'rest', 'mcp'] as const
+export const SOURCES = ['ui', 'rest', 'mcp', 'fcvm'] as const
 export const SourceSchema = z.enum(SOURCES)
 export type Source = z.infer<typeof SourceSchema>
 
@@ -86,6 +86,7 @@ export interface DomainEvent {
     | 'templates.changed'
     | 'logs.changed'
     | 'settings.changed'
+    | 'cognitive.changed'
   action: string
   entityId?: string
   source: Source

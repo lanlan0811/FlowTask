@@ -24,9 +24,9 @@ function makeWritable(target: string): void {
   }
 }
 
-export function createTestCore(): TestCore {
+export function createTestCore(options: { now?: () => Date } = {}): TestCore {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-core-test-'))
-  const core = createCore({ dataDir: dir })
+  const core = createCore({ dataDir: dir, now: options.now })
   return {
     core,
     dir,
@@ -44,6 +44,7 @@ export function createTestCore(): TestCore {
 export const ui = (actor = 'user'): WriteContext => ({ source: 'ui', actor })
 export const mcp = (actor = 'mcp-test'): WriteContext => ({ source: 'mcp', actor })
 export const rest = (actor = 'rest-test'): WriteContext => ({ source: 'rest', actor })
+export const fcvm = (actor = 'fcvm-test'): WriteContext => ({ source: 'fcvm', actor })
 
 export function errorCode(fn: () => unknown): string | null {
   try {

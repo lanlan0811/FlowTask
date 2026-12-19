@@ -113,7 +113,10 @@ describe('迁移、备份与配置', () => {
     const migrations = second.sqlite
       .prepare('SELECT id FROM __flowtask_migrations')
       .all() as Array<{ id: string }>
-    expect(migrations).toHaveLength(1)
+    expect(migrations.map((migration) => migration.id).sort()).toEqual([
+      '0000_init',
+      '0001_cognitive'
+    ])
     expect(second.migrationBackupPath).toBeNull()
   })
 

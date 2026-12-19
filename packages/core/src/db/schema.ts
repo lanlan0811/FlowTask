@@ -17,6 +17,19 @@ import type {
   BrainstormSnapshot,
   BrainstormStage,
   BrainstormStatus,
+  CognitiveActionResult,
+  CognitiveDecision,
+  CognitiveEvaluation,
+  CognitiveGoalSnapshot,
+  CognitiveInnerLoop,
+  CognitivePerception,
+  CognitivePolicy,
+  CognitiveSessionStatus,
+  CognitiveSignalKind,
+  CognitiveSignalValue,
+  CognitiveStatePayload,
+  CognitiveTriggerKind,
+  CognitiveVerify,
   CriterionStatus,
   EvidenceKind,
   IssueCriterionStatus,
@@ -29,7 +42,7 @@ import type {
 } from '@flowtask/contracts'
 
 const sourceColumn = (name = 'source') =>
-  text(name, { enum: ['ui', 'rest', 'mcp'] }).$type<Source>().notNull()
+  text(name, { enum: ['ui', 'rest', 'mcp', 'fcvm'] }).$type<Source>().notNull()
 
 export const tasks = sqliteTable(
   'tasks',
@@ -442,6 +455,166 @@ export const settings = sqliteTable('settings', {
   value: text('value', { mode: 'json' }).$type<unknown>().notNull()
 })
 
+export const cognitiveSessions = sqliteTable(
+  'cognitive_sessions',
+  {
+    id: text('id').primaryKey(),
+    rootTaskId: text('root_task_id').notNull(),
+    status: text('status', {
+      enum: [
+        'created',
+        'running',
+        'waiting',
+        'paused',
+        'escalated',
+        'halted',
+        'completed',
+        'failed'
+      ]
+    })
+      .$type<CognitiveSessionStatus>()
+      .notNull()
+      .default('created'),
+    policy: text('policy', { mode: 'json' }).$type<CognitivePolicy>().notNull(),
+    objective: text('objective', { mode: 'json' }).$type<CognitiveGoalSnapshot>().notNull(),
+    revision: integer('revision').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    startedAt: text('started_at'),
+    endedAt: text('ended_at'),
+    lastCycleAt: text('last_cycle_at')
+  },
+  (table) => [
+    index('cognitive_sessions_root_idx').on(table.rootTaskId),
+    index('cognitive_sessions_status_idx').on(table.status),
+    index('cognitive_sessions_created_idx').on(table.createdAt)
+  ]
+)
+
+export const cognitiveStates = sqliteTable('cognitive_states', {
+  sessionId: text('session_id')
+    .primaryKey()
+    .references(() => cognitiveSessions.id, { onDelete: 'cascade' }),
+  revision: integer('revision').notNull(),
+  state: text('state', { mode: 'json' }).$type<CognitiveStatePayload>().notNull(),
+  updatedAt: text('updated_at').notNull()
+})
+
+export const cognitiveCycles = sqliteTable(
+  'cognitive_cycles',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => cognitiveSessions.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    triggerKind: text('trigger_kind', {
+      enum: ['start', 'manual', 'event', 'timer', 'recovery', 'resume', 'reassess']
+    })
+      .$type<CognitiveTriggerKind>()
+      .notNull(),
+    triggerKey: text('trigger_key').notNull(),
+    triggerDetail: text('trigger_detail'),
+    attempt: integer('attempt').notNull().default(1),
+    perception: text('perception', { mode: 'json' }).$type<CognitivePerception>().notNull(),
+    evaluation: text('evaluation', { mode: 'json' }).$type<CognitiveEvaluation>().notNull(),
+    innerLoop: text('inner_loop', { mode: 'json' }).$type<CognitiveInnerLoop>().notNull(),
+    decision: text('decision', {
+      enum: ['continue', 'wait', 'retry', 'reassess', 'escalate', 'halt', 'complete']
+    }).$type<CognitiveDecision>(),
+    decisionId: text('decision_id'),
+    action: text('action', { mode: 'json' }).$type<CognitiveActionResult>(),
+    verify: text('verify', { mode: 'json' }).$type<CognitiveVerify>().notNull(),
+    status: text('status', { enum: ['completed', 'failed'] }).notNull(),
+    startedAt: text('started_at').notNull(),
+    finishedAt: text('finished_at').notNull(),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('cognitive_cycles_session_seq_unique').on(table.sessionId, table.seq),
+    uniqueIndex('cognitive_cycles_session_trigger_unique').on(table.sessionId, table.triggerKey),
+    index('cognitive_cycles_session_created_idx').on(table.sessionId, table.createdAt)
+  ]
+)
+
+export const cognitiveDecisions = sqliteTable(
+  'cognitive_decisions',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => cognitiveSessions.id, { onDelete: 'cascade' }),
+    cycleId: text('cycle_id')
+      .notNull()
+      .references(() => cognitiveCycles.id, { onDelete: 'cascade' }),
+    decision: text('decision', {
+      enum: ['continue', 'wait', 'retry', 'reassess', 'escalate', 'halt', 'complete']
+    })
+      .$type<CognitiveDecision>()
+      .notNull(),
+    reasonCode: text('reason_code').notNull(),
+    reason: text('reason').notNull(),
+    taskId: text('task_id'),
+    action: text('action', { mode: 'json' }).$type<CognitiveActionResult>().notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('cognitive_decisions_idempotency_unique').on(table.idempotencyKey),
+    index('cognitive_decisions_session_created_idx').on(table.sessionId, table.createdAt)
+  ]
+)
+
+export const cognitiveSignals = sqliteTable(
+  'cognitive_signals',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => cognitiveSessions.id, { onDelete: 'cascade' }),
+    cycleId: text('cycle_id').references(() => cognitiveCycles.id, { onDelete: 'cascade' }),
+    kind: text('kind', {
+      enum: [
+        'progress',
+        'dependency',
+        'acceptance',
+        'evidence',
+        'manual_review',
+        'failure',
+        'retry',
+        'stall',
+        'risk'
+      ]
+    })
+      .$type<CognitiveSignalKind>()
+      .notNull(),
+    value: text('value', { mode: 'json' }).$type<CognitiveSignalValue>().notNull(),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('cognitive_signals_session_created_idx').on(table.sessionId, table.createdAt),
+    index('cognitive_signals_kind_idx').on(table.sessionId, table.kind)
+  ]
+)
+
+export const cognitiveCheckpoints = sqliteTable(
+  'cognitive_checkpoints',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => cognitiveSessions.id, { onDelete: 'cascade' }),
+    cycleId: text('cycle_id').references(() => cognitiveCycles.id, { onDelete: 'cascade' }),
+    revision: integer('revision').notNull(),
+    reason: text('reason').notNull(),
+    state: text('state', { mode: 'json' }).$type<CognitiveStatePayload>().notNull(),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('cognitive_checkpoints_session_created_idx').on(table.sessionId, table.createdAt)
+  ]
+)
+
 export type Schema = {
   tasks: typeof tasks
   taskDependencies: typeof taskDependencies
@@ -463,4 +636,10 @@ export type Schema = {
   integrationLogs: typeof integrationLogs
   notificationLogs: typeof notificationLogs
   settings: typeof settings
+  cognitiveSessions: typeof cognitiveSessions
+  cognitiveStates: typeof cognitiveStates
+  cognitiveCycles: typeof cognitiveCycles
+  cognitiveDecisions: typeof cognitiveDecisions
+  cognitiveSignals: typeof cognitiveSignals
+  cognitiveCheckpoints: typeof cognitiveCheckpoints
 }

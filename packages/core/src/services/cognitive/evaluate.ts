@@ -1,0 +1,174 @@
+import type {
+  CognitiveEvaluation,
+  CognitivePerception,
+  CognitivePolicy,
+  CognitiveStatePayload,
+  CognitiveTaskFacts,
+  TaskStatus
+} from '@flowtask/contracts'
+import { COGNITIVE_SCHEMA_VERSION } from '@flowtask/contracts'
+
+function countStatus(tasks: CognitiveTaskFacts[], status: TaskStatus): number {
+  return tasks.filter((task) => task.status === status).length
+}
+
+function ratio(value: number): number {
+  return Math.round(value * 10_000) / 10_000
+}
+
+/**
+ * 确定性评估：只依赖感知快照、策略与上一轮认知状态，不调用模型。
+ * 风险、动量、稳定性是认知解释，不写回任务事实。
+ */
+export function evaluatePerception(
+  perception: CognitivePerception,
+  policy: CognitivePolicy,
+  previousState: CognitiveStatePayload | null,
+  now: Date
+): CognitiveEvaluation {
+  const tasks = perception.tasks
+  const rootMissing = !perception.rootExists
+  const total = tasks.length
+  const pending = countStatus(tasks, 'pending')
+  const inProgress = countStatus(tasks, 'in_progress')
+  const completed = countStatus(tasks, 'completed')
+  const cancelled = countStatus(tasks, 'cancelled')
+  const unfinished = pending + inProgress
+  const blocked = tasks.filter((task) => task.blocked).length
+  const dependencyBlocked = tasks.filter((task) => task.dependencyBlocked).length
+  const unresolvedIssuesTotal = tasks.reduce((sum, task) => sum + task.unresolvedIssues.total, 0)
+  const unresolvedSevereIssues = tasks.reduce((sum, task) => sum + task.unresolvedIssues.severe, 0)
+
+  const activeTask = perception.nextTask
+    ? (tasks.find((task) => task.id === perception.nextTask?.taskId) ?? null)
+    : null
+  const consecutiveFailures = activeTask?.consecutiveFailures ?? 0
+  const latestSubmissionPassed = activeTask?.latestSubmission?.passed ?? null
+  const latestSubmissionAt = activeTask?.latestSubmission?.createdAt ?? null
+  const tasksWithFailedAcceptance = tasks.filter(
+    (task) => task.latestSubmission !== null && !task.latestSubmission.passed
+  ).length
+
+  const criteria = tasks.reduce(
+    (sum, task) => ({
+      total: sum.total + task.criteria.total,
+      passed: sum.passed + task.criteria.passed,
+      pending: sum.pending + task.criteria.pending,
+      rejected: sum.rejected + task.criteria.rejected,
+      manualPending: sum.manualPending + task.criteria.manualPending
+    }),
+    { total: 0, passed: 0, pending: 0, rejected: 0, manualPending: 0 }
+  )
+
+  const tasksWithCriteria = tasks.filter((task) => task.criteria.total > 0).length
+  const tasksWithEvidence = tasks.filter((task) => task.evidenceCount > 0).length
+  const evidenceCount = tasks.reduce((sum, task) => sum + task.evidenceCount, 0)
+  const coverageRatio =
+    tasksWithCriteria === 0 ? 1 : ratio(Math.min(1, tasksWithEvidence / tasksWithCriteria))
+
+  const lastActivityAt = perception.lastActivityAt
+  const lastActivityMs = lastActivityAt ? Date.parse(lastActivityAt) : null
+  const idleMs = lastActivityMs === null ? 0 : Math.max(0, now.getTime() - lastActivityMs)
+  const stalled = lastActivityMs !== null && idleMs >= policy.stallThresholdMs
+
+  const success =
+    perception.rootExists &&
+    total > 0 &&
+    tasks.every((task) => task.status === 'completed') &&
+    unresolvedIssuesTotal === 0
+  const noExecutableTask = perception.nextTask === null
+  const isBlocked =
+    noExecutableTask &&
+    !rootMissing &&
+    !success &&
+    (unfinished > 0 || unresolvedIssuesTotal > 0 || cancelled > 0)
+
+  const previousCompleted = previousState?.progress.completed ?? completed
+  const momentum = {
+    schemaVersion: 1 as const,
+    completedDelta: completed - previousCompleted,
+    previousCompleted,
+    completed
+  }
+
+  const activeRetries =
+    activeTask &&
+    previousState &&
+    previousState.execution.currentTaskId === activeTask.id
+      ? previousState.execution.retriesUsed
+      : 0
+  const retryBudgetExhausted = activeRetries >= policy.maxRetriesPerTask
+
+  const manualReview = {
+    schemaVersion: 1 as const,
+    pendingManualCriteria: criteria.manualPending,
+    unresolvedSevereIssues,
+    required: criteria.manualPending > 0 || unresolvedSevereIssues > 0
+  }
+
+  const highRisk =
+    rootMissing || stalled || retryBudgetExhausted || unresolvedSevereIssues > 0
+  const mediumRisk =
+    consecutiveFailures > 0 ||
+    isBlocked ||
+    tasksWithFailedAcceptance > 0 ||
+    criteria.manualPending > 0 ||
+    blocked > 0
+
+  const riskLevel = highRisk ? 'high' : mediumRisk ? 'medium' : 'low'
+  const stability = highRisk ? 'unstable' : mediumRisk ? 'degraded' : 'stable'
+
+  return {
+    schemaVersion: COGNITIVE_SCHEMA_VERSION,
+    progress: {
+      schemaVersion: COGNITIVE_SCHEMA_VERSION,
+      total,
+      pending,
+      inProgress,
+      completed,
+      cancelled,
+      blocked,
+      unfinished,
+      completionRatio: total === 0 ? 0 : ratio(completed / total),
+      lastActivityAt
+    },
+    dependencyHealth: {
+      schemaVersion: COGNITIVE_SCHEMA_VERSION,
+      blockedTaskCount: blocked,
+      dependencyBlockedTaskCount: dependencyBlocked,
+      cancelledTaskCount: cancelled,
+      hasBlockedTasks: blocked > 0
+    },
+    acceptanceHealth: {
+      schemaVersion: COGNITIVE_SCHEMA_VERSION,
+      criteria,
+      tasksWithFailedAcceptance,
+      consecutiveFailedSubmissions: consecutiveFailures,
+      latestSubmissionPassed,
+      latestSubmissionAt
+    },
+    evidenceCoverage: {
+      schemaVersion: COGNITIVE_SCHEMA_VERSION,
+      evidenceCount,
+      tasksWithEvidence,
+      tasksWithCriteria,
+      coverageRatio
+    },
+    manualReview,
+    stagnation: {
+      schemaVersion: COGNITIVE_SCHEMA_VERSION,
+      stalled,
+      idleMs,
+      thresholdMs: policy.stallThresholdMs,
+      lastActivityAt
+    },
+    momentum,
+    riskLevel,
+    stability,
+    consecutiveFailures,
+    rootMissing,
+    success,
+    noExecutableTask,
+    blocked: isBlocked
+  }
+}

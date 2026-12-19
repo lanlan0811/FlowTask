@@ -70,6 +70,28 @@ export const INITIAL_MIGRATION_SQL: readonly string[] = [
   "CREATE INDEX `tasks_created_at_idx` ON `tasks` (`created_at`);",
 ]
 
+// 由 drizzle-kit 生成的 0001_conscious_rockslide.sql 内嵌而来。
+export const COGNITIVE_MIGRATION_SQL: readonly string[] = [
+  "CREATE TABLE `cognitive_checkpoints` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`session_id` text NOT NULL,\n\t`cycle_id` text,\n\t`revision` integer NOT NULL,\n\t`reason` text NOT NULL,\n\t`state` text NOT NULL,\n\t`created_at` text NOT NULL,\n\tFOREIGN KEY (`session_id`) REFERENCES `cognitive_sessions`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`cycle_id`) REFERENCES `cognitive_cycles`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+  "CREATE INDEX `cognitive_checkpoints_session_created_idx` ON `cognitive_checkpoints` (`session_id`,`created_at`);",
+  "CREATE TABLE `cognitive_cycles` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`session_id` text NOT NULL,\n\t`seq` integer NOT NULL,\n\t`trigger_kind` text NOT NULL,\n\t`trigger_key` text NOT NULL,\n\t`trigger_detail` text,\n\t`attempt` integer DEFAULT 1 NOT NULL,\n\t`perception` text NOT NULL,\n\t`evaluation` text NOT NULL,\n\t`inner_loop` text NOT NULL,\n\t`decision` text,\n\t`decision_id` text,\n\t`action` text,\n\t`verify` text NOT NULL,\n\t`status` text NOT NULL,\n\t`started_at` text NOT NULL,\n\t`finished_at` text NOT NULL,\n\t`created_at` text NOT NULL,\n\tFOREIGN KEY (`session_id`) REFERENCES `cognitive_sessions`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+  "CREATE UNIQUE INDEX `cognitive_cycles_session_seq_unique` ON `cognitive_cycles` (`session_id`,`seq`);",
+  "CREATE UNIQUE INDEX `cognitive_cycles_session_trigger_unique` ON `cognitive_cycles` (`session_id`,`trigger_key`);",
+  "CREATE INDEX `cognitive_cycles_session_created_idx` ON `cognitive_cycles` (`session_id`,`created_at`);",
+  "CREATE TABLE `cognitive_decisions` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`session_id` text NOT NULL,\n\t`cycle_id` text NOT NULL,\n\t`decision` text NOT NULL,\n\t`reason_code` text NOT NULL,\n\t`reason` text NOT NULL,\n\t`task_id` text,\n\t`action` text NOT NULL,\n\t`idempotency_key` text NOT NULL,\n\t`created_at` text NOT NULL,\n\tFOREIGN KEY (`session_id`) REFERENCES `cognitive_sessions`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`cycle_id`) REFERENCES `cognitive_cycles`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+  "CREATE UNIQUE INDEX `cognitive_decisions_idempotency_unique` ON `cognitive_decisions` (`idempotency_key`);",
+  "CREATE INDEX `cognitive_decisions_session_created_idx` ON `cognitive_decisions` (`session_id`,`created_at`);",
+  "CREATE TABLE `cognitive_sessions` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`root_task_id` text NOT NULL,\n\t`status` text DEFAULT 'created' NOT NULL,\n\t`policy` text NOT NULL,\n\t`objective` text NOT NULL,\n\t`revision` integer DEFAULT 0 NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\t`started_at` text,\n\t`ended_at` text,\n\t`last_cycle_at` text\n);",
+  "CREATE INDEX `cognitive_sessions_root_idx` ON `cognitive_sessions` (`root_task_id`);",
+  "CREATE INDEX `cognitive_sessions_status_idx` ON `cognitive_sessions` (`status`);",
+  "CREATE INDEX `cognitive_sessions_created_idx` ON `cognitive_sessions` (`created_at`);",
+  "CREATE TABLE `cognitive_signals` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`session_id` text NOT NULL,\n\t`cycle_id` text,\n\t`kind` text NOT NULL,\n\t`value` text NOT NULL,\n\t`created_at` text NOT NULL,\n\tFOREIGN KEY (`session_id`) REFERENCES `cognitive_sessions`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`cycle_id`) REFERENCES `cognitive_cycles`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+  "CREATE INDEX `cognitive_signals_session_created_idx` ON `cognitive_signals` (`session_id`,`created_at`);",
+  "CREATE INDEX `cognitive_signals_kind_idx` ON `cognitive_signals` (`session_id`,`kind`);",
+  "CREATE TABLE `cognitive_states` (\n\t`session_id` text PRIMARY KEY NOT NULL,\n\t`revision` integer NOT NULL,\n\t`state` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`session_id`) REFERENCES `cognitive_sessions`(`id`) ON UPDATE no action ON DELETE cascade\n);"
+]
+
 export const MIGRATIONS = [
-  { id: '0000_init', statements: INITIAL_MIGRATION_SQL }
+  { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
+  { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL }
 ] as const

@@ -1,0 +1,497 @@
+import { z } from 'zod'
+import { AcceptanceModeSchema } from './acceptance'
+import {
+  CursorSchema,
+  ISODateTimeSchema,
+  LimitSchema,
+  SourceSchema,
+  UUIDSchema
+} from './common'
+import { TaskStatusSchema } from './task'
+
+export const COGNITIVE_SCHEMA_VERSION = 1
+const SchemaVersionSchema = z.literal(COGNITIVE_SCHEMA_VERSION)
+
+export const COGNITIVE_SESSION_STATUSES = [
+  'created',
+  'running',
+  'waiting',
+  'paused',
+  'escalated',
+  'halted',
+  'completed',
+  'failed'
+] as const
+export const CognitiveSessionStatusSchema = z.enum(COGNITIVE_SESSION_STATUSES)
+export type CognitiveSessionStatus = z.infer<typeof CognitiveSessionStatusSchema>
+
+export const COGNITIVE_DECISIONS = [
+  'continue',
+  'wait',
+  'retry',
+  'reassess',
+  'escalate',
+  'halt',
+  'complete'
+] as const
+export const CognitiveDecisionSchema = z.enum(COGNITIVE_DECISIONS)
+export type CognitiveDecision = z.infer<typeof CognitiveDecisionSchema>
+
+export const COGNITIVE_TRIGGER_KINDS = [
+  'start',
+  'manual',
+  'event',
+  'timer',
+  'recovery',
+  'resume',
+  'reassess'
+] as const
+export const CognitiveTriggerKindSchema = z.enum(COGNITIVE_TRIGGER_KINDS)
+export type CognitiveTriggerKind = z.infer<typeof CognitiveTriggerKindSchema>
+
+export const COGNITIVE_INNER_STATES = [
+  'idle',
+  'loading',
+  'ready',
+  'executing',
+  'submitting',
+  'accepting',
+  'completed',
+  'feedback',
+  'blocked',
+  'failed'
+] as const
+export const CognitiveInnerStateSchema = z.enum(COGNITIVE_INNER_STATES)
+export type CognitiveInnerState = z.infer<typeof CognitiveInnerStateSchema>
+
+export const COGNITIVE_RISK_LEVELS = ['low', 'medium', 'high'] as const
+export const CognitiveRiskLevelSchema = z.enum(COGNITIVE_RISK_LEVELS)
+export type CognitiveRiskLevel = z.infer<typeof CognitiveRiskLevelSchema>
+
+export const COGNITIVE_STABILITIES = ['stable', 'degraded', 'unstable'] as const
+export const CognitiveStabilitySchema = z.enum(COGNITIVE_STABILITIES)
+export type CognitiveStability = z.infer<typeof CognitiveStabilitySchema>
+
+export const COGNITIVE_SIGNAL_KINDS = [
+  'progress',
+  'dependency',
+  'acceptance',
+  'evidence',
+  'manual_review',
+  'failure',
+  'retry',
+  'stall',
+  'risk'
+] as const
+export const CognitiveSignalKindSchema = z.enum(COGNITIVE_SIGNAL_KINDS)
+export type CognitiveSignalKind = z.infer<typeof CognitiveSignalKindSchema>
+
+export const COGNITIVE_WAKE_KINDS = ['event', 'timer', 'manual', 'none'] as const
+export const CognitiveWakeKindSchema = z.enum(COGNITIVE_WAKE_KINDS)
+export type CognitiveWakeKind = z.infer<typeof CognitiveWakeKindSchema>
+
+export const CognitivePolicySchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  maxRetriesPerTask: z.number().int().min(0).max(50),
+  retryBaseDelayMs: z.number().int().min(0).max(86_400_000),
+  stallThresholdMs: z.number().int().min(1).max(604_800_000),
+  maxCyclesPerSession: z.number().int().min(1).max(100_000)
+})
+export type CognitivePolicy = z.infer<typeof CognitivePolicySchema>
+
+export const CognitivePolicyInputSchema = z.object({
+  maxRetriesPerTask: z.number().int().min(0).max(50).optional(),
+  retryBaseDelayMs: z.number().int().min(0).max(86_400_000).optional(),
+  stallThresholdMs: z.number().int().min(1).max(604_800_000).optional(),
+  maxCyclesPerSession: z.number().int().min(1).max(100_000).optional()
+})
+export type CognitivePolicyInput = z.infer<typeof CognitivePolicyInputSchema>
+
+export const CognitiveGoalSnapshotSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  rootTaskId: UUIDSchema,
+  title: z.string(),
+  description: z.string(),
+  capturedAt: ISODateTimeSchema,
+  successCondition: z.object({
+    allTasksCompleted: z.literal(true),
+    noUnresolvedIssues: z.literal(true)
+  })
+})
+export type CognitiveGoalSnapshot = z.infer<typeof CognitiveGoalSnapshotSchema>
+
+export const CognitiveTaskFactsSchema = z.object({
+  id: UUIDSchema,
+  parentId: UUIDSchema.nullable(),
+  title: z.string(),
+  status: TaskStatusSchema,
+  position: z.number().int(),
+  blockDeep: z.boolean(),
+  updatedAt: ISODateTimeSchema,
+  startedAt: ISODateTimeSchema.nullable(),
+  completedAt: ISODateTimeSchema.nullable(),
+  criteria: z.object({
+    total: z.number().int(),
+    passed: z.number().int(),
+    pending: z.number().int(),
+    rejected: z.number().int(),
+    manualPending: z.number().int()
+  }),
+  unresolvedIssues: z.object({
+    total: z.number().int(),
+    severe: z.number().int()
+  }),
+  evidenceCount: z.number().int(),
+  gitCommitCount: z.number().int(),
+  latestSubmission: z
+    .object({
+      id: UUIDSchema,
+      passed: z.boolean(),
+      mode: AcceptanceModeSchema,
+      source: SourceSchema,
+      createdAt: ISODateTimeSchema
+    })
+    .nullable(),
+  consecutiveFailures: z.number().int().min(0),
+  dependencyBlocked: z.boolean(),
+  blocked: z.boolean()
+})
+export type CognitiveTaskFacts = z.infer<typeof CognitiveTaskFactsSchema>
+
+export const CognitivePerceptionSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  observedAt: ISODateTimeSchema,
+  rootTaskId: UUIDSchema,
+  rootExists: z.boolean(),
+  rootStatus: TaskStatusSchema.nullable(),
+  structureHash: z.string(),
+  tasks: z.array(CognitiveTaskFactsSchema),
+  dependencies: z.array(
+    z.object({
+      taskId: UUIDSchema,
+      dependsOnTaskId: UUIDSchema,
+      dependsOnStatus: TaskStatusSchema.nullable()
+    })
+  ),
+  nextTask: z
+    .object({
+      taskId: UUIDSchema,
+      path: z.array(UUIDSchema),
+      title: z.string()
+    })
+    .nullable(),
+  lastActivityAt: ISODateTimeSchema.nullable()
+})
+export type CognitivePerception = z.infer<typeof CognitivePerceptionSchema>
+
+export const CognitiveProgressSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  total: z.number().int().min(0),
+  pending: z.number().int().min(0),
+  inProgress: z.number().int().min(0),
+  completed: z.number().int().min(0),
+  cancelled: z.number().int().min(0),
+  blocked: z.number().int().min(0),
+  unfinished: z.number().int().min(0),
+  completionRatio: z.number().min(0).max(1),
+  lastActivityAt: ISODateTimeSchema.nullable()
+})
+export type CognitiveProgress = z.infer<typeof CognitiveProgressSchema>
+
+export const CognitiveDependencyHealthSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  blockedTaskCount: z.number().int().min(0),
+  dependencyBlockedTaskCount: z.number().int().min(0),
+  cancelledTaskCount: z.number().int().min(0),
+  hasBlockedTasks: z.boolean()
+})
+export type CognitiveDependencyHealth = z.infer<typeof CognitiveDependencyHealthSchema>
+
+export const CognitiveAcceptanceHealthSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  criteria: z.object({
+    total: z.number().int().min(0),
+    passed: z.number().int().min(0),
+    pending: z.number().int().min(0),
+    rejected: z.number().int().min(0),
+    manualPending: z.number().int().min(0)
+  }),
+  tasksWithFailedAcceptance: z.number().int().min(0),
+  consecutiveFailedSubmissions: z.number().int().min(0),
+  latestSubmissionPassed: z.boolean().nullable(),
+  latestSubmissionAt: ISODateTimeSchema.nullable()
+})
+export type CognitiveAcceptanceHealth = z.infer<typeof CognitiveAcceptanceHealthSchema>
+
+export const CognitiveEvidenceCoverageSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  evidenceCount: z.number().int().min(0),
+  tasksWithEvidence: z.number().int().min(0),
+  tasksWithCriteria: z.number().int().min(0),
+  coverageRatio: z.number().min(0).max(1)
+})
+export type CognitiveEvidenceCoverage = z.infer<typeof CognitiveEvidenceCoverageSchema>
+
+export const CognitiveManualReviewSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  pendingManualCriteria: z.number().int().min(0),
+  unresolvedSevereIssues: z.number().int().min(0),
+  required: z.boolean()
+})
+export type CognitiveManualReview = z.infer<typeof CognitiveManualReviewSchema>
+
+export const CognitiveStagnationSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  stalled: z.boolean(),
+  idleMs: z.number().int().min(0),
+  thresholdMs: z.number().int().min(0),
+  lastActivityAt: ISODateTimeSchema.nullable()
+})
+export type CognitiveStagnation = z.infer<typeof CognitiveStagnationSchema>
+
+export const CognitiveMomentumSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  completedDelta: z.number().int(),
+  previousCompleted: z.number().int().min(0),
+  completed: z.number().int().min(0)
+})
+export type CognitiveMomentum = z.infer<typeof CognitiveMomentumSchema>
+
+export const CognitiveEvaluationSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  progress: CognitiveProgressSchema,
+  dependencyHealth: CognitiveDependencyHealthSchema,
+  acceptanceHealth: CognitiveAcceptanceHealthSchema,
+  evidenceCoverage: CognitiveEvidenceCoverageSchema,
+  manualReview: CognitiveManualReviewSchema,
+  stagnation: CognitiveStagnationSchema,
+  momentum: CognitiveMomentumSchema,
+  riskLevel: CognitiveRiskLevelSchema,
+  stability: CognitiveStabilitySchema,
+  consecutiveFailures: z.number().int().min(0),
+  rootMissing: z.boolean(),
+  success: z.boolean(),
+  noExecutableTask: z.boolean(),
+  blocked: z.boolean()
+})
+export type CognitiveEvaluation = z.infer<typeof CognitiveEvaluationSchema>
+
+export const CognitiveInnerLoopSchema = z.object({
+  state: CognitiveInnerStateSchema,
+  attempt: z.number().int().min(1),
+  taskId: UUIDSchema.nullable(),
+  taskTitle: z.string().nullable(),
+  detail: z.string().nullable(),
+  updatedAt: ISODateTimeSchema
+})
+export type CognitiveInnerLoop = z.infer<typeof CognitiveInnerLoopSchema>
+
+export const CognitiveExecutionSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  currentTaskId: UUIDSchema.nullable(),
+  currentTaskTitle: z.string().nullable(),
+  innerLoop: CognitiveInnerLoopSchema,
+  retriesUsed: z.number().int().min(0),
+  maxRetries: z.number().int().min(0),
+  nextRetryAt: ISODateTimeSchema.nullable()
+})
+export type CognitiveExecution = z.infer<typeof CognitiveExecutionSchema>
+
+export const CognitivePerceptionStateSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  observedAt: ISODateTimeSchema,
+  structureHash: z.string(),
+  riskLevel: CognitiveRiskLevelSchema,
+  stability: CognitiveStabilitySchema,
+  momentum: CognitiveMomentumSchema,
+  evidenceCoverage: CognitiveEvidenceCoverageSchema,
+  dependencyHealth: CognitiveDependencyHealthSchema,
+  acceptanceHealth: CognitiveAcceptanceHealthSchema,
+  manualReview: CognitiveManualReviewSchema,
+  stagnation: CognitiveStagnationSchema,
+  consecutiveFailures: z.number().int().min(0)
+})
+export type CognitivePerceptionState = z.infer<typeof CognitivePerceptionStateSchema>
+
+export const CognitiveControlStateSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  lastDecision: CognitiveDecisionSchema.nullable(),
+  lastDecisionAt: ISODateTimeSchema.nullable(),
+  lastCycleId: UUIDSchema.nullable(),
+  cyclesRun: z.number().int().min(0),
+  waitReason: z.string().nullable(),
+  waitReasonText: z.string().nullable(),
+  wakeKind: CognitiveWakeKindSchema,
+  wakeEvents: z.array(z.string()),
+  wakeAt: ISODateTimeSchema.nullable(),
+  requiresHuman: z.boolean(),
+  reassessRequested: z.boolean()
+})
+export type CognitiveControlState = z.infer<typeof CognitiveControlStateSchema>
+
+export const CognitiveStatePayloadSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  objective: CognitiveGoalSnapshotSchema,
+  progress: CognitiveProgressSchema,
+  execution: CognitiveExecutionSchema,
+  perception: CognitivePerceptionStateSchema,
+  control: CognitiveControlStateSchema
+})
+export type CognitiveStatePayload = z.infer<typeof CognitiveStatePayloadSchema>
+
+export const CognitiveActionResultSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  decision: CognitiveDecisionSchema,
+  sessionStatusBefore: CognitiveSessionStatusSchema,
+  sessionStatusAfter: CognitiveSessionStatusSchema,
+  taskId: UUIDSchema.nullable(),
+  attempt: z.number().int().min(1).nullable(),
+  retriesUsed: z.number().int().min(0).nullable(),
+  waitReason: z.string().nullable(),
+  waitReasonText: z.string().nullable(),
+  wakeKind: CognitiveWakeKindSchema.nullable(),
+  wakeAt: ISODateTimeSchema.nullable(),
+  wakeEvents: z.array(z.string()).nullable(),
+  reasonCode: z.string(),
+  reasonText: z.string(),
+  idempotencyKey: z.string()
+})
+export type CognitiveActionResult = z.infer<typeof CognitiveActionResultSchema>
+
+export const CognitiveVerifyCheckSchema = z.object({
+  name: z.string(),
+  ok: z.boolean(),
+  detail: z.string().optional()
+})
+export type CognitiveVerifyCheck = z.infer<typeof CognitiveVerifyCheckSchema>
+
+export const CognitiveVerifySchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  ok: z.boolean(),
+  checks: z.array(CognitiveVerifyCheckSchema).max(50),
+  verifiedAt: ISODateTimeSchema
+})
+export type CognitiveVerify = z.infer<typeof CognitiveVerifySchema>
+
+export const CognitiveSessionSchema = z.object({
+  id: UUIDSchema,
+  rootTaskId: UUIDSchema,
+  status: CognitiveSessionStatusSchema,
+  policy: CognitivePolicySchema,
+  objective: CognitiveGoalSnapshotSchema,
+  revision: z.number().int().min(0),
+  createdAt: ISODateTimeSchema,
+  updatedAt: ISODateTimeSchema,
+  startedAt: ISODateTimeSchema.nullable(),
+  endedAt: ISODateTimeSchema.nullable(),
+  lastCycleAt: ISODateTimeSchema.nullable()
+})
+export type CognitiveSession = z.infer<typeof CognitiveSessionSchema>
+
+export const CognitiveStateRowSchema = z.object({
+  sessionId: UUIDSchema,
+  revision: z.number().int().min(0),
+  state: CognitiveStatePayloadSchema,
+  updatedAt: ISODateTimeSchema
+})
+export type CognitiveStateRow = z.infer<typeof CognitiveStateRowSchema>
+
+export const CognitiveSessionDetailSchema = z.object({
+  session: CognitiveSessionSchema,
+  state: CognitiveStateRowSchema.nullable(),
+  cycleCount: z.number().int().min(0),
+  decisionCount: z.number().int().min(0)
+})
+export type CognitiveSessionDetail = z.infer<typeof CognitiveSessionDetailSchema>
+
+export const CognitiveCycleSchema = z.object({
+  id: UUIDSchema,
+  sessionId: UUIDSchema,
+  seq: z.number().int().min(1),
+  triggerKind: CognitiveTriggerKindSchema,
+  triggerKey: z.string(),
+  triggerDetail: z.string().nullable(),
+  attempt: z.number().int().min(1),
+  perception: CognitivePerceptionSchema,
+  evaluation: CognitiveEvaluationSchema,
+  innerLoop: CognitiveInnerLoopSchema,
+  decision: CognitiveDecisionSchema.nullable(),
+  decisionId: UUIDSchema.nullable(),
+  action: CognitiveActionResultSchema.nullable(),
+  verify: CognitiveVerifySchema,
+  status: z.enum(['completed', 'failed']),
+  startedAt: ISODateTimeSchema,
+  finishedAt: ISODateTimeSchema,
+  createdAt: ISODateTimeSchema
+})
+export type CognitiveCycle = z.infer<typeof CognitiveCycleSchema>
+
+export const CognitiveDecisionRecordSchema = z.object({
+  id: UUIDSchema,
+  sessionId: UUIDSchema,
+  cycleId: UUIDSchema,
+  decision: CognitiveDecisionSchema,
+  reasonCode: z.string(),
+  reason: z.string(),
+  taskId: UUIDSchema.nullable(),
+  action: CognitiveActionResultSchema,
+  idempotencyKey: z.string(),
+  createdAt: ISODateTimeSchema
+})
+export type CognitiveDecisionRecord = z.infer<typeof CognitiveDecisionRecordSchema>
+
+export const CognitiveSignalValueSchema = z
+  .object({ schemaVersion: SchemaVersionSchema })
+  .passthrough()
+export type CognitiveSignalValue = z.infer<typeof CognitiveSignalValueSchema>
+
+export const CognitiveSignalSchema = z.object({
+  id: UUIDSchema,
+  sessionId: UUIDSchema,
+  cycleId: UUIDSchema.nullable(),
+  kind: CognitiveSignalKindSchema,
+  value: CognitiveSignalValueSchema,
+  createdAt: ISODateTimeSchema
+})
+export type CognitiveSignal = z.infer<typeof CognitiveSignalSchema>
+
+export const CognitiveCheckpointSchema = z.object({
+  id: UUIDSchema,
+  sessionId: UUIDSchema,
+  cycleId: UUIDSchema.nullable(),
+  revision: z.number().int().min(0),
+  reason: z.string(),
+  state: CognitiveStatePayloadSchema,
+  createdAt: ISODateTimeSchema
+})
+export type CognitiveCheckpoint = z.infer<typeof CognitiveCheckpointSchema>
+
+export const CreateCognitiveSessionInputSchema = z.object({
+  rootTaskId: UUIDSchema,
+  policy: CognitivePolicyInputSchema.optional()
+})
+export type CreateCognitiveSessionInput = z.infer<typeof CreateCognitiveSessionInputSchema>
+
+export const ListCognitiveSessionsInputSchema = z.object({
+  status: CognitiveSessionStatusSchema.optional(),
+  rootTaskId: UUIDSchema.optional(),
+  cursor: CursorSchema.optional(),
+  limit: LimitSchema.optional()
+})
+export type ListCognitiveSessionsInput = z.infer<typeof ListCognitiveSessionsInputSchema>
+
+export const CognitiveSessionIdInputSchema = z.object({ sessionId: UUIDSchema })
+export type CognitiveSessionIdInput = z.infer<typeof CognitiveSessionIdInputSchema>
+
+export const ListCognitiveRecordsInputSchema = z.object({
+  sessionId: UUIDSchema,
+  cursor: CursorSchema.optional(),
+  limit: LimitSchema.optional()
+})
+export type ListCognitiveRecordsInput = z.infer<typeof ListCognitiveRecordsInputSchema>
+
+export const CognitiveSessionActionInputSchema = z.object({
+  sessionId: UUIDSchema,
+  requestId: z.string().trim().min(1).max(200).optional()
+})
+export type CognitiveSessionActionInput = z.infer<typeof CognitiveSessionActionInputSchema>

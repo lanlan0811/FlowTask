@@ -61,6 +61,7 @@ function errorResponse(error: unknown): IpcResponse {
 export function registerIpcHandlers(deps: IpcDependencies): void {
   const { core, api, configStore, getWindow, bridgePath, skillTemplatePath } = deps
   const wc: WriteContext = { source: 'ui', actor: 'user' }
+  const fcvmWc: WriteContext = { source: 'fcvm', actor: 'user' }
   const mcpConfigOptions = (transport: McpTransport) => ({
     transport,
     token: configStore.get().apiToken,
@@ -184,7 +185,26 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       configureMcpAgent(input.agent, mcpConfigOptions(input.transport)),
     'settings.agentSkills': async () => listAgentSkills(await loadSkillTemplate()),
     'settings.installAgentSkill': async (input) =>
-      installAgentSkill(input.agent, await loadSkillTemplate())
+      installAgentSkill(input.agent, await loadSkillTemplate()),
+    'cognitive.list': (input) => core.cognitive.listSessions(input),
+    'cognitive.get': (input) => core.cognitive.getSession(input.sessionId),
+    'cognitive.create': (input) => core.cognitive.createSession(input, fcvmWc),
+    'cognitive.start': (input) =>
+      core.cognitive.start(input.sessionId, input.requestId, fcvmWc),
+    'cognitive.pause': (input) =>
+      core.cognitive.pause(input.sessionId, input.requestId, fcvmWc),
+    'cognitive.resume': (input) =>
+      core.cognitive.resume(input.sessionId, input.requestId, fcvmWc),
+    'cognitive.halt': (input) =>
+      core.cognitive.halt(input.sessionId, input.requestId, fcvmWc),
+    'cognitive.step': (input) =>
+      core.cognitive.step(input.sessionId, input.requestId, fcvmWc),
+    'cognitive.reassess': (input) =>
+      core.cognitive.reassess(input.sessionId, input.requestId, fcvmWc),
+    'cognitive.cycles': (input) => core.cognitive.listCycles(input),
+    'cognitive.decisions': (input) => core.cognitive.listDecisions(input),
+    'cognitive.signals': (input) => core.cognitive.listSignals(input),
+    'cognitive.checkpoints': (input) => core.cognitive.listCheckpoints(input)
   }
 
   ipcMain.handle(IPC_INVOKE_CHANNEL, async (event, rawRequest: unknown): Promise<IpcResponse> => {

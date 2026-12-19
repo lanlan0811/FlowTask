@@ -121,3 +121,15 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 - renderer 由 Vite 构建为单页应用。
 - electron-builder 生成 NSIS 安装包；`better-sqlite3` 使用 N-API 预构建二进制，打包时不再现场重建，其 `.node` 由 `asarUnpack` 解包；单文件 MCP 桥作为 extraResource 放到 `resources/mcp-stdio/index.cjs`。
 - 应用图标与托盘图标使用项目 `resources/` 中的 PNG/ICO；界面图标全部使用 SVG（lucide）。
+
+## 8. FCVM 认知运行时
+
+- `docs/fcvm-architecture.md` 定义双环认知模型；实现位于 `packages/core/src/services/cognitive/` 与 `apps/desktop/src/main/cognitive-runtime.ts`。
+- Core 认知服务是认知数据的唯一写入口：六张表 `cognitive_sessions / cognitive_states / cognitive_cycles / cognitive_decisions / cognitive_signals / cognitive_checkpoints` 通过 `CoreContext.runWrite` 写入，并记录 `schemaVersion`、revision 乐观锁、幂等 `triggerKey` 与决策 `idempotencyKey`。
+- 认知表对任务的引用不建立级联外键；任务删除或回滚不会静默删除认知历史。认知历史也不参与任务的回滚快照。
+- 外环每个周期执行 `PERCEIVE → EVALUATE → DECIDE → CONTROL → VERIFY`；决策为 `continue / wait / retry / reassess / escalate / halt / complete`。`HALT` 只停止认知会话，不取消任务、不回滚任务数据、不修改目标。
+- 内环状态（`idle / loading / ready / executing / submitting / accepting / completed / feedback / blocked / failed`）是对任务事实的认知解释，不写入任务 `status`；任务完成仍只由现有 `submitAcceptance` 门禁决定。
+- 桌面 main 的 `CognitiveRuntime` 订阅领域事件，经 40ms 去抖调用 Core 认知服务；定时唤醒基于状态中的 `wakeAt` 精确设置，不使用高频轮询。应用启动时调用 `recover` 重新感知运行中的会话并处理到期等待。
+- 认知功能只通过桌面 IPC（`cognitive.*`）暴露；不新增 MCP 工具，不提供 REST 认知控制端点。外部执行者继续使用既有 UI/MCP/REST 通道提交结果、证据与验收。
+- 认知写入的审计来源为 `fcvm`。人工验收边界仍要求 `source === 'ui'`，因此 FCVM 不能提交人工验收或绕过 `requireManualReview`、`fatal/serious` 问题的人工约束。
+- 「认知」页面展示会话列表、目标与策略、整体进度、内环状态、最近决策、等待原因、周期、决策、信号与检查点。

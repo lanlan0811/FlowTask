@@ -1,9 +1,19 @@
 import { NavLink } from 'react-router-dom'
-import { FileStack, Lightbulb, ListTodo, PlugZap, ScrollText, Settings, Workflow } from 'lucide-react'
+import {
+  BrainCircuit,
+  FileStack,
+  Lightbulb,
+  ListTodo,
+  PlugZap,
+  ScrollText,
+  Settings,
+  Workflow
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const NAV_ITEMS = [
   { to: '/tasks', label: '任务', icon: ListTodo },
+  { to: '/cognitive', label: '认知', icon: BrainCircuit },
   { to: '/brainstorms', label: '头脑风暴', icon: Lightbulb },
   { to: '/templates', label: '模板', icon: FileStack },
   { to: '/logs', label: '日志', icon: ScrollText },

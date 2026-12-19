@@ -8,6 +8,7 @@ import { CoreContext, createContext, type CoreDb } from './context'
 import { closeDatabase, openDatabase } from './db/connection'
 import { AcceptanceService } from './services/acceptance'
 import { BrainstormsService } from './services/brainstorms'
+import { CognitiveService } from './services/cognitive'
 import { EvidenceService } from './services/evidence'
 import { GitService } from './services/git'
 import { IssuesService } from './services/issues'
@@ -43,6 +44,7 @@ export class FlowTaskCore {
   readonly logs: LogsService
   readonly settings: SettingsService
   readonly notifications: NotificationsService
+  readonly cognitive: CognitiveService
   private closed = false
 
   constructor(options: CoreOptions) {
@@ -81,6 +83,7 @@ export class FlowTaskCore {
       options.appVersion ?? '2.1.0'
     )
     this.notifications = new NotificationsService(this.context)
+    this.cognitive = new CognitiveService(this.context)
   }
 
   onDomainEvent(listener: (event: DomainEvent) => void): () => void {
@@ -105,4 +108,9 @@ export { FlowTaskError, fail, isFlowTaskError } from './errors'
 export { findNextTask } from './services/scheduler'
 export { parseOutline } from './services/outline'
 export { createBackup, listBackups } from './db/connection'
+export { CognitiveService } from './services/cognitive'
+export {
+  DEFAULT_COGNITIVE_POLICY,
+  resolveCognitivePolicy
+} from './services/cognitive/policy'
 export type { CoreContext, CoreDb } from './context'

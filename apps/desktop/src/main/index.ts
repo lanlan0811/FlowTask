@@ -23,6 +23,7 @@ import {
 } from '@flowtask/core'
 import { LocalApiServer } from '@flowtask/api'
 import { registerIpcHandlers } from './ipc'
+import { CognitiveRuntime } from './cognitive-runtime'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -35,6 +36,7 @@ let reminderTimer: NodeJS.Timeout | null = null
 let trayDueCount = 0
 let pendingOpenTaskId: string | null = null
 let bridgePath = ''
+let cognitiveRuntime: CognitiveRuntime | null = null
 
 const isDev = !app.isPackaged
 
@@ -227,6 +229,8 @@ async function shutdown(): Promise<void> {
     clearInterval(reminderTimer)
     reminderTimer = null
   }
+  cognitiveRuntime?.stop()
+  cognitiveRuntime = null
   tray?.destroy()
   tray = null
   try {
@@ -277,6 +281,8 @@ async function bootstrap(): Promise<void> {
   })
   createTray()
   core.onDomainEvent(sendEvent)
+  cognitiveRuntime = new CognitiveRuntime(core)
+  cognitiveRuntime.start()
   reminderTimer = setInterval(() => {
     void checkDueReminders()
   }, 30_000)

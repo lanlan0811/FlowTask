@@ -52,6 +52,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 审计快照、回滚、级联删除恢复、冲突拒绝；
 - 证据与附件、Git 绑定与提交元数据；
 - 到期通知去重、迁移幂等、备份保留。
+- FCVM：六张认知表迁移、任务删除/回滚后的认知历史保留、外环五阶段周期、内环状态推导、确定性评估/决策、有限重试与退避升级、停滞/阻塞定时复核、人工复核边界、事件幂等、周期预算、重启恢复与游标分页。
 
 使用真实临时 SQLite；Git 用例创建真实临时仓库。
 
@@ -78,6 +79,8 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 单次 E2E 只启动一个 Electron 实例，避免单实例锁冲突。
 
+`e2e/cognitive.spec.ts` 覆盖认知页面的会话创建、事件驱动周期、暂停/恢复、手动推进与终止；`apps/desktop/src/main/__tests__/cognitive-runtime.test.ts` 使用假时钟验证 main 运行时的启动恢复、事件去抖与定时唤醒。
+
 ## 约定
 
 - 项目只在 `main` 分支开发、提交与推送，不创建其他分支。
@@ -85,6 +88,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 图标使用 SVG（lucide）；不使用 emoji 作为图标。
 - 所有写操作必须经 `packages/core` 与 `runWrite`，并写审计。
 - MCP 工具固定 7 个；新增能力优先放入现有工具的 action，或只通过 UI/REST 暴露细粒度端点。
+- FCVM 认知能力只通过桌面 IPC 暴露；不新增 MCP 工具与 REST 控制端点，外部执行者复用现有验收通道。
 - 跨边界输入必须补 Zod schema；新 IPC 方法必须加入 `packages/contracts/src/ipc.ts` 的输入 schema 白名单，并在 main 的处理器表中实现。
 - 不引入内置模型、自动更新器、Project 实体、SSE 传输、0.0.0.0 监听或旧数据迁移。
 

@@ -55,6 +55,19 @@ import {
   type IssueSummary
 } from './issue'
 import {
+  CognitiveSessionActionInputSchema,
+  CognitiveSessionIdInputSchema,
+  CreateCognitiveSessionInputSchema,
+  ListCognitiveRecordsInputSchema,
+  ListCognitiveSessionsInputSchema,
+  type CognitiveCheckpoint,
+  type CognitiveCycle,
+  type CognitiveDecisionRecord,
+  type CognitiveSession,
+  type CognitiveSessionDetail,
+  type CognitiveSignal
+} from './cognitive'
+import {
   AuditLogIdInputSchema,
   ListAuditLogsInputSchema,
   ListIntegrationLogsInputSchema,
@@ -186,7 +199,20 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'settings.mcpAgents': McpAgentsInputSchema,
   'settings.configureMcpAgent': ConfigureMcpAgentInputSchema,
   'settings.agentSkills': AgentSkillsInputSchema,
-  'settings.installAgentSkill': InstallAgentSkillInputSchema
+  'settings.installAgentSkill': InstallAgentSkillInputSchema,
+  'cognitive.list': ListCognitiveSessionsInputSchema,
+  'cognitive.get': CognitiveSessionIdInputSchema,
+  'cognitive.create': CreateCognitiveSessionInputSchema,
+  'cognitive.start': CognitiveSessionActionInputSchema,
+  'cognitive.pause': CognitiveSessionActionInputSchema,
+  'cognitive.resume': CognitiveSessionActionInputSchema,
+  'cognitive.halt': CognitiveSessionActionInputSchema,
+  'cognitive.step': CognitiveSessionActionInputSchema,
+  'cognitive.reassess': CognitiveSessionActionInputSchema,
+  'cognitive.cycles': ListCognitiveRecordsInputSchema,
+  'cognitive.decisions': ListCognitiveRecordsInputSchema,
+  'cognitive.signals': ListCognitiveRecordsInputSchema,
+  'cognitive.checkpoints': ListCognitiveRecordsInputSchema
 } as const
 
 export type IpcMethod = keyof typeof IPC_METHOD_INPUT_SCHEMAS
@@ -289,6 +315,31 @@ export interface FlowTaskApi {
       input: InstallAgentSkillInputSchemaInput
     ): Promise<AgentSkillInstallResult>
   }
+  cognitive: {
+    list(
+      input?: ListCognitiveSessionsInputSchemaInput
+    ): Promise<{ items: CognitiveSession[]; nextCursor: string | null }>
+    get(input: CognitiveSessionIdInputSchemaInput): Promise<CognitiveSessionDetail>
+    create(input: CreateCognitiveSessionInputSchemaInput): Promise<CognitiveSessionDetail>
+    start(input: CognitiveSessionActionInputSchemaInput): Promise<CognitiveSessionDetail>
+    pause(input: CognitiveSessionActionInputSchemaInput): Promise<CognitiveSessionDetail>
+    resume(input: CognitiveSessionActionInputSchemaInput): Promise<CognitiveSessionDetail>
+    halt(input: CognitiveSessionActionInputSchemaInput): Promise<CognitiveSessionDetail>
+    step(input: CognitiveSessionActionInputSchemaInput): Promise<CognitiveSessionDetail>
+    reassess(input: CognitiveSessionActionInputSchemaInput): Promise<CognitiveSessionDetail>
+    cycles(
+      input: ListCognitiveRecordsInputSchemaInput
+    ): Promise<{ items: CognitiveCycle[]; nextCursor: string | null }>
+    decisions(
+      input: ListCognitiveRecordsInputSchemaInput
+    ): Promise<{ items: CognitiveDecisionRecord[]; nextCursor: string | null }>
+    signals(
+      input: ListCognitiveRecordsInputSchemaInput
+    ): Promise<{ items: CognitiveSignal[]; nextCursor: string | null }>
+    checkpoints(
+      input: ListCognitiveRecordsInputSchemaInput
+    ): Promise<{ items: CognitiveCheckpoint[]; nextCursor: string | null }>
+  }
   events: {
     on(callback: (event: DomainEvent) => void): void
     onOpenTask(callback: (taskId: string) => void): void
@@ -356,6 +407,11 @@ type McpAgentsInputSchemaInput = IpcInput<'settings.mcpAgents'>
 type ConfigureMcpAgentInputSchemaInput = IpcInput<'settings.configureMcpAgent'>
 type AgentSkillsInputSchemaInput = IpcInput<'settings.agentSkills'>
 type InstallAgentSkillInputSchemaInput = IpcInput<'settings.installAgentSkill'>
+type ListCognitiveSessionsInputSchemaInput = IpcInput<'cognitive.list'>
+type CognitiveSessionIdInputSchemaInput = IpcInput<'cognitive.get'>
+type CreateCognitiveSessionInputSchemaInput = IpcInput<'cognitive.create'>
+type CognitiveSessionActionInputSchemaInput = IpcInput<'cognitive.start'>
+type ListCognitiveRecordsInputSchemaInput = IpcInput<'cognitive.cycles'>
 
 export const IPC_DOMAINS = {
   tasks: [
@@ -402,6 +458,21 @@ export const IPC_DOMAINS = {
     'configureMcpAgent',
     'agentSkills',
     'installAgentSkill'
+  ],
+  cognitive: [
+    'list',
+    'get',
+    'create',
+    'start',
+    'pause',
+    'resume',
+    'halt',
+    'step',
+    'reassess',
+    'cycles',
+    'decisions',
+    'signals',
+    'checkpoints'
   ]
 } as const
 

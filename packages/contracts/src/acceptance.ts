@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CursorSchema, ISODateTimeSchema, LimitSchema, UUIDSchema } from './common'
+import { CursorSchema, ISODateTimeSchema, LimitSchema, SourceSchema, UUIDSchema } from './common'
 
 export const ACCEPTANCE_MODES = ['ai_self', 'user_spot', 'user_manual'] as const
 export const AcceptanceModeSchema = z.enum(ACCEPTANCE_MODES)
@@ -119,7 +119,7 @@ export const AcceptanceSubmissionSchema = z.object({
   mode: AcceptanceModeSchema,
   notes: z.string().nullable(),
   criteriaResults: z.array(CriterionResultInputSchema),
-  source: z.enum(['ui', 'rest', 'mcp']),
+  source: SourceSchema,
   createdAt: ISODateTimeSchema
 })
 export type AcceptanceSubmission = z.infer<typeof AcceptanceSubmissionSchema>

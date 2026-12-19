@@ -174,3 +174,17 @@
 ## 11. 模板/事务与事件
 
 写事务提交后发出领域事件（tasks / issues / evidence / git / brainstorms / templates / logs / settings）。Electron main 转发给所有窗口，渲染层失效对应查询，所以外部 REST/MCP 写入会在 UI 实时出现。
+
+## 12. FCVM 认知规则
+
+- 任务树仍是唯一工作结构与调度真相；认知会话只保存根任务、目标快照、策略与认知解释，不维护第二套任务状态。
+- 认知会话状态：`created → running → waiting / paused / escalated / halted / completed / failed`。`waiting` 在唤醒条件满足（领域事件或定时器）后恢复；`paused` 只能通过明确恢复操作继续；`completed` 必须通过根目标成功条件检查（根任务子树全部 `completed` 且无 `open/in_progress` 问题）。
+- 认知决策：`continue / wait / retry / reassess / escalate / halt / complete`。`halt`/`completed`/`failed` 为终态；`halted` 只停止认知会话，不取消任务、不回滚数据。
+- 内环状态是认知运行状态，不是任务状态；不得写入任务 `status`。执行者继续通过现有 `submitAcceptance`、`submit` 等既有通道推进任务事实。
+- 重试：每任务最多 `policy.maxRetriesPerTask` 次，指数退避（基数 `retryBaseDelayMs`，上限 24 小时），每轮重试在 `cognitive_cycles.attempt` 保留新尝试记录；预算耗尽升级为 `escalated`，恢复时人工重置当前任务重试预算。周期总数受 `maxCyclesPerSession` 限制。
+- 停滞：以任务子树内任务、验收提交、问题、证据、Git 提交的最新活动时间计算；超过 `stallThresholdMs` 无活动视为停滞，按预算重试或升级。
+- 任务树结构、依赖或验收标准定义变化、人工请求重新评估时，决策为 `reassess`，同一轮后自动进行一次跟进评估并保留两条周期记录。
+- 等待条件：`blocked_by_dependencies`、`unresolved_issues_waiting`、`manual_review_pending` 等以领域事件唤醒，并保存停滞复核时间；`retry_backoff` 以定时器唤醒。
+- 认知写入来源为 `fcvm`；人工验收边界不变：`requireManualReview` 标准只能由 `ui` 来源以非 `ai_self` 模式标为通过，`fatal/serious` 问题禁止 `ai_self` 验收。
+- 认知表不建立对任务的级联外键，任务删除/回滚不会删除认知会话与历史；认知历史不参与任务回滚快照。
+- 所有认知周期、决策、信号、检查点通过 `packages/core` 认知服务写入并写审计；MCP 仍固定 7 个工具，不新增 FCVM 外部控制面。

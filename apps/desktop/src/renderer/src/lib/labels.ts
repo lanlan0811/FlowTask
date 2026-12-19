@@ -3,6 +3,14 @@ import type {
   BrainstormNodeType,
   BrainstormStage,
   BrainstormStatus,
+  CognitiveDecision,
+  CognitiveInnerState,
+  CognitiveRiskLevel,
+  CognitiveSessionStatus,
+  CognitiveSignalKind,
+  CognitiveStability,
+  CognitiveTriggerKind,
+  CognitiveWakeKind,
   IssueSeverity,
   IssueStatus,
   TaskPriority,
@@ -75,4 +83,79 @@ export const NODE_STATUS_LABEL: Record<string, string> = {
   proposed: '待处理提议',
   accepted: '已采纳',
   rejected: '已拒绝'
+}
+
+export const COGNITIVE_SESSION_STATUS_LABEL: Record<CognitiveSessionStatus, string> = {
+  created: '已创建',
+  running: '运行中',
+  waiting: '等待中',
+  paused: '已暂停',
+  escalated: '待人工介入',
+  halted: '已终止',
+  completed: '已完成',
+  failed: '已失败'
+}
+
+export const COGNITIVE_DECISION_LABEL: Record<CognitiveDecision, string> = {
+  continue: '继续',
+  wait: '等待',
+  retry: '重试',
+  reassess: '重新评估',
+  escalate: '升级',
+  halt: '终止',
+  complete: '完成'
+}
+
+export const COGNITIVE_INNER_STATE_LABEL: Record<CognitiveInnerState, string> = {
+  idle: '空闲',
+  loading: '加载中',
+  ready: '就绪',
+  executing: '执行中',
+  submitting: '提交中',
+  accepting: '验收中',
+  completed: '已完成',
+  feedback: '验收反馈',
+  blocked: '阻塞',
+  failed: '失败'
+}
+
+export const COGNITIVE_RISK_LEVEL_LABEL: Record<CognitiveRiskLevel, string> = {
+  low: '低风险',
+  medium: '中风险',
+  high: '高风险'
+}
+
+export const COGNITIVE_STABILITY_LABEL: Record<CognitiveStability, string> = {
+  stable: '稳定',
+  degraded: '降级',
+  unstable: '不稳定'
+}
+
+export const COGNITIVE_SIGNAL_KIND_LABEL: Record<CognitiveSignalKind, string> = {
+  progress: '进度',
+  dependency: '依赖',
+  acceptance: '验收',
+  evidence: '证据',
+  manual_review: '人工复核',
+  failure: '失败',
+  retry: '重试',
+  stall: '停滞',
+  risk: '风险'
+}
+
+export const COGNITIVE_TRIGGER_KIND_LABEL: Record<CognitiveTriggerKind, string> = {
+  start: '开始',
+  manual: '手动',
+  event: '领域事件',
+  timer: '定时器',
+  recovery: '重启恢复',
+  resume: '恢复',
+  reassess: '重新评估'
+}
+
+export const COGNITIVE_WAKE_KIND_LABEL: Record<CognitiveWakeKind, string> = {
+  event: '等待领域事件',
+  timer: '定时唤醒',
+  manual: '等待人工操作',
+  none: '无'
 }

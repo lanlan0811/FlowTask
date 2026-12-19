@@ -1,0 +1,134 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { DomainEvent } from '@flowtask/contracts'
+import type { FlowTaskCore } from '@flowtask/core'
+import { CognitiveRuntime } from '../cognitive-runtime'
+
+function fakeCore() {
+  let listener: ((event: DomainEvent) => void) | null = null
+  let wakeAt: string | null = null
+  let unsubscribed = false
+  const calls = {
+    recover: [] as Date[],
+    handleDomainEvent: [] as DomainEvent[],
+    handleDueTimers: [] as Date[],
+    nextWakeAt: 0
+  }
+  const cognitive = {
+    recover(now: Date) {
+      calls.recover.push(now)
+    },
+    handleDomainEvent(event: DomainEvent) {
+      calls.handleDomainEvent.push(event)
+      return []
+    },
+    handleDueTimers(now: Date) {
+      calls.handleDueTimers.push(now)
+      wakeAt = null
+      return []
+    },
+    nextWakeAt() {
+      calls.nextWakeAt += 1
+      return wakeAt
+    }
+  }
+  const core = {
+    cognitive,
+    onDomainEvent(callback: (event: DomainEvent) => void) {
+      listener = callback
+      return () => {
+        unsubscribed = true
+        listener = null
+      }
+    }
+  } as unknown as FlowTaskCore
+  return {
+    core,
+    calls,
+    emit(event: DomainEvent) {
+      listener?.(event)
+    },
+    setWakeAt(value: string | null) {
+      wakeAt = value
+    },
+    isUnsubscribed: () => unsubscribed
+  }
+}
+
+const taskEvent: DomainEvent = {
+  type: 'tasks.changed',
+  action: 'task.update',
+  entityId: 'task-1',
+  source: 'ui',
+  createdAt: '2026-01-01T00:00:00.000Z'
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('CognitiveRuntime', () => {
+  it('启动时恢复、订阅领域事件并只在有唤醒时间时设置定时器', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
+    const fake = fakeCore()
+    fake.setWakeAt('2026-01-01T00:00:01.000Z')
+    const runtime = new CognitiveRuntime(fake.core)
+    runtime.start(new Date('2026-01-01T00:00:00.000Z'))
+    expect(fake.calls.recover).toHaveLength(1)
+    expect(fake.calls.handleDueTimers).toHaveLength(0)
+
+    vi.advanceTimersByTime(999)
+    expect(fake.calls.handleDueTimers).toHaveLength(0)
+    vi.advanceTimersByTime(1)
+    expect(fake.calls.handleDueTimers).toHaveLength(1)
+    runtime.stop()
+    expect(fake.isUnsubscribed()).toBe(true)
+  })
+
+  it('领域事件经短去抖合并处理后触发认知周期，停止后不再响应', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
+    const fake = fakeCore()
+    const runtime = new CognitiveRuntime(fake.core)
+    runtime.start(new Date('2026-01-01T00:00:00.000Z'))
+    expect(fake.calls.handleDomainEvent).toHaveLength(0)
+
+    fake.emit(taskEvent)
+    fake.emit({ ...taskEvent, action: 'task.acceptance.submit' })
+    expect(fake.calls.handleDomainEvent).toHaveLength(0)
+    vi.advanceTimersByTime(40)
+    expect(fake.calls.handleDomainEvent).toHaveLength(2)
+    expect(fake.calls.handleDomainEvent.map((event) => event.action)).toEqual([
+      'task.update',
+      'task.acceptance.submit'
+    ])
+
+    vi.advanceTimersByTime(40)
+    expect(fake.calls.handleDomainEvent).toHaveLength(2)
+
+    runtime.stop()
+    fake.emit(taskEvent)
+    vi.advanceTimersByTime(1000)
+    expect(fake.calls.handleDomainEvent).toHaveLength(2)
+  })
+
+  it('cognitive.changed 只重算下一次唤醒，不把认知事件当作领域事实', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
+    const fake = fakeCore()
+    const runtime = new CognitiveRuntime(fake.core)
+    runtime.start(new Date('2026-01-01T00:00:00.000Z'))
+    const before = fake.calls.nextWakeAt
+    fake.emit({
+      type: 'cognitive.changed',
+      action: 'cognitive.cycle.continue',
+      entityId: 'session-1',
+      source: 'fcvm',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    })
+    expect(fake.calls.nextWakeAt).toBeGreaterThan(before)
+    vi.advanceTimersByTime(50)
+    expect(fake.calls.handleDomainEvent).toHaveLength(0)
+    runtime.stop()
+  })
+})

@@ -88,6 +88,6 @@ export function NodeStatusBadge({ status }: { status: string }) {
 }
 
 export function SourceBadge({ source }: { source: string }) {
-  const label = source === 'ui' ? '界面' : source === 'rest' ? 'REST' : source === 'mcp' ? 'MCP' : source === 'user' ? '用户' : source === 'external' ? '外部' : source
+  const label = source === 'ui' ? '界面' : source === 'rest' ? 'REST' : source === 'mcp' ? 'MCP' : source === 'fcvm' ? 'FCVM' : source === 'user' ? '用户' : source === 'external' ? '外部' : source
   return <Badge variant="outline">{label}</Badge>
 }

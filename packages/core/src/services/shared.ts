@@ -390,6 +390,7 @@ export function listAcceptanceSubmissionsForTask(
 export function sourceLabel(source: Source): string {
   if (source === 'ui') return '界面'
   if (source === 'rest') return 'REST'
+  if (source === 'fcvm') return 'FCVM'
   return 'MCP'
 }
 
