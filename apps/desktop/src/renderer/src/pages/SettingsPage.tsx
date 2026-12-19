@@ -123,7 +123,7 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="h-full overflow-y-auto p-5">
+    <div className="h-full overflow-y-auto p-6">
       <div className="grid gap-5">
         <PageHeader
           eyebrow="SETTINGS"
@@ -207,7 +207,7 @@ export function SettingsPage() {
                   轮换令牌
                 </Button>
               </div>
-              <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+              <div className="rounded-lg border border-warning/30 bg-warning-bg/60 p-3 text-xs leading-relaxed text-warning">
                 轮换后旧令牌立即失效，需要更新所有外部 IDE 的 HTTP / MCP 配置；可到 MCP 配置页一键更新已接入的 Agent。stdio 桥每次调用都会读取最新配置，无需更新令牌。
               </div>
             </CardContent>

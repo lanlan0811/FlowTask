@@ -5,9 +5,9 @@ import {
   ChevronRight,
   FileStack,
   ListTree,
+  Play,
   Plus,
   Search,
-  Sparkles,
   TriangleAlert
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -27,7 +27,7 @@ import { TemplateApplyDialog } from '@/components/templates/TemplateApplyDialog'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common/EmptyState'
 import { PageHeader } from '@/components/common/PageHeader'
-import { findPath, filterTaskTree } from '@/lib/tree'
+import { findPath, filterTaskTree, flattenTree } from '@/lib/tree'
 import { errorMessage } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -51,15 +51,15 @@ function NextTaskBanner() {
   })
   if (next.isLoading) {
     return (
-      <Card className="flex items-center gap-3 border-primary/15 bg-primary/5 px-4 py-3">
-        <Sparkles className="size-4 text-primary" />
+      <Card className="flex items-center gap-3 border-primary/20 bg-accent px-4 py-3 shadow-none">
+        <Play className="size-4 text-primary" />
         <span className="text-sm text-muted-foreground">正在计算下一个任务…</span>
       </Card>
     )
   }
   if (next.isError) {
     return (
-      <Card className="flex items-center gap-3 border-destructive/30 bg-destructive/5 px-4 py-3">
+      <Card className="flex items-center gap-3 border-destructive/30 bg-destructive/5 px-4 py-3 shadow-none">
         <TriangleAlert className="size-4 text-destructive" />
         <span className="text-sm text-destructive">下一个任务计算失败：{errorMessage(next.error)}</span>
       </Card>
@@ -67,19 +67,19 @@ function NextTaskBanner() {
   }
   const result = next.data
   return (
-    <Card className="flex flex-wrap items-center justify-between gap-3 border-primary/20 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-4 py-3">
+    <Card className="flex flex-wrap items-center justify-between gap-3 border-primary/25 bg-accent px-4 py-3 shadow-none">
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
-          <Sparkles className="size-4" />
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-card text-primary shadow-sm">
+          <Play className="size-4" />
         </div>
         {result ? (
           <div className="min-w-0">
-            <div className="text-[11px] font-medium uppercase tracking-[0.16em] text-primary">下一个任务</div>
-            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
+            <div className="text-[11px] font-medium uppercase tracking-[0.1em] text-primary">下一个可执行</div>
+            <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
               {result.path.map((item, index) => (
                 <span key={item.id} className="inline-flex min-w-0 items-center gap-1">
                   {index > 0 ? <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" /> : null}
-                  <span className={cn('truncate', index === result.path.length - 1 ? 'font-semibold' : 'text-muted-foreground')}>
+                  <span className={cn('truncate', index === result.path.length - 1 ? 'font-medium text-foreground' : 'text-muted-foreground')}>
                     {item.title}
                   </span>
                 </span>
@@ -88,7 +88,7 @@ function NextTaskBanner() {
           </div>
         ) : (
           <div>
-            <div className="text-[11px] font-medium uppercase tracking-[0.16em] text-primary">下一个任务</div>
+            <div className="text-[11px] font-medium uppercase tracking-[0.1em] text-primary">下一个可执行</div>
             <div className="mt-0.5 text-sm text-muted-foreground">
               当前没有可调度任务（任务已完成、依赖未满足或状态不可执行）。
             </div>
@@ -206,7 +206,7 @@ export function TasksLayout() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden p-5">
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden p-6">
       <PageHeader
         eyebrow="TASKS"
         title="任务"
@@ -230,8 +230,15 @@ export function TasksLayout() {
       />
       <NextTaskBanner />
       <div className="flex min-h-0 flex-1 gap-4">
-        <aside className="flex w-[340px] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-          <div className="grid gap-3 border-b border-border p-3">
+        <aside className="flex w-[312px] shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+          <div className="grid gap-3 border-b border-border p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium text-foreground">任务树</span>
+                <Badge variant="secondary">{flattenTree(tree).length} 个任务</Badge>
+              </div>
+              <span className="text-[11px] text-muted-foreground">按 position 排序</span>
+            </div>
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -315,7 +322,7 @@ export function TasksLayout() {
             )}
           </div>
         </aside>
-        <section className="min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-card/60">
+        <section className="min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-card">
           <Outlet context={{ tree } satisfies TasksOutletContext} />
         </section>
       </div>

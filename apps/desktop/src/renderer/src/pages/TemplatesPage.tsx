@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileStack, Pencil, Play, Plus, Trash2 } from 'lucide-react'
+import { ArrowRight, CheckCircle2, FileStack, Pencil, Play, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { TaskTemplate } from '@flowtask/contracts'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -85,15 +86,17 @@ export function TemplatesPage() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden p-5">
+    <div className="flex h-full flex-col gap-4 overflow-hidden p-6">
       <PageHeader
         eyebrow="TEMPLATES"
         title="模板"
         description="把可复用的任务子树保存为模板，下次在任意父任务下一次性生成整棵待办子树。"
         actions={
-          <Button variant="outline" disabled title="模板从任务树另存而来">
-            <Plus />
-            从任务树另存
+          <Button asChild variant="outline">
+            <Link to="/tasks">
+              到任务树另存
+              <ArrowRight />
+            </Link>
           </Button>
         }
       />
@@ -109,54 +112,87 @@ export function TemplatesPage() {
             description="到任务树中右键任意任务节点，选择“另存为模板”，即可保存它的子树结构、优先级、blockDeep 与验收标准。"
           />
         ) : (
-          <div className="grid gap-3 xl:grid-cols-2">
-            {templates.data?.items.map((template) => (
-              <Card key={template.id}>
-                <CardHeader className="flex-row items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <CardTitle className="flex flex-wrap items-center gap-2">
-                      <span className="truncate">{template.name}</span>
-                      <Badge variant="secondary">{template.nodeCount} 个节点</Badge>
-                    </CardTitle>
-                    <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_304px]">
+            <div className="grid content-start gap-4 xl:grid-cols-2">
+              {templates.data?.items.map((template) => (
+                <Card key={template.id} className="transition-colors hover:border-primary/40">
+                  <CardHeader className="gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <CardTitle className="flex min-w-0 flex-wrap items-center gap-2">
+                        <span className="truncate">{template.name}</span>
+                        <Badge variant="secondary">{template.nodeCount} 个节点</Badge>
+                      </CardTitle>
+                      <Badge variant="outline">来源：任务树另存</Badge>
+                    </div>
+                    <p className="line-clamp-2 text-sm text-muted-foreground">
                       {template.description || template.definition.description || '暂无说明'}
                     </p>
-                  </div>
-                  <Badge variant="outline">来源：任务树另存</Badge>
+                  </CardHeader>
+                  <CardContent className="grid gap-4">
+                    <div className="grid gap-1 rounded-md border border-border bg-background p-3 text-xs text-muted-foreground">
+                      <div className="text-sm font-medium text-foreground">{template.definition.title}</div>
+                      <div>{template.nodeCount} 个节点 · 更新于 {formatDateTime(template.updatedAt)}</div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <Button variant="ghost" size="sm" onClick={() => setEditTemplate(template)}>
+                        <Pencil />
+                        重命名
+                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => setDeleteTemplate(template)}
+                        >
+                          <Trash2 />
+                          删除
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setApplyParentId(null)
+                            setApplyOpen(true)
+                          }}
+                        >
+                          <Play />
+                          应用模板
+                        </Button>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+
+            <aside className="grid content-start gap-4 md:grid-cols-2 xl:grid-cols-1">
+              <Card>
+                <CardHeader className="gap-2">
+                  <CardTitle>模板从哪来</CardTitle>
+                  <p className="text-sm leading-normal text-muted-foreground">
+                    在任务树里选中一个有子树的节点，另存为模板即可；不需要在模板页单独维护一份定义。
+                  </p>
                 </CardHeader>
-                <CardContent className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-xs text-muted-foreground">
-                    <div>根节点：{template.definition.title}</div>
-                    <div className="mt-0.5">更新于 {formatDateTime(template.updatedAt)}</div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <Button variant="ghost" size="sm" onClick={() => setEditTemplate(template)}>
-                      <Pencil />
-                      重命名
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-destructive hover:text-destructive"
-                      onClick={() => setDeleteTemplate(template)}
-                    >
-                      <Trash2 />
-                      删除
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        setApplyParentId(null)
-                        setApplyOpen(true)
-                      }}
-                    >
-                      <Play />
-                      应用模板
-                    </Button>
-                  </div>
+                <CardContent className="grid gap-4">
+                  <GuideStep number="1" title="打开任务树" description="找到想复用的任务及其子树。" />
+                  <GuideStep number="2" title="右键另存为模板" description="填写模板名称与说明。" />
+                  <GuideStep number="3" title="在任意父任务下应用" description="一次生成整棵待办子树。" />
                 </CardContent>
               </Card>
-            ))}
+              <Card>
+                <CardHeader>
+                  <CardTitle>模板包含什么</CardTitle>
+                </CardHeader>
+                <CardContent className="grid gap-2.5">
+                  {['子树结构与同级顺序', '优先级与 blockDeep', '验收标准与人工复核要求', '任务描述与标签'].map((item) => (
+                    <div key={item} className="flex items-start gap-2 text-sm text-secondary-foreground">
+                      <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
+                      <span>{item}</span>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            </aside>
           </div>
         )}
       </div>
@@ -205,6 +241,28 @@ export function TemplatesPage() {
         destructive
         onConfirm={() => void deleteNow()}
       />
+    </div>
+  )
+}
+
+function GuideStep({
+  number,
+  title,
+  description
+}: {
+  number: string
+  title: string
+  description: string
+}) {
+  return (
+    <div className="grid grid-cols-[28px_minmax(0,1fr)] items-start gap-3">
+      <span className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-medium text-secondary-foreground">
+        {number}
+      </span>
+      <div>
+        <div className="text-sm font-medium text-foreground">{title}</div>
+        <p className="mt-0.5 text-xs leading-normal text-muted-foreground">{description}</p>
+      </div>
     </div>
   )
 }

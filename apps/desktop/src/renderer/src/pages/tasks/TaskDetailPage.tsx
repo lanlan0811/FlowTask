@@ -383,7 +383,7 @@ export function TaskDetailPage() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight" data-testid="task-title">{task.title}</h1>
+              <h1 className="text-2xl font-medium tracking-tight" data-testid="task-title">{task.title}</h1>
               <TaskStatusBadge status={task.status} />
               <TaskPriorityBadge priority={task.priority} />
               {task.blockDeep ? <Badge variant="outline">blockDeep</Badge> : null}

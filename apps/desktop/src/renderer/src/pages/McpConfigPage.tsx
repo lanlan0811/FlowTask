@@ -50,7 +50,7 @@ export function McpConfigPage() {
   }
 
   return (
-    <div className="h-full overflow-y-auto p-5">
+    <div className="h-full overflow-y-auto p-6">
       <div className="grid gap-5">
         <PageHeader
           eyebrow="EXTERNAL ACCESS"
@@ -140,7 +140,7 @@ export function McpConfigPage() {
           </CardContent>
         </Card>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-background p-3">
           <p className="text-xs leading-relaxed text-muted-foreground">
             API 令牌与本地服务端口在设置中管理；旋转令牌或修改端口后，请回到这里重新复制或一键更新对应配置。
           </p>
@@ -179,11 +179,11 @@ function ConfigBlock({
     <div className="grid gap-2">
       <div className="relative">
         {loading ? (
-          <div className="flex h-40 items-center justify-center rounded-lg border border-border bg-muted/20 text-sm text-muted-foreground">
+          <div className="flex h-40 items-center justify-center rounded-lg border border-border bg-background text-sm text-muted-foreground">
             生成配置…
           </div>
         ) : (
-          <pre className="max-h-64 overflow-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed">
+          <pre className="max-h-64 overflow-auto rounded-lg border border-border bg-background p-4 font-mono text-xs leading-relaxed text-secondary-foreground">
             {json}
           </pre>
         )}
@@ -199,7 +199,7 @@ function ConfigBlock({
         </Button>
       </div>
       <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-        <CheckCircle2 className="size-3.5 text-emerald-600" />
+        <CheckCircle2 className="size-3.5 text-success" />
         复制不会写入任何文件；一键配置写入所选 Agent 的全局配置。
       </div>
     </div>

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="flowtask-icon-title flowtask-icon-desc">
+  <title id="flowtask-icon-title">简程 FlowTask</title>
+  <desc id="flowtask-icon-desc">深墨玻璃等比立方体，顶面为亮青蓝，右侧面带青紫渐变完成勾选</desc>
+  <defs>
+    <linearGradient id="flowtask-icon-top" x1="0" y1="0" x2="1" y2="0.8">
+      <stop offset="0" stop-color="#38bdf8" />
+      <stop offset="1" stop-color="#0ea5e9" />
+    </linearGradient>
+    <linearGradient id="flowtask-icon-left" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1d4ed8" />
+      <stop offset="1" stop-color="#0b1838" />
+    </linearGradient>
+    <linearGradient id="flowtask-icon-right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1838" />
+      <stop offset="1" stop-color="#050a16" />
+    </linearGradient>
+    <linearGradient id="flowtask-icon-check" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#5eead4" />
+      <stop offset="0.5" stop-color="#7dd3fc" />
+      <stop offset="1" stop-color="#c4b5fd" />
+    </linearGradient>
+    <filter id="flowtask-icon-shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#0f172a" flood-opacity="0.24" />
+    </filter>
+  </defs>
+  <g filter="url(#flowtask-icon-shadow)">
+    <path d="M128 30 L214 80 L128 130 L42 80 Z" fill="url(#flowtask-icon-top)" stroke="#ffffff" stroke-opacity="0.3" stroke-width="2" stroke-linejoin="round" />
+    <path d="M42 80 L128 130 L128 224 L42 174 Z" fill="url(#flowtask-icon-left)" stroke="#ffffff" stroke-opacity="0.35" stroke-width="2" stroke-linejoin="round" />
+    <path d="M214 80 L214 174 L128 224 L128 130 Z" fill="url(#flowtask-icon-right)" stroke="#ffffff" stroke-opacity="0.35" stroke-width="2" stroke-linejoin="round" />
+    <path d="M42 80 L128 130 L214 80" fill="none" stroke="#7dd3fc" stroke-opacity="0.7" stroke-width="2.5" stroke-linejoin="round" />
+    <path d="M166 140 L182 158 L204 126" fill="none" stroke="url(#flowtask-icon-check)" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+</svg>

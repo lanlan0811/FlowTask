@@ -3,7 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
   BrainCircuit,
+  ChartLine,
+  CheckCircle2,
   Clock,
+  Eye,
+  Layers,
   Pause,
   Play,
   Plus,
@@ -352,7 +356,7 @@ export function CognitivePage() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden p-5">
+    <div className="flex h-full flex-col gap-4 overflow-hidden p-6">
       <PageHeader
         eyebrow="FCVM"
         title="认知虚拟机"
@@ -570,9 +574,31 @@ export function CognitivePage() {
                         </div>
                       </div>
 
+                      <div className="grid grid-cols-5 gap-2" aria-label="FCVM 外环：感知、评估、决策、调控、验证">
+                        {[
+                          { label: '感知', english: 'PERCEIVE', icon: Eye },
+                          { label: '评估', english: 'EVALUATE', icon: ChartLine },
+                          { label: '决策', english: 'DECIDE', icon: Layers },
+                          { label: '调控', english: 'CONTROL', icon: Play },
+                          { label: '验证', english: 'VERIFY', icon: CheckCircle2 }
+                        ].map((step) => {
+                          const Icon = step.icon
+                          return (
+                            <div
+                              key={step.english}
+                              className="flex flex-col items-center gap-1 rounded-md border border-border bg-background px-2 py-2.5 text-center"
+                            >
+                              <Icon className="size-4 text-muted-foreground" />
+                              <span className="text-xs font-medium text-secondary-foreground">{step.label}</span>
+                              <span className="text-[10px] tracking-wide text-muted-foreground">{step.english}</span>
+                            </div>
+                          )
+                        })}
+                      </div>
+
                       {control.waitReasonText || control.requiresHuman ? (
-                        <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs">
-                          <div className="font-medium text-amber-700 dark:text-amber-300">
+                        <div className="rounded-md border border-warning/30 bg-warning-bg p-3 text-xs">
+                          <div className="font-medium text-warning">
                             {control.requiresHuman ? '需要人工介入' : '等待原因'}
                           </div>
                           {control.waitReasonText ? (

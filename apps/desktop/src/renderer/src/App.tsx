@@ -3,6 +3,7 @@ import { Route, Routes, useNavigate, Navigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { Sidebar } from '@/components/layout/Sidebar'
+import { AppTopbar } from '@/components/layout/AppTopbar'
 import { useSettings } from '@/hooks/useSettings'
 import { TasksLayout } from '@/pages/tasks/TasksLayout'
 import { TasksOverview } from '@/pages/tasks/TasksOverview'
@@ -59,21 +60,24 @@ export default function App() {
     <div className="flex h-full w-full overflow-hidden bg-background text-foreground">
       <Sidebar />
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Routes>
-          <Route path="/" element={<Navigate to="/tasks" replace />} />
-          <Route path="/tasks" element={<TasksLayout />}>
-            <Route index element={<TasksOverview />} />
-            <Route path=":taskId" element={<TaskDetailPage />} />
-          </Route>
-          <Route path="/brainstorms" element={<BrainstormsPage />} />
-          <Route path="/cognitive" element={<CognitivePage />} />
-          <Route path="/brainstorms/:brainstormId" element={<BrainstormCanvasPage />} />
-          <Route path="/templates" element={<TemplatesPage />} />
-          <Route path="/logs" element={<LogsPage />} />
-          <Route path="/mcp" element={<McpConfigPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+        <AppTopbar />
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <Routes>
+            <Route path="/" element={<Navigate to="/tasks" replace />} />
+            <Route path="/tasks" element={<TasksLayout />}>
+              <Route index element={<TasksOverview />} />
+              <Route path=":taskId" element={<TaskDetailPage />} />
+            </Route>
+            <Route path="/brainstorms" element={<BrainstormsPage />} />
+            <Route path="/cognitive" element={<CognitivePage />} />
+            <Route path="/brainstorms/:brainstormId" element={<BrainstormCanvasPage />} />
+            <Route path="/templates" element={<TemplatesPage />} />
+            <Route path="/logs" element={<LogsPage />} />
+            <Route path="/mcp" element={<McpConfigPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </div>
       </main>
       <Toaster
         position="bottom-right"

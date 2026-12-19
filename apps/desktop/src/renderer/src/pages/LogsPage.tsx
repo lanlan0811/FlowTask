@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { BellRing, CheckCircle2, ChevronDown, RefreshCw, ScrollText, XCircle } from 'lucide-react'
+import { BellRing, CheckCircle2, ChevronDown, Info, RefreshCw, ScrollText, XCircle } from 'lucide-react'
 import type {
   AuditLog,
   ListAuditLogsInput,
@@ -24,12 +24,16 @@ const PAGE_SIZE = 50
 
 export function LogsPage() {
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden p-5">
+    <div className="flex h-full flex-col gap-4 overflow-hidden p-6">
       <PageHeader
         eyebrow="LOGS"
         title="日志"
         description="所有写操作都进入操作日志；外部 REST 与 MCP 调用进入外部调用日志；到期提醒进入通知日志。"
       />
+      <div className="flex items-start gap-3 rounded-md border border-primary/30 bg-accent px-4 py-3 text-sm leading-normal text-secondary-foreground">
+        <Info className="mt-0.5 size-4 shrink-0 text-primary" />
+        <span>日志只追加，不因界面筛选而改写。回滚会生成新的审计记录，不会删除原始操作。</span>
+      </div>
       <Tabs defaultValue="audit" className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <TabsList className="w-fit">
           <TabsTrigger value="audit"><ScrollText />操作日志</TabsTrigger>
@@ -143,7 +147,7 @@ function AuditPanel() {
       ) : (
         <div className="grid gap-2">
           {items.map((log) => (
-            <div key={log.id} className="rounded-xl border border-border bg-card p-3">
+            <div key={log.id} className="rounded-lg border border-border bg-card p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -276,7 +280,7 @@ function IntegrationPanel() {
       ) : (
         <div className="grid gap-2">
           {items.map((log) => (
-            <div key={log.id} className="rounded-xl border border-border bg-card p-3">
+            <div key={log.id} className="rounded-lg border border-border bg-card p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={log.kind === 'mcp' ? 'default' : 'secondary'}>{log.kind.toUpperCase()}</Badge>
                 {log.ok ? (
@@ -373,7 +377,7 @@ function NotificationPanel() {
       ) : (
         <div className="grid gap-2">
           {items.map((item) => (
-            <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
+            <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4">
               <div className="flex items-center gap-2 text-sm">
                 <BellRing className="size-4 text-amber-500" />
                 <span className="font-medium">{titleById.get(item.taskId) ?? `任务 ${item.taskId}`}</span>

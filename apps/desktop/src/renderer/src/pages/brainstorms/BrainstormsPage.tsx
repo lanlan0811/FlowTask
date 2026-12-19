@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, ArrowRight, Lightbulb, Plus, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
-import type { BrainstormStatus } from '@flowtask/contracts'
+import type { BrainstormStage, BrainstormStatus } from '@flowtask/contracts'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -24,6 +24,9 @@ import {
 } from '@/components/ui/dialog'
 import { errorMessage, formatDateTime, truncateText } from '@/lib/format'
 import { STAGE_LABEL } from '@/lib/labels'
+import { cn } from '@/lib/utils'
+
+const STAGE_ORDER: BrainstormStage[] = ['idea', 'clarify', 'structure', 'finalized']
 
 export function BrainstormsPage() {
   const navigate = useNavigate()
@@ -82,7 +85,7 @@ export function BrainstormsPage() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden p-5">
+    <div className="flex h-full flex-col gap-4 overflow-hidden p-6">
       <PageHeader
         eyebrow="BRAINSTORM"
         title="头脑风暴"
@@ -94,7 +97,7 @@ export function BrainstormsPage() {
           </Button>
         }
       />
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Select value={filter} onValueChange={(value) => setFilter(value as 'all' | BrainstormStatus)}>
           <SelectTrigger className="w-[150px]">
             <SelectValue />
@@ -120,42 +123,67 @@ export function BrainstormsPage() {
             action={<Button onClick={() => setCreateOpen(true)}><Plus />新建头脑风暴</Button>}
           />
         ) : (
-          <div className="grid gap-3 xl:grid-cols-2">
+          <div className="grid gap-4 xl:grid-cols-2">
             {list.data?.items.map((storm) => (
               <Card key={storm.id} className="group transition-colors hover:border-primary/40">
-                <CardHeader className="flex-row items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <CardTitle className="flex flex-wrap items-center gap-2">
-                      <span className="line-clamp-1">{storm.title}</span>
-                      <StageBadge stage={storm.stage} />
-                      <BrainstormStatusBadge status={storm.status} />
-                    </CardTitle>
-                    <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">
-                      {truncateText(storm.seedIdea, 160)}
-                    </p>
-                  </div>
+                <CardHeader className="gap-2">
+                  <CardTitle className="flex flex-wrap items-center gap-2">
+                    <span className="line-clamp-1">{storm.title}</span>
+                    <StageBadge stage={storm.stage} />
+                    <BrainstormStatusBadge status={storm.status} />
+                  </CardTitle>
+                  <p className="line-clamp-2 text-sm text-muted-foreground">
+                    {truncateText(storm.seedIdea, 160)}
+                  </p>
                 </CardHeader>
-                <CardContent className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    <span>{storm.nodeCount} 个节点</span>
-                    <span>{storm.acceptedRequirementCount} 个已采纳需求</span>
-                    <span>{storm.pendingProposalCount} 个待处理提议</span>
-                    <span>{storm.latestVersionNo ? `最新 v${storm.latestVersionNo}` : '未定稿'}</span>
-                    <span>{formatDateTime(storm.updatedAt)}</span>
+                <CardContent className="grid gap-4">
+                  <div className="grid grid-cols-4 gap-2" aria-label="阶段进度">
+                    {STAGE_ORDER.map((stage, index) => {
+                      const currentIndex = STAGE_ORDER.indexOf(storm.stage)
+                      const reached = index <= currentIndex
+                      return (
+                        <div key={stage} className="grid gap-1">
+                          <div className={cn('h-1 rounded-full', reached ? 'bg-primary' : 'bg-muted')} />
+                          <div
+                            className={cn(
+                              'text-[11px]',
+                              index === currentIndex
+                                ? 'font-medium text-primary'
+                                : reached
+                                  ? 'text-secondary-foreground'
+                                  : 'text-muted-foreground'
+                            )}
+                          >
+                            {STAGE_LABEL[stage]}
+                          </div>
+                        </div>
+                      )
+                    })}
                   </div>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => void toggleArchive(storm.id, storm.status)}
-                    >
-                      {storm.status === 'active' ? <Archive /> : <RotateCcw />}
-                      {storm.status === 'active' ? '归档' : '恢复'}
-                    </Button>
-                    <Button size="sm" onClick={() => navigate(`/brainstorms/${storm.id}`)}>
-                      打开
-                      <ArrowRight />
-                    </Button>
+                  <div className="grid grid-cols-2 gap-3 border-y border-border py-3 sm:grid-cols-4">
+                    <StormStat label="节点" value={storm.nodeCount} />
+                    <StormStat label="已采纳需求" value={storm.acceptedRequirementCount} />
+                    <StormStat label="待处理提议" value={storm.pendingProposalCount} />
+                    <StormStat label="最新版本" value={storm.latestVersionNo ? `v${storm.latestVersionNo}` : '未定稿'} />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[11px] text-muted-foreground">
+                      更新于 {formatDateTime(storm.updatedAt)}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void toggleArchive(storm.id, storm.status)}
+                      >
+                        {storm.status === 'active' ? <Archive /> : <RotateCcw />}
+                        {storm.status === 'active' ? '归档' : '恢复'}
+                      </Button>
+                      <Button size="sm" onClick={() => navigate(`/brainstorms/${storm.id}`)}>
+                        打开画布
+                        <ArrowRight />
+                      </Button>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -200,6 +228,15 @@ export function BrainstormsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  )
+}
+
+function StormStat({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="grid gap-0.5">
+      <span className="text-base font-medium leading-tight text-foreground">{value}</span>
+      <span className="text-[11px] text-muted-foreground">{label}</span>
     </div>
   )
 }

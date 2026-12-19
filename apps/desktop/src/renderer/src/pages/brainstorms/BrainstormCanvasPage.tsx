@@ -565,7 +565,7 @@ export function BrainstormCanvasPage() {
       : null
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden p-5">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden p-6">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <Link to="/brainstorms" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
@@ -573,7 +573,7 @@ export function BrainstormCanvasPage() {
             返回头脑风暴
           </Link>
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">{storm.title}</h1>
+            <h1 className="text-2xl font-medium tracking-tight">{storm.title}</h1>
             <StageBadge stage={storm.stage} />
             <BrainstormStatusBadge status={storm.status} />
           </div>
@@ -608,7 +608,7 @@ export function BrainstormCanvasPage() {
         </div>
       </div>
 
-      <div className="mb-4 flex flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-1.5">
+      <div className="mb-4 flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-2">
         {STAGES.map((stage, index) => {
           const active = storm.stage === stage
           const passed = STAGES.indexOf(storm.stage) >= index
@@ -616,7 +616,7 @@ export function BrainstormCanvasPage() {
             <div key={stage} className="flex items-center">
               <button
                 type="button"
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
                   active
                     ? 'bg-primary text-primary-foreground shadow-sm'
                     : passed
@@ -637,7 +637,7 @@ export function BrainstormCanvasPage() {
       </div>
 
       <div className="flex min-h-0 flex-1 gap-4">
-        <div className="relative min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-card/40">
+        <div className="relative min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-background">
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -661,18 +661,18 @@ export function BrainstormCanvasPage() {
             proOptions={{ hideAttribution: true }}
             defaultEdgeOptions={{ type: 'smoothstep' }}
           >
-            <Background color="#94a3b8" gap={24} size={1} />
+            <Background color="#dadce0" gap={24} size={1} />
             <Controls />
-            <MiniMap pannable zoomable nodeColor={() => '#3b82f6'} maskColor="rgba(15, 23, 42, 0.12)" />
+            <MiniMap pannable zoomable nodeColor={() => '#1a73e8'} maskColor="rgba(32, 33, 36, 0.12)" />
           </ReactFlow>
           <div className="pointer-events-none absolute bottom-3 left-3 rounded-full border border-border bg-background/80 px-3 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur">
             节点可拖拽，位置会自动保存；悬停节点可编辑、采纳或拒绝提议。
           </div>
         </div>
 
-        <aside className="flex w-[360px] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+        <aside className="flex w-[360px] shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm">
           <Tabs value={sidebarTab} onValueChange={(value) => setSidebarTab(value as typeof sidebarTab)} className="flex min-h-0 flex-1 flex-col">
-            <div className="border-b border-border p-2">
+            <div className="p-2">
               <TabsList className="w-full">
                 <TabsTrigger value="proposals" className="flex-1">
                   提议箱{proposalNodes.length > 0 ? ` (${proposalNodes.length})` : ''}
@@ -681,7 +681,7 @@ export function BrainstormCanvasPage() {
                 <TabsTrigger value="versions" className="flex-1">版本</TabsTrigger>
               </TabsList>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
               <TabsContent value="proposals" className="mt-0 grid gap-2">
                 {proposalNodes.length === 0 ? (
                   <EmptyState
@@ -695,7 +695,7 @@ export function BrainstormCanvasPage() {
                     const parent = node.parentId ? detail.nodes.find((item) => item.id === node.parentId) : null
                     const parentUnavailable = Boolean(node.parentId && parent?.status !== 'accepted')
                     return (
-                      <Card key={node.id} className="border-amber-500/30 bg-amber-500/[0.03]">
+                      <Card key={node.id} className="border-warning/30 bg-warning-bg/50">
                         <CardContent className="grid gap-2 p-3">
                           <div className="flex flex-wrap items-center gap-2">
                             <NodeTypeBadge type={node.type} />
@@ -707,7 +707,7 @@ export function BrainstormCanvasPage() {
                             {parent ? `父节点：${truncateText(parent.content, 40)}（${NODE_STATUS_LABEL[parent.status] ?? parent.status}）` : '根节点'}
                           </div>
                           {parentUnavailable ? (
-                            <div className="text-[11px] text-amber-700 dark:text-amber-300">
+                            <div className="text-[11px] text-warning">
                               父节点尚未采纳或已被拒绝，暂时不能采纳。请先处理父节点。
                             </div>
                           ) : null}
@@ -731,7 +731,7 @@ export function BrainstormCanvasPage() {
                     )
                   })
                 )}
-                <div className="mt-1 rounded-lg border border-dashed border-border p-3 text-[11px] leading-relaxed text-muted-foreground">
+                <div className="mt-1 rounded-md border border-border bg-background p-3 text-[11px] leading-relaxed text-muted-foreground">
                   外部只能提议。采纳、拒绝、定稿、Fork 与生成任务都必须由界面中的用户完成；拒绝提议会级联拒绝其提议后代。
                 </div>
               </TabsContent>
@@ -799,8 +799,8 @@ export function BrainstormCanvasPage() {
                   ))
                 )}
 
-                <div className="rounded-xl border border-border bg-muted/20 p-3">
-                  <div className="text-sm font-semibold">从版本生成任务</div>
+                <div className="rounded-lg border border-border bg-background p-3">
+                  <div className="text-sm font-medium">从版本生成任务</div>
                   <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                     仅已采纳的需求节点生成任务（按需求父子关系嵌套）；需求节点下已采纳的验收节点成为验收标准；其他类型忽略。
                   </p>
