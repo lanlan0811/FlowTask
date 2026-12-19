@@ -8,7 +8,7 @@
 - **双层验收**：任务级验收 + 问题级验收。验收失败按失败标准自动生成问题，问题全部解决后仍需重新提交任务级验收。
 - **人工边界由领域硬约束**：`requireManualReview` 的标准只能由界面标记通过；`fatal/serious` 问题禁止 AI 自验；REST / MCP 不能把外部的人工验收伪装成自验。
 - **头脑风暴画布**：种子想法 → 问题/回答 → 需求/验收要点，React Flow 画布 + dagre 自动布局、提议箱、定稿版本与 Fork。外部 AI 只能提议，人采纳后才进入正式内容。
-- **外部 AI 接入**：内置 Fastify 本地 REST 服务与 MCP 服务（stdio + Streamable HTTP），固定 7 个粗粒度 MCP 工具；同一套服务层、同一套审计与调用日志。
+- **外部 AI 接入**：内置 Fastify 本地 REST 服务与 MCP 服务（stdio + Streamable HTTP），固定 7 个粗粒度 MCP 工具；支持一键配置 Trae CN / DSH 的全局 MCP，并安装 `flowtask` Skill 让 AI 知道如何使用；同一套服务层、同一套审计与调用日志。
 - **模板与批量拆解**：任务子树可另存为模板；Markdown 列表/缩进大纲可预览后批量写入。
 - **证据与 Git 关联**：笔记、链接、文件附件时间线；任务树继承仓库绑定，只读 Git 命令记录提交元数据。
 - **审计与回滚**：所有写操作可审计；任务相关操作保存任务聚合快照，可在日志页预览差异并回滚。
@@ -70,6 +70,8 @@ MCP 恰好提供 7 个工具：
 - stdio：Electron 可执行文件 + `ELECTRON_RUN_AS_NODE=1` 启动单文件桥；
 - Streamable HTTP：`http://127.0.0.1:<实际端口>/mcp`，请求头携带令牌。
 
+「MCP 配置」页还提供 Agent 一键接入：把当前配置写入 Trae CN 或 DSH 的全局 MCP 配置，并为 `flowtask` Skill 提供一键安装（分别写入 `%USERPROFILE%\.trae-cn\skills` 和 `%USERPROFILE%\.dsh\skills`）。写入只更新 FlowTask 自己的条目，不会覆盖其他 MCP、用户自建 Skill 或关联文件。
+
 ## 仓库结构
 
 ```text
@@ -110,6 +112,7 @@ Electron、electron-vite、React、TypeScript 严格模式、Tailwind CSS、shad
 - [领域规则](docs/domain-rules.md)
 - [MCP 工具参考](docs/mcp-tools.md)
 - [开发与测试](docs/development.md)
+- [v2.1.0 发布说明](release/release-2.1.0.md)
 - [v2.0.0 发布说明](release/release-2.0.0.md)
 
 ## License

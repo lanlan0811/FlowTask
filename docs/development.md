@@ -96,7 +96,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 ## 发布流程
 
-- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.0.0）。
+- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.1.0）。
 - 发布前在 `release/release-<版本>.md` 写发布说明。
 - CI workflow 在 push 到 main 时运行 lint、typecheck、单元/契约测试、构建与 Electron E2E。
 - `.github/workflows/release.yml` 由 CI 成功事件触发：校验版本与发布说明、执行 `npm run package:win`、创建 `v<版本>` GitHub Release 并上传 Windows 安装包；同版本 tag 已存在时跳过。

@@ -95,7 +95,7 @@ function errorResult(code: string, message: string): CallToolResult {
 
 async function main(): Promise<void> {
   const server = new Server(
-    { name: 'flowtask-stdio', version: '2.0.0' },
+    { name: 'flowtask-stdio', version: '2.1.0' },
     {
       capabilities: { tools: {} },
       instructions: INSTRUCTIONS
