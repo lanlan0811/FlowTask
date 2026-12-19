@@ -12,6 +12,7 @@ import {
   ListIssuesInputSchema,
   ListTasksInputSchema,
   ProposeNodesInputSchema,
+  ReportTaskProgressInputSchema,
   SubmitAcceptanceInputSchema,
   TaskPrioritySchema,
   TaskStatusSchema,
@@ -101,6 +102,9 @@ const ManageTasksInput = z.discriminatedUnion('action', [
     action: z.literal('update_criteria'),
     taskId: UUIDSchema,
     operations: z.array(CriterionOperationSchema).min(1).max(200)
+  }),
+  ReportTaskProgressInputSchema.extend({
+    action: z.literal('report_progress')
   })
 ])
 
@@ -188,7 +192,7 @@ export function createTools(core: FlowTaskCore): ToolDefinition[] {
     tool(
       'manage_tasks',
       '管理任务',
-      'action=create/update/move/set_dependencies/update_criteria。update 可修改字段与状态，状态迁移受状态机与验收/问题约束；不提供删除任务。',
+      'action=create/update/move/set_dependencies/update_criteria/report_progress。执行任务时每完成一个步骤就调用 report_progress（percent 0–99、note）立即上报；不要在结束时补报。update 可修改字段与状态，状态迁移受状态机与验收/问题约束；不提供删除任务。',
       ManageTasksInput,
       { title: '管理任务', ...WRITE_DESTRUCTIVE },
       async (args: z.infer<typeof ManageTasksInput>, wc) => {
@@ -199,6 +203,10 @@ export function createTools(core: FlowTaskCore): ToolDefinition[] {
         if (args.action === 'update') {
           const { action: _action, ...input } = args
           return core.tasks.update(input, wc)
+        }
+        if (args.action === 'report_progress') {
+          const { action: _action, ...input } = args
+          return core.tasks.reportProgress(input, wc)
         }
         if (args.action === 'move') {
           const { action: _action, ...input } = args

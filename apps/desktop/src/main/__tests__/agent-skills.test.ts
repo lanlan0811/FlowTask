@@ -81,6 +81,9 @@ describe('Agent Skill 安装', () => {
     for (const tool of FLOWTASK_TOOLS) {
       expect(content).toContain(tool)
     }
+    expect(content).toContain('report_progress')
+    expect(content).toContain('每完成一个可验证步骤就立即再报一次')
+    expect(content).toContain('禁止在提交验收前集中补写')
   })
 
   it('无效模板被拒绝，不写入任何 Agent 目录', async () => {

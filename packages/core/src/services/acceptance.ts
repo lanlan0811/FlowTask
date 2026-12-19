@@ -253,6 +253,8 @@ export class AcceptanceService {
             status: 'completed',
             startedAt: task.startedAt ?? now,
             completedAt: now,
+            progressPercent: 100,
+            progressUpdatedAt: now,
             updatedAt: now
           })
           .where(eq(tasks.id, task.id))
@@ -264,6 +266,9 @@ export class AcceptanceService {
             status: 'in_progress',
             startedAt: task.startedAt ?? now,
             completedAt: null,
+            ...(task.status === 'completed'
+              ? { progressPercent: null, progressNote: null, progressUpdatedAt: null }
+              : {}),
             updatedAt: now
           })
           .where(eq(tasks.id, task.id))
@@ -416,6 +421,9 @@ export class AcceptanceService {
             status: 'in_progress',
             completedAt: null,
             startedAt: task.startedAt ?? now,
+            progressPercent: null,
+            progressNote: null,
+            progressUpdatedAt: null,
             updatedAt: now
           })
           .where(eq(tasks.id, task.id))

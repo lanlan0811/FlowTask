@@ -42,6 +42,13 @@
 
 时间字段：进入 `in_progress`/`completed` 时设置 `started_at`；`completed_at` 只在 `completed` 时设置；重开清空两者；取消清空 `completed_at`。
 
+### 执行进度
+
+- 任务可选记录 `progress_percent`（0–99）、`progress_note` 与 `progress_updated_at`，仅用于展示执行过程中的最新进度，不参与调度、状态迁移或验收门禁。
+- 只有 `in_progress` 任务可以上报进度；`pending`、`completed`、`cancelled` 上报返回 `STATE_CONFLICT`。每次上报写审计并触发 `tasks.changed`。
+- 进度百分比的 100 只由系统在任务完成时写入（直接完成或验收通过）；从已完成/已取消重开时清空进度字段，取消时保留最后记录。
+- 进度可在审计快照中回滚，旧任务与旧审计快照缺少进度字段时按空值处理。
+
 ## 3. 验收标准与任务级验收
 
 - 任务可以有 0–100 条验收标准；标准状态为 `pending / passed / rejected`。

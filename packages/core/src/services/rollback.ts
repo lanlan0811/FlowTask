@@ -61,6 +61,9 @@ function describeDiff(current: TaskAggregateSnapshot, target: TaskAggregateSnaps
     ['tags', '标签'],
     ['startedAt', '开始时间'],
     ['completedAt', '完成时间'],
+    ['progressPercent', '执行进度'],
+    ['progressNote', '进度说明'],
+    ['progressUpdatedAt', '进度更新时间'],
     ['updatedAt', '更新时间']
   ]
   for (const [field, label] of fields) {

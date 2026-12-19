@@ -65,6 +65,9 @@ export const tasks = sqliteTable(
     tags: text('tags', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
     startedAt: text('started_at'),
     completedAt: text('completed_at'),
+    progressPercent: integer('progress_percent'),
+    progressNote: text('progress_note'),
+    progressUpdatedAt: text('progress_updated_at'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull()
   },

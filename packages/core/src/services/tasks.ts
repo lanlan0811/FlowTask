@@ -9,6 +9,7 @@ import {
   type OutlineApplicationResult,
   type OutlinePreview,
   type ParseOutlineInput,
+  type ReportTaskProgressInput,
   type SetDependenciesInput,
   type Task,
   type TaskDeleteResult,
@@ -346,6 +347,8 @@ export class TasksService {
           patch.status = 'completed'
           patch.startedAt = task.startedAt ?? now
           patch.completedAt = now
+          patch.progressPercent = 100
+          patch.progressUpdatedAt = now
         } else if (target === 'cancelled') {
           if (task.status !== 'pending' && task.status !== 'in_progress') {
             throw new FlowTaskError('STATE_CONFLICT', '当前状态不能取消')
@@ -359,6 +362,9 @@ export class TasksService {
           patch.status = 'pending'
           patch.startedAt = null
           patch.completedAt = null
+          patch.progressPercent = null
+          patch.progressNote = null
+          patch.progressUpdatedAt = null
         }
         changed.push('状态')
       }
@@ -373,6 +379,50 @@ export class TasksService {
         wc
       })
       this.ctx.emitEvent('tasks.changed', 'task.update', wc.source, task.id)
+      return getTaskOrThrow(this.ctx, task.id)
+    })
+  }
+
+  reportProgress(input: ReportTaskProgressInput, wc: WriteContext): Task {
+    return this.ctx.runWrite(() => {
+      const task = getTaskOrThrow(this.ctx, input.taskId)
+      const note = input.note.trim()
+      if (!Number.isInteger(input.percent) || input.percent < 0 || input.percent > 99) {
+        throw new FlowTaskError('VALIDATION_FAILED', '执行中进度必须是 0–99 的整数')
+      }
+      if (note.length === 0 || note.length > 500) {
+        throw new FlowTaskError('VALIDATION_FAILED', '进度说明不能为空且不能超过 500 字')
+      }
+      if (task.status !== 'in_progress') {
+        throw new FlowTaskError(
+          'STATE_CONFLICT',
+          task.status === 'pending'
+            ? '只有进行中的任务可以更新进度，请先开始执行'
+            : '任务已结束，不能再更新进度'
+        )
+      }
+      const before = buildTaskSnapshots(this.ctx, [task.id])
+      const now = this.ctx.nowIso()
+      this.ctx.db
+        .update(tasks)
+        .set({
+          progressPercent: input.percent,
+          progressNote: note,
+          progressUpdatedAt: now,
+          updatedAt: now
+        })
+        .where(eq(tasks.id, task.id))
+        .run()
+      const after = buildTaskSnapshots(this.ctx, [task.id])
+      writeTaskAudit(this.ctx, {
+        action: 'task.progress',
+        entityId: task.id,
+        summary: `更新任务「${task.title}」进度：${input.percent}% · ${note}`,
+        before,
+        after,
+        wc
+      })
+      this.ctx.emitEvent('tasks.changed', 'task.progress', wc.source, task.id)
       return getTaskOrThrow(this.ctx, task.id)
     })
   }

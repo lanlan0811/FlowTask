@@ -24,6 +24,10 @@ export const TaskSchema = z.object({
   tags: z.array(z.string()),
   startedAt: ISODateTimeSchema.nullable(),
   completedAt: ISODateTimeSchema.nullable(),
+  // 旧任务与历史审计快照没有进度字段，解析时统一补为 null。
+  progressPercent: z.number().int().min(0).max(100).nullable().default(null),
+  progressNote: z.string().max(500).nullable().default(null),
+  progressUpdatedAt: ISODateTimeSchema.nullable().default(null),
   createdAt: ISODateTimeSchema,
   updatedAt: ISODateTimeSchema
 })
@@ -93,6 +97,17 @@ export const UpdateTaskInputSchema = z
     { message: '至少需要修改一个字段' }
   )
 export type UpdateTaskInput = z.infer<typeof UpdateTaskInputSchema>
+
+export const ReportTaskProgressInputSchema = z.object({
+  taskId: UUIDSchema,
+  percent: z
+    .number()
+    .int()
+    .min(0)
+    .max(99, '执行中进度为 0–99；100 仅在任务完成时由系统写入'),
+  note: z.string().trim().min(1).max(500)
+})
+export type ReportTaskProgressInput = z.infer<typeof ReportTaskProgressInputSchema>
 
 export const MoveTaskInputSchema = z.object({
   taskId: UUIDSchema,

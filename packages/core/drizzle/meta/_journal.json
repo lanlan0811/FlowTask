@@ -15,6 +15,13 @@
       "when": 1797670287931,
       "tag": "0001_conscious_rockslide",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797704081642,
+      "tag": "0002_strong_deathbird",
+      "breakpoints": true
     }
   ]
 }

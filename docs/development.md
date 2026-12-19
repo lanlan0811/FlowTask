@@ -52,7 +52,8 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 审计快照、回滚、级联删除恢复、冲突拒绝；
 - 证据与附件、Git 绑定与提交元数据；
 - 到期通知去重、迁移幂等、备份保留。
-- FCVM：六张认知表迁移、从 `0000_init` 旧库升级到 `0001_cognitive`（自动备份与旧数据保留）、任务删除/回滚后的认知历史保留、外环五阶段周期、内环状态推导、确定性评估/决策、有限重试与退避升级、停滞/阻塞定时复核、人工复核边界、事件幂等、状态 revision 乐观锁、状态缺失时从最新检查点恢复、周期预算、重启恢复与游标分页。
+- FCVM：六张认知表迁移、从 `0000_init`/`0001_cognitive` 旧库升级到最新迁移（自动备份与旧数据保留）、任务删除/回滚后的认知历史保留、外环五阶段周期、内环状态推导、确定性评估/决策、有限重试与退避升级、停滞/阻塞定时复核、人工复核边界、事件幂等、状态 revision 乐观锁、状态缺失时从最新检查点恢复、周期预算、重启恢复与游标分页。
+- 任务进度：仅进行中任务可上报、完成自动置 100、重开清空、审计回滚、旧快照缺少进度字段兼容。
 
 使用真实临时 SQLite；Git 用例创建真实临时仓库。
 
@@ -79,7 +80,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 单次 E2E 只启动一个 Electron 实例，避免单实例锁冲突。
 
-`e2e/cognitive.spec.ts` 覆盖认知页面的会话创建、事件驱动周期、暂停/恢复、手动推进与终止；`apps/desktop/src/main/__tests__/cognitive-runtime.test.ts` 使用假时钟验证 main 运行时的启动恢复、事件去抖与定时唤醒。
+`e2e/task-progress.spec.ts` 通过 MCP 在任务未完成时连续上报进度，断言任务详情与任务树实时刷新且页面未重载；`e2e/cognitive.spec.ts` 覆盖认知页面的会话创建、事件驱动周期、暂停/恢复、手动推进与终止；`apps/desktop/src/main/__tests__/cognitive-runtime.test.ts` 使用假时钟验证 main 运行时的启动恢复、事件去抖与定时唤醒。
 
 ## 约定
 

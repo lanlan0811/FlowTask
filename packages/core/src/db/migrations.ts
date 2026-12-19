@@ -91,7 +91,15 @@ export const COGNITIVE_MIGRATION_SQL: readonly string[] = [
   "CREATE TABLE `cognitive_states` (\n\t`session_id` text PRIMARY KEY NOT NULL,\n\t`revision` integer NOT NULL,\n\t`state` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`session_id`) REFERENCES `cognitive_sessions`(`id`) ON UPDATE no action ON DELETE cascade\n);"
 ]
 
+// 由 drizzle-kit 生成的 0002_strong_deathbird.sql 内嵌而来。
+export const TASK_PROGRESS_MIGRATION_SQL: readonly string[] = [
+  "ALTER TABLE `tasks` ADD `progress_percent` integer;",
+  "ALTER TABLE `tasks` ADD `progress_note` text;",
+  "ALTER TABLE `tasks` ADD `progress_updated_at` text;"
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
-  { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL }
+  { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
+  { id: '0002_task_progress', statements: TASK_PROGRESS_MIGRATION_SQL }
 ] as const

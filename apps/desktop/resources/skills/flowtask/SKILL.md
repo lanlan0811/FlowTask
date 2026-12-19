@@ -1,6 +1,6 @@
 ---
 name: flowtask
-description: 当需要与 FlowTask 交互时使用：查看或领取任务、开始或更新任务、记录证据、提交验收、处理问题，或向 FlowTask 提交头脑风暴提议。通过 FlowTask MCP 工具完成，不要只在对话里更新进度。
+description: 当需要与 FlowTask 交互时使用：查看或领取任务、开始或更新任务、执行中实时汇报进度、记录证据、提交验收、处理问题，或向 FlowTask 提交头脑风暴提议。通过 FlowTask MCP 工具完成，不要只在对话里更新进度。
 ---
 
 <!-- managed-by: flowtask-skill -->
@@ -28,25 +28,33 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
    - 从 detail 结果读取验收标准、依赖、未关闭问题、已有证据与 Git 关联。
    - 需要找其他任务时，再用 `query_tasks(mode=list)` 或 `query_tasks(mode=tree)` 缩小范围。
    - 只有确认任务可执行时，才用 `manage_tasks(action=update, taskId=..., status=in_progress)` 开始；被依赖阻塞的任务不要强行推进。
-3. 正常执行工作
+3. 执行中持续上报进度（必须）
+   - 任务置为 `in_progress` 后，立即调用 `manage_tasks(action=report_progress, taskId=..., percent=..., note=...)` 上报起步进度和第一步动作。例如：`percent=10, note="已读完需求与验收标准，开始梳理实现方案"`。
+   - 之后每完成一个可验证步骤就立即再报一次，不要攒到最后：现状梳理完、方案确定、改完一组文件、跑完测试或构建、修复一个问题，都要立刻上报。若你有自己的 todo 或计划列表，每完成一项就同步一次。
+   - 发起安装、构建、全量测试、迁移等长耗时命令前，先上报“即将执行……”；命令结束后立刻上报结果。遇到阻塞、测试失败或方案调整时，马上报真实状态和下一步。
+   - `percent` 是 0–99 的整数，按当前实际完成度粗略估计；100 只在任务完成时由 FlowTask 自动写入，执行中报 100 会被拒绝。`note` 用一两句话写清“当前阶段 + 已得到的结果 + 下一步”，不要写隐藏推理、密钥或无关内容。
+   - 禁止在提交验收前集中补写多条历史进度。没有及时上报，FlowTask 界面只能停留在旧进度或“暂无进度上报”。
+   - 上报进度不会改变任务状态，也不能代替验收；工作结束后仍要按下面的流程提交验收。
+4. 正常执行工作
    - 创建任务用 `manage_tasks(action=create)`；调整层级用 `move`，依赖用 `set_dependencies`，验收标准用 `update_criteria`。
    - 把真实完成情况写进去，不要只回复“已完成”。
    - 只记录真实证据：`record_evidence` 支持 `note`、`link`、`git_commit`。附件上传只能由用户在界面完成，MCP 不提供。
    - Git 证据只在提交真实存在后记录；先完成提交，再传真实 SHA。
-4. 提交验收
+5. 提交验收
    - 完成后调用 `submit_acceptance`，覆盖该任务的全部验收标准；失败标准写 `rejected`，尚未确认的写 `pending`，并说明原因。
    - 提交失败必须按返回的问题修复后重试；只有返回通过，才能对用户声称完成。
    - 人工复核标准不能由 AI 标为通过；需要人工验收的部分要明确交给用户。
-5. 处理问题
+6. 处理问题
    - 验收失败自动创建的问题、已有问题都用 `manage_issues` 查看和处理。
    - `fatal`/`serious` 问题需要用户人工验收；AI 不能绕过。
-6. 头脑风暴
+7. 头脑风暴
    - 外部 AI 只能通过 `manage_brainstorms(action=propose_nodes)` 提议节点。
    - 采纳、拒绝、定稿、生成任务等操作只能由用户在界面完成，不要尝试代做。
 
 ## 硬性规则
 
 - 不要在对话里模拟 FlowTask 状态；所有状态变更都要落到 MCP 工具结果。
+- 执行任务时必须按第 3 步持续上报进度，禁止只在开始和结束时调用 MCP。
 - 不要调用 FlowTask 不提供的操作：MCP 不提供删除任务、回滚、模板管理，也不允许 AI 进行人工复核和头脑风暴裁决。
 - 不要重复领取或修改无关任务；只在用户要求或任务明确属于 FlowTask 时操作。
 - 调用失败或工具不可用时，如实报告，不要编造成功结果。
@@ -55,7 +63,7 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
 
 - `get_next_task`：读取下一个可执行任务，不改变状态。
 - `query_tasks`：`detail`、`tree`、`list` 查询。
-- `manage_tasks`：`create`、`update`、`move`、`set_dependencies`、`update_criteria`。
+- `manage_tasks`：`create`、`update`、`move`、`set_dependencies`、`update_criteria`、`report_progress`。
 - `submit_acceptance`：提交验收结果；失败会自动生成问题。
 - `manage_issues`：查看、创建、验收问题。
 - `record_evidence`：记录笔记、链接或 Git 提交证据。

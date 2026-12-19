@@ -63,6 +63,7 @@ function TaskTreeRow({
   const isSelected = actions.selectedId === node.id
   const isCollapsed = actions.collapsedIds.has(node.id)
   const hasChildren = node.children.length > 0
+  const progress = node.status === 'in_progress' ? node.progressPercent : null
 
   return (
     <div>
@@ -104,6 +105,15 @@ function TaskTreeRow({
             >
               <span className={cn('size-2 shrink-0 rounded-full', STATUS_DOT[node.status])} />
               <span className="truncate font-medium">{node.title}</span>
+              {progress !== null ? (
+                <span
+                  className="ml-auto shrink-0 text-xs font-normal tabular-nums text-muted-foreground"
+                  data-testid={`task-progress-${node.id}`}
+                  title={node.progressNote ?? undefined}
+                >
+                  {progress}%
+                </span>
+              ) : null}
               {node.blockDeep ? <Lock className="size-3 shrink-0 text-muted-foreground" aria-label="blockDeep" /> : null}
             </button>
             <span className="flex size-5 shrink-0 items-center justify-center">

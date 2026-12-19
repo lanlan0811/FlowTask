@@ -13,6 +13,7 @@ import {
 
 export const MCP_INSTRUCTIONS = [
   'FlowTask 是本地优先的任务调度中心。推荐工作流：get_next_task → query_tasks → manage_tasks → submit_acceptance → manage_issues。',
+  '任务置为 in_progress 后必须立即用 manage_tasks(action=report_progress) 上报起步进度；执行期间每完成一个步骤立即再次上报 percent（0–99）和 note，长耗时命令前后也要上报，禁止等到结束时一次性补报。',
   '调度顺序由同级 position 唯一决定；blockDeep 任务先完成自身，依赖未满足的任务及其子树会被跳过。',
   '所有写操作都会审计。需要人工复核的验收标准、fatal/serious 问题的人工验收，以及头脑风暴提议的采纳/拒绝/定稿/生成任务，只能由界面中的用户完成。',
   '外部 AI 只能通过 manage_brainstorms(action=propose_nodes) 提议节点，不能采纳或拒绝。',

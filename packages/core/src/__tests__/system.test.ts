@@ -3,7 +3,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import Database from 'better-sqlite3'
 import { createCore, createBackup, listBackups } from '..'
-import { INITIAL_MIGRATION_SQL } from '../db/migrations'
+import { COGNITIVE_MIGRATION_SQL, INITIAL_MIGRATION_SQL } from '../db/migrations'
 import { createTestCore, errorCode, ui, type TestCore } from './helpers'
 
 const cleanups: Array<() => void> = []
@@ -117,12 +117,13 @@ describe('迁移、备份与配置', () => {
       .all() as Array<{ id: string }>
     expect(migrations.map((migration) => migration.id).sort()).toEqual([
       '0000_init',
-      '0001_cognitive'
+      '0001_cognitive',
+      '0002_task_progress'
     ])
     expect(second.migrationBackupPath).toBeNull()
   })
 
-  it('从 0000_init 旧库升级：自动备份、应用 0001_cognitive 且保留旧数据', () => {
+  it('从 0000_init 旧库升级：自动备份、应用后续迁移且保留旧数据', () => {
     const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? '/tmp', 'flowtask-upgrade-'))
     cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }))
     const legacy = new Database(path.join(dir, 'flowtask-v2.db'))
@@ -159,7 +160,83 @@ describe('迁移、备份与配置', () => {
     const migrations = migrated.sqlite
       .prepare('SELECT id FROM __flowtask_migrations ORDER BY id')
       .all() as Array<{ id: string }>
-    expect(migrations.map((migration) => migration.id)).toEqual(['0000_init', '0001_cognitive'])
+    expect(migrations.map((migration) => migration.id)).toEqual([
+      '0000_init',
+      '0001_cognitive',
+      '0002_task_progress'
+    ])
+    expect(migrated.tasks.list().items.find((task) => task.title === '旧任务')).toMatchObject({
+      progressPercent: null,
+      progressNote: null,
+      progressUpdatedAt: null
+    })
+    migrated.close()
+
+    const reopened = createCore({
+      dataDir: dir,
+      now: () => new Date('2026-01-03T00:00:00.000Z')
+    })
+    cleanups.push(() => reopened.close())
+    expect(reopened.migrationBackupPath).toBeNull()
+  })
+
+  it('从 0001_cognitive 旧库升级：备份并应用 0002_task_progress，旧任务进度为空', () => {
+    const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? '/tmp', 'flowtask-progress-upgrade-'))
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }))
+    const legacy = new Database(path.join(dir, 'flowtask-v2.db'))
+    legacy.pragma('journal_mode = WAL')
+    legacy.pragma('foreign_keys = ON')
+    legacy.exec(
+      'CREATE TABLE __flowtask_migrations (id TEXT PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL)'
+    )
+    for (const statement of INITIAL_MIGRATION_SQL) legacy.exec(statement)
+    for (const statement of COGNITIVE_MIGRATION_SQL) legacy.exec(statement)
+    const insertMigration = legacy.prepare(
+      'INSERT INTO __flowtask_migrations (id, applied_at) VALUES (?, ?)'
+    )
+    insertMigration.run('0000_init', '2026-01-01T00:00:00.000Z')
+    insertMigration.run('0001_cognitive', '2026-01-01T00:00:00.000Z')
+    legacy
+      .prepare(
+        `INSERT INTO tasks (id, parent_id, title, description, status, priority, block_deep, position, tags, created_at, updated_at)
+         VALUES (?, NULL, ?, ?, 'in_progress', 'medium', 0, 0, '[]', ?, ?)`
+      )
+      .run(
+        'legacy-progress-task',
+        '旧进度任务',
+        '升级前正在执行',
+        '2026-01-01T00:00:00.000Z',
+        '2026-01-01T00:00:00.000Z'
+      )
+    legacy.close()
+
+    const migrated = createCore({
+      dataDir: dir,
+      now: () => new Date('2026-01-02T00:00:00.000Z')
+    })
+    cleanups.push(() => migrated.close())
+    expect(migrated.migrationBackupPath).not.toBeNull()
+    expect(fs.existsSync(migrated.migrationBackupPath!)).toBe(true)
+    const columns = migrated.sqlite
+      .prepare('PRAGMA table_info(tasks)')
+      .all() as Array<{ name: string }>
+    expect(columns.map((column) => column.name)).toEqual(
+      expect.arrayContaining(['progress_percent', 'progress_note', 'progress_updated_at'])
+    )
+    expect(migrated.tasks.detail('legacy-progress-task').task).toMatchObject({
+      status: 'in_progress',
+      progressPercent: null,
+      progressNote: null,
+      progressUpdatedAt: null
+    })
+    const migrations = migrated.sqlite
+      .prepare('SELECT id FROM __flowtask_migrations ORDER BY id')
+      .all() as Array<{ id: string }>
+    expect(migrations.map((migration) => migration.id)).toEqual([
+      '0000_init',
+      '0001_cognitive',
+      '0002_task_progress'
+    ])
     migrated.close()
 
     const reopened = createCore({

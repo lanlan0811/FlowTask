@@ -83,7 +83,14 @@ import { DependencyDialog } from '@/components/tasks/DependencyDialog'
 import { RollbackDialog } from '@/components/logs/RollbackDialog'
 import { useTasksTree } from './TasksLayout'
 import { findPath, findTask } from '@/lib/tree'
-import { errorMessage, formatBytes, formatDateTime, formatShortTime, shortId } from '@/lib/format'
+import {
+  errorMessage,
+  formatBytes,
+  formatClockTime,
+  formatDateTime,
+  formatShortTime,
+  shortId
+} from '@/lib/format'
 import { ACCEPTANCE_MODE_LABEL, CRITERION_STATUS_LABEL, TASK_STATUS_LABEL } from '@/lib/labels'
 
 type TabValue = 'overview' | 'criteria' | 'issues' | 'evidence' | 'dependencies' | 'git' | 'history'
@@ -365,6 +372,10 @@ export function TaskDetailPage() {
 
   const criteriaLabel = detail.criteria.length > 0 ? `${passedCriteria}/${detail.criteria.length}` : '无标准'
   const hasChildren = detail.children.length > 0
+  const showProgress = task.status === 'in_progress' || task.status === 'completed'
+  const progressPercent = task.status === 'completed' ? 100 : task.progressPercent
+  const progressUpdatedAt =
+    task.progressUpdatedAt ?? (task.status === 'completed' ? task.completedAt : null)
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -395,6 +406,49 @@ export function TaskDetailPage() {
               <span>证据 {detail.evidence.length}</span>
               <span>提交 {detail.gitCommits.length}</span>
             </div>
+            {showProgress ? (
+              <div className="mt-3 max-w-xl" data-testid="task-progress">
+                {progressPercent !== null ? (
+                  <>
+                    <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span>执行进度</span>
+                      <span
+                        className="font-medium tabular-nums text-foreground"
+                        data-testid="task-progress-percent"
+                      >
+                        {progressPercent}%
+                      </span>
+                      {progressUpdatedAt ? <span>更新于 {formatClockTime(progressUpdatedAt)}</span> : null}
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label="任务执行进度"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={progressPercent}
+                      className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                    >
+                      <div
+                        className="h-full rounded-full bg-primary transition-[width] duration-300"
+                        style={{ width: `${progressPercent}%` }}
+                      />
+                    </div>
+                    {task.progressNote ? (
+                      <p
+                        className="mt-1.5 whitespace-pre-wrap break-words text-sm text-muted-foreground"
+                        data-testid="task-progress-note"
+                      >
+                        {task.progressNote}
+                      </p>
+                    ) : null}
+                  </>
+                ) : (
+                  <p className="text-xs text-muted-foreground" data-testid="task-progress-empty">
+                    暂无进度上报
+                  </p>
+                )}
+              </div>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {task.status === 'pending' ? (

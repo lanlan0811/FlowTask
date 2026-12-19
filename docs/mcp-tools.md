@@ -5,15 +5,16 @@ MCP 服务固定提供 7 个粗粒度工具，不提供删除任务、回滚、�
 ## 推荐工作流
 
 ```text
-get_next_task → query_tasks → manage_tasks → submit_acceptance → manage_issues
+get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → submit_acceptance → manage_issues
 ```
 
 1. 用 `get_next_task` 领取下一个可执行任务（不改变状态）；
 2. 用 `query_tasks(mode=detail)` 读取验收标准、依赖、问题、证据、Git 与验收历史；
-3. 用 `manage_tasks(action=update, status=in_progress)` 开始执行；
-4. 完成后用 `submit_acceptance` 提交；
-5. 未通过时用 `manage_issues` 读取/验收问题；
-6. 可选：用 `record_evidence` 记录执行证据，用 `manage_brainstorms(propose_nodes)` 提议新想法。
+3. 用 `manage_tasks(action=update, status=in_progress)` 开始执行，并立即用 `manage_tasks(action=report_progress)` 上报起步进度；
+4. 执行中每完成一个可验证步骤就调用 `report_progress` 上报 `percent`（0–99）与 `note`，长耗时命令前后和遇到阻塞时也要上报，禁止结束时补报；
+5. 完成后用 `submit_acceptance` 提交；
+6. 未通过时用 `manage_issues` 读取/验收问题；
+7. 可选：用 `record_evidence` 记录执行证据，用 `manage_brainstorms(propose_nodes)` 提议新想法。
 
 ## 1. get_next_task
 
@@ -46,8 +47,11 @@ get_next_task → query_tasks → manage_tasks → submit_acceptance → manage_
 | `move` | taskId、parentId(null 表示根)、position? | 不得移入自身子树 |
 | `set_dependencies` | taskId、dependsOnTaskIds | 完整替换，拒绝自依赖/成环/不存在 |
 | `update_criteria` | taskId、operations | 批量 add/update/delete；重置已通过标准规则同界面 |
+| `report_progress` | taskId、percent、note | 执行中实时上报；仅 `in_progress` 任务可调用 |
 
 不提供删除任务。
+
+`report_progress` 的 `percent` 为 0–99 的整数、`note` 为 1–500 字；100 只在任务完成时由系统写入。上报会写审计并立即触发界面刷新，但不改变任务状态、不参与调度，也不能替代验收。待办、已完成或已取消任务调用会返回 `STATE_CONFLICT`。
 
 ## 4. submit_acceptance
 

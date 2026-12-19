@@ -14,6 +14,7 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 - IPC、REST、MCP 只做参数校验、调用服务与映射错误；规则全部在 `packages/core`。
 - `packages/core` 不引用 Electron，可在普通 Node 或测试中运行。
 - 核心服务发出领域事件；Electron main 将事件广播到窗口。外部 AI 通过 REST/MCP 的写入同样触发事件，界面实时刷新。
+- 任务执行期间，外部 AI 通过 `manage_tasks(action=report_progress)` 持续上报进度；每次上报写入审计、触发 `tasks.changed`，界面立即刷新任务详情与任务树，不另设进度推送通道。
 
 ## 2. 工作区
 

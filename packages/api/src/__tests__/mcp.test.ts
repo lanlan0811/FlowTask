@@ -98,6 +98,94 @@ describe('MCP Streamable HTTP（官方 SDK）', () => {
     }
   })
 
+  it('report_progress 只接受进行中任务和合法进度', async () => {
+    const test = await startServer()
+    const client = await connectHttp(test, 'mcp-progress-test')
+    try {
+      const created = textResult(
+        await client.callTool({
+          name: 'manage_tasks',
+          arguments: { action: 'create', title: '进度校验任务' }
+        })
+      ) as { id: string }
+      const pending = await client.callTool({
+        name: 'manage_tasks',
+        arguments: {
+          action: 'report_progress',
+          taskId: created.id,
+          percent: 10,
+          note: '尚未开始'
+        }
+      })
+      expect(pending.isError).toBe(true)
+      expect(textResult(pending)).toMatchObject({ error: { code: 'STATE_CONFLICT' } })
+
+      await client.callTool({
+        name: 'manage_tasks',
+        arguments: { action: 'update', taskId: created.id, status: 'in_progress' }
+      })
+      const tooHigh = await client.callTool({
+        name: 'manage_tasks',
+        arguments: {
+          action: 'report_progress',
+          taskId: created.id,
+          percent: 100,
+          note: '尚未验收'
+        }
+      })
+      expect(tooHigh.isError).toBe(true)
+      expect(textResult(tooHigh)).toMatchObject({ error: { code: 'VALIDATION_FAILED' } })
+      const blank = await client.callTool({
+        name: 'manage_tasks',
+        arguments: {
+          action: 'report_progress',
+          taskId: created.id,
+          percent: 20,
+          note: '   '
+        }
+      })
+      expect(blank.isError).toBe(true)
+      expect(textResult(blank)).toMatchObject({ error: { code: 'VALIDATION_FAILED' } })
+
+      const reported = await client.callTool({
+        name: 'manage_tasks',
+        arguments: {
+          action: 'report_progress',
+          taskId: created.id,
+          percent: 20,
+          note: '参数校验完成'
+        }
+      })
+      expect(reported.isError).not.toBe(true)
+      expect(textResult(reported)).toMatchObject({ progressPercent: 20 })
+
+      await client.callTool({
+        name: 'manage_tasks',
+        arguments: { action: 'update', taskId: created.id, status: 'completed' }
+      })
+      const late = await client.callTool({
+        name: 'manage_tasks',
+        arguments: {
+          action: 'report_progress',
+          taskId: created.id,
+          percent: 50,
+          note: '完成后补报'
+        }
+      })
+      expect(late.isError).toBe(true)
+      expect(textResult(late)).toMatchObject({ error: { code: 'STATE_CONFLICT' } })
+      const detail = textResult(
+        await client.callTool({
+          name: 'query_tasks',
+          arguments: { mode: 'detail', taskId: created.id }
+        })
+      ) as { task: { progressPercent: number; status: string } }
+      expect(detail.task).toMatchObject({ status: 'completed', progressPercent: 100 })
+    } finally {
+      await client.close()
+    }
+  })
+
   it('完整外部 AI 工作流：领取任务→查询→管理→证据→验收→问题→提议，并记录调用日志', async () => {
     const test = await startServer()
     const client = await connectHttp(test, 'mcp-http-test')
@@ -129,6 +217,22 @@ describe('MCP Streamable HTTP（官方 SDK）', () => {
         arguments: { action: 'update', taskId: created.id, status: 'in_progress' }
       })
       expect(textResult(started)).toMatchObject({ id: created.id, status: 'in_progress' })
+      const progress = await client.callTool({
+        name: 'manage_tasks',
+        arguments: {
+          action: 'report_progress',
+          taskId: created.id,
+          percent: 30,
+          note: '已完成外部任务接口实现'
+        }
+      })
+      expect(progress.isError).not.toBe(true)
+      expect(textResult(progress)).toMatchObject({
+        id: created.id,
+        status: 'in_progress',
+        progressPercent: 30,
+        progressNote: '已完成外部任务接口实现'
+      })
       const criteria = await client.callTool({
         name: 'manage_tasks',
         arguments: {
@@ -274,7 +378,9 @@ describe('MCP Streamable HTTP（官方 SDK）', () => {
         }
       })
       expect(passedAcceptance.isError).not.toBe(true)
-      expect(textResult(passedAcceptance)).toMatchObject({ task: { status: 'completed' } })
+      expect(textResult(passedAcceptance)).toMatchObject({
+        task: { status: 'completed', progressPercent: 100 }
+      })
 
       // manage_brainstorms list/get/propose_nodes
       const storm = test.core.brainstorms.create(
