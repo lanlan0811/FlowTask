@@ -35,6 +35,22 @@ import {
   type Evidence
 } from './evidence'
 import {
+  DeliveryGateExecutionLogInputSchema,
+  DeliveryGateLookupInputSchema,
+  DeliveryGateOverviewInputSchema,
+  DeliveryGateRemovePolicyInputSchema,
+  DeliveryGateRetryInputSchema,
+  DeliveryGateRunIdInputSchema,
+  ListDeliveryGateRunsInputSchema,
+  SaveDeliveryPolicyInputSchema,
+  SubmitDeliveryManualReviewInputSchema,
+  type DeliveryGateExecutionLog,
+  type DeliveryGateHistory,
+  type DeliveryGateOverview,
+  type DeliveryGateRequest,
+  type DeliveryGateRunDetail
+} from './delivery-gate'
+import {
   BindGitRepoInputSchema,
   GitRepoLogInputSchema,
   GitShowInputSchema,
@@ -223,7 +239,20 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'cognitive.cycles': ListCognitiveRecordsInputSchema,
   'cognitive.decisions': ListCognitiveRecordsInputSchema,
   'cognitive.signals': ListCognitiveRecordsInputSchema,
-  'cognitive.checkpoints': ListCognitiveRecordsInputSchema
+  'cognitive.checkpoints': ListCognitiveRecordsInputSchema,
+  'deliveryGate.overview': DeliveryGateOverviewInputSchema,
+  'deliveryGate.history': ListDeliveryGateRunsInputSchema,
+  'deliveryGate.run': DeliveryGateRunIdInputSchema,
+  'deliveryGate.request': DeliveryGateLookupInputSchema,
+  'deliveryGate.savePolicy': SaveDeliveryPolicyInputSchema,
+  'deliveryGate.removePolicy': DeliveryGateRemovePolicyInputSchema,
+  'deliveryGate.start': DeliveryGateRunIdInputSchema,
+  'deliveryGate.cancel': DeliveryGateRunIdInputSchema,
+  'deliveryGate.retry': DeliveryGateRetryInputSchema,
+  'deliveryGate.manualReview': SubmitDeliveryManualReviewInputSchema,
+  'deliveryGate.executionLog': DeliveryGateExecutionLogInputSchema,
+  'deliveryGate.pickWorkspace': z.object({}).strict(),
+  'deliveryGate.pickExecutable': z.object({}).strict()
 } as const
 
 export type IpcMethod = keyof typeof IPC_METHOD_INPUT_SCHEMAS
@@ -351,6 +380,23 @@ export interface FlowTaskApi {
       input: ListCognitiveRecordsInputSchemaInput
     ): Promise<{ items: CognitiveCheckpoint[]; nextCursor: string | null }>
   }
+  deliveryGate: {
+    overview(input: DeliveryGateOverviewInputSchemaInput): Promise<DeliveryGateOverview>
+    history(input: ListDeliveryGateRunsInputSchemaInput): Promise<DeliveryGateHistory>
+    run(input: DeliveryGateRunIdInputSchemaInput): Promise<DeliveryGateRunDetail>
+    request(input: DeliveryGateLookupInputSchemaInput): Promise<DeliveryGateRequest | null>
+    savePolicy(input: SaveDeliveryPolicyInputSchemaInput): Promise<DeliveryGateOverview>
+    removePolicy(input: DeliveryGateRootTaskInputSchemaInput): Promise<DeliveryGateOverview>
+    start(input: DeliveryGateRunIdInputSchemaInput): Promise<DeliveryGateRunDetail>
+    cancel(input: DeliveryGateRunIdInputSchemaInput): Promise<DeliveryGateRunDetail>
+    retry(input: DeliveryGateRetryInputSchemaInput): Promise<DeliveryGateRunDetail>
+    manualReview(
+      input: SubmitDeliveryManualReviewInputSchemaInput
+    ): Promise<DeliveryGateRunDetail>
+    executionLog(input: DeliveryGateExecutionLogInputSchemaInput): Promise<DeliveryGateExecutionLog>
+    pickWorkspace(): Promise<string | null>
+    pickExecutable(): Promise<string | null>
+  }
   updater: {
     status(input?: UpdaterStatusInputSchemaInput): Promise<UpdaterState>
     check(input?: UpdaterCheckInputSchemaInput): Promise<UpdaterState>
@@ -435,6 +481,15 @@ type UpdaterStatusInputSchemaInput = IpcInput<'updater.status'>
 type UpdaterCheckInputSchemaInput = IpcInput<'updater.check'>
 type UpdaterDownloadInputSchemaInput = IpcInput<'updater.download'>
 type UpdaterInstallInputSchemaInput = IpcInput<'updater.install'>
+type DeliveryGateOverviewInputSchemaInput = IpcInput<'deliveryGate.overview'>
+type ListDeliveryGateRunsInputSchemaInput = IpcInput<'deliveryGate.history'>
+type DeliveryGateRunIdInputSchemaInput = IpcInput<'deliveryGate.run'>
+type DeliveryGateLookupInputSchemaInput = IpcInput<'deliveryGate.request'>
+type SaveDeliveryPolicyInputSchemaInput = IpcInput<'deliveryGate.savePolicy'>
+type DeliveryGateRootTaskInputSchemaInput = IpcInput<'deliveryGate.removePolicy'>
+type DeliveryGateRetryInputSchemaInput = IpcInput<'deliveryGate.retry'>
+type SubmitDeliveryManualReviewInputSchemaInput = IpcInput<'deliveryGate.manualReview'>
+type DeliveryGateExecutionLogInputSchemaInput = IpcInput<'deliveryGate.executionLog'>
 
 export const IPC_DOMAINS = {
   tasks: [
@@ -497,6 +552,21 @@ export const IPC_DOMAINS = {
     'decisions',
     'signals',
     'checkpoints'
+  ],
+  deliveryGate: [
+    'overview',
+    'history',
+    'run',
+    'request',
+    'savePolicy',
+    'removePolicy',
+    'start',
+    'cancel',
+    'retry',
+    'manualReview',
+    'executionLog',
+    'pickWorkspace',
+    'pickExecutable'
   ]
 } as const
 

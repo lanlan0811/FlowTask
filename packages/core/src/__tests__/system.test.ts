@@ -124,7 +124,8 @@ describe('迁移、备份与配置', () => {
       '0000_init',
       '0001_cognitive',
       '0002_task_progress',
-      '0003_cognitive_auto_trigger'
+      '0003_cognitive_auto_trigger',
+      '0004_delivery_gate'
     ])
     expect(second.migrationBackupPath).toBeNull()
   })
@@ -170,7 +171,8 @@ describe('迁移、备份与配置', () => {
       '0000_init',
       '0001_cognitive',
       '0002_task_progress',
-      '0003_cognitive_auto_trigger'
+      '0003_cognitive_auto_trigger',
+      '0004_delivery_gate'
     ])
     expect(migrated.tasks.list().items.find((task) => task.title === '旧任务')).toMatchObject({
       progressPercent: null,
@@ -290,7 +292,8 @@ describe('迁移、备份与配置', () => {
       '0000_init',
       '0001_cognitive',
       '0002_task_progress',
-      '0003_cognitive_auto_trigger'
+      '0003_cognitive_auto_trigger',
+      '0004_delivery_gate'
     ])
     migrated.close()
 
@@ -413,7 +416,8 @@ describe('迁移、备份与配置', () => {
       '0000_init',
       '0001_cognitive',
       '0002_task_progress',
-      '0003_cognitive_auto_trigger'
+      '0003_cognitive_auto_trigger',
+      '0004_delivery_gate'
     ])
     migrated.close()
 

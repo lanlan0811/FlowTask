@@ -130,10 +130,50 @@ export function decideCognitive(input: CognitiveDecisionInput): CognitiveDecisio
   }
 
   if (evaluation.success) {
+    const gate = perception.deliveryGate
+    if (gate && gate.required && !gate.completionAllowed) {
+      const status = gate.status
+      let reasonCode = 'delivery_gate_required'
+      let reasonText = '任务树已完成，但必须先通过强制 FCVM 交付门禁才能完成认知目标'
+      if (status === 'requested' || status === 'pending') {
+        reasonCode = 'delivery_gate_requested'
+        reasonText = '交付验证请求已生成，等待开始并提交完整验证证据'
+      } else if (status === 'validating') {
+        reasonCode = 'delivery_gate_validating'
+        reasonText = '交付验证正在进行，等待真实命令结果与结构化证据终态'
+      } else if (status === 'failed') {
+        reasonCode = 'delivery_gate_failed'
+        reasonText = '交付验证失败，必须按失败检查项关联的修复要求处理后重新验证'
+      } else if (status === 'repair_required') {
+        reasonCode = 'delivery_gate_repair_required'
+        reasonText = '交付门禁要求修复；完成修复任务与问题验收后将以新快照重新验证'
+      } else if (status === 'blocked') {
+        reasonCode = 'delivery_gate_blocked'
+        reasonText = gate.pendingManualReview
+          ? '交付门禁被阻塞：存在尚未完成的强制人工审核，需要用户在桌面端处理'
+          : '交付门禁被环境、配置、权限或执行中断阻塞，需要解除阻塞条件后重新验证'
+      } else if (status === 'stale' || status === 'passed') {
+        reasonCode = 'delivery_gate_stale'
+        reasonText = '原有交付通过已不适用于当前快照或策略，必须重新验证'
+      }
+      return baseOutcome({
+        decision: 'wait',
+        reasonCode,
+        reasonText,
+        taskId: perception.rootTaskId,
+        waitReason: reasonCode,
+        waitReasonText: reasonText,
+        wakeKind: 'event',
+        wakeEvents: ['delivery_gate.changed'],
+        requiresHuman: status === 'blocked' || gate.pendingManualReview
+      })
+    }
     return baseOutcome({
       decision: 'complete',
-      reasonCode: 'goal_completed',
-      reasonText: '根目标下所有任务均已完成，且不存在未解决问题',
+      reasonCode: gate?.required ? 'goal_completed_with_delivery_gate' : 'goal_completed',
+      reasonText: gate?.required
+        ? '根目标工作完成且当前交付门禁为有效 PASS，允许完成认知会话'
+        : '根目标下所有任务均已完成，且不存在未解决问题',
       taskId: perception.rootTaskId
     })
   }

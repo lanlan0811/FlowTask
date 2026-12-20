@@ -9,6 +9,7 @@ import { closeDatabase, openDatabase } from './db/connection'
 import { AcceptanceService } from './services/acceptance'
 import { BrainstormsService } from './services/brainstorms'
 import { CognitiveService } from './services/cognitive'
+import { DeliveryGateService } from './services/delivery-gate'
 import { EvidenceService } from './services/evidence'
 import { GitService } from './services/git'
 import { IssuesService } from './services/issues'
@@ -45,6 +46,7 @@ export class FlowTaskCore {
   readonly settings: SettingsService
   readonly notifications: NotificationsService
   readonly cognitive: CognitiveService
+  readonly deliveryGate: DeliveryGateService
   private closed = false
 
   constructor(options: CoreOptions) {
@@ -83,7 +85,9 @@ export class FlowTaskCore {
       options.appVersion ?? '2.3.2'
     )
     this.notifications = new NotificationsService(this.context)
-    this.cognitive = new CognitiveService(this.context, this.configStore)
+    this.deliveryGate = new DeliveryGateService(this.context)
+    this.cognitive = new CognitiveService(this.context, this.configStore, this.deliveryGate)
+    this.deliveryGate.start()
   }
 
   onDomainEvent(listener: (event: DomainEvent) => void): () => void {
@@ -94,6 +98,7 @@ export class FlowTaskCore {
   close(): void {
     if (this.closed) return
     this.closed = true
+    this.deliveryGate.dispose()
     closeDatabase(this.sqlite)
   }
 }
@@ -109,6 +114,7 @@ export { findNextTask } from './services/scheduler'
 export { parseOutline } from './services/outline'
 export { createBackup, listBackups } from './db/connection'
 export { CognitiveService } from './services/cognitive'
+export { DeliveryGateService } from './services/delivery-gate'
 export { MAX_RETAINED_CYCLES_PER_SESSION } from './services/cognitive'
 export type {
   McpAutoTriggerAction,

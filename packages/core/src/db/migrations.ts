@@ -107,9 +107,36 @@ export const COGNITIVE_AUTO_TRIGGER_MIGRATION_SQL: readonly string[] = [
   "CREATE UNIQUE INDEX `cognitive_sessions_active_auto_unique` ON `cognitive_sessions` (`root_task_id`) WHERE origin = 'mcp-auto' AND status IN ('created', 'running', 'waiting');"
 ]
 
+// 由 drizzle-kit 生成的 0004_careless_gargoyle.sql 内嵌而来；末尾增加 COMPLETE 防御触发器。
+export const DELIVERY_GATE_MIGRATION_SQL: readonly string[] = [
+  "CREATE TABLE `delivery_gate_checks` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`run_id` text NOT NULL,\n\t`check_key` text NOT NULL,\n\t`title` text NOT NULL,\n\t`required` integer NOT NULL,\n\t`kind` text NOT NULL,\n\t`status` text NOT NULL,\n\t`evidence_type` text,\n\t`exit_code` integer,\n\t`started_at` text,\n\t`completed_at` text,\n\t`summary` text,\n\t`details` text,\n\t`position` integer DEFAULT 0 NOT NULL,\n\t`revision` integer DEFAULT 0 NOT NULL,\n\tFOREIGN KEY (`run_id`) REFERENCES `delivery_gate_runs`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+  "CREATE UNIQUE INDEX `delivery_gate_checks_run_key_unique` ON `delivery_gate_checks` (`run_id`,`check_key`);",
+  "CREATE INDEX `delivery_gate_checks_run_position_idx` ON `delivery_gate_checks` (`run_id`,`position`);",
+  "CREATE TABLE `delivery_gate_configs` (\n\t`root_task_id` text PRIMARY KEY NOT NULL,\n\t`profile` text NOT NULL,\n\t`enforced` integer NOT NULL,\n\t`policy_version` integer NOT NULL,\n\t`policy_json` text NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL\n);",
+  "CREATE INDEX `delivery_gate_configs_updated_idx` ON `delivery_gate_configs` (`updated_at`);",
+  "CREATE TABLE `delivery_gate_evidence` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`run_id` text NOT NULL,\n\t`check_id` text,\n\t`source` text NOT NULL,\n\t`evidence_type` text NOT NULL,\n\t`snapshot_hash` text NOT NULL,\n\t`content` text NOT NULL,\n\t`content_hash` text NOT NULL,\n\t`created_at` text NOT NULL,\n\t`valid` integer DEFAULT true NOT NULL,\n\t`invalidated_at` text,\n\t`invalidated_reason` text,\n\t`created_by` text,\n\t`idempotency_key` text,\n\tFOREIGN KEY (`run_id`) REFERENCES `delivery_gate_runs`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`check_id`) REFERENCES `delivery_gate_checks`(`id`) ON UPDATE no action ON DELETE set null\n);",
+  "CREATE UNIQUE INDEX `delivery_gate_evidence_run_idempotency_unique` ON `delivery_gate_evidence` (`run_id`,`idempotency_key`);",
+  "CREATE INDEX `delivery_gate_evidence_run_created_idx` ON `delivery_gate_evidence` (`run_id`,`created_at`);",
+  "CREATE INDEX `delivery_gate_evidence_check_idx` ON `delivery_gate_evidence` (`check_id`);",
+  "CREATE INDEX `delivery_gate_evidence_snapshot_idx` ON `delivery_gate_evidence` (`snapshot_hash`);",
+  "CREATE TABLE `delivery_gate_repairs` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`run_id` text NOT NULL,\n\t`check_id` text NOT NULL,\n\t`root_task_id` text NOT NULL,\n\t`target_task_id` text,\n\t`issue_id` text,\n\t`failed_evidence_id` text,\n\t`file_paths` text DEFAULT '[]' NOT NULL,\n\t`description` text NOT NULL,\n\t`was_task_created` integer DEFAULT false NOT NULL,\n\t`created_at` text NOT NULL,\n\tFOREIGN KEY (`run_id`) REFERENCES `delivery_gate_runs`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`check_id`) REFERENCES `delivery_gate_checks`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+  "CREATE UNIQUE INDEX `delivery_gate_repairs_run_check_unique` ON `delivery_gate_repairs` (`run_id`,`check_id`);",
+  "CREATE INDEX `delivery_gate_repairs_root_idx` ON `delivery_gate_repairs` (`root_task_id`,`created_at`);",
+  "CREATE TABLE `delivery_gate_runner_executions` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`run_id` text NOT NULL,\n\t`check_id` text NOT NULL,\n\t`snapshot_hash` text NOT NULL,\n\t`command_fingerprint` text NOT NULL,\n\t`status` text NOT NULL,\n\t`exit_code` integer,\n\t`timed_out` integer DEFAULT false NOT NULL,\n\t`cancelled` integer DEFAULT false NOT NULL,\n\t`stdout_hash` text,\n\t`stderr_hash` text,\n\t`stdout_bytes` integer DEFAULT 0 NOT NULL,\n\t`stderr_bytes` integer DEFAULT 0 NOT NULL,\n\t`output_location` text,\n\t`environment` text NOT NULL,\n\t`error_summary` text,\n\t`started_at` text NOT NULL,\n\t`completed_at` text,\n\t`created_at` text NOT NULL,\n\tFOREIGN KEY (`run_id`) REFERENCES `delivery_gate_runs`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`check_id`) REFERENCES `delivery_gate_checks`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+  "CREATE INDEX `delivery_gate_executions_run_idx` ON `delivery_gate_runner_executions` (`run_id`,`started_at`);",
+  "CREATE INDEX `delivery_gate_executions_check_idx` ON `delivery_gate_runner_executions` (`check_id`);",
+  "CREATE TABLE `delivery_gate_runs` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`root_task_id` text NOT NULL,\n\t`session_id` text,\n\t`status` text NOT NULL,\n\t`outcome` text,\n\t`profile` text NOT NULL,\n\t`snapshot_hash` text NOT NULL,\n\t`snapshot_json` text NOT NULL,\n\t`policy_version` integer NOT NULL,\n\t`policy_json` text NOT NULL,\n\t`policy_hash` text NOT NULL,\n\t`attempt` integer NOT NULL,\n\t`revision` integer DEFAULT 0 NOT NULL,\n\t`created_at` text NOT NULL,\n\t`started_at` text,\n\t`completed_at` text,\n\t`invalidated_at` text,\n\t`invalidation_reason` text\n);",
+  "CREATE UNIQUE INDEX `delivery_gate_runs_root_attempt_unique` ON `delivery_gate_runs` (`root_task_id`,`attempt`);",
+  "CREATE UNIQUE INDEX `delivery_gate_runs_root_open_unique` ON `delivery_gate_runs` (`root_task_id`) WHERE \"delivery_gate_runs\".\"status\" IN ('pending', 'requested', 'validating', 'repair_required', 'blocked');",
+  "CREATE INDEX `delivery_gate_runs_root_created_idx` ON `delivery_gate_runs` (`root_task_id`,`created_at`);",
+  "CREATE INDEX `delivery_gate_runs_snapshot_idx` ON `delivery_gate_runs` (`snapshot_hash`);",
+  "CREATE TRIGGER `cognitive_sessions_delivery_gate_guard`\nBEFORE UPDATE OF `status` ON `cognitive_sessions`\nWHEN NEW.`status` = 'completed' AND OLD.`status` <> 'completed'\n  AND EXISTS (\n    SELECT 1 FROM `delivery_gate_configs` c\n    WHERE c.`root_task_id` = NEW.`root_task_id` AND c.`enforced` = 1\n  )\n  AND NOT EXISTS (\n    SELECT 1 FROM `delivery_gate_runs` r\n    WHERE r.`root_task_id` = NEW.`root_task_id`\n      AND r.`status` = 'passed'\n      AND r.`invalidated_at` IS NULL\n      AND r.`policy_version` = (\n        SELECT c.`policy_version` FROM `delivery_gate_configs` c\n        WHERE c.`root_task_id` = NEW.`root_task_id`\n      )\n      AND r.`attempt` = (\n        SELECT MAX(r2.`attempt`) FROM `delivery_gate_runs` r2\n        WHERE r2.`root_task_id` = NEW.`root_task_id`\n      )\n  )\nBEGIN\n  SELECT RAISE(ABORT, 'DELIVERY_GATE_REQUIRED');\nEND;"
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
   { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
   { id: '0002_task_progress', statements: TASK_PROGRESS_MIGRATION_SQL },
-  { id: '0003_cognitive_auto_trigger', statements: COGNITIVE_AUTO_TRIGGER_MIGRATION_SQL }
+  { id: '0003_cognitive_auto_trigger', statements: COGNITIVE_AUTO_TRIGGER_MIGRATION_SQL },
+  { id: '0004_delivery_gate', statements: DELIVERY_GATE_MIGRATION_SQL }
 ] as const

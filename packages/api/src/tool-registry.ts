@@ -6,6 +6,7 @@ import {
   CreateIssueInputSchema,
   CreateTaskInputSchema,
   CriterionOperationSchema,
+  DeliveryGateRunIdInputSchema,
   ISODateTimeSchema,
   IssueIdInputSchema,
   ListBrainstormsInputSchema,
@@ -13,6 +14,8 @@ import {
   ListTasksInputSchema,
   ProposeNodesInputSchema,
   ReportTaskProgressInputSchema,
+  SubmitDeliveryCheckResultInputSchema,
+  SubmitDeliveryReviewInputSchema,
   SubmitAcceptanceInputSchema,
   TaskPrioritySchema,
   TaskStatusSchema,
@@ -129,6 +132,30 @@ const ManageBrainstormsInput = z.discriminatedUnion('action', [
   ListBrainstormsInputSchema.extend({ action: z.literal('list') }),
   BrainstormIdInputSchema.extend({ action: z.literal('get') }),
   ProposeNodesInputSchema.extend({ action: z.literal('propose_nodes') })
+])
+
+const DeliveryGateLookupShape = {
+  runId: UUIDSchema.optional(),
+  rootTaskId: UUIDSchema.optional()
+}
+
+const ManageDeliveryGateInput = z.discriminatedUnion('action', [
+  z
+    .object({ action: z.literal('get_request'), ...DeliveryGateLookupShape })
+    .strict(),
+  z.object({ action: z.literal('get_status'), ...DeliveryGateLookupShape }).strict(),
+  z
+    .object({ action: z.literal('start_validation'), ...DeliveryGateRunIdInputSchema.shape })
+    .strict(),
+  z
+    .object({
+      action: z.literal('submit_check_result'),
+      ...SubmitDeliveryCheckResultInputSchema.shape
+    })
+    .strict(),
+  z
+    .object({ action: z.literal('submit_review'), ...SubmitDeliveryReviewInputSchema.shape })
+    .strict()
 ])
 
 function tool(
@@ -312,6 +339,43 @@ export function createTools(core: FlowTaskCore): ToolDefinition[] {
           { brainstormId: args.brainstormId, nodes: args.nodes },
           wc
         )
+      }
+    ),
+    tool(
+      'manage_delivery_gate',
+      '管理交付门禁',
+      'FCVM Delivery Gate 验证协议。action=get_request/get_status 只读；start_validation 幂等开始执行策略冻结的 DeliveryRunner 命令；submit_check_result/submit_review 只提交结构化证据，由 Core evaluator 判定，不能直接设置 PASS，不能提交 deterministic/manual 证据或修改策略。任务级完成不等于交付完成；只有门禁 PASSED 且快照有效才能向用户报告最终交付完成。',
+      ManageDeliveryGateInput,
+      { title: '管理交付门禁', ...WRITE },
+      async (args: z.infer<typeof ManageDeliveryGateInput>, wc) => {
+        if (args.action === 'get_request') {
+          const request = core.deliveryGate.getRequest({
+            runId: args.runId,
+            rootTaskId: args.rootTaskId
+          })
+          return request ?? { request: null, available: false }
+        }
+        if (args.action === 'get_status') {
+          if (!args.runId && !args.rootTaskId) {
+            throw new FlowTaskError('VALIDATION_FAILED', 'get_status 需要 runId 或 rootTaskId')
+          }
+          const rootTaskId = args.rootTaskId ?? core.deliveryGate.getRunDetail(args.runId!).rootTaskId
+          const overview = core.deliveryGate.getOverview(rootTaskId)
+          if (args.runId) {
+            const run = core.deliveryGate.getRunDetail(args.runId)
+            return { ...overview, currentRun: run }
+          }
+          return overview
+        }
+        if (args.action === 'start_validation') {
+          return await core.deliveryGate.startValidation(args.runId, wc)
+        }
+        if (args.action === 'submit_check_result') {
+          const { action: _action, ...input } = args
+          return core.deliveryGate.submitCheckResult(input, wc)
+        }
+        const { action: _action, ...input } = args
+        return core.deliveryGate.submitReview(input, wc)
       }
     )
   ]

@@ -19,6 +19,10 @@ export const ERROR_CODES = [
   'BODY_TOO_LARGE',
   'RESULT_TOO_LARGE',
   'RATE_LIMITED',
+  'DELIVERY_GATE_REQUIRED',
+  'DELIVERY_GATE_STALE',
+  'DELIVERY_GATE_FORBIDDEN',
+  'DELIVERY_GATE_IDEMPOTENCY_CONFLICT',
   'INTERNAL_ERROR'
 ] as const
 export const ErrorCodeSchema = z.enum(ERROR_CODES)
@@ -89,6 +93,7 @@ export interface DomainEvent {
     | 'logs.changed'
     | 'settings.changed'
     | 'cognitive.changed'
+    | 'delivery_gate.changed'
   action: string
   entityId?: string
   source: Source

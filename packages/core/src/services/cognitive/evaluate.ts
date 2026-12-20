@@ -30,7 +30,8 @@ export function perceptionFingerprint(perception: CognitivePerception): string {
         tasks,
         dependencies,
         nextTask: perception.nextTask,
-        lastActivityAt: perception.lastActivityAt
+        lastActivityAt: perception.lastActivityAt,
+        deliveryGate: perception.deliveryGate ?? null
       })
     )
     .digest('hex')

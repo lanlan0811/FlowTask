@@ -225,7 +225,32 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'cognitive.cycles': (input) => core.cognitive.listCycles(input),
     'cognitive.decisions': (input) => core.cognitive.listDecisions(input),
     'cognitive.signals': (input) => core.cognitive.listSignals(input),
-    'cognitive.checkpoints': (input) => core.cognitive.listCheckpoints(input)
+    'cognitive.checkpoints': (input) => core.cognitive.listCheckpoints(input),
+    'deliveryGate.overview': (input) => core.deliveryGate.getOverview(input.rootTaskId),
+    'deliveryGate.history': (input) => core.deliveryGate.listRuns(input),
+    'deliveryGate.run': (input) => core.deliveryGate.getRunDetail(input.runId),
+    'deliveryGate.request': (input) => core.deliveryGate.getRequest(input),
+    'deliveryGate.savePolicy': (input) => core.deliveryGate.savePolicy(input, wc),
+    'deliveryGate.removePolicy': (input) => core.deliveryGate.removePolicy(input.rootTaskId, wc),
+    'deliveryGate.start': (input) => core.deliveryGate.startValidation(input.runId, wc),
+    'deliveryGate.cancel': (input) => core.deliveryGate.cancelValidation(input.runId, wc),
+    'deliveryGate.retry': (input) => core.deliveryGate.retryRun(input.runId, wc),
+    'deliveryGate.manualReview': (input) => core.deliveryGate.submitManualReview(input, wc),
+    'deliveryGate.executionLog': (input) => core.deliveryGate.getExecutionLog(input.executionId),
+    'deliveryGate.pickWorkspace': async () => {
+      const window = getWindow()
+      const result = await (window
+        ? dialog.showOpenDialog(window, { title: '选择交付验证工作区', properties: ['openDirectory'] })
+        : dialog.showOpenDialog({ title: '选择交付验证工作区', properties: ['openDirectory'] }))
+      return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0] ?? null
+    },
+    'deliveryGate.pickExecutable': async () => {
+      const window = getWindow()
+      const result = await (window
+        ? dialog.showOpenDialog(window, { title: '选择 Runner 可执行文件', properties: ['openFile'] })
+        : dialog.showOpenDialog({ title: '选择 Runner 可执行文件', properties: ['openFile'] }))
+      return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0] ?? null
+    }
   }
 
   ipcMain.handle(IPC_INVOKE_CHANNEL, async (event, rawRequest: unknown): Promise<IpcResponse> => {

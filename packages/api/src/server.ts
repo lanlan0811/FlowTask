@@ -19,6 +19,8 @@ import {
   CreateTaskInputSchema,
   DeleteCriterionInputSchema,
   DeleteTaskInputSchema,
+  DeliveryGateRunIdInputSchema,
+  DeliveryGateRootTaskInputSchema,
   IssueIdInputSchema,
   ListAcceptanceSubmissionsInputSchema,
   ListAuditLogsInputSchema,
@@ -27,6 +29,7 @@ import {
   ListGitCommitsInputSchema,
   ListIntegrationLogsInputSchema,
   ListIssuesInputSchema,
+  ListDeliveryGateRunsInputSchema,
   ListNotificationLogsInputSchema,
   ListTasksInputSchema,
   MoveTaskInputSchema,
@@ -35,6 +38,8 @@ import {
   SetDependenciesInputSchema,
   SubmitAcceptanceBodySchema,
   SubmitAcceptanceInputSchema,
+  SubmitDeliveryCheckResultInputSchema,
+  SubmitDeliveryReviewInputSchema,
   TaskIdInputSchema,
   TreeQuerySchema,
   UpdateCriterionBodySchema,
@@ -423,6 +428,61 @@ function registerRestRoutes(
     const input = pagingQuery(q)
     if (q.taskId !== undefined) input.taskId = firstQueryValue(q.taskId)
     return core.logs.notifications(parse(ListNotificationLogsInputSchema, input, '查询参数'))
+  })
+
+  app.get('/api/delivery-gates/current', async (request) => {
+    const q = request.query as Record<string, unknown>
+    const input = parse(
+      DeliveryGateRootTaskInputSchema,
+      { rootTaskId: firstQueryValue(q.rootTaskId) },
+      '查询参数'
+    )
+    return core.deliveryGate.getOverview(input.rootTaskId)
+  })
+
+  app.get('/api/delivery-gates/runs', async (request) => {
+    const q = request.query as Record<string, unknown>
+    const input: Record<string, unknown> = { rootTaskId: firstQueryValue(q.rootTaskId) }
+    if (q.limit !== undefined) input.limit = optionalNumber(q.limit, 'limit')
+    return core.deliveryGate.listRuns(parse(ListDeliveryGateRunsInputSchema, input, '查询参数'))
+  })
+
+  app.get('/api/delivery-gates/runs/:runId', async (request) => {
+    const params = parse(DeliveryGateRunIdInputSchema, request.params, '路径参数')
+    return core.deliveryGate.getRunDetail(params.runId)
+  })
+
+  app.get('/api/delivery-gates/runs/:runId/request', async (request) => {
+    const params = parse(DeliveryGateRunIdInputSchema, request.params, '路径参数')
+    return core.deliveryGate.getRequest({ runId: params.runId })
+  })
+
+  app.post('/api/delivery-gates/runs/:runId/start', async (request) => {
+    const params = parse(DeliveryGateRunIdInputSchema, request.params, '路径参数')
+    return await core.deliveryGate.startValidation(params.runId, writeContextFor(request))
+  })
+
+  app.post('/api/delivery-gates/runs/:runId/check-results', async (request) => {
+    const params = parse(DeliveryGateRunIdInputSchema, request.params, '路径参数')
+    const body = { ...bodyObject(request.body), runId: params.runId }
+    return core.deliveryGate.submitCheckResult(
+      parse(SubmitDeliveryCheckResultInputSchema, body, '请求体'),
+      writeContextFor(request)
+    )
+  })
+
+  app.post('/api/delivery-gates/runs/:runId/reviews', async (request) => {
+    const params = parse(DeliveryGateRunIdInputSchema, request.params, '路径参数')
+    const body = { ...bodyObject(request.body), runId: params.runId }
+    return core.deliveryGate.submitReview(
+      parse(SubmitDeliveryReviewInputSchema, body, '请求体'),
+      writeContextFor(request)
+    )
+  })
+
+  app.post('/api/delivery-gates/runs/:runId/cancel', async (request) => {
+    const params = parse(DeliveryGateRunIdInputSchema, request.params, '路径参数')
+    return core.deliveryGate.cancelValidation(params.runId, writeContextFor(request))
   })
 
   app.get('/api/mcp/tools', async () => ({ tools: listToolDefinitions(tools) }))

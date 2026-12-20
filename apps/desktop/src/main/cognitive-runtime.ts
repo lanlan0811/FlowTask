@@ -5,7 +5,8 @@ const RELEVANT_EVENTS = new Set<DomainEvent['type']>([
   'tasks.changed',
   'issues.changed',
   'evidence.changed',
-  'git.changed'
+  'git.changed',
+  'delivery_gate.changed'
 ])
 const EVENT_DEBOUNCE_MS = 40
 const MAX_TIMER_DELAY_MS = 2_147_483_647

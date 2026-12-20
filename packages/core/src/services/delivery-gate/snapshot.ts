@@ -1,0 +1,433 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { inArray } from 'drizzle-orm'
+import {
+  DELIVERY_SCHEMA_VERSION,
+  type DeliveryPolicy,
+  type DeliverySnapshot
+} from '@flowtask/contracts'
+import type { CoreContext } from '../../context'
+import {
+  acceptanceCriteria,
+  acceptanceSubmissions,
+  artifacts,
+  evidence,
+  issueCriteria,
+  issueVerifications,
+  issues,
+  taskDependencies,
+  tasks
+} from '../../db/schema'
+import { getSubtreeIds } from '../shared'
+import { hashJson, sha256Hex, stableStringify } from './hash'
+import { policyFingerprint } from './policy'
+
+interface FileFingerprint {
+  path: string
+  kind: 'file' | 'missing' | 'symlink'
+  executable: boolean
+  size: number | null
+  sha256: string | null
+  linkTarget?: string
+}
+
+interface FileSnapshot {
+  workingTreeFingerprint: string
+  untrackedFilesFingerprint: string
+  gitHeadSha: string | null
+}
+
+const GIT_TIMEOUT_MS = 20_000
+const MAX_FILES = 100_000
+
+function byId<T extends { id: string }>(left: T, right: T): number {
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0
+}
+
+function isExcluded(relative: string, prefixes: string[]): boolean {
+  return prefixes.some((prefix) => prefix === '.' || relative === prefix || relative.startsWith(`${prefix}/`))
+}
+
+function normalizeForMatch(relative: string): string {
+  return relative.replace(/\\/g, '/').replace(/^\.\/+/, '')
+}
+
+function findGitMarker(start: string): string | null {
+  let current = path.resolve(start)
+  for (let depth = 0; depth < 40; depth += 1) {
+    if (fs.existsSync(path.join(current, '.git'))) return current
+    const parent = path.dirname(current)
+    if (parent === current) break
+    current = parent
+  }
+  return null
+}
+
+function git(cwd: string, args: string[]): string {
+  const result = spawnSync('git', ['-C', cwd, ...args], {
+    encoding: 'utf8',
+    timeout: GIT_TIMEOUT_MS,
+    maxBuffer: 128 * 1024 * 1024,
+    windowsHide: true
+  })
+  if (result.error) throw result.error
+  if (result.status !== 0) {
+    throw new Error((result.stderr || `git ${args[0] ?? ''} 失败`).trim().slice(0, 500))
+  }
+  return result.stdout
+}
+
+function gitList(cwd: string, args: string[]): string[] {
+  return git(cwd, args)
+    .split('\0')
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function walkFiles(root: string, relativeStart: string, visit: (absolute: string) => void): void {
+  const start = path.resolve(root, relativeStart)
+  const stat = fs.lstatSync(start)
+  if (stat.isFile() || stat.isSymbolicLink()) {
+    visit(start)
+    return
+  }
+  if (!stat.isDirectory()) return
+  const stack = [start]
+  while (stack.length > 0) {
+    const directory = stack.pop()!
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      if (entry.name === '.git') continue
+      const full = path.join(directory, entry.name)
+      if (entry.isDirectory()) {
+        stack.push(full)
+      } else if (entry.isFile() || entry.isSymbolicLink()) {
+        visit(full)
+      }
+    }
+  }
+}
+
+function addIfInsideWorkspace(
+  workspaceRoot: string,
+  absolute: string,
+  target: Map<string, string>
+): void {
+  const relative = path.relative(workspaceRoot, absolute)
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    return
+  }
+  target.set(normalizeForMatch(relative), absolute)
+}
+
+function fingerprintPath(workspaceRoot: string, relative: string, absolute: string): FileFingerprint {
+  let stat: fs.Stats
+  try {
+    stat = fs.lstatSync(absolute)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { path: relative, kind: 'missing', executable: false, size: null, sha256: null }
+    }
+    throw error
+  }
+  if (stat.isSymbolicLink()) {
+    return {
+      path: relative,
+      kind: 'symlink',
+      executable: false,
+      size: null,
+      sha256: null,
+      linkTarget: fs.readlinkSync(absolute)
+    }
+  }
+  if (!stat.isFile()) {
+    return { path: relative, kind: 'missing', executable: false, size: null, sha256: null }
+  }
+  // Realpath check prevents a symlinked directory or file from smuggling content from
+  // outside the bound workspace into the snapshot.
+  const realRoot = fs.realpathSync(workspaceRoot)
+  const realFile = fs.realpathSync(absolute)
+  const rel = path.relative(realRoot, realFile)
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new Error('工作区包含指向外部的符号链接，拒绝计算交付快照')
+  }
+  const content = fs.readFileSync(realFile)
+  return {
+    path: relative,
+    kind: 'file',
+    executable: process.platform !== 'win32' && (stat.mode & 0o111) !== 0,
+    size: content.length,
+    sha256: sha256Hex(content)
+  }
+}
+
+function hashEntries(entries: FileFingerprint[]): string {
+  return hashJson(
+    [...entries].sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
+  )
+}
+
+function captureFiles(policy: DeliveryPolicy): FileSnapshot {
+  const workspaceRoot = fs.realpathSync(policy.workspaceRoot)
+  if (!fs.statSync(workspaceRoot).isDirectory()) throw new Error('绑定工作区不是目录')
+
+  const excluded = policy.snapshotExcludePaths
+  const gitMarker = findGitMarker(workspaceRoot)
+  const selected = new Map<string, string>()
+  const tracked = new Map<string, string>()
+  const untracked = new Map<string, string>()
+  let gitHeadSha: string | null = null
+
+  if (gitMarker) {
+    const top = fs.realpathSync(git(workspaceRoot, ['rev-parse', '--show-toplevel']).trim())
+    try {
+      const head = git(workspaceRoot, ['rev-parse', '--verify', 'HEAD']).trim()
+      if (/^[0-9a-fA-F]{40,128}$/.test(head)) gitHeadSha = head
+    } catch {
+      // 空仓库/尚无提交时仍可对工作区内容生成快照。
+      gitHeadSha = null
+    }
+
+    const addFromGit = (target: Map<string, string>, args: string[]) => {
+      for (const relativeRepo of gitList(top, args)) {
+        const absolute = path.resolve(top, relativeRepo.split('/').join(path.sep))
+        addIfInsideWorkspace(workspaceRoot, absolute, target)
+      }
+    }
+    addFromGit(tracked, ['ls-files', '-z', '--cached'])
+    addFromGit(untracked, ['ls-files', '-z', '--others', '--exclude-standard'])
+    for (const relative of policy.snapshotIncludePaths) {
+      const start = path.resolve(workspaceRoot, relative)
+      if (!fs.existsSync(start)) continue
+      walkFiles(workspaceRoot, relative, (absolute) => addIfInsideWorkspace(workspaceRoot, absolute, untracked))
+    }
+    for (const [relative, absolute] of tracked) {
+      if (!isExcluded(relative, excluded)) selected.set(relative, absolute)
+    }
+    for (const [relative, absolute] of untracked) {
+      if (!isExcluded(relative, excluded)) selected.set(relative, absolute)
+    }
+  } else {
+    walkFiles(workspaceRoot, '.', (absolute) => {
+      const relative = normalizeForMatch(path.relative(workspaceRoot, absolute))
+      if (!relative || relative === '.git' || relative.startsWith('.git/') || isExcluded(relative, excluded)) {
+        return
+      }
+      selected.set(relative, absolute)
+      untracked.set(relative, absolute)
+    })
+  }
+
+  if (selected.size > MAX_FILES) {
+    throw new Error(`绑定工作区文件数超过上限 ${MAX_FILES}，请配置快照排除路径`)
+  }
+  const entries: FileFingerprint[] = []
+  for (const [relative, absolute] of selected) {
+    entries.push(fingerprintPath(workspaceRoot, relative, absolute))
+  }
+  const untrackedEntries = [...untracked.entries()]
+    .filter(([relative]) => !isExcluded(relative, excluded))
+    .map(([relative, absolute]) => fingerprintPath(workspaceRoot, relative, absolute))
+  return {
+    workingTreeFingerprint: hashEntries(entries),
+    untrackedFilesFingerprint: hashEntries(untrackedEntries),
+    gitHeadSha
+  }
+}
+
+function captureDatabaseFacts(
+  ctx: CoreContext,
+  rootTaskId: string
+): Pick<
+  DeliverySnapshot,
+  'taskStructureHash' | 'acceptanceHash' | 'issueStateHash' | 'evidenceHash'
+> {
+  const subtreeIds = getSubtreeIds(ctx, rootTaskId)
+  if (subtreeIds.length === 0) throw new Error('根任务不存在')
+
+  const taskRows = ctx.db.select().from(tasks).where(inArray(tasks.id, subtreeIds)).all()
+  const depRows = ctx.db
+    .select()
+    .from(taskDependencies)
+    .where(inArray(taskDependencies.taskId, subtreeIds))
+    .all()
+  const criterionRows = ctx.db
+    .select()
+    .from(acceptanceCriteria)
+    .where(inArray(acceptanceCriteria.taskId, subtreeIds))
+    .all()
+  const submissionRows = ctx.db
+    .select()
+    .from(acceptanceSubmissions)
+    .where(inArray(acceptanceSubmissions.taskId, subtreeIds))
+    .all()
+  const issueRows = ctx.db.select().from(issues).where(inArray(issues.taskId, subtreeIds)).all()
+  const issueIds = issueRows.map((row) => row.id)
+  const issueCriterionRows = issueIds.length
+    ? ctx.db.select().from(issueCriteria).where(inArray(issueCriteria.issueId, issueIds)).all()
+    : []
+  const issueVerificationRows = issueIds.length
+    ? ctx.db
+        .select()
+        .from(issueVerifications)
+        .where(inArray(issueVerifications.issueId, issueIds))
+        .all()
+    : []
+  const evidenceRows = ctx.db.select().from(evidence).where(inArray(evidence.taskId, subtreeIds)).all()
+  const artifactIds = [...new Set(evidenceRows.map((row) => row.artifactId).filter((id): id is string => Boolean(id)))]
+  const artifactRows = artifactIds.length
+    ? ctx.db.select().from(artifacts).where(inArray(artifacts.id, artifactIds)).all()
+    : []
+  const artifactById = new Map(artifactRows.map((row) => [row.id, row]))
+
+  const taskStructureHash = hashJson({
+    tasks: taskRows
+      .map((row) => ({
+        id: row.id,
+        parentId: row.parentId,
+        title: row.title,
+        description: row.description,
+        status: row.status,
+        priority: row.priority,
+        dueAt: row.dueAt,
+        blockDeep: row.blockDeep,
+        position: row.position,
+        tags: [...row.tags].sort()
+      }))
+      .sort(byId),
+    dependencies: depRows
+      .map((row) => ({ taskId: row.taskId, dependsOnTaskId: row.dependsOnTaskId }))
+      .sort((left, right) =>
+        left.taskId.localeCompare(right.taskId) || left.dependsOnTaskId.localeCompare(right.dependsOnTaskId)
+      )
+  })
+
+  const acceptanceHash = hashJson({
+    criteria: criterionRows
+      .map((row) => ({
+        id: row.id,
+        taskId: row.taskId,
+        content: row.content,
+        status: row.status,
+        requireManualReview: row.requireManualReview,
+        position: row.position
+      }))
+      .sort(byId),
+    submissions: submissionRows
+      .map((row) => ({
+        id: row.id,
+        taskId: row.taskId,
+        passed: row.passed,
+        mode: row.mode,
+        notes: row.notes,
+        criteriaResults: row.criteriaResults,
+        source: row.source
+      }))
+      .sort(byId)
+  })
+
+  const issueStateHash = hashJson({
+    issues: issueRows
+      .map((row) => ({
+        id: row.id,
+        taskId: row.taskId,
+        title: row.title,
+        description: row.description,
+        severity: row.severity,
+        status: row.status,
+        acceptanceMode: row.acceptanceMode
+      }))
+      .sort(byId),
+    criteria: issueCriterionRows
+      .map((row) => ({
+        id: row.id,
+        issueId: row.issueId,
+        content: row.content,
+        status: row.status,
+        position: row.position
+      }))
+      .sort(byId),
+    verifications: issueVerificationRows
+      .map((row) => ({
+        id: row.id,
+        issueId: row.issueId,
+        passed: row.passed,
+        mode: row.mode,
+        notes: row.notes,
+        results: row.results,
+        source: row.source
+      }))
+      .sort(byId)
+  })
+
+  const evidenceHash = hashJson(
+    evidenceRows
+      .map((row) => {
+        const artifact = row.artifactId ? artifactById.get(row.artifactId) : undefined
+        return {
+          id: row.id,
+          taskId: row.taskId,
+          issueId: row.issueId,
+          criterionId: row.criterionId,
+          kind: row.kind,
+          title: row.title,
+          content: row.content,
+          proof: artifact
+            ? {
+                originalName: artifact.originalName,
+                mime: artifact.mime,
+                size: artifact.size,
+                sha256: artifact.sha256
+              }
+            : null
+        }
+      })
+      .sort(byId)
+  )
+  return { taskStructureHash, acceptanceHash, issueStateHash, evidenceHash }
+}
+
+export function captureDeliverySnapshot(
+  ctx: CoreContext,
+  rootTaskId: string,
+  policy: DeliveryPolicy
+): DeliverySnapshot {
+  const facts = captureDatabaseFacts(ctx, rootTaskId)
+  const policyHash = policyFingerprint(policy)
+  const capturedAt = ctx.nowIso()
+  let fileSnapshot: FileSnapshot = {
+    workingTreeFingerprint: sha256Hex(stableStringify({ workspaceAvailable: false })),
+    untrackedFilesFingerprint: sha256Hex('[]'),
+    gitHeadSha: null
+  }
+  let workspaceAvailable = true
+  let workspaceError: string | null = null
+  let workspaceRoot: string | null = policy.workspaceRoot
+  try {
+    fileSnapshot = captureFiles(policy)
+  } catch (error) {
+    workspaceAvailable = false
+    workspaceRoot = policy.workspaceRoot
+    workspaceError = error instanceof Error ? error.message.slice(0, 1000) : String(error).slice(0, 1000)
+  }
+  const base = {
+    schemaVersion: DELIVERY_SCHEMA_VERSION,
+    rootTaskId,
+    workspaceRoot,
+    workspaceAvailable,
+    workspaceError,
+    gitHeadSha: fileSnapshot.gitHeadSha,
+    workingTreeFingerprint: fileSnapshot.workingTreeFingerprint,
+    untrackedFilesFingerprint: fileSnapshot.untrackedFilesFingerprint,
+    ...facts,
+    policyVersion: policy.version,
+    policyFingerprint: policyHash
+  }
+  const snapshot: DeliverySnapshot = { ...base, capturedAt }
+  return snapshot
+}
+
+export function snapshotHashOf(snapshot: DeliverySnapshot): string {
+  const { capturedAt: _capturedAt, ...base } = snapshot
+  return hashJson(base)
+}

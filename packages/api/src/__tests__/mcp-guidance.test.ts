@@ -70,7 +70,7 @@ describe('MCP get_next_task 只读 cognitiveGuidance', () => {
     core.cognitive.halt(session.id, 'halt-guidance', fcvm())
     next = await getNext(core, tools)
     expect(next).not.toHaveProperty('cognitiveGuidance')
-    expect(createTools(core)).toHaveLength(7)
+    expect(createTools(core)).toHaveLength(8)
   })
 
   it('任务树全部完成时 get_next_task 仍返回 null，不因 guidance 改结构', async () => {

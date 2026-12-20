@@ -8,6 +8,7 @@ import {
   UUIDSchema
 } from './common'
 import { TaskStatusSchema } from './task'
+import { CognitiveDeliveryGateSummarySchema } from './delivery-gate'
 
 export const COGNITIVE_SCHEMA_VERSION = 1
 const SchemaVersionSchema = z.literal(COGNITIVE_SCHEMA_VERSION)
@@ -183,7 +184,9 @@ export const CognitivePerceptionSchema = z.object({
       title: z.string()
     })
     .nullable(),
-  lastActivityAt: ISODateTimeSchema.nullable()
+  lastActivityAt: ISODateTimeSchema.nullable(),
+  /** 交付门禁摘要为后加可选字段，旧周期/旧检查点缺少时保持可读。 */
+  deliveryGate: CognitiveDeliveryGateSummarySchema.optional()
 })
 export type CognitivePerception = z.infer<typeof CognitivePerceptionSchema>
 
@@ -330,7 +333,8 @@ export const CognitivePerceptionStateSchema = z.object({
   acceptanceHealth: CognitiveAcceptanceHealthSchema,
   manualReview: CognitiveManualReviewSchema,
   stagnation: CognitiveStagnationSchema,
-  consecutiveFailures: z.number().int().min(0)
+  consecutiveFailures: z.number().int().min(0),
+  deliveryGate: CognitiveDeliveryGateSummarySchema.optional()
 })
 export type CognitivePerceptionState = z.infer<typeof CognitivePerceptionStateSchema>
 

@@ -275,7 +275,7 @@ describe('REST 任务闭环、分页与调用日志', () => {
       payload: { title: '日志任务' }
     })
     const toolsResponse = await app.inject({ method: 'GET', url: '/api/mcp/tools', headers: auth })
-    expect(toolsResponse.json().tools).toHaveLength(7)
+    expect(toolsResponse.json().tools).toHaveLength(8)
     const call = await app.inject({
       method: 'POST',
       url: '/api/mcp/call',

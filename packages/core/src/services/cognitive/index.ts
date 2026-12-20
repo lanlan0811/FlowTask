@@ -60,6 +60,7 @@ import { evaluatePerception, perceptionFingerprint } from './evaluate'
 import { decideCognitive, type CognitiveDecisionOutcome } from './decide'
 import { resolveCognitivePolicy } from './policy'
 import { emptyRetryEntry, retryLedgerForState } from './retry'
+import type { DeliveryGatePortal } from '../delivery-gate'
 
 const MAX_CHECKPOINTS = 100
 /** 每会话保留的最新认知周期数；更早的周期级联清理其决策/信号/cycle 检查点。 */
@@ -68,7 +69,8 @@ const RELEVANT_DOMAIN_EVENTS = new Set<string>([
   'tasks.changed',
   'issues.changed',
   'evidence.changed',
-  'git.changed'
+  'git.changed',
+  'delivery_gate.changed'
 ])
 
 type SessionRow = typeof cognitiveSessions.$inferSelect
@@ -268,7 +270,8 @@ function isTerminalStatus(status: CognitiveSessionStatus): boolean {
 export class CognitiveService {
   constructor(
     private readonly ctx: CoreContext,
-    private readonly configStore: ConfigStore
+    private readonly configStore: ConfigStore,
+    private readonly deliveryGate?: DeliveryGatePortal
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -1518,7 +1521,21 @@ export class CognitiveService {
     const previousState = stateRow?.state ?? null
 
     // PERCEIVE
-    const perception = this.perceive(session, now)
+    let perception = this.perceive(session, now)
+    if (this.deliveryGate) {
+      try {
+        this.deliveryGate.syncForRoot(session.rootTaskId, session.id)
+        perception = {
+          ...perception,
+          deliveryGate: this.deliveryGate.getCognitiveSummary(session.rootTaskId)
+        }
+      } catch (error) {
+        console.error(
+          `[flowtask] 认知会话 ${session.id} 同步交付门禁失败:`,
+          error instanceof Error ? error.message : error
+        )
+      }
+    }
     const factsHash = perceptionFingerprint(perception)
 
     // 事件/恢复只是“重新观察”的触发器：事实没有变化时不产生周期、不消耗预算。
@@ -1654,7 +1671,8 @@ export class CognitiveService {
         acceptanceHealth: evaluation.acceptanceHealth,
         manualReview: evaluation.manualReview,
         stagnation: evaluation.stagnation,
-        consecutiveFailures: evaluation.consecutiveFailures
+        consecutiveFailures: evaluation.consecutiveFailures,
+        deliveryGate: perception.deliveryGate
       },
       control
     }
@@ -1666,16 +1684,20 @@ export class CognitiveService {
       nowIso
     )
     const terminal = isTerminalStatus(statusAfter)
-    this.updateSessionRow(
-      session,
-      {
-        status: statusAfter,
-        startedAt: session.startedAt ?? nowIso,
-        endedAt: terminal ? nowIso : null,
-        lastCycleAt: nowIso
-      },
-      nowIso
-    )
+    if (statusAfter === 'completed') {
+      this.completeSession(session, nowIso)
+    } else {
+      this.updateSessionRow(
+        session,
+        {
+          status: statusAfter,
+          startedAt: session.startedAt ?? nowIso,
+          endedAt: terminal ? nowIso : null,
+          lastCycleAt: nowIso
+        },
+        nowIso
+      )
+    }
 
     const action: CognitiveActionResult = {
       schemaVersion: COGNITIVE_SCHEMA_VERSION,
@@ -1799,6 +1821,11 @@ export class CognitiveService {
       .where(eq(cognitiveCycles.id, cycleId))
       .run()
     if (!verify.ok) {
+      if (outcome.decision === 'complete') {
+        // 完成事务不能保留一个“状态已 completed 但写后校验失败”的半成品；
+        // 抛错让外层 runWrite 整体回滚，下一轮重新评估/验证。
+        throw new FlowTaskError('STATE_CONFLICT', '认知完成校验失败，已完成事务已回滚，请重新评估')
+      }
       this.markVerifyFailed(sessionId, nowIso)
     }
     this.ctx.emitEvent('cognitive.changed', `cognitive.cycle.${outcome.decision}`, 'fcvm', sessionId)
@@ -2213,6 +2240,18 @@ export class CognitiveService {
         ok: this.successConditionHolds(input.rootTaskId),
         detail: '根目标完成条件：全部任务 completed 且无未解决问题'
       })
+      if (this.deliveryGate) {
+        const gate = this.deliveryGate.getCognitiveSummary(input.rootTaskId)
+        checks.push({
+          name: 'delivery_gate_passed',
+          ok:
+            !gate.required ||
+            (gate.completionAllowed &&
+              gate.status === 'passed' &&
+              gate.matchesCurrentSnapshot),
+          detail: '强制交付门禁必须为当前有效 PASS，且无待人工审核'
+        })
+      }
     }
     const ok = checks.every((check) => check.ok)
     return {
@@ -2365,8 +2404,15 @@ export class CognitiveService {
   private updateSessionRow(
     session: SessionRow,
     patch: Partial<Pick<SessionRow, 'status' | 'startedAt' | 'endedAt' | 'lastCycleAt'>>,
-    nowIso: string
+    nowIso: string,
+    allowCompletion = false
   ): SessionRow {
+    if (patch.status === 'completed' && session.status !== 'completed' && !allowCompletion) {
+      throw new FlowTaskError(
+        'DELIVERY_GATE_REQUIRED',
+        '认知会话完成必须经过唯一 completeSession 入口及 FCVM 交付门禁硬保护'
+      )
+    }
     const result = this.ctx.db
       .update(cognitiveSessions)
       .set({ ...patch, updatedAt: nowIso, revision: session.revision + 1 })
@@ -2381,6 +2427,25 @@ export class CognitiveService {
       throw new FlowTaskError('STATE_CONFLICT', '认知会话状态已被其他操作更新，请重新读取后再试')
     }
     return { ...session, ...patch, updatedAt: nowIso, revision: session.revision + 1 }
+  }
+
+  /**
+   * 唯一允许把认知会话置为 completed 的入口。交付门禁必须在同一 SQLite 事务里
+   * 以实时快照验证当前 PASS；任何绕过 updateSessionRow 的完成写入都会被拒绝。
+   */
+  private completeSession(session: SessionRow, nowIso: string): SessionRow {
+    this.deliveryGate?.assertCompletionAllowed(session.rootTaskId, session.id)
+    return this.updateSessionRow(
+      session,
+      {
+        status: 'completed',
+        startedAt: session.startedAt ?? nowIso,
+        endedAt: nowIso,
+        lastCycleAt: nowIso
+      },
+      nowIso,
+      true
+    )
   }
 
   private insertCheckpoint(

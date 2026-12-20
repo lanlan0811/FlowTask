@@ -32,6 +32,17 @@ import type {
   CognitiveTriggerKind,
   CognitiveVerify,
   CriterionStatus,
+  DeliveryCheckKey,
+  DeliveryCheckKind,
+  DeliveryCheckStatus,
+  DeliveryEvidenceType,
+  DeliveryGateOutcome,
+  DeliveryGateStatus,
+  DeliveryJsonObject,
+  DeliveryPolicy,
+  DeliveryProfile,
+  DeliveryRunnerExecutionStatus,
+  DeliverySnapshot,
   EvidenceKind,
   IssueCriterionStatus,
   IssueSeverity,
@@ -629,6 +640,211 @@ export const cognitiveCheckpoints = sqliteTable(
   ]
 )
 
+// ---------------------------------------------------------------------------
+// FCVM Delivery Gate（v2.4.0）
+// 门禁历史与任务表解耦：root_task_id/session_id 故意不设级联外键，
+// 删除任务或会话不能删除已经形成的交付事实。
+// ---------------------------------------------------------------------------
+
+export const deliveryGateConfigs = sqliteTable(
+  'delivery_gate_configs',
+  {
+    rootTaskId: text('root_task_id').primaryKey(),
+    profile: text('profile', { enum: ['development', 'bugfix', 'custom'] })
+      .$type<DeliveryProfile>()
+      .notNull(),
+    enforced: integer('enforced', { mode: 'boolean' }).notNull(),
+    policyVersion: integer('policy_version').notNull(),
+    policyJson: text('policy_json', { mode: 'json' }).$type<DeliveryPolicy>().notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (table) => [index('delivery_gate_configs_updated_idx').on(table.updatedAt)]
+)
+
+export const deliveryGateRuns = sqliteTable(
+  'delivery_gate_runs',
+  {
+    id: text('id').primaryKey(),
+    rootTaskId: text('root_task_id').notNull(),
+    sessionId: text('session_id'),
+    status: text('status', {
+      enum: [
+        'pending',
+        'requested',
+        'validating',
+        'passed',
+        'failed',
+        'repair_required',
+        'blocked',
+        'stale'
+      ]
+    })
+      .$type<DeliveryGateStatus>()
+      .notNull(),
+    outcome: text('outcome', { enum: ['passed', 'failed', 'blocked'] }).$type<DeliveryGateOutcome>(),
+    profile: text('profile', { enum: ['development', 'bugfix', 'custom'] })
+      .$type<DeliveryProfile>()
+      .notNull(),
+    snapshotHash: text('snapshot_hash').notNull(),
+    snapshotJson: text('snapshot_json', { mode: 'json' }).$type<DeliverySnapshot>().notNull(),
+    policyVersion: integer('policy_version').notNull(),
+    policyJson: text('policy_json', { mode: 'json' }).$type<DeliveryPolicy>().notNull(),
+    policyHash: text('policy_hash').notNull(),
+    attempt: integer('attempt').notNull(),
+    revision: integer('revision').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    startedAt: text('started_at'),
+    completedAt: text('completed_at'),
+    invalidatedAt: text('invalidated_at'),
+    invalidationReason: text('invalidation_reason')
+  },
+  (table) => [
+    uniqueIndex('delivery_gate_runs_root_attempt_unique').on(table.rootTaskId, table.attempt),
+    uniqueIndex('delivery_gate_runs_root_open_unique')
+      .on(table.rootTaskId)
+      .where(
+        sql`${table.status} IN ('pending', 'requested', 'validating', 'repair_required', 'blocked')`
+      ),
+    index('delivery_gate_runs_root_created_idx').on(table.rootTaskId, table.createdAt),
+    index('delivery_gate_runs_snapshot_idx').on(table.snapshotHash)
+  ]
+)
+
+export const deliveryGateChecks = sqliteTable(
+  'delivery_gate_checks',
+  {
+    id: text('id').primaryKey(),
+    runId: text('run_id')
+      .notNull()
+      .references(() => deliveryGateRuns.id, { onDelete: 'cascade' }),
+    checkKey: text('check_key').$type<DeliveryCheckKey>().notNull(),
+    title: text('title').notNull(),
+    required: integer('required', { mode: 'boolean' }).notNull(),
+    kind: text('kind', { enum: ['core', 'ai_review', 'runner', 'regression', 'manual'] })
+      .$type<DeliveryCheckKind>()
+      .notNull(),
+    status: text('status', {
+      enum: ['pending', 'running', 'passed', 'failed', 'blocked', 'skipped']
+    })
+      .$type<DeliveryCheckStatus>()
+      .notNull(),
+    evidenceType: text('evidence_type', {
+      enum: ['deterministic', 'ai_review', 'acceptance', 'regression', 'manual', 'environment']
+    }).$type<DeliveryEvidenceType>(),
+    exitCode: integer('exit_code'),
+    startedAt: text('started_at'),
+    completedAt: text('completed_at'),
+    summary: text('summary'),
+    details: text('details', { mode: 'json' }).$type<DeliveryJsonObject>(),
+    position: integer('position').notNull().default(0),
+    revision: integer('revision').notNull().default(0)
+  },
+  (table) => [
+    uniqueIndex('delivery_gate_checks_run_key_unique').on(table.runId, table.checkKey),
+    index('delivery_gate_checks_run_position_idx').on(table.runId, table.position)
+  ]
+)
+
+export const deliveryGateEvidence = sqliteTable(
+  'delivery_gate_evidence',
+  {
+    id: text('id').primaryKey(),
+    runId: text('run_id')
+      .notNull()
+      .references(() => deliveryGateRuns.id, { onDelete: 'cascade' }),
+    checkId: text('check_id').references(() => deliveryGateChecks.id, {
+      onDelete: 'set null'
+    }),
+    source: text('source').notNull(),
+    evidenceType: text('evidence_type', {
+      enum: ['deterministic', 'ai_review', 'acceptance', 'regression', 'manual', 'environment']
+    })
+      .$type<DeliveryEvidenceType>()
+      .notNull(),
+    snapshotHash: text('snapshot_hash').notNull(),
+    content: text('content', { mode: 'json' }).$type<DeliveryJsonObject>().notNull(),
+    contentHash: text('content_hash').notNull(),
+    createdAt: text('created_at').notNull(),
+    valid: integer('valid', { mode: 'boolean' }).notNull().default(true),
+    invalidatedAt: text('invalidated_at'),
+    invalidatedReason: text('invalidated_reason'),
+    createdBy: text('created_by'),
+    idempotencyKey: text('idempotency_key')
+  },
+  (table) => [
+    uniqueIndex('delivery_gate_evidence_run_idempotency_unique').on(
+      table.runId,
+      table.idempotencyKey
+    ),
+    index('delivery_gate_evidence_run_created_idx').on(table.runId, table.createdAt),
+    index('delivery_gate_evidence_check_idx').on(table.checkId),
+    index('delivery_gate_evidence_snapshot_idx').on(table.snapshotHash)
+  ]
+)
+
+export const deliveryGateRunnerExecutions = sqliteTable(
+  'delivery_gate_runner_executions',
+  {
+    id: text('id').primaryKey(),
+    runId: text('run_id')
+      .notNull()
+      .references(() => deliveryGateRuns.id, { onDelete: 'cascade' }),
+    checkId: text('check_id')
+      .notNull()
+      .references(() => deliveryGateChecks.id, { onDelete: 'cascade' }),
+    snapshotHash: text('snapshot_hash').notNull(),
+    commandFingerprint: text('command_fingerprint').notNull(),
+    status: text('status', {
+      enum: ['running', 'exited', 'timed_out', 'cancelled', 'interrupted', 'spawn_failed', 'output_limit']
+    })
+      .$type<DeliveryRunnerExecutionStatus>()
+      .notNull(),
+    exitCode: integer('exit_code'),
+    timedOut: integer('timed_out', { mode: 'boolean' }).notNull().default(false),
+    cancelled: integer('cancelled', { mode: 'boolean' }).notNull().default(false),
+    stdoutHash: text('stdout_hash'),
+    stderrHash: text('stderr_hash'),
+    stdoutBytes: integer('stdout_bytes').notNull().default(0),
+    stderrBytes: integer('stderr_bytes').notNull().default(0),
+    outputLocation: text('output_location'),
+    environment: text('environment', { mode: 'json' }).$type<DeliveryJsonObject>().notNull(),
+    errorSummary: text('error_summary'),
+    startedAt: text('started_at').notNull(),
+    completedAt: text('completed_at'),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('delivery_gate_executions_run_idx').on(table.runId, table.startedAt),
+    index('delivery_gate_executions_check_idx').on(table.checkId)
+  ]
+)
+
+export const deliveryGateRepairs = sqliteTable(
+  'delivery_gate_repairs',
+  {
+    id: text('id').primaryKey(),
+    runId: text('run_id')
+      .notNull()
+      .references(() => deliveryGateRuns.id, { onDelete: 'cascade' }),
+    checkId: text('check_id')
+      .notNull()
+      .references(() => deliveryGateChecks.id, { onDelete: 'cascade' }),
+    rootTaskId: text('root_task_id').notNull(),
+    targetTaskId: text('target_task_id'),
+    issueId: text('issue_id'),
+    failedEvidenceId: text('failed_evidence_id'),
+    filePaths: text('file_paths', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
+    description: text('description').notNull(),
+    wasTaskCreated: integer('was_task_created', { mode: 'boolean' }).notNull().default(false),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('delivery_gate_repairs_run_check_unique').on(table.runId, table.checkId),
+    index('delivery_gate_repairs_root_idx').on(table.rootTaskId, table.createdAt)
+  ]
+)
+
 export type Schema = {
   tasks: typeof tasks
   taskDependencies: typeof taskDependencies
@@ -656,4 +872,10 @@ export type Schema = {
   cognitiveDecisions: typeof cognitiveDecisions
   cognitiveSignals: typeof cognitiveSignals
   cognitiveCheckpoints: typeof cognitiveCheckpoints
+  deliveryGateConfigs: typeof deliveryGateConfigs
+  deliveryGateRuns: typeof deliveryGateRuns
+  deliveryGateChecks: typeof deliveryGateChecks
+  deliveryGateEvidence: typeof deliveryGateEvidence
+  deliveryGateRunnerExecutions: typeof deliveryGateRunnerExecutions
+  deliveryGateRepairs: typeof deliveryGateRepairs
 }

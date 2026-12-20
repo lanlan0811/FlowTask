@@ -47,7 +47,8 @@ const EXPECTED_TOOLS = [
   'submit_acceptance',
   'manage_issues',
   'record_evidence',
-  'manage_brainstorms'
+  'manage_brainstorms',
+  'manage_delivery_gate'
 ]
 
 function textResult(result: unknown): unknown {
@@ -71,7 +72,7 @@ async function connectHttp(test: RunningTest, clientName: string): Promise<Clien
 }
 
 describe('MCP Streamable HTTP（官方 SDK）', () => {
-  it('恰好 7 个粗粒度工具，schema 顶层均为 object，未认证请求被拒绝', async () => {
+  it('恰好 8 个粗粒度工具，schema 顶层均为 object，未认证请求被拒绝', async () => {
     const test = await startServer()
     const unauth = await fetch(`http://127.0.0.1:${test.port}/mcp`, {
       method: 'POST',
