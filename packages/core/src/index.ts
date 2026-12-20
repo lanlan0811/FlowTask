@@ -83,7 +83,7 @@ export class FlowTaskCore {
       options.appVersion ?? '2.2.5'
     )
     this.notifications = new NotificationsService(this.context)
-    this.cognitive = new CognitiveService(this.context)
+    this.cognitive = new CognitiveService(this.context, this.configStore)
   }
 
   onDomainEvent(listener: (event: DomainEvent) => void): () => void {
@@ -109,6 +109,11 @@ export { findNextTask } from './services/scheduler'
 export { parseOutline } from './services/outline'
 export { createBackup, listBackups } from './db/connection'
 export { CognitiveService } from './services/cognitive'
+export type {
+  McpAutoTriggerAction,
+  McpAutoTriggerInput,
+  McpAutoTriggerResult
+} from './services/cognitive'
 export {
   DEFAULT_COGNITIVE_POLICY,
   resolveCognitivePolicy

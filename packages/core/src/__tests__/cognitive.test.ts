@@ -846,3 +846,330 @@ describe('FCVM 严格验收补充', () => {
     expect(detail.state?.state.control.wakeEvents).toContain('git.changed')
   })
 })
+
+describe('MCP 自动触发认知编排', () => {
+  it('从子任务解析最顶层根任务，创建并启动 mcp-auto 会话并记录来源与审计', () => {
+    const test = setup()
+    const core = test.core
+    const { root, child } = createTree(test)
+    expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(0)
+
+    const result = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: child.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(result).toMatchObject({
+      action: 'created',
+      taskId: child.id,
+      rootTaskId: root.id,
+      reason: null,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(result.sessionId).toBeTruthy()
+    const detail = core.cognitive.getSession(result.sessionId!)
+    expect(detail.session).toMatchObject({
+      rootTaskId: root.id,
+      origin: 'mcp-auto',
+      triggerTool: 'manage_tasks',
+      triggerClient: 'agent-x',
+      triggeredAt: test.clock.now().toISOString()
+    })
+    expect(detail.session.status).not.toBe('created')
+    expect(detail.cycleCount).toBeGreaterThanOrEqual(1)
+    expect(core.tasks.detail(root.id).task.status).toBe('pending')
+    expect(core.tasks.detail(child.id).task.status).toBe('pending')
+
+    const createAudit = core.logs.audit({ action: 'cognitive.session.create', limit: 10 }).items[0]!
+    expect(createAudit.source).toBe('fcvm')
+    const autoAudit = core.logs.audit({ action: 'cognitive.auto_trigger.created', limit: 10 }).items[0]!
+    expect(autoAudit.source).toBe('fcvm')
+    expect(autoAudit.after).toMatchObject({
+      action: 'created',
+      rootTaskId: root.id,
+      sessionId: result.sessionId,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+  })
+
+  it('运行中/等待中的自动会话被复用，不重复创建会话也不额外推进周期', () => {
+    const test = setup()
+    const core = test.core
+    const { root, child } = createTree(test)
+    const first = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: root.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(first.action).toBe('created')
+    const cyclesBefore = core.cognitive.getSession(first.sessionId!).cycleCount
+    test.clock.advance(1_000)
+
+    const second = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: child.id,
+      tool: 'record_evidence',
+      client: 'agent-x'
+    })
+    expect(second).toMatchObject({
+      action: 'reused',
+      sessionId: first.sessionId,
+      rootTaskId: root.id
+    })
+    expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
+    expect(core.cognitive.getSession(first.sessionId!).cycleCount).toBe(cyclesBefore)
+
+    core.sqlite
+      .prepare("UPDATE cognitive_sessions SET status = 'waiting' WHERE id = ?")
+      .run(first.sessionId!)
+    const waiting = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: child.id,
+      tool: 'submit_acceptance',
+      client: 'agent-x'
+    })
+    expect(waiting.action).toBe('reused')
+    expect(waiting.sessionId).toBe(first.sessionId)
+    expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
+    expect(core.cognitive.getSession(first.sessionId!).cycleCount).toBe(cyclesBefore)
+    expect(
+      core.logs.audit({ action: 'cognitive.auto_trigger.reused', limit: 10 }).items
+    ).toHaveLength(2)
+  })
+
+  it('全局开关关闭时跳过，不创建也不启动会话', () => {
+    const test = setup()
+    const core = test.core
+    const { root } = createTree(test)
+    core.settings.updatePreferences({ fcvmAutoTriggerOnMcp: false }, ui())
+    const disabled = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: root.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(disabled).toMatchObject({ action: 'skipped', reason: 'switch_disabled' })
+    expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(0)
+    const skipAudit = core.logs.audit({ action: 'cognitive.auto_trigger.skipped', limit: 10 }).items[0]!
+    expect(skipAudit.source).toBe('fcvm')
+    expect(skipAudit.after).toMatchObject({ reason: 'switch_disabled', tool: 'manage_tasks' })
+
+    core.settings.updatePreferences({ fcvmAutoTriggerOnMcp: true }, ui())
+    const enabled = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: root.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(enabled.action).toBe('created')
+    expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
+  })
+
+  it('手动会话不被抢占也不被自动启动', () => {
+    const test = setup()
+    const core = test.core
+    const { root } = createTree(test)
+    const manual = core.cognitive.createSession({ rootTaskId: root.id, policy: POLICY }, fcvm())
+    const skippedCreated = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: root.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(skippedCreated).toMatchObject({
+      action: 'skipped',
+      reason: 'manual_session',
+      sessionId: manual.session.id
+    })
+    expect(core.cognitive.getSession(manual.session.id).session.status).toBe('created')
+    expect(core.cognitive.getSession(manual.session.id).cycleCount).toBe(0)
+
+    core.cognitive.start(manual.session.id, 'manual-start', fcvm())
+    const skippedRunning = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: root.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(skippedRunning.action).toBe('skipped')
+    expect(skippedRunning.reason).toBe('manual_session')
+    expect(core.cognitive.getSession(manual.session.id).session.status).toBe('running')
+    expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
+  })
+
+  it('paused/halted/failed/escalated/completed 最近会话永久跳过且不新建', () => {
+    const test = setup()
+    const core = test.core
+    const cases = [
+      ['paused', 'user_paused'],
+      ['halted', 'user_halted'],
+      ['failed', 'session_failed'],
+      ['escalated', 'session_escalated'],
+      ['completed', 'session_completed']
+    ] as const
+    for (const [status, reason] of cases) {
+      const root = core.tasks.create({ title: `根-${status}` }, ui())
+      const first = core.cognitive.autoTriggerFromMcpWrite({
+        taskId: root.id,
+        tool: 'manage_tasks',
+        client: 'agent-x'
+      })
+      expect(first.action).toBe('created')
+      core.sqlite
+        .prepare('UPDATE cognitive_sessions SET status = ? WHERE id = ?')
+        .run(status, first.sessionId!)
+      const skipped = core.cognitive.autoTriggerFromMcpWrite({
+        taskId: root.id,
+        tool: 'manage_tasks',
+        client: 'agent-x'
+      })
+      expect(skipped).toMatchObject({ action: 'skipped', reason })
+      expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
+    }
+  })
+
+  it('用户暂停后自动触发跳过，手动恢复后重新复用同一会话', () => {
+    const test = setup()
+    const core = test.core
+    const { root } = createTree(test)
+    const first = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: root.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(first.action).toBe('created')
+    const paused = core.cognitive.pause(first.sessionId!, 'pause-1', fcvm())
+    expect(paused.session.status).toBe('paused')
+    const skipped = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: root.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(skipped).toMatchObject({ action: 'skipped', reason: 'user_paused' })
+    expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
+
+    const resumed = core.cognitive.resume(first.sessionId!, 'resume-1', fcvm())
+    expect(['running', 'waiting']).toContain(resumed.session.status)
+    const reused = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: root.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(reused).toMatchObject({ action: 'reused', sessionId: first.sessionId })
+    expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
+  })
+
+  it('根目标已达成时不自动新开自动会话', () => {
+    const test = setup()
+    const core = test.core
+    const root = core.tasks.create({ title: '已完成的根目标' }, ui())
+    core.tasks.update({ taskId: root.id, status: 'completed' }, ui())
+    const skipped = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: root.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(skipped).toMatchObject({ action: 'skipped', reason: 'root_goal_completed' })
+    expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(0)
+    const audit = core.logs.audit({ action: 'cognitive.auto_trigger.skipped', limit: 10 }).items[0]!
+    expect(audit.after).toMatchObject({ reason: 'root_goal_completed' })
+  })
+
+  it('受影响任务缺失与父链成环时跳过并记录原因', () => {
+    const test = setup()
+    const core = test.core
+    const missingId = '00000000-0000-4000-8000-0000000000aa'
+    const missing = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: missingId,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(missing).toMatchObject({ action: 'skipped', reason: 'task_missing' })
+    expect(missing.rootTaskId).toBeNull()
+
+    const { root, child } = createTree(test)
+    core.sqlite.prepare('UPDATE tasks SET parent_id = ? WHERE id = ?').run(child.id, root.id)
+    const cycle = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: child.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    expect(cycle).toMatchObject({ action: 'skipped', reason: 'parent_cycle' })
+    expect(core.cognitive.listSessions().items).toHaveLength(0)
+    const reasons = core.logs
+      .audit({ action: 'cognitive.auto_trigger.skipped', limit: 10 })
+      .items.map((item) => (item.after as { reason?: string }).reason)
+    expect(reasons).toEqual(expect.arrayContaining(['task_missing', 'parent_cycle']))
+  })
+
+  it('auto created 启动失败保持 created，下次触发只补启动且不重复建会话', () => {
+    const test = setup()
+    const core = test.core
+    const { root } = createTree(test)
+    const startSpy = vi.spyOn(core.cognitive, 'start').mockImplementationOnce(() => {
+      throw new Error('start boom')
+    })
+    const failed = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: root.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    startSpy.mockRestore()
+    expect(failed).toMatchObject({ action: 'failed', reason: 'start_failed' })
+    expect(failed.sessionId).toBeTruthy()
+    const afterFailure = core.cognitive.listSessions({ rootTaskId: root.id }).items
+    expect(afterFailure).toHaveLength(1)
+    expect(afterFailure[0]).toMatchObject({ id: failed.sessionId, status: 'created' })
+    const failAudit = core.logs.audit({ action: 'cognitive.auto_trigger.failed', limit: 10 }).items[0]!
+    expect(failAudit.source).toBe('fcvm')
+    expect(failAudit.after).toMatchObject({ reason: 'start_failed', sessionId: failed.sessionId })
+
+    const retried = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: root.id,
+      tool: 'record_evidence',
+      client: 'agent-x'
+    })
+    expect(retried).toMatchObject({
+      action: 'started',
+      sessionId: failed.sessionId,
+      rootTaskId: root.id
+    })
+    expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
+    expect(core.cognitive.getSession(failed.sessionId!).session.status).not.toBe('created')
+    expect(core.cognitive.getSession(failed.sessionId!).cycleCount).toBe(1)
+  })
+
+  it('启动恢复只补启动 auto created 会话，不启动手动 created 会话', () => {
+    const test = setup()
+    const core = test.core
+    const { root: autoRoot } = createTree(test)
+    const manualRoot = core.tasks.create({ title: '手动会话根任务' }, ui())
+    const manual = core.cognitive.createSession({ rootTaskId: manualRoot.id }, fcvm())
+    const startSpy = vi.spyOn(core.cognitive, 'start').mockImplementationOnce(() => {
+      throw new Error('start boom')
+    })
+    const failed = core.cognitive.autoTriggerFromMcpWrite({
+      taskId: autoRoot.id,
+      tool: 'manage_tasks',
+      client: 'agent-x'
+    })
+    startSpy.mockRestore()
+    expect(failed.action).toBe('failed')
+    expect(core.cognitive.getSession(failed.sessionId!).session.status).toBe('created')
+
+    const event: DomainEvent = {
+      type: 'tasks.changed',
+      action: 'task.progress',
+      entityId: autoRoot.id,
+      source: 'mcp',
+      createdAt: test.clock.now().toISOString()
+    }
+    expect(core.cognitive.handleDomainEvent(event, test.clock.now())).toHaveLength(0)
+    expect(core.cognitive.getSession(failed.sessionId!).session.status).toBe('created')
+
+    const outcomes = core.cognitive.recover(test.clock.now())
+    expect(outcomes).toHaveLength(0)
+    const recovered = core.cognitive.getSession(failed.sessionId!)
+    expect(recovered.session.status).not.toBe('created')
+    expect(recovered.cycleCount).toBe(1)
+    const manualAfter = core.cognitive.getSession(manual.session.id)
+    expect(manualAfter.session.status).toBe('created')
+    expect(manualAfter.cycleCount).toBe(0)
+  })
+})
