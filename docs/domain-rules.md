@@ -196,10 +196,15 @@
 - 认知表不建立对任务的级联外键，任务删除/回滚不会删除认知会话与历史；认知历史不参与任务回滚快照。
 - 重启恢复：运行中会话重新感知任务事实；状态行缺失时先从最新检查点恢复认知状态，再重新感知事实；`Verify` 与 `completed` 检查始终以任务事实为准。
 - 所有认知周期、决策、信号、检查点通过 `packages/core` 认知服务写入并写审计；MCP 仍固定 7 个工具，不新增 FCVM 外部控制面。
+- MCP 自动触发：仅在 `executeTool` 的 MCP 成功写操作分支（`manage_tasks` create/update/move/set_dependencies/update_criteria/report_progress、`submit_acceptance`、`record_evidence`、能定位到任务的 `manage_issues` create/verify）后调用 Core 自动编排；只读、`manage_brainstorms`、失败/参数校验失败调用与普通 UI/REST 写入不触发；stdio 桥与 Streamable HTTP 共用同一行为，不新增 MCP 工具或 REST 认知控制端点。
+- 自动触发的根任务取受影响任务操作后的最顶层祖先（父链循环保护，任务缺失/成环跳过并写审计）；`manage_tasks(move)` 按移动后的根归属触发，旧树不因移动新建会话。
+- 自动触发受全局偏好 `fcvmAutoTriggerOnMcp` 控制（默认开启）；会话策略以根任务最近会话为准：无会话创建 `mcp-auto` 并立即 `start`，auto `created` 补 `start`，auto `running/waiting` 复用；最近会话 `paused/halted/failed/escalated/completed` 永久跳过；已有手动会话不抢占、不自动启动、不另建；根目标已达成不自动新开。用户暂停/终止优先，直到用户手动恢复或显式新建。
+- 同一根任务至多一个 `created/running/waiting` 自动会话，由事务查重与 `cognitive_sessions_active_auto_unique` 部分唯一索引保证；`start` 失败保留 `created`，下次触发或 `recover` 只重试 `start`，领域事件不启动 `created` 会话；自动触发不修改任务状态机、不代替验收、不越过人工复核边界。
+- 自动触发每次结果写 `cognitive.auto_trigger.created/started/reused/skipped/failed` 审计（来源 `fcvm`，含工具、客户端、根任务、会话与跳过原因）；失败仅写审计与 MCP 集成日志，不改变已成功的 MCP 返回或回滚任务写入。认知会话来源元数据为 `origin(manual/mcp-auto)/triggerTool/triggerClient/triggeredAt`，旧会话迁移回填 `manual`。
 
 ## 13. 设置与自动更新
 
-- `config.json` 的 `preferences` 保存 `theme`、`notificationsEnabled`、`closeToTray`、`autoCheckUpdates`、`updateSource`；旧配置缺少后两项时按 `autoCheckUpdates = true`、`updateSource = auto` 补齐，不得因缺少字段阻止应用启动。
+- `config.json` 的 `preferences` 保存 `theme`、`notificationsEnabled`、`closeToTray`、`autoCheckUpdates`、`updateSource`、`fcvmAutoTriggerOnMcp`；旧配置缺少后三项时按 `autoCheckUpdates = true`、`updateSource = auto`、`fcvmAutoTriggerOnMcp = true` 补齐，不得因缺少字段阻止应用启动。
 - 自动更新属于桌面运维能力，不写入 SQLite，不参与任务调度、验收、审计快照与回滚；更新状态只保存在主进程内存中，不新增 MCP 工具或 REST 控制端点。
 - 更新源只有 GitHub（境外源）与 GitCode（国内源），安装包与更新日志来自对应版本的 Release，更新日志即该版本 Release 完整 `body`。`auto` 模式并发探测可达源并取最高稳定 semver 版本（必须高于当前版本）；按探测延迟排序下载候选，下载或校验失败自动回退；手动指定源时只访问该源。
 - 只有通过 Release SHA-256 校验（附件 digest 与侧车一致、两个源同时提供时哈希一致、下载内容与侧车一致、启动安装向导前再次校验）的安装包才可执行；下载域名、协议、端口、路径与文件名均须符合白名单，校验失败或双源哈希不一致时拒绝更新并清理残留文件。

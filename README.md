@@ -9,7 +9,7 @@
 - **双层验收**：任务级验收 + 问题级验收。验收失败按失败标准自动生成问题，问题全部解决后仍需重新提交任务级验收。
 - **人工边界由领域硬约束**：`requireManualReview` 的标准只能由界面标记通过；`fatal/serious` 问题禁止 AI 自验；REST / MCP 不能把外部的人工验收伪装成自验。
 - **头脑风暴画布**：种子想法 → 问题/回答 → 需求/验收要点，React Flow 画布 + dagre 自动布局、提议箱、定稿版本与 Fork。外部 AI 只能提议，人采纳后才进入正式内容。
-- **FCVM 认知虚拟机**：任务树定义目标结构，内环推进任务生命周期，外环按 `PERCEIVE → EVALUATE → DECIDE → CONTROL → VERIFY` 持续感知与调控，Core 领域服务保证规则与事实可信。认知状态、周期、决策、信号与检查点可持久化、可恢复、可追溯；只通过桌面 IPC 暴露，不改变任务状态机与人工验收边界。
+- **FCVM 认知虚拟机**：任务树定义目标结构，内环推进任务生命周期，外环按 `PERCEIVE → EVALUATE → DECIDE → CONTROL → VERIFY` 持续感知与调控，Core 领域服务保证规则与事实可信。认知状态、周期、决策、信号与检查点可持久化、可恢复、可追溯；查询与控制只通过桌面 IPC 暴露，不改变任务状态机与人工验收边界。AI 通过 MCP 成功写入任务相关数据时，系统会自动为对应任务树创建并启动 FCVM 会话（无需手动添加、无需新增 MCP 工具）；设置页提供全局开关（默认开启），认知页显示手动/MCP 自动来源、触发工具与客户端并支持按来源筛选。用户暂停或终止的会话不会被自动恢复，已有手动会话不会被抢占。
 - **外部 AI 接入**：内置 Fastify 本地 REST 服务与 MCP 服务（stdio + Streamable HTTP），固定 7 个粗粒度 MCP 工具；支持一键配置 Trae CN / DSH 的全局 MCP，并安装 `flowtask` Skill 让 AI 知道如何使用；同一套服务层、同一套审计与调用日志。
 - **模板与批量拆解**：任务子树可另存为模板；Markdown 列表/缩进大纲可预览后批量写入。
 - **证据与 Git 关联**：笔记、链接、文件附件时间线；任务树继承仓库绑定，只读 Git 命令记录提交元数据。
@@ -69,6 +69,8 @@ MCP 恰好提供 7 个工具：
 
 推荐工作流与完整动作说明见 [docs/mcp-tools.md](docs/mcp-tools.md)。本地 REST 端点、错误格式与调用日志见 [docs/architecture.md](docs/architecture.md)。
 
+AI 只需正常调用上述现有工具。当用户在设置页开启「AI 通过 MCP 操作任务时自动触发 FCVM」（默认开启）时，FlowTask 会在任务相关的 MCP 成功写操作后自动创建或复用对应任务树的 FCVM 会话；只读调用、头脑风暴、失败/校验失败调用与普通 UI/REST 写入不触发，自动触发失败不会改变已成功的 MCP 返回。
+
 在应用的「MCP 配置」页可以直接生成两种客户端配置（独立页面位于「设置」上方）：
 
 - stdio：Electron 可执行文件 + `ELECTRON_RUN_AS_NODE=1` 启动单文件桥；
@@ -116,6 +118,7 @@ Electron、electron-vite、React、TypeScript 严格模式、Tailwind CSS、shad
 - [领域规则](docs/domain-rules.md)
 - [MCP 工具参考](docs/mcp-tools.md)
 - [开发与测试](docs/development.md)
+- [v2.3.0 发布说明](release/release-2.3.0.md)
 - [v2.2.5 发布说明](release/release-2.2.5.md)
 - [v2.2.4 发布说明](release/release-2.2.4.md)
 - [v2.2.3 发布说明](release/release-2.2.3.md)

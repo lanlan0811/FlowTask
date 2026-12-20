@@ -107,6 +107,19 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 
 提议节点固定为 `proposed + source=external`，可引用同批 `tempId` 作为父节点；只能产生提案，不能采纳、拒绝、定稿或生成任务。
 
+## FCVM 自动触发（内部行为，不新增工具）
+
+AI 只需正常调用现有 7 个工具，无需也不能通过额外工具显式开启 FCVM。用户开启全局开关「AI 通过 MCP 操作任务时自动触发 FCVM」（`preferences.fcvmAutoTriggerOnMcp`，默认开启）后，FlowTask 会在 MCP 成功写操作后由 Core 内部自动创建/启动或复用对应任务树的 FCVM 会话：
+
+- 触发：`manage_tasks` 的 `create / update / move / set_dependencies / update_criteria / report_progress`、`submit_acceptance`、`record_evidence`、能定位到任务的 `manage_issues(create/verify)`；
+- 不触发：`get_next_task`、`query_tasks`、`manage_issues(list/get)`、`manage_brainstorms`、参数校验失败/业务失败调用与普通 UI/REST 写入；
+- 根任务取受影响任务操作后的最顶层祖先；子任务操作归到同一任务树与同一会话；
+- 每个根任务最多一个活跃自动会话：无会话创建并启动，auto `created` 补启动，auto `running/waiting` 复用；已有手动会话不抢占、不自动启动；最近会话为 `paused/halted/failed/escalated/completed` 或根目标已达成时跳过；
+- 自动编排失败只写审计与集成日志，不回滚任务写入，也不改变已成功的 MCP 返回；认知写入/审计来源为 `fcvm`；
+- 认知页显示来源（手动 / MCP 自动触发）、触发工具与客户端，并可按来源筛选。
+
+完整规则见 [FCVM 架构设计](fcvm-architecture.md) 第 12 节。
+
 ## 传输与鉴权
 
 ### Streamable HTTP

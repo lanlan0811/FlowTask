@@ -52,7 +52,8 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 审计快照、回滚、级联删除恢复、冲突拒绝；
 - 证据与附件、Git 绑定与提交元数据；
 - 到期通知去重、迁移幂等、备份保留。
-- FCVM：六张认知表迁移、从 `0000_init`/`0001_cognitive` 旧库升级到最新迁移（自动备份与旧数据保留）、任务删除/回滚后的认知历史保留、外环五阶段周期、内环状态推导、确定性评估/决策、有限重试与退避升级、停滞/阻塞定时复核、人工复核边界、事件幂等、状态 revision 乐观锁、状态缺失时从最新检查点恢复、周期预算、重启恢复与游标分页。
+- FCVM：六张认知表迁移、从 `0000_init`/`0001_cognitive`/`0002_task_progress` 旧库升级到最新迁移（自动备份与旧数据保留，含 `0003_cognitive_auto_trigger` 来源字段回填与活跃自动会话唯一约束）、任务删除/回滚后的认知历史保留、外环五阶段周期、内环状态推导、确定性评估/决策、有限重试与退避升级、停滞/阻塞定时复核、人工复核边界、事件幂等、状态 revision 乐观锁、状态缺失时从最新检查点恢复、周期预算、重启恢复与游标分页。
+- MCP 自动触发：根任务最顶层祖先解析与父链循环保护、开关、无会话创建并启动、auto created 补启动、running/waiting 复用、手动会话不抢占、paused/halted/failed/escalated/completed 跳过、根目标已达成不新开、启动失败保留 created 与恢复只补启动、审计与跳过原因、source=fcvm 与任务状态不变。
 - 任务进度：仅进行中任务可上报、完成自动置 100、重开清空、审计回滚、旧快照缺少进度字段兼容。
 
 使用真实临时 SQLite；Git 用例创建真实临时仓库。
@@ -66,6 +67,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 官方 MCP SDK 客户端验证恰好 7 个工具、schema、actions 与关键错误；
 - Streamable HTTP 真连接；
 - stdio 桥以真实子进程（Electron 可执行文件 + `ELECTRON_RUN_AS_NODE=1`）启动并对真实 HTTP 做冒烟。
+- MCP 自动触发：覆盖范围 A 的全部成功写操作逐条触发并复用同一会话；只读/`manage_brainstorms`/失败/校验失败/UI-REST 写入不触发；自动编排抛错与启动失败不影响 MCP 成功返回且留下审计/集成日志；Streamable HTTP 与 stdio 桥均断言自动会话来源与触发客户端。
 
 ### E2E
 
@@ -82,6 +84,8 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 `e2e/task-progress.spec.ts` 通过 MCP 在任务未完成时连续上报进度，断言任务详情与任务树实时刷新且页面未重载；`e2e/cognitive.spec.ts` 覆盖认知页面的会话创建、事件驱动周期、暂停/恢复、手动推进与终止；`apps/desktop/src/main/__tests__/cognitive-runtime.test.ts` 使用假时钟验证 main 运行时的启动恢复、事件去抖与定时唤醒。
 
+`e2e/cognitive-auto-trigger.spec.ts` 覆盖设置页自动触发开关默认开启与持久化、关闭后 MCP 写操作不触发、MCP 写操作后认知页出现自动会话与来源/触发工具/客户端标识、REST 写入不触发、手动会话不被抢占或自动启动、来源筛选，以及暂停/终止后的 MCP 写入不自动恢复或新建会话。
+
 ### 桌面自动更新测试
 
 - `apps/desktop/src/main/__tests__/updater-core.test.ts` 覆盖版本比较、GitHub / GitCode Release 解析、并发探测与延迟排序、下载回退、URL 白名单、哈希交叉校验、下载超时/中断/超限清理与安装包篡改检测。
@@ -96,11 +100,11 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 图标使用 SVG（lucide）；不使用 emoji 作为图标。
 - 所有写操作必须经 `packages/core` 与 `runWrite`，并写审计。
 - MCP 工具固定 7 个；新增能力优先放入现有工具的 action，或只通过 UI/REST 暴露细粒度端点。
-- FCVM 认知能力只通过桌面 IPC 暴露；不新增 MCP 工具与 REST 控制端点，外部执行者复用现有验收通道。
+- FCVM 认知查询与控制只通过桌面 IPC 暴露；不新增 MCP 工具与 REST 控制端点。MCP 成功写操作后的 Core 内部自动编排是唯一自动入口，外部执行者复用现有验收通道。
 - 跨边界输入必须补 Zod schema；新 IPC 方法必须加入 `packages/contracts/src/ipc.ts` 的输入 schema 白名单，并在 main 的处理器表中实现。
 - 不引入内置模型、Project 实体、SSE 传输、0.0.0.0 监听或旧数据迁移。
 - 自动更新只由桌面 main 访问白名单内的 GitHub / GitCode HTTPS 源，不新增 MCP 工具或 REST 更新控制端点；新增 `updater.*` IPC 必须加入 `packages/contracts/src/ipc.ts` 白名单并保持 Zod schema 校验。安装包只有通过 Release SHA-256 校验（双源哈希交叉核对、下载完成后与启动安装前各校验一次）才能交给 NSIS 安装向导。
-- 更新偏好 `autoCheckUpdates` 与 `updateSource`（`auto` / `github` / `gitcode`）写入 `config.json` 的 `preferences`；读取旧配置时必须靠 schema 默认值补齐，不得让应用启动失败。
+- 更新偏好 `autoCheckUpdates` 与 `updateSource`（`auto` / `github` / `gitcode`），以及 `fcvmAutoTriggerOnMcp` 写入 `config.json` 的 `preferences`；读取旧配置时必须靠 schema 默认值补齐（前两者分别为 `true`、`auto`，FCVM 自动触发默认 `true`），不得让应用启动失败。
 
 ## 依赖安全
 
@@ -110,7 +114,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 ## 发布流程
 
-- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.2.5）。
+- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.3.0）。
 - 发布前在 `release/release-<版本>.md` 写发布说明。
 - CI workflow 在 push 到 main 时运行 lint、typecheck、单元/契约测试、构建与 Electron E2E。
 - `.github/workflows/release.yml` 由 CI 成功事件触发：校验版本与发布说明、执行 `npm run package:win`、用 `scripts/release-checksum.mjs` 生成 `FlowTask-<版本>-x64.exe.sha256`、创建 `v<版本>` GitHub Release 并同时上传安装包与 SHA-256 文件；同版本 tag 已存在时跳过 GitHub 构建与发布。

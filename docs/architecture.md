@@ -40,7 +40,7 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 重要文件：
 
 - `flowtask-v2.db`：SQLite 主库，WAL 模式；
-- `config.json`：令牌、端口、主题/通知/托盘偏好与自动更新偏好（`autoCheckUpdates`、`updateSource`），权限尽可能收紧；
+- `config.json`：令牌、端口、主题/通知/托盘偏好、自动更新偏好（`autoCheckUpdates`、`updateSource`）与 FCVM 自动触发开关（`fcvmAutoTriggerOnMcp`，默认开启），权限尽可能收紧；
 - `server.json`：运行时实际端口，stdio 桥读取它；
 - `artifacts/`：附件副本；
 - `backups/`：数据库备份。
@@ -96,6 +96,7 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 - 工具定义共享注册表：`packages/api/src/tool-registry.ts`，恰好 7 个工具。
 - `packages/mcp-stdio` 以 stdio 暴露同样工具，内部通过 `GET /api/mcp/tools` 和 `POST /api/mcp/call` 走本地 REST。
 - 每次工具调用记录 `integration_logs`：来源 MCP、工具名、客户端、耗时、成功与否、错误码、参数摘要；结果超过 512KB 报 `RESULT_TOO_LARGE`。
+- 任务相关的成功 MCP 写操作会在返回结果前触发 Core 内部 FCVM 自动编排，不新增工具、不改变入参或返回结构；只读、头脑风暴、失败/校验失败调用与普通 UI/REST 写入不触发。自动编排失败只写审计与集成日志，不影响已成功的 MCP 返回（详见 `docs/fcvm-architecture.md` 第 12 节）。
 
 ### 调用日志
 
@@ -143,6 +144,8 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 - 外环每个周期执行 `PERCEIVE → EVALUATE → DECIDE → CONTROL → VERIFY`；决策为 `continue / wait / retry / reassess / escalate / halt / complete`。`HALT` 只停止认知会话，不取消任务、不回滚任务数据、不修改目标。
 - 内环状态（`idle / loading / ready / executing / submitting / accepting / completed / feedback / blocked / failed`）是对任务事实的认知解释，不写入任务 `status`；任务完成仍只由现有 `submitAcceptance` 门禁决定。
 - 桌面 main 的 `CognitiveRuntime` 订阅领域事件，经 40ms 去抖调用 Core 认知服务；定时唤醒基于状态中的 `wakeAt` 精确设置，不使用高频轮询。应用启动时调用 `recover` 重新感知运行中的会话并处理到期等待。
-- 认知功能只通过桌面 IPC（`cognitive.*`）暴露；不新增 MCP 工具，不提供 REST 认知控制端点。外部执行者继续使用既有 UI/MCP/REST 通道提交结果、证据与验收。
+- 认知查询与控制只通过桌面 IPC（`cognitive.*`）暴露；不新增 MCP 工具，不提供 REST 认知控制端点。外部执行者继续使用既有 UI/MCP/REST 通道提交结果、证据与验收。
+- MCP 自动触发是唯一自动入口：`executeTool` 成功写操作后调用 `core.cognitive.autoTriggerFromMcpWrite`。根任务取受影响任务操作后的最顶层祖先；开关 `preferences.fcvmAutoTriggerOnMcp` 默认开启；无会话创建 `mcp-auto` 并启动，`created` 补启动，`running/waiting` 复用，手动会话不抢占，最近会话 `paused/halted/failed/escalated/completed` 跳过，根目标已达成不新开；创建与查重同事务并由部分唯一索引兜底。
+- 认知会话增加来源元数据 `origin / triggerTool / triggerClient / triggeredAt`（迁移 `0003_cognitive_auto_trigger`，旧会话回填 `manual`）；认知页展示来源与触发工具/客户端并支持来源筛选；自动触发结果写审计与跳过原因。`CognitiveRuntime.recover` 只为自动来源 `created` 会话补启动。
 - 认知写入的审计来源为 `fcvm`。人工验收边界仍要求 `source === 'ui'`，因此 FCVM 不能提交人工验收或绕过 `requireManualReview`、`fatal/serious` 问题的人工约束。
 - 「认知」页面展示会话列表、目标与策略、整体进度、内环状态、最近决策、等待原因、周期、决策、信号与检查点。
