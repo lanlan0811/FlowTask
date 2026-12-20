@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -783,6 +783,14 @@ export function DeliveryGatePage() {
                           {activeRun.repairs.map((repair) => (
                             <div key={repair.id} className="break-all">
                               {repair.wasTaskCreated ? '已创建修复任务' : '已关联原任务'}{' '}
+                              {repair.targetTaskId ? (
+                                <Link
+                                  to={`/tasks/${repair.targetTaskId}`}
+                                  className="font-medium text-primary hover:underline"
+                                >
+                                  在任务详情查看
+                                </Link>
+                              ) : null}{' '}
                               <code>{repair.targetTaskId}</code>
                               {repair.issueId ? (
                                 <>

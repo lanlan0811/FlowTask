@@ -215,3 +215,72 @@ test('必检工程项缺可执行命令时 UI 明确 blocked，不提供跳过�
     workspace.cleanup()
   }
 })
+
+test('失败审查进入需要修复：UI 展示失败项、修复关联、任务跳转与历史，不能复用旧结果', async () => {
+  const workspace = setupWorkspace()
+  const context = await launchApp()
+  const { page } = context
+  try {
+    const { rootId } = await createReadyRoot(context, 'E2E 失败修复门禁根任务')
+    await page.getByTestId('nav-delivery-gate').click()
+    await openConfigure(page, workspace.dir)
+    await savePolicy(page)
+    await expect(page.getByTestId('delivery-gate-start')).toBeVisible({ timeout: 15_000 })
+    const before = await rest<GateOverview>(
+      context,
+      `/api/delivery-gates/current?rootTaskId=${rootId}`
+    )
+    const run = before.currentRun!
+    await page.getByTestId('delivery-gate-start').click()
+    await expect
+      .poll(async () => {
+        const current = await rest<GateOverview>(
+          context,
+          `/api/delivery-gates/current?rootTaskId=${rootId}`
+        )
+        return current.currentRun?.status
+      })
+      .toBe('validating')
+    await rest(context, `/api/delivery-gates/runs/${run.id}/reviews`, {
+      method: 'POST',
+      body: JSON.stringify({
+        snapshotHash: run.snapshotHash,
+        review: {
+          scope: 'E2E 失败审查范围',
+          findings: [
+            {
+              title: '交付缺陷',
+              severity: 'blocker',
+              location: 'src/app.js:1',
+              rationale: '存在必须修复的交付缺陷',
+              suggestedFix: '修复缺陷并重新验证'
+            }
+          ],
+          requirements: [
+            { requirement: '交付结果可核验', status: 'missing', note: '未满足' }
+          ],
+          conclusion: 'fail'
+        },
+        relatedTaskIds: [rootId],
+        filePaths: ['src/app.js'],
+        idempotencyKey: 'e2e-failed-review-0001'
+      })
+    })
+    await expect(page.getByTestId('delivery-gate-check-status-code_review')).toHaveText('失败', {
+      timeout: 15_000
+    })
+    await expect(page.getByTestId('delivery-gate-check-status-requirement_coverage')).toHaveText(
+      '失败'
+    )
+    await expect(page.getByText('修复关联', { exact: true })).toBeVisible()
+    await expect(page.getByText('已关联原任务').first()).toBeVisible()
+    await expect(page.getByRole('link', { name: '在任务详情查看' }).first()).toBeVisible()
+    await expect(page.getByTestId('delivery-gate-history-1')).toContainText('需要修复')
+    await expect(page.getByTestId('delivery-gate-completion')).toHaveText('门禁尚未通过')
+    await expect(page.getByRole('button', { name: /强制通过/ })).toHaveCount(0)
+    expect(context.consoleErrors).toEqual([])
+  } finally {
+    await context.close()
+    workspace.cleanup()
+  }
+})
