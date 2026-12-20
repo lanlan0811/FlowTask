@@ -98,8 +98,18 @@ export const TASK_PROGRESS_MIGRATION_SQL: readonly string[] = [
   "ALTER TABLE `tasks` ADD `progress_updated_at` text;"
 ]
 
+// 由 drizzle-kit 生成的 0003_peaceful_jetstream.sql 内嵌而来。
+export const COGNITIVE_AUTO_TRIGGER_MIGRATION_SQL: readonly string[] = [
+  "ALTER TABLE `cognitive_sessions` ADD `origin` text DEFAULT 'manual' NOT NULL;",
+  "ALTER TABLE `cognitive_sessions` ADD `trigger_tool` text;",
+  "ALTER TABLE `cognitive_sessions` ADD `trigger_client` text;",
+  "ALTER TABLE `cognitive_sessions` ADD `triggered_at` text;",
+  "CREATE UNIQUE INDEX `cognitive_sessions_active_auto_unique` ON `cognitive_sessions` (`root_task_id`) WHERE origin = 'mcp-auto' AND status IN ('created', 'running', 'waiting');"
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
   { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
-  { id: '0002_task_progress', statements: TASK_PROGRESS_MIGRATION_SQL }
+  { id: '0002_task_progress', statements: TASK_PROGRESS_MIGRATION_SQL },
+  { id: '0003_cognitive_auto_trigger', statements: COGNITIVE_AUTO_TRIGGER_MIGRATION_SQL }
 ] as const

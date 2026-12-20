@@ -3,6 +3,7 @@ import {
   COGNITIVE_SCHEMA_VERSION,
   CognitiveInnerLoopSchema,
   CognitivePolicyInputSchema,
+  CognitiveSessionSchema,
   type DomainEvent
 } from '@flowtask/contracts'
 import { createCore, resolveCognitivePolicy } from '..'
@@ -137,6 +138,23 @@ describe('FCVM 认知状态基础', () => {
     const detail = test.core.cognitive.getSession(session.session.id)
     expect(detail.session.id).toBe(session.session.id)
     expect(detail.state).not.toBeNull()
+  })
+
+  it('认知会话默认来源 manual，来源元数据随 DTO 返回并可按来源筛选', () => {
+    const test = setup()
+    const { root } = createTree(test)
+    const detail = createSession(test, root.id)
+    expect(detail.session).toMatchObject({
+      origin: 'manual',
+      triggerTool: null,
+      triggerClient: null,
+      triggeredAt: null
+    })
+    expect(CognitiveSessionSchema.parse(detail.session)).toEqual(detail.session)
+    expect(
+      test.core.cognitive.listSessions({ origin: 'manual' }).items.map((item) => item.id)
+    ).toContain(detail.session.id)
+    expect(test.core.cognitive.listSessions({ origin: 'mcp-auto' }).items).toHaveLength(0)
   })
 })
 

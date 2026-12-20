@@ -52,6 +52,9 @@ export class SettingsService {
     if (input.closeToTray !== undefined) patch.closeToTray = input.closeToTray
     if (input.autoCheckUpdates !== undefined) patch.autoCheckUpdates = input.autoCheckUpdates
     if (input.updateSource !== undefined) patch.updateSource = input.updateSource
+    if (input.fcvmAutoTriggerOnMcp !== undefined) {
+      patch.fcvmAutoTriggerOnMcp = input.fcvmAutoTriggerOnMcp
+    }
     if (Object.keys(patch).length === 0) {
       throw new FlowTaskError('VALIDATION_FAILED', '至少需要修改一个偏好')
     }

@@ -25,6 +25,10 @@ export const COGNITIVE_SESSION_STATUSES = [
 export const CognitiveSessionStatusSchema = z.enum(COGNITIVE_SESSION_STATUSES)
 export type CognitiveSessionStatus = z.infer<typeof CognitiveSessionStatusSchema>
 
+export const COGNITIVE_SESSION_ORIGINS = ['manual', 'mcp-auto'] as const
+export const CognitiveSessionOriginSchema = z.enum(COGNITIVE_SESSION_ORIGINS)
+export type CognitiveSessionOrigin = z.infer<typeof CognitiveSessionOriginSchema>
+
 export const COGNITIVE_DECISIONS = [
   'continue',
   'wait',
@@ -380,6 +384,10 @@ export const CognitiveSessionSchema = z.object({
   id: UUIDSchema,
   rootTaskId: UUIDSchema,
   status: CognitiveSessionStatusSchema,
+  origin: CognitiveSessionOriginSchema,
+  triggerTool: z.string().max(200).nullable(),
+  triggerClient: z.string().max(200).nullable(),
+  triggeredAt: ISODateTimeSchema.nullable(),
   policy: CognitivePolicySchema,
   objective: CognitiveGoalSnapshotSchema,
   revision: z.number().int().min(0),
@@ -478,6 +486,7 @@ export type CreateCognitiveSessionInput = z.infer<typeof CreateCognitiveSessionI
 export const ListCognitiveSessionsInputSchema = z.object({
   status: CognitiveSessionStatusSchema.optional(),
   rootTaskId: UUIDSchema.optional(),
+  origin: CognitiveSessionOriginSchema.optional(),
   cursor: CursorSchema.optional(),
   limit: LimitSchema.optional()
 })

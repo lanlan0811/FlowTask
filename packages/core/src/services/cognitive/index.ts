@@ -222,6 +222,7 @@ export class CognitiveService {
     const conditions: SQL[] = []
     if (input.status) conditions.push(eq(cognitiveSessions.status, input.status))
     if (input.rootTaskId) conditions.push(eq(cognitiveSessions.rootTaskId, input.rootTaskId))
+    if (input.origin) conditions.push(eq(cognitiveSessions.origin, input.origin))
     const cursor = decodeListCursor(input.cursor)
     if (cursor) {
       const condition = or(

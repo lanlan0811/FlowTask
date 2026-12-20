@@ -24,6 +24,7 @@ import type {
   CognitiveInnerLoop,
   CognitivePerception,
   CognitivePolicy,
+  CognitiveSessionOrigin,
   CognitiveSessionStatus,
   CognitiveSignalKind,
   CognitiveSignalValue,
@@ -478,6 +479,13 @@ export const cognitiveSessions = sqliteTable(
       .$type<CognitiveSessionStatus>()
       .notNull()
       .default('created'),
+    origin: text('origin', { enum: ['manual', 'mcp-auto'] })
+      .$type<CognitiveSessionOrigin>()
+      .notNull()
+      .default('manual'),
+    triggerTool: text('trigger_tool'),
+    triggerClient: text('trigger_client'),
+    triggeredAt: text('triggered_at'),
     policy: text('policy', { mode: 'json' }).$type<CognitivePolicy>().notNull(),
     objective: text('objective', { mode: 'json' }).$type<CognitiveGoalSnapshot>().notNull(),
     revision: integer('revision').notNull().default(0),
@@ -490,7 +498,10 @@ export const cognitiveSessions = sqliteTable(
   (table) => [
     index('cognitive_sessions_root_idx').on(table.rootTaskId),
     index('cognitive_sessions_status_idx').on(table.status),
-    index('cognitive_sessions_created_idx').on(table.createdAt)
+    index('cognitive_sessions_created_idx').on(table.createdAt),
+    uniqueIndex('cognitive_sessions_active_auto_unique')
+      .on(table.rootTaskId)
+      .where(sql`origin = 'mcp-auto' AND status IN ('created', 'running', 'waiting')`)
   ]
 )
 

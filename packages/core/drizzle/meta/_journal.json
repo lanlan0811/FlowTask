@@ -22,6 +22,13 @@
       "when": 1797704081642,
       "tag": "0002_strong_deathbird",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797747242484,
+      "tag": "0003_peaceful_jetstream",
+      "breakpoints": true
     }
   ]
 }

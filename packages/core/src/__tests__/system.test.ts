@@ -2,8 +2,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import Database from 'better-sqlite3'
+import { CognitiveSessionSchema } from '@flowtask/contracts'
 import { createCore, createBackup, listBackups } from '..'
-import { COGNITIVE_MIGRATION_SQL, INITIAL_MIGRATION_SQL } from '../db/migrations'
+import {
+  COGNITIVE_MIGRATION_SQL,
+  INITIAL_MIGRATION_SQL,
+  TASK_PROGRESS_MIGRATION_SQL
+} from '../db/migrations'
 import { createTestCore, errorCode, ui, type TestCore } from './helpers'
 
 const cleanups: Array<() => void> = []
@@ -118,7 +123,8 @@ describe('迁移、备份与配置', () => {
     expect(migrations.map((migration) => migration.id).sort()).toEqual([
       '0000_init',
       '0001_cognitive',
-      '0002_task_progress'
+      '0002_task_progress',
+      '0003_cognitive_auto_trigger'
     ])
     expect(second.migrationBackupPath).toBeNull()
   })
@@ -163,7 +169,8 @@ describe('迁移、备份与配置', () => {
     expect(migrations.map((migration) => migration.id)).toEqual([
       '0000_init',
       '0001_cognitive',
-      '0002_task_progress'
+      '0002_task_progress',
+      '0003_cognitive_auto_trigger'
     ])
     expect(migrated.tasks.list().items.find((task) => task.title === '旧任务')).toMatchObject({
       progressPercent: null,
@@ -202,22 +209,29 @@ describe('迁移、备份与配置', () => {
       notificationsEnabled: false,
       closeToTray: true,
       autoCheckUpdates: true,
-      updateSource: 'auto'
+      updateSource: 'auto',
+      fcvmAutoTriggerOnMcp: true
     })
     const view = core.settings.updatePreferences(
-      { updateSource: 'gitcode', autoCheckUpdates: false },
+      { updateSource: 'gitcode', autoCheckUpdates: false, fcvmAutoTriggerOnMcp: false },
       ui()
     )
     expect(view.preferences.updateSource).toBe('gitcode')
     expect(view.preferences.autoCheckUpdates).toBe(false)
+    expect(view.preferences.fcvmAutoTriggerOnMcp).toBe(false)
     const persisted = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')) as {
       preferences: Record<string, unknown>
     }
     expect(persisted.preferences).toMatchObject({
       theme: 'dark',
       updateSource: 'gitcode',
-      autoCheckUpdates: false
+      autoCheckUpdates: false,
+      fcvmAutoTriggerOnMcp: false
     })
+    core.close()
+    const restarted = createCore({ dataDir: dir })
+    cleanups.push(() => restarted.close())
+    expect(restarted.configStore.get().preferences.fcvmAutoTriggerOnMcp).toBe(false)
   })
 
   it('从 0001_cognitive 旧库升级：备份并应用 0002_task_progress，旧任务进度为空', () => {
@@ -275,7 +289,8 @@ describe('迁移、备份与配置', () => {
     expect(migrations.map((migration) => migration.id)).toEqual([
       '0000_init',
       '0001_cognitive',
-      '0002_task_progress'
+      '0002_task_progress',
+      '0003_cognitive_auto_trigger'
     ])
     migrated.close()
 
@@ -285,6 +300,135 @@ describe('迁移、备份与配置', () => {
     })
     cleanups.push(() => reopened.close())
     expect(reopened.migrationBackupPath).toBeNull()
+  })
+
+  it('从 0002_task_progress 旧库升级：回填认知会话来源 manual、保留历史数据并启用活跃自动会话唯一约束', () => {
+    const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? '/tmp', 'flowtask-cognitive-source-upgrade-'))
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }))
+    const legacy = new Database(path.join(dir, 'flowtask-v2.db'))
+    legacy.pragma('journal_mode = WAL')
+    legacy.pragma('foreign_keys = ON')
+    legacy.exec(
+      'CREATE TABLE __flowtask_migrations (id TEXT PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL)'
+    )
+    for (const statement of INITIAL_MIGRATION_SQL) legacy.exec(statement)
+    for (const statement of COGNITIVE_MIGRATION_SQL) legacy.exec(statement)
+    for (const statement of TASK_PROGRESS_MIGRATION_SQL) legacy.exec(statement)
+    const insertMigration = legacy.prepare(
+      'INSERT INTO __flowtask_migrations (id, applied_at) VALUES (?, ?)'
+    )
+    insertMigration.run('0000_init', '2026-01-01T00:00:00.000Z')
+    insertMigration.run('0001_cognitive', '2026-01-01T00:00:00.000Z')
+    insertMigration.run('0002_task_progress', '2026-01-01T00:00:00.000Z')
+    const createdAt = '2026-01-01T00:00:00.000Z'
+    const legacyRootId = '00000000-0000-4000-8000-000000000001'
+    const legacySessionId = '00000000-0000-4000-8000-000000000002'
+    const policy = JSON.stringify({
+      schemaVersion: 1,
+      maxRetriesPerTask: 2,
+      retryBaseDelayMs: 1000,
+      stallThresholdMs: 60000,
+      maxCyclesPerSession: 100
+    })
+    const objective = JSON.stringify({
+      schemaVersion: 1,
+      rootTaskId: legacyRootId,
+      title: '旧根目标',
+      description: '',
+      capturedAt: createdAt,
+      successCondition: { allTasksCompleted: true, noUnresolvedIssues: true }
+    })
+    legacy
+      .prepare(
+        `INSERT INTO cognitive_sessions
+           (id, root_task_id, status, policy, objective, revision, created_at, updated_at, started_at, ended_at, last_cycle_at)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        legacySessionId,
+        legacyRootId,
+        'completed',
+        policy,
+        objective,
+        createdAt,
+        createdAt,
+        createdAt,
+        createdAt,
+        createdAt
+      )
+    legacy.close()
+
+    const migrated = createCore({
+      dataDir: dir,
+      now: () => new Date('2026-01-02T00:00:00.000Z')
+    })
+    cleanups.push(() => migrated.close())
+    expect(migrated.migrationBackupPath).not.toBeNull()
+    expect(fs.existsSync(migrated.migrationBackupPath!)).toBe(true)
+    const columns = migrated.sqlite
+      .prepare('PRAGMA table_info(cognitive_sessions)')
+      .all() as Array<{ name: string }>
+    expect(columns.map((column) => column.name)).toEqual(
+      expect.arrayContaining(['origin', 'trigger_tool', 'trigger_client', 'triggered_at'])
+    )
+    const session = migrated.cognitive.listSessions().items[0]!
+    expect(CognitiveSessionSchema.parse(session)).toMatchObject({
+      id: legacySessionId,
+      rootTaskId: legacyRootId,
+      status: 'completed',
+      origin: 'manual',
+      triggerTool: null,
+      triggerClient: null,
+      triggeredAt: null
+    })
+    expect(migrated.cognitive.listSessions({ origin: 'manual' }).items).toHaveLength(1)
+    expect(migrated.cognitive.listSessions({ origin: 'mcp-auto' }).items).toHaveLength(0)
+
+    const insertSession = migrated.sqlite.prepare(
+      `INSERT INTO cognitive_sessions
+         (id, root_task_id, status, origin, policy, objective, revision, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
+    )
+    const insertAuto = (id: string, status: string) =>
+      insertSession.run(id, legacyRootId, status, 'mcp-auto', policy, objective, createdAt, createdAt)
+    insertAuto('00000000-0000-4000-8000-000000000003', 'running')
+    expect(() => insertAuto('00000000-0000-4000-8000-000000000004', 'created')).toThrow()
+    insertAuto('00000000-0000-4000-8000-000000000005', 'paused')
+    expect(() => insertAuto('00000000-0000-4000-8000-000000000006', 'waiting')).toThrow()
+    insertSession.run(
+      '00000000-0000-4000-8000-000000000007',
+      legacyRootId,
+      'running',
+      'manual',
+      policy,
+      objective,
+      createdAt,
+      createdAt
+    )
+    expect(migrated.cognitive.listSessions().items).toHaveLength(4)
+    const migrations = migrated.sqlite
+      .prepare('SELECT id FROM __flowtask_migrations ORDER BY id')
+      .all() as Array<{ id: string }>
+    expect(migrations.map((migration) => migration.id)).toEqual([
+      '0000_init',
+      '0001_cognitive',
+      '0002_task_progress',
+      '0003_cognitive_auto_trigger'
+    ])
+    migrated.close()
+
+    const reopened = createCore({
+      dataDir: dir,
+      now: () => new Date('2026-01-03T00:00:00.000Z')
+    })
+    cleanups.push(() => reopened.close())
+    expect(reopened.migrationBackupPath).toBeNull()
+    expect(reopened.cognitive.getSession(legacySessionId).session).toMatchObject({
+      origin: 'manual',
+      triggerTool: null,
+      triggerClient: null,
+      triggeredAt: null
+    })
   })
 
   it('VACUUM INTO 备份保留最近 10 份', () => {
