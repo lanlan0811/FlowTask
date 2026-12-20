@@ -26,6 +26,8 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 
 返回下一个可执行任务及从根/指定入口到该任务的路径，或 `null`。不修改任务状态。
 
+若该任务的祖先任务上存在最近更新的活跃 FCVM 会话（`running / waiting / escalated`），非空结果会附加可选的只读 `cognitiveGuidance`：`sessionId / sessionStatus / decision / reasonCode / reason / taskId / waitReason / waitReasonText / wakeAt / requiresHuman`，反映该会话最后一次认知决策与等待原因。该字段只是建议，**不是任务状态或控制命令**；读取 guidance 不写库、不推进认知周期。无活跃会话或会话已终止时不出现该字段，任务原字段保持不变。
+
 ## 2. query_tasks
 
 按 `mode` 区分：
@@ -114,7 +116,7 @@ AI 只需正常调用现有 7 个工具，无需也不能通过额外工具显�
 - 触发：`manage_tasks` 的 `create / update / move / set_dependencies / update_criteria / report_progress`、`submit_acceptance`、`record_evidence`、能定位到任务的 `manage_issues(create/verify)`；
 - 不触发：`get_next_task`、`query_tasks`、`manage_issues(list/get)`、`manage_brainstorms`、参数校验失败/业务失败调用与普通 UI/REST 写入；
 - 根任务取受影响任务操作后的最顶层祖先；子任务操作归到同一任务树与同一会话；
-- 每个根任务最多一个活跃自动会话：无会话创建并启动，auto `created` 补启动，auto `running/waiting` 复用；已有手动会话不抢占、不自动启动；最近会话为 `paused/halted/failed/escalated/completed` 或根目标已达成时跳过；
+- 每个根任务最多一个活跃自动会话：无会话创建并启动，auto `created` 补启动，auto `running/waiting` 复用；已有手动会话不抢占、不自动启动；最近会话为 `paused/halted/failed/escalated/completed`、根目标已达成或存在祖先/后代重叠的未结束会话（`overlapping_session`）时跳过；手动新建与既有未结束会话重叠时返回 `STATE_CONFLICT`；
 - 自动编排失败只写审计与集成日志，不回滚任务写入，也不改变已成功的 MCP 返回；认知写入/审计来源为 `fcvm`；
 - 认知页显示来源（手动 / MCP 自动触发）、触发工具与客户端，并可按来源筛选。
 

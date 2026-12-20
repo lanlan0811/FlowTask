@@ -3,6 +3,7 @@ import {
   IPC_DOMAINS,
   IPC_EVENT_CHANNEL,
   IPC_INVOKE_CHANNEL,
+  IPC_OPEN_COGNITIVE_CHANNEL,
   IPC_OPEN_TASK_CHANNEL,
   IPC_UPDATER_CHANNEL,
   type DomainEvent,
@@ -53,6 +54,11 @@ api.events = {
   onOpenTask(callback: (taskId: string) => void): void {
     ipcRenderer.on(IPC_OPEN_TASK_CHANNEL, (_event, taskId) => {
       if (typeof taskId === 'string') callback(taskId)
+    })
+  },
+  onOpenCognitive(callback: (sessionId: string) => void): void {
+    ipcRenderer.on(IPC_OPEN_COGNITIVE_CHANNEL, (_event, sessionId) => {
+      if (typeof sessionId === 'string') callback(sessionId)
     })
   },
   onUpdaterState(callback: (state: UpdaterState) => void): void {

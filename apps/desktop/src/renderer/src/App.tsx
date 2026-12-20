@@ -57,6 +57,9 @@ export default function App() {
     window.flowtask.events.onOpenTask((taskId) => {
       navigate(`/tasks/${taskId}`)
     })
+    window.flowtask.events.onOpenCognitive((sessionId) => {
+      navigate(`/cognitive?session=${encodeURIComponent(sessionId)}`)
+    })
   }, [navigate, queryClient])
 
   return (

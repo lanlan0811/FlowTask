@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
@@ -388,7 +389,9 @@ function getActiveTab(
 
 export function CognitivePage() {
   const queryClient = useQueryClient()
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [searchParams] = useSearchParams()
+  const requestedSessionId = searchParams.get('session')
+  const [selectedId, setSelectedId] = useState<string | null>(requestedSessionId)
   const [createOpen, setCreateOpen] = useState(false)
   const [rootTaskId, setRootTaskId] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -443,10 +446,19 @@ export function CognitivePage() {
   })
 
   useEffect(() => {
-    if (selectedId && sessionItems.some((item) => item.id === selectedId)) return
+    if (requestedSessionId) setSelectedId(requestedSessionId)
+  }, [requestedSessionId])
+
+  useEffect(() => {
+    if (
+      selectedId &&
+      (sessionItems.some((item) => item.id === selectedId) || selectedId === requestedSessionId)
+    ) {
+      return
+    }
     if (sessionItems.length > 0) setSelectedId(sessionItems[0]!.id)
     else if (!sessions.isLoading) setSelectedId(null)
-  }, [sessionItems, sessions.isLoading, selectedId])
+  }, [sessionItems, sessions.isLoading, selectedId, requestedSessionId])
 
   // 会话列表进度来自各会话详情的真实状态；未加载完成时显示根任务占位。
   const progressById = new Map<string, { cycles: number; percent: number }>()

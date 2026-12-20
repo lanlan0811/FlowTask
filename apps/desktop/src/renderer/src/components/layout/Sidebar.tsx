@@ -57,6 +57,11 @@ export function Sidebar({ onNewTask }: { onNewTask: () => void }) {
     queryKey: ['cognitive', 'sessions'],
     queryFn: () => window.flowtask.cognitive.list({ limit: 100 })
   })
+  const escalatedCognitiveQuery = useQuery({
+    queryKey: ['cognitive', 'sessions', 'escalated'],
+    queryFn: () => window.flowtask.cognitive.list({ status: 'escalated', limit: 100 })
+  })
+  const escalatedCount = escalatedCognitiveQuery.data?.items.length ?? 0
 
   const counts: Record<string, number | undefined> = {
     tasks: tasksQuery.data ? flattenTree(tasksQuery.data).length : undefined,
@@ -100,6 +105,15 @@ export function Sidebar({ onNewTask }: { onNewTask: () => void }) {
                   <Icon className="ts-icon" />
                   <span className="ft-navtext">{item.label}</span>
                   {count !== undefined ? <span className="ft-navcount">{count}</span> : null}
+                  {item.key === 'cognitive' && escalatedCount > 0 ? (
+                    <span
+                      className="ml-1 rounded bg-amber-500/20 px-1.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                      data-testid="nav-cognitive-attention"
+                      title="待人工处理的认知会话"
+                    >
+                      待人工 {escalatedCount}
+                    </span>
+                  ) : null}
                 </NavLink>
               )
             })}

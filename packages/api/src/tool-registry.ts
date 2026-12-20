@@ -151,10 +151,15 @@ export function createTools(core: FlowTaskCore): ToolDefinition[] {
     tool(
       'get_next_task',
       '获取下一个可执行任务',
-      '按 position、依赖、blockDeep 与子树回溯规则返回下一个可执行任务及路径；不修改任务状态。开始执行请调用 manage_tasks(action=update, status=in_progress)。',
+      '按 position、依赖、blockDeep 与子树回溯规则返回下一个可执行任务及路径；不修改任务状态。若该任务树有活跃 FCVM 会话，结果会附带只读 cognitiveGuidance（最后决策、理由、等待原因、是否需要人工）；它只是建议，不是任务状态或控制命令。开始执行请调用 manage_tasks(action=update, status=in_progress)。',
       GetNextTaskInput,
       { title: '获取下一个任务', ...READ_ONLY },
-      (args: z.infer<typeof GetNextTaskInput>) => core.tasks.next({ rootTaskId: args.rootTaskId })
+      (args: z.infer<typeof GetNextTaskInput>) => {
+        const next = core.tasks.next({ rootTaskId: args.rootTaskId })
+        if (!next) return null
+        const guidance = core.cognitive.guidanceForTask(next.task.id)
+        return guidance ? { ...next, cognitiveGuidance: guidance } : next
+      }
     ),
     tool(
       'query_tasks',

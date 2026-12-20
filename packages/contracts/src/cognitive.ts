@@ -431,6 +431,22 @@ export const CognitiveSessionDetailSchema = z.object({
 })
 export type CognitiveSessionDetail = z.infer<typeof CognitiveSessionDetailSchema>
 
+/** 给外部执行者的只读建议（get_next_task 可选附带），不是任务状态或控制命令。 */
+export const CognitiveGuidanceSchema = z.object({
+  schemaVersion: SchemaVersionSchema,
+  sessionId: UUIDSchema,
+  sessionStatus: CognitiveSessionStatusSchema,
+  decision: CognitiveDecisionSchema,
+  reasonCode: z.string(),
+  reason: z.string(),
+  taskId: UUIDSchema.nullable(),
+  waitReason: z.string().nullable(),
+  waitReasonText: z.string().nullable(),
+  wakeAt: ISODateTimeSchema.nullable(),
+  requiresHuman: z.boolean()
+})
+export type CognitiveGuidance = z.infer<typeof CognitiveGuidanceSchema>
+
 export const CognitiveCycleSchema = z.object({
   id: UUIDSchema,
   sessionId: UUIDSchema,

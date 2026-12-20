@@ -15,6 +15,7 @@ import {
 } from 'electron'
 import {
   IPC_EVENT_CHANNEL,
+  IPC_OPEN_COGNITIVE_CHANNEL,
   IPC_OPEN_TASK_CHANNEL,
   IPC_UPDATER_CHANNEL,
   type DomainEvent
@@ -28,6 +29,10 @@ import {
 import { LocalApiServer } from '@flowtask/api'
 import { registerIpcHandlers } from './ipc'
 import { CognitiveRuntime } from './cognitive-runtime'
+import {
+  buildCognitiveEscalationNotice,
+  shouldNotifyCognitiveEscalation
+} from './cognitive-notification'
 import { UpdaterManager } from './updater'
 import {
   createUpdateSources,
@@ -45,6 +50,7 @@ let isShuttingDown = false
 let reminderTimer: NodeJS.Timeout | null = null
 let trayDueCount = 0
 let pendingOpenTaskId: string | null = null
+let pendingOpenCognitiveId: string | null = null
 let bridgePath = ''
 let cognitiveRuntime: CognitiveRuntime | null = null
 let updater: UpdaterManager | null = null
@@ -90,6 +96,42 @@ function sendEvent(event: DomainEvent): void {
     if (!window.isDestroyed()) window.webContents.send(IPC_EVENT_CHANNEL, event)
   }
   if (event.type === 'tasks.changed') void refreshTrayDueCount()
+}
+
+function openCognitiveSession(sessionId: string): void {
+  pendingOpenCognitiveId = sessionId
+  showMainWindow()
+  if (mainWindow && !mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.send(IPC_OPEN_COGNITIVE_CHANNEL, sessionId)
+    pendingOpenCognitiveId = null
+  }
+}
+
+function maybeNotifyCognitiveEscalation(event: DomainEvent): void {
+  if (!core || !configStore) return
+  if (
+    !shouldNotifyCognitiveEscalation(
+      event,
+      configStore.get().preferences.notificationsEnabled,
+      Notification.isSupported()
+    )
+  ) {
+    return
+  }
+  const sessionId = event.entityId
+  if (!sessionId) return
+  try {
+    const session = core.cognitive.getSession(sessionId)
+    const notice = buildCognitiveEscalationNotice(session)
+    const notification = new Notification({ title: notice.title, body: notice.body })
+    notification.on('click', () => openCognitiveSession(sessionId))
+    notification.show()
+  } catch (error) {
+    console.error(
+      '[flowtask] 认知升级通知失败:',
+      error instanceof Error ? error.message : error
+    )
+  }
 }
 
 /**
@@ -218,6 +260,10 @@ function createWindow(): BrowserWindow {
     if (pendingOpenTaskId) {
       window.webContents.send(IPC_OPEN_TASK_CHANNEL, pendingOpenTaskId)
       pendingOpenTaskId = null
+    }
+    if (pendingOpenCognitiveId) {
+      window.webContents.send(IPC_OPEN_COGNITIVE_CHANNEL, pendingOpenCognitiveId)
+      pendingOpenCognitiveId = null
     }
   })
   window.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
@@ -358,6 +404,8 @@ async function bootstrap(): Promise<void> {
   })
   createTray()
   core.onDomainEvent(sendEvent)
+  // 在 CognitiveRuntime.start() 之前注册，保证启动恢复触发的 escalate 也提醒。
+  core.onDomainEvent(maybeNotifyCognitiveEscalation)
   cognitiveRuntime = new CognitiveRuntime(core)
   cognitiveRuntime.start()
   reminderTimer = setInterval(() => {

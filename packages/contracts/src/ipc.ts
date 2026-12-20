@@ -360,6 +360,7 @@ export interface FlowTaskApi {
   events: {
     on(callback: (event: DomainEvent) => void): void
     onOpenTask(callback: (taskId: string) => void): void
+    onOpenCognitive(callback: (sessionId: string) => void): void
     onUpdaterState(callback: (state: UpdaterState) => void): void
   }
 }
@@ -502,6 +503,7 @@ export const IPC_DOMAINS = {
 export const IPC_INVOKE_CHANNEL = 'flowtask:invoke'
 export const IPC_EVENT_CHANNEL = 'flowtask:event'
 export const IPC_OPEN_TASK_CHANNEL = 'flowtask:open-task'
+export const IPC_OPEN_COGNITIVE_CHANNEL = 'flowtask:open-cognitive'
 export const IPC_UPDATER_CHANNEL = 'flowtask:updater-state'
 
 export const IpcInvokeRequestSchema = z.object({

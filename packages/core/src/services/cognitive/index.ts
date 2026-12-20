@@ -11,6 +11,7 @@ import {
   type CognitiveDecisionRecord,
   type CognitiveEvaluation,
   type CognitiveExecution,
+  type CognitiveGuidance,
   type CognitiveGoalSnapshot,
   type CognitiveInnerLoop,
   type CognitivePerception,
@@ -312,6 +313,61 @@ export class CognitiveService {
 
   getSession(sessionId: string): CognitiveSessionDetail {
     return this.getSessionInternal(sessionId)
+  }
+
+  /**
+   * 只读建议：在 taskId 的祖先任务（含自身）中找最近更新的活跃认知会话
+   * （running/waiting/escalated），返回最后一次周期的决策理由与等待原因。
+   * 不写库、不推进周期；无会话或无状态/决策时返回 null。
+   */
+  guidanceForTask(taskId: string): CognitiveGuidance | null {
+    const allTasks = this.ctx.db
+      .select({ id: tasks.id, parentId: tasks.parentId })
+      .from(tasks)
+      .all()
+    const parentById = new Map(allTasks.map((task) => [task.id, task.parentId]))
+    const ancestors = new Set<string>()
+    let current: string | null | undefined = taskId
+    while (current && !ancestors.has(current)) {
+      ancestors.add(current)
+      current = parentById.get(current) ?? null
+    }
+    const sessions = this.ctx.db
+      .select()
+      .from(cognitiveSessions)
+      .where(inArray(cognitiveSessions.status, ['running', 'waiting', 'escalated']))
+      .orderBy(desc(cognitiveSessions.updatedAt), desc(cognitiveSessions.id))
+      .all()
+    const session = sessions.find((row) => ancestors.has(row.rootTaskId))
+    if (!session) return null
+    const stateRow = this.getStateRow(session.id)
+    const control = stateRow?.state.control
+    if (!stateRow || !control?.lastDecision || !control.lastCycleId) return null
+    const cycle = this.ctx.db
+      .select()
+      .from(cognitiveCycles)
+      .where(eq(cognitiveCycles.id, control.lastCycleId))
+      .get()
+    if (!cycle?.decisionId) return null
+    const decision = this.ctx.db
+      .select()
+      .from(cognitiveDecisions)
+      .where(eq(cognitiveDecisions.id, cycle.decisionId))
+      .get()
+    if (!decision) return null
+    return {
+      schemaVersion: COGNITIVE_SCHEMA_VERSION,
+      sessionId: session.id,
+      sessionStatus: session.status,
+      decision: decision.decision,
+      reasonCode: decision.reasonCode,
+      reason: decision.reason,
+      taskId: decision.taskId,
+      waitReason: control.waitReason,
+      waitReasonText: control.waitReasonText,
+      wakeAt: control.wakeAt,
+      requiresHuman: control.requiresHuman
+    }
   }
 
   listCycles(input: ListCognitiveRecordsInput): PageResult<CognitiveCycle> {
