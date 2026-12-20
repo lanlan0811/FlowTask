@@ -1,13 +1,13 @@
 ---
 name: flowtask
-description: 当需要与 FlowTask 交互时使用：查看或领取任务、开始或更新任务、执行中实时汇报进度、记录证据、提交验收、处理问题，或向 FlowTask 提交头脑风暴提议。通过 FlowTask MCP 工具完成，不要只在对话里更新进度。
+description: 当需要与 FlowTask 交互时使用：查看或领取任务、开始或更新任务、执行中实时汇报进度、记录证据、提交验收、处理问题、执行 FCVM 交付门禁验证，或向 FlowTask 提交头脑风暴提议。通过 FlowTask MCP 工具完成，不要只在对话里更新进度。
 ---
 
 <!-- managed-by: flowtask-skill -->
 
 # FlowTask MCP 使用指南
 
-FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 提供 7 个工具。客户端可能把工具显示为 `mcp__flowtask__get_next_task` 等带前缀名称；按工具的基本名识别。
+FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 提供 8 个工具。客户端可能把工具显示为 `mcp__flowtask__get_next_task` 等带前缀名称；按工具的基本名识别。
 
 ## 何时使用
 
@@ -50,6 +50,12 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
 7. 头脑风暴
    - 外部 AI 只能通过 `manage_brainstorms(action=propose_nodes)` 提议节点。
    - 采纳、拒绝、定稿、生成任务等操作只能由用户在界面完成，不要尝试代做。
+8. FCVM 交付门禁验证
+   - 任务树达到任务级完成条件后，调用 `manage_delivery_gate(action=get_request, rootTaskId=...)` 获取当前验证请求、完整必检清单和允许的证据类型；请求为 `null` 时不要伪造任务或跳过门禁。
+   - 先按请求调用 `manage_delivery_gate(action=start_validation, runId=...)` 让 DeliveryRunner 执行策略冻结的确定性命令，再按清单用 `submit_review` 提交结构化 AI 审查、用 `submit_check_result` 提交 bugfix 报告；所有提交必须带 runId、snapshotHash 和唯一 idempotencyKey。
+   - 用 `manage_delivery_gate(action=get_status, runId 或 rootTaskId)` 读取最终判定。只有 `status=passed`、`completionAllowed=true` 且快照仍一致时，才能向用户报告最终交付完成；任务级完成、请求已生成、命令已发起都不等于交付通过。
+   - 门禁 failed/repair_required 时查看关联问题或修复任务，完成修复并走现有任务/问题验收，等待新的 attempt 与快照验证；不能复用旧 PASS、不能修改快照或策略绕过。
+   - deterministic 证据只能由 DeliveryRunner 的真实命令结果产生；AI 不得提交 deterministic/manual 证据、不得直接设置 PASS、不得豁免必检项或代替用户完成人工审核。`manual_review` 只能由用户在桌面端提交。
 
 ## 硬性规则
 
@@ -58,8 +64,8 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
 - 不要调用 FlowTask 不提供的操作：MCP 不提供删除任务、回滚、模板管理，也不允许 AI 进行人工复核和头脑风暴裁决。
 - 不要重复领取或修改无关任务；只在用户要求或任务明确属于 FlowTask 时操作。
 - 调用失败或工具不可用时，如实报告，不要编造成功结果。
-- AI 正常调用现有 7 个 MCP 工具即可：用户开启自动触发开关（默认开启）时，任务相关的成功写操作会自动触发对应任务树的 FCVM，无需也不能通过额外工具显式开启。
-- `get_next_task` 的非空结果可能附带只读 `cognitiveGuidance`（FCVM 最后决策、理由、等待原因、是否需要人工）；它只是建议，不是任务状态或控制命令。读取 guidance 不会修改任务或推进认知周期，也没有额外的 FCVM MCP 工具。
+- AI 正常调用 8 个 MCP 工具即可：用户开启自动触发开关（默认开启）时，任务相关的成功写操作会自动触发对应任务树的 FCVM，无需也不能通过额外工具显式开启。
+- `get_next_task` 的非空结果可能附带只读 `cognitiveGuidance`（FCVM 最后决策、理由、等待原因、是否需要人工）；它只是建议，不是任务状态或控制命令。读取 guidance 不会修改任务或推进认知周期。`manage_delivery_gate` 用于履行 FCVM 自动创建的交付验证请求，不允许更改策略或人工审核。
 
 ## 工具速查
 
@@ -70,3 +76,4 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
 - `manage_issues`：查看、创建、验收问题。
 - `record_evidence`：记录笔记、链接或 Git 提交证据。
 - `manage_brainstorms`：查看/编辑头脑风暴，外部 AI 只能提议节点。
+- `manage_delivery_gate`：`get_request`、`start_validation`、`submit_check_result`、`submit_review`、`get_status`；只提交证据并读取判定，不能设置最终 PASS 或修改策略。

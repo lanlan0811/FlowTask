@@ -19,7 +19,8 @@ const FLOWTASK_TOOLS = [
   'submit_acceptance',
   'manage_issues',
   'record_evidence',
-  'manage_brainstorms'
+  'manage_brainstorms',
+  'manage_delivery_gate'
 ]
 
 const temporaryRoots: string[] = []
@@ -72,7 +73,7 @@ function paths(fixture: SkillFixture) {
 }
 
 describe('Agent Skill 安装', () => {
-  it('内置 SKILL.md frontmatter 合法、包含归属标记和全部 7 个 FlowTask 工具', async () => {
+  it('内置 SKILL.md frontmatter 合法、包含归属标记和全部 8 个 FlowTask 工具', async () => {
     const content = await template()
     const parsed = validateSkillTemplate(content)
     expect(parsed.name).toBe('flowtask')
@@ -84,6 +85,10 @@ describe('Agent Skill 安装', () => {
     expect(content).toContain('report_progress')
     expect(content).toContain('每完成一个可验证步骤就立即再报一次')
     expect(content).toContain('禁止在提交验收前集中补写')
+    expect(content).toContain('manage_delivery_gate')
+    expect(content).toContain('任务级完成、请求已生成、命令已发起都不等于交付通过')
+    expect(content).toContain('deterministic 证据只能由 DeliveryRunner')
+    expect(content).toContain('manual_review')
   })
 
   it('无效模板被拒绝，不写入任何 Agent 目录', async () => {
