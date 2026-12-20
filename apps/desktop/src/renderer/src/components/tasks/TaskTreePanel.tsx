@@ -22,10 +22,23 @@ import {
 import { cn } from '@/lib/utils'
 
 const STATUS_DOT: Record<string, string> = {
-  pending: 'bg-slate-400',
-  in_progress: 'bg-sky-500',
-  completed: 'bg-emerald-500',
-  cancelled: 'bg-zinc-500'
+  pending: '',
+  in_progress: 'ft-dot--blue',
+  completed: 'ft-dot--green',
+  cancelled: ''
+}
+
+function countDescendants(node: TaskTreeNode): number {
+  return node.children.reduce((total, child) => total + 1 + countDescendants(child), 0)
+}
+
+function isOverdue(node: TaskTreeNode, now: number): boolean {
+  return Boolean(
+    node.dueAt &&
+      new Date(node.dueAt).getTime() < now &&
+      node.status !== 'completed' &&
+      node.status !== 'cancelled'
+  )
 }
 
 export interface TaskTreeActions {
@@ -42,7 +55,7 @@ export interface TaskTreeActions {
 
 export function TaskTreePanel({ nodes, actions }: { nodes: TaskTreeNode[]; actions: TaskTreeActions }) {
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="grid content-start gap-1">
       {nodes.map((node) => (
         <TaskTreeRow key={node.id} node={node} depth={0} actions={actions} />
       ))}
@@ -63,7 +76,9 @@ function TaskTreeRow({
   const isSelected = actions.selectedId === node.id
   const isCollapsed = actions.collapsedIds.has(node.id)
   const hasChildren = node.children.length > 0
-  const progress = node.status === 'in_progress' ? node.progressPercent : null
+  const now = Date.now()
+  const children = countDescendants(node)
+  const overdue = isOverdue(node, now)
 
   return (
     <div>
@@ -72,63 +87,64 @@ function TaskTreeRow({
           <div
             data-testid={`task-node-${node.id}`}
             className={cn(
-              'group flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-sm transition-colors',
-              isSelected
-                ? 'bg-accent text-accent-foreground shadow-sm'
-                : 'text-foreground hover:bg-muted/70'
+              'ft-treerow group',
+              depth === 0 && 'ft-treerow--root',
+              isSelected && 'ft-treerow--active'
             )}
-            style={{ paddingLeft: 6 + depth * 16 }}
+            style={{ paddingLeft: 8 + depth * 16 }}
           >
-            <button
-              type="button"
-              className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted"
-              onClick={(event) => {
-                event.stopPropagation()
-                if (hasChildren) actions.onToggle(node.id)
-              }}
-              aria-label={isCollapsed ? '展开子任务' : '折叠子任务'}
-            >
-              {hasChildren ? (
-                isCollapsed ? (
-                  <ChevronRight className="size-3.5" />
+            {hasChildren ? (
+              <button
+                type="button"
+                className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  actions.onToggle(node.id)
+                }}
+                aria-label={isCollapsed ? '展开子任务' : '折叠子任务'}
+              >
+                {isCollapsed ? (
+                  <ChevronRight className="ts-icon ft-chev" />
                 ) : (
-                  <ChevronDown className="size-3.5" />
-                )
-              ) : (
-                <span className="size-1.5 rounded-full bg-border" />
-              )}
-            </button>
+                  <ChevronDown className="ts-icon ft-chev" />
+                )}
+              </button>
+            ) : null}
             <button
               type="button"
               className="flex min-w-0 flex-1 items-center gap-2 text-left"
               onClick={() => navigate(`/tasks/${node.id}`)}
             >
-              <span className={cn('size-2 shrink-0 rounded-full', STATUS_DOT[node.status])} />
-              <span className="truncate font-medium">{node.title}</span>
-              {progress !== null ? (
+              <span className={cn('ft-dot', STATUS_DOT[node.status])} />
+              <span className="ft-treetitle">{node.title}</span>
+              <span className="flex shrink-0 items-center gap-1">
+                {node.priority === 'urgent' ? <span className="ts-badge ts-badge--danger">紧急</span> : null}
+                {overdue ? <span className="ts-badge ts-badge--warning">逾期</span> : null}
+              </span>
+              {node.status === 'in_progress' && node.progressPercent !== null ? (
                 <span
-                  className="ml-auto shrink-0 text-xs font-normal tabular-nums text-muted-foreground"
+                  className="ft-treecount"
                   data-testid={`task-progress-${node.id}`}
                   title={node.progressNote ?? undefined}
                 >
-                  {progress}%
+                  {node.progressPercent}%
                 </span>
+              ) : hasChildren ? (
+                <span className="ft-treecount">{children}</span>
               ) : null}
-              {node.blockDeep ? <Lock className="size-3 shrink-0 text-muted-foreground" aria-label="blockDeep" /> : null}
+              {node.blockDeep ? <Lock className="ts-icon ft-chev" aria-label="blockDeep" /> : null}
             </button>
-            <span className="flex size-5 shrink-0 items-center justify-center">
-              <button
-                type="button"
-                className="hidden size-5 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground group-hover:flex"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  actions.onCreateChild(node)
-                }}
-                aria-label="新建子任务"
-              >
-                <Plus className="size-3.5" />
-              </button>
-            </span>
+            <button
+              type="button"
+              className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 hover:bg-background hover:text-foreground group-hover:opacity-100"
+              onClick={(event) => {
+                event.stopPropagation()
+                actions.onCreateChild(node)
+              }}
+              aria-label="新建子任务"
+            >
+              <Plus className="size-3.5" />
+            </button>
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent>

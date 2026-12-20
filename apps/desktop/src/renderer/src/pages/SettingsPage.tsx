@@ -1,7 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  Bell,
   Copy,
   Database,
   Download,
@@ -10,9 +9,10 @@ import {
   HardDriveDownload,
   Info,
   KeyRound,
-  Palette,
+  Lock,
   RefreshCw,
-  Server
+  Server,
+  Sun
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
@@ -21,24 +21,29 @@ import type {
   UpdateSourcePreference,
   UpdaterPhase
 } from '@flowtask/contracts'
-import { PageHeader } from '@/components/common/PageHeader'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { CanvasBadge, type CanvasTone } from '@/components/common/CanvasBadges'
 import { LoadingState, ErrorState } from '@/components/common/EmptyState'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ThemeSegmentedSelect } from '@/components/settings/ThemeSegmentedSelect'
 import { useSettings } from '@/hooks/useSettings'
 import { useUpdater } from '@/hooks/useUpdater'
 import { copyText, errorMessage, formatDateTime } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 const UPDATE_SOURCE_LABELS: Record<UpdateSourceId, string> = {
   github: 'GitHub',
   gitcode: 'GitCode'
 }
+
+const SECTION_NAV = [
+  { id: 'service', label: '本地服务', icon: Server },
+  { id: 'token', label: 'API 令牌', icon: KeyRound },
+  { id: 'preferences', label: '界面与托盘', icon: Sun },
+  { id: 'data', label: '数据与备份', icon: Database },
+  { id: 'update', label: '自动更新', icon: RefreshCw },
+  { id: 'about', label: '关于', icon: Info }
+]
 
 function updaterPhaseLabel(phase: UpdaterPhase, version: string | null): string {
   switch (phase) {
@@ -61,10 +66,19 @@ function updaterPhaseLabel(phase: UpdaterPhase, version: string | null): string 
   }
 }
 
+function updaterBadgeTone(phase: UpdaterPhase): CanvasTone {
+  if (phase === 'error') return 'danger'
+  if (phase === 'up-to-date' || phase === 'downloaded') return 'success'
+  if (phase === 'idle') return 'neutral'
+  return 'info'
+}
+
 export function SettingsPage() {
   const queryClient = useQueryClient()
   const settings = useSettings()
   const { state: updaterState, check: checkUpdate, reopen: reopenUpdate } = useUpdater()
+  const contentRef = useRef<HTMLDivElement>(null)
+  const [activeSection, setActiveSection] = useState('service')
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [revealToken, setRevealToken] = useState(false)
   const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false)
@@ -75,17 +89,44 @@ export function SettingsPage() {
   const [rotating, setRotating] = useState(false)
 
   if (settings.isLoading) {
-    return <div className="p-6"><LoadingState label="加载设置…" /></div>
+    return (
+      <div className="ft-content h-full">
+        <LoadingState label="加载设置…" />
+      </div>
+    )
   }
   if (settings.isError || !settings.data) {
     return (
-      <div className="p-6">
-        <ErrorState message={settings.error ? errorMessage(settings.error) : '设置加载失败'} onRetry={() => void settings.refetch()} />
+      <div className="ft-content h-full">
+        <ErrorState
+          message={settings.error ? errorMessage(settings.error) : '设置加载失败'}
+          onRetry={() => void settings.refetch()}
+        />
       </div>
     )
   }
   const data = settings.data
   const portValue = portInput || String(data.configuredPort)
+
+  const scrollToSection = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
+    event.preventDefault()
+    setActiveSection(id)
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const handleContentScroll = () => {
+    const container = contentRef.current
+    if (!container) return
+    const containerTop = container.getBoundingClientRect().top
+    let current = SECTION_NAV[0].id
+    for (const item of SECTION_NAV) {
+      const section = document.getElementById(item.id)
+      if (section && section.getBoundingClientRect().top - containerTop <= 96) {
+        current = item.id
+      }
+    }
+    setActiveSection(current)
+  }
 
   const copy = async (text: string, label: string) => {
     const ok = await copyText(text)
@@ -109,6 +150,7 @@ export function SettingsPage() {
   }
 
   const savePort = async () => {
+    if (savingPort) return
     const parsed = Number(portValue)
     if (!Number.isInteger(parsed) || parsed < 1024 || parsed > 65535) {
       toast.error('端口必须是 1024–65535 的整数')
@@ -192,342 +234,494 @@ export function SettingsPage() {
         updatePhase === 'installing' ||
         updatePhase === 'error')
   )
-  const updateBadgeVariant =
-    updatePhase === 'error'
-      ? 'danger'
-      : updatePhase === 'up-to-date' || updatePhase === 'downloaded'
-        ? 'success'
-        : updatePhase === 'idle'
-          ? 'outline'
-          : 'default'
 
   return (
-    <div className="h-full overflow-y-auto p-6">
-      <div className="grid gap-5">
-        <PageHeader
-          eyebrow="SETTINGS"
-          title="设置"
-          description="本地服务、API 令牌、界面偏好、备份与数据目录。所有配置只保存在本机。"
-        />
+    <>
+      <div className="ft-content h-full" ref={contentRef} onScroll={handleContentScroll}>
+        <div className="ft-page-head">
+          <div>
+            <h2>设置</h2>
+            <p>本地服务、API 令牌、界面偏好、备份与数据目录。所有配置只保存在本机。</p>
+          </div>
+        </div>
 
-        <div className="grid gap-5 xl:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Server className="size-4 text-primary" />本地 API 服务</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={data.serverRunning ? 'success' : 'danger'}>
+        <div className="ft-safenote">
+          <Lock className="ts-icon" />
+          <span>
+            <strong>所有配置只保存在本机。</strong> 本地 API 只监听 127.0.0.1；令牌保存在
+            config.json，不写入数据库或日志。
+          </span>
+        </div>
+
+        <div className="ft-set-layout">
+          <nav className="ft-card ft-setnav" aria-label="设置分区">
+            {SECTION_NAV.map((item) => {
+              const Icon = item.icon
+              const active = activeSection === item.id
+              return (
+                <a
+                  key={item.id}
+                  href={`#${item.id}`}
+                  className={cn(active && 'ft-setnav--active')}
+                  aria-current={active ? 'true' : undefined}
+                  onClick={(event) => scrollToSection(event, item.id)}
+                >
+                  <Icon className="ts-icon" />
+                  {item.label}
+                </a>
+              )
+            })}
+          </nav>
+
+          <div className="ft-setbody">
+            <section className="ft-card" id="service">
+              <div className="ft-card-head">
+                <h3>本地 API 服务</h3>
+                <CanvasBadge tone={data.serverRunning ? 'success' : 'danger'}>
                   {data.serverRunning ? '运行中' : '未运行'}
-                </Badge>
-                <span className="text-sm text-muted-foreground">仅监听 127.0.0.1</span>
+                </CanvasBadge>
               </div>
-              <div className="grid gap-0 text-sm">
-                <div className="flex items-center justify-between border-b border-border/60 py-2">
-                  <span className="text-muted-foreground">配置端口</span>
-                  <span className="font-mono">{data.configuredPort}</span>
+              <div className="ft-cardbody">
+                <div className="ft-kvrows">
+                  <div className="ft-kvrow">
+                    <span>监听地址</span>
+                    <strong>
+                      <span
+                        className={cn(
+                          'ft-dot',
+                          data.serverRunning ? 'ft-dot--green' : 'ft-dot--red'
+                        )}
+                        style={{ marginRight: 'var(--ts-space-2)' }}
+                      />
+                      仅 127.0.0.1
+                    </strong>
+                  </div>
+                  <div className="ft-kvrow">
+                    <span>配置端口</span>
+                    <strong className="ft-mono">{data.configuredPort}</strong>
+                  </div>
+                  <div className="ft-kvrow">
+                    <span>实际端口</span>
+                    <strong className="ft-mono">{data.actualPort ?? '—'}</strong>
+                  </div>
+                  <div className="ft-kvrow">
+                    <span>API 基地址</span>
+                    <strong className="ft-mono ft-small">
+                      http://127.0.0.1:{data.actualPort ?? data.configuredPort}
+                    </strong>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between border-b border-border/60 py-2">
-                  <span className="text-muted-foreground">实际端口</span>
-                  <span className="font-mono">{data.actualPort ?? '—'}</span>
-                </div>
-                <div className="flex items-center justify-between py-2">
-                  <span className="text-muted-foreground">API 基地址</span>
-                  <span className="font-mono text-xs">http://127.0.0.1:{data.actualPort ?? data.configuredPort}</span>
-                </div>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="service-port">修改服务端口</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="service-port"
-                    inputMode="numeric"
-                    value={portValue}
-                    onChange={(event) => setPortInput(event.target.value)}
-                  />
-                  <Button onClick={() => void savePort()} disabled={savingPort}>
+                <div className="ft-portrow">
+                  <label className="ft-field" htmlFor="service-port">
+                    <span className="ft-label">修改服务端口</span>
+                    <input
+                      className="ts-input"
+                      id="service-port"
+                      type="text"
+                      inputMode="numeric"
+                      value={portValue}
+                      onChange={(event) => setPortInput(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          void savePort()
+                        }
+                      }}
+                    />
+                  </label>
+                  <button
+                    className="ts-btn ts-btn--primary"
+                    type="button"
+                    onClick={() => void savePort()}
+                    disabled={savingPort}
+                  >
                     {savingPort ? '应用中…' : '保存并重启'}
-                  </Button>
+                  </button>
                 </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
+                <p className="ft-hint">
                   保存后本地 API 会停止并重新启动。如果端口被占用，会自动尝试后续端口，实际端口以上方为准。
                 </p>
               </div>
-            </CardContent>
-          </Card>
+            </section>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><KeyRound className="size-4 text-primary" />API 访问令牌</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                除 <code className="rounded bg-muted px-1">GET /health</code> 外，所有 <code className="rounded bg-muted px-1">/api/*</code> 与 <code className="rounded bg-muted px-1">/mcp</code> 请求都需要携带此令牌。令牌保存在本机 config.json，不会写入数据库或日志。
-              </p>
-              <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/20 p-3">
-                <code className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed">
-                  {revealToken ? data.apiToken : '•'.repeat(Math.min(data.apiToken.length, 48))}
-                </code>
-                <Button variant="ghost" size="icon" onClick={() => setRevealToken((value) => !value)} aria-label={revealToken ? '隐藏令牌' : '显示令牌'}>
-                  {revealToken ? <EyeOff /> : <Eye />}
-                </Button>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => void copy(data.apiToken, '令牌')}>
-                  <Copy />
-                  复制令牌
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => void copy(`Bearer ${data.apiToken}`, 'Authorization 请求头')}>
-                  <Copy />
-                  复制 Bearer 头
-                </Button>
-                <Button variant="destructive" size="sm" onClick={() => setRotateConfirmOpen(true)}>
-                  <RefreshCw />
-                  轮换令牌
-                </Button>
-              </div>
-              <div className="rounded-lg border border-warning/30 bg-warning-bg/60 p-3 text-xs leading-relaxed text-warning">
-                轮换后旧令牌立即失效，需要更新所有外部 IDE 的 HTTP / MCP 配置；可到 MCP 配置页一键更新已接入的 Agent。stdio 桥每次调用都会读取最新配置，无需更新令牌。
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Palette className="size-4 text-primary" />界面与托盘</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-sm font-medium">主题</div>
-                  <div className="text-xs text-muted-foreground">跟随系统或固定浅色、深色</div>
+            <div className="ft-setrow">
+              <section className="ft-card" id="token">
+                <div className="ft-card-head">
+                  <h3>API 访问令牌</h3>
+                  <CanvasBadge>仅本机</CanvasBadge>
                 </div>
-                <Select
-                  value={data.preferences.theme}
-                  onValueChange={(value) => void updatePreferences({ theme: value as ThemePreference })}
-                  disabled={preferenceBusy}
-                >
-                  <SelectTrigger className="w-[130px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="system">跟随系统</SelectItem>
-                    <SelectItem value="light">浅色</SelectItem>
-                    <SelectItem value="dark">深色</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-1.5 text-sm font-medium"><Bell className="size-3.5" />到期系统通知</div>
-                  <div className="text-xs text-muted-foreground">主进程每 30 秒检查，每个任务与截止时间只提醒一次</div>
-                </div>
-                <Switch
-                  checked={data.preferences.notificationsEnabled}
-                  disabled={preferenceBusy}
-                  onCheckedChange={(checked) => void updatePreferences({ notificationsEnabled: checked })}
-                />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-sm font-medium">关闭窗口时隐藏到托盘</div>
-                  <div className="text-xs text-muted-foreground">托盘可显示窗口、查看到期数量与退出</div>
-                </div>
-                <Switch
-                  checked={data.preferences.closeToTray}
-                  disabled={preferenceBusy}
-                  onCheckedChange={(checked) => void updatePreferences({ closeToTray: checked })}
-                />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Database className="size-4 text-primary" />数据目录与备份</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              <div className="grid gap-1 rounded-lg border border-border bg-muted/20 p-3 text-xs">
-                <div className="font-medium text-foreground">数据目录</div>
-                <div className="break-all font-mono text-muted-foreground">{data.dataDir}</div>
-                <div className="mt-2 font-medium text-foreground">数据库</div>
-                <div className="break-all font-mono text-muted-foreground">{data.dbPath}</div>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-sm">
-                  <span className="font-medium">数据库备份</span>
-                  <span className="ml-2 text-xs text-muted-foreground">启动迁移前与手动备份都会写入 backups/，最多保留 10 份</span>
-                </div>
-                <Button variant="outline" onClick={() => void backupNow()} disabled={backingUp}>
-                  <HardDriveDownload />
-                  {backingUp ? '备份中…' : '立即备份'}
-                </Button>
-              </div>
-              {data.backups.length === 0 ? (
-                <p className="text-xs text-muted-foreground">还没有备份。</p>
-              ) : (
-                <div className="grid max-h-44 gap-1 overflow-y-auto rounded-lg border border-border p-2 text-xs">
-                  {data.backups.map((backup) => (
-                    <div key={backup.name} className="flex items-center justify-between gap-2 rounded px-2 py-1 hover:bg-muted/40">
-                      <span className="truncate font-mono">{backup.name}</span>
-                      <span className="shrink-0 text-muted-foreground">{formatDateTime(backup.createdAt)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="xl:col-span-2">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Info className="size-4 text-primary" />关于</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-2 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold">简程 FlowTask</span>
-                <Badge variant="default">v{data.version}</Badge>
-                <span className="text-xs text-muted-foreground">本地优先的 Vibe Coding 任务调度中心</span>
-              </div>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                不内置模型；外部 AI 通过 MCP / 本地 REST 接入。任务树、双层验收、问题闭环、头脑风暴、模板、证据、Git 关联与审计回滚全部在本机完成。旧版数据库与配置不会被读取或写入。
-              </p>
-              <div className="flex flex-wrap gap-2 text-xs">
-                <Badge variant="outline">Electron</Badge>
-                <Badge variant="outline">TypeScript</Badge>
-                <Badge variant="outline">React</Badge>
-                <Badge variant="outline">SQLite</Badge>
-                <Badge variant="outline">Fastify</Badge>
-                <Badge variant="outline">MCP SDK</Badge>
-              </div>
-              <div className="mt-3 grid gap-3 border-t border-border pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-1.5 text-sm font-medium">
-                      <RefreshCw className="size-3.5" />
-                      自动更新
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      安装包与更新日志来自对应版本的 GitHub / GitCode Release
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void runUpdateCheck()}
-                      disabled={updateBusy}
-                      data-testid="update-check-button"
+                <div className="ft-cardbody">
+                  <p className="ft-hint">
+                    除 <code className="ft-mono">GET /health</code> 外，所有{' '}
+                    <code className="ft-mono">/api/*</code> 与 <code className="ft-mono">/mcp</code>{' '}
+                    请求都需要携带此令牌。令牌保存在本机 config.json，不会写入数据库或日志。
+                  </p>
+                  <div className="ft-tokenbox">
+                    <code
+                      style={{
+                        whiteSpace: revealToken ? 'normal' : undefined,
+                        overflowWrap: revealToken ? 'anywhere' : undefined
+                      }}
                     >
-                      <RefreshCw />
-                      {checkingUpdate || updatePhase === 'checking' ? '检查中…' : '检查更新'}
-                    </Button>
-                    {hasPendingUpdate && (
-                      <Button
-                        size="sm"
-                        onClick={reopenUpdate}
-                        data-testid="updater-open-dialog"
-                      >
-                        <Download />
-                        查看更新
-                      </Button>
-                    )}
+                      {revealToken ? data.apiToken : '•'.repeat(Math.min(data.apiToken.length, 48))}
+                    </code>
+                    <button
+                      className="ts-icon-btn"
+                      type="button"
+                      onClick={() => setRevealToken((value) => !value)}
+                      aria-label={revealToken ? '隐藏令牌' : '显示令牌'}
+                    >
+                      {revealToken ? (
+                        <EyeOff className="ts-icon" />
+                      ) : (
+                        <Eye className="ts-icon" />
+                      )}
+                    </button>
                   </div>
-                </div>
-
-                <div className="grid gap-3 md:grid-cols-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm">更新源</div>
-                      <div className="text-xs text-muted-foreground">
-                        自动模式并发探测两源，按延迟优选并支持失败回退
-                      </div>
-                    </div>
-                    <Select
-                      value={data.preferences.updateSource}
-                      onValueChange={(value) =>
-                        void updatePreferences({ updateSource: value as UpdateSourcePreference })
+                  <div className="ft-btnrow">
+                    <button
+                      className="ts-btn ts-btn--secondary ts-btn--sm"
+                      type="button"
+                      onClick={() => void copy(data.apiToken, '令牌')}
+                    >
+                      <Copy className="ts-icon" />
+                      复制令牌
+                    </button>
+                    <button
+                      className="ts-btn ts-btn--secondary ts-btn--sm"
+                      type="button"
+                      onClick={() =>
+                        void copy(`Bearer ${data.apiToken}`, 'Authorization 请求头')
                       }
-                      disabled={preferenceBusy}
                     >
-                      <SelectTrigger
-                        className="w-[190px]"
-                        data-testid="update-source-select"
-                        aria-label="更新源"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="auto">自动检测（推荐）</SelectItem>
-                        <SelectItem value="github">GitHub（境外源）</SelectItem>
-                        <SelectItem value="gitcode">GitCode（国内源）</SelectItem>
-                      </SelectContent>
-                    </Select>
+                      <Copy className="ts-icon" />
+                      复制 Bearer 头
+                    </button>
+                    <button
+                      className="ts-btn ts-btn--danger ts-btn--sm"
+                      type="button"
+                      onClick={() => setRotateConfirmOpen(true)}
+                    >
+                      <RefreshCw className="ts-icon" />
+                      轮换令牌
+                    </button>
                   </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm">自动检查更新</div>
-                      <div className="text-xs text-muted-foreground">
-                        启动后自动检查，之后每 24 小时一次；发现新版本先弹窗确认
+                  <p className="ft-hint">
+                    轮换后旧令牌立即失效，需要更新所有外部 IDE 的 HTTP / MCP
+                    配置；可到 MCP 配置页一键更新已接入的 Agent。stdio
+                    桥每次调用都会读取最新配置，无需更新令牌。
+                  </p>
+                </div>
+              </section>
+
+              <section className="ft-card" id="preferences">
+                <div className="ft-card-head">
+                  <h3>界面与托盘</h3>
+                  <CanvasBadge>本机偏好</CanvasBadge>
+                </div>
+                <div className="ft-cardbody">
+                  <div className="ft-field">
+                    <span className="ft-label">主题</span>
+                    <ThemeSegmentedSelect
+                      value={data.preferences.theme}
+                      disabled={preferenceBusy}
+                      onValueChange={(theme) => void updatePreferences({ theme })}
+                    />
+                    <span className="ft-hint">跟随系统时，系统主题变化会即时切换界面。</span>
+                  </div>
+                  <div className="ft-switchrows">
+                    <div className="ft-switchrow">
+                      <div className="ft-switchtext">
+                        <strong>到期系统通知</strong>
+                        <span>主进程每 30 秒检查，每个任务与截止时间只提醒一次。</span>
                       </div>
+                      <input
+                        className="ft-toggle"
+                        type="checkbox"
+                        role="switch"
+                        aria-label="到期系统通知"
+                        checked={data.preferences.notificationsEnabled}
+                        disabled={preferenceBusy}
+                        onChange={(event) =>
+                          void updatePreferences({
+                            notificationsEnabled: event.target.checked
+                          })
+                        }
+                      />
                     </div>
-                    <Switch
+                    <div className="ft-switchrow">
+                      <div className="ft-switchtext">
+                        <strong>关闭窗口时隐藏到托盘</strong>
+                        <span>托盘可显示窗口、查看到期数量与退出。</span>
+                      </div>
+                      <input
+                        className="ft-toggle"
+                        type="checkbox"
+                        role="switch"
+                        aria-label="关闭窗口时隐藏到托盘"
+                        checked={data.preferences.closeToTray}
+                        disabled={preferenceBusy}
+                        onChange={(event) =>
+                          void updatePreferences({ closeToTray: event.target.checked })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <section className="ft-card" id="data">
+              <div className="ft-card-head">
+                <h3>数据目录与备份</h3>
+                <CanvasBadge>保存在本机</CanvasBadge>
+              </div>
+              <div className="ft-cardbody ft-datagrid">
+                <div className="ft-field">
+                  <span className="ft-label">数据目录</span>
+                  <code className="ft-path">{data.dataDir}</code>
+                  <p className="ft-hint">
+                    实际路径由本机设置页读取。新版只使用 flowtask-v2.db、config.json、server.json、artifacts/
+                    与 backups/。
+                  </p>
+                  <div className="ft-backupline">
+                    <span>数据库文件</span>
+                    <span
+                      className="ft-mono ft-tiny"
+                      style={{ minWidth: 0, overflowWrap: 'anywhere', textAlign: 'right' }}
+                    >
+                      {data.dbPath}
+                    </span>
+                  </div>
+                  <div className="ft-backupline">
+                    <span>旧版数据</span>
+                    <span className="ft-small ft-muted">不读取、不写入、不迁移</span>
+                  </div>
+                </div>
+                <div className="ft-backupside">
+                  <div className="ft-btnrow">
+                    <button
+                      className="ts-btn ts-btn--secondary ts-btn--sm"
+                      type="button"
+                      onClick={() => void backupNow()}
+                      disabled={backingUp}
+                    >
+                      <HardDriveDownload className="ts-icon" />
+                      {backingUp ? '备份中…' : '立即备份'}
+                    </button>
+                  </div>
+                  <p className="ft-hint">
+                    启动迁移前与手动备份都会写入 backups/，最多保留 10 份。
+                  </p>
+                  {data.backups.length === 0 ? (
+                    <p className="ft-hint">还没有备份。</p>
+                  ) : (
+                    <div style={{ maxHeight: '11rem', overflowY: 'auto' }}>
+                      {data.backups.map((backup) => (
+                        <div className="ft-backupline" key={backup.name}>
+                          <span
+                            className="ft-mono ft-tiny"
+                            title={backup.name}
+                            style={{
+                              minWidth: 0,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {backup.name}
+                          </span>
+                          <time style={{ flex: 'none' }}>
+                            {formatDateTime(backup.createdAt)}
+                          </time>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            <section className="ft-card" id="update">
+              <div className="ft-card-head">
+                <h3>自动更新</h3>
+                <CanvasBadge>GitHub / GitCode</CanvasBadge>
+              </div>
+              <div className="ft-cardbody">
+                <p className="ft-hint">
+                  安装包与更新日志来自对应版本的 GitHub / GitCode
+                  Release；下载后校验 SHA-256，再由你确认启动安装向导。
+                </p>
+                <div className="ft-btnrow">
+                  <button
+                    className="ts-btn ts-btn--secondary ts-btn--sm"
+                    type="button"
+                    onClick={() => void runUpdateCheck()}
+                    disabled={updateBusy}
+                    data-testid="update-check-button"
+                  >
+                    <RefreshCw className="ts-icon" />
+                    {checkingUpdate || updatePhase === 'checking' ? '检查中…' : '检查更新'}
+                  </button>
+                  {hasPendingUpdate && (
+                    <button
+                      className="ts-btn ts-btn--primary ts-btn--sm"
+                      type="button"
+                      onClick={reopenUpdate}
+                      data-testid="updater-open-dialog"
+                    >
+                      <Download className="ts-icon" />
+                      查看更新
+                    </button>
+                  )}
+                </div>
+
+                <div className="ft-switchrows">
+                  <div className="ft-switchrow">
+                    <div className="ft-switchtext">
+                      <strong>更新源</strong>
+                      <span>自动模式并发探测两源，按延迟优选并支持失败回退</span>
+                    </div>
+                    <div style={{ flex: '0 1 220px', minWidth: 140 }}>
+                      <Select
+                        value={data.preferences.updateSource}
+                        onValueChange={(value) =>
+                          void updatePreferences({
+                            updateSource: value as UpdateSourcePreference
+                          })
+                        }
+                        disabled={preferenceBusy}
+                      >
+                        <SelectTrigger
+                          className="ts-select"
+                          data-testid="update-source-select"
+                          aria-label="更新源"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="auto">自动检测（推荐）</SelectItem>
+                          <SelectItem value="github">GitHub（境外源）</SelectItem>
+                          <SelectItem value="gitcode">GitCode（国内源）</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="ft-switchrow">
+                    <div className="ft-switchtext">
+                      <strong>自动检查更新</strong>
+                      <span>启动后自动检查，之后每 24 小时一次；发现新版本先弹窗确认</span>
+                    </div>
+                    <input
+                      className="ft-toggle"
+                      type="checkbox"
+                      role="switch"
+                      aria-label="自动检查更新"
+                      data-testid="update-auto-check"
+                      data-state={
+                        data.preferences.autoCheckUpdates ? 'checked' : 'unchecked'
+                      }
                       checked={data.preferences.autoCheckUpdates}
                       disabled={preferenceBusy}
-                      onCheckedChange={(checked) =>
-                        void updatePreferences({ autoCheckUpdates: checked })
+                      onChange={(event) =>
+                        void updatePreferences({ autoCheckUpdates: event.target.checked })
                       }
-                      data-testid="update-auto-check"
-                      aria-label="自动检查更新"
                     />
                   </div>
                 </div>
 
                 <div
-                  className="grid gap-1.5 rounded-lg border border-border bg-muted/20 p-3 text-xs"
                   data-testid="updater-status"
+                  style={{
+                    display: 'grid',
+                    gap: 'var(--ts-space-2)',
+                    padding: 'var(--ts-space-3) var(--ts-space-4)',
+                    border: 'var(--ts-border-hairline) solid var(--ts-color-border-subtle)',
+                    borderRadius: 'var(--ts-radius-md)',
+                    background: 'var(--ts-color-bg-canvas)',
+                    fontSize: 'var(--ts-fs-xs)'
+                  }}
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-muted-foreground">检查状态</span>
-                    <Badge variant={updateBadgeVariant}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      gap: 'var(--ts-space-2)'
+                    }}
+                  >
+                    <span className="ft-muted">检查状态</span>
+                    <CanvasBadge tone={updaterBadgeTone(updatePhase)}>
                       {updaterPhaseLabel(updatePhase, updateVersion)}
-                    </Badge>
+                    </CanvasBadge>
                     {updaterState?.checkedAt && (
-                      <span className="text-muted-foreground">
+                      <span className="ft-muted">
                         最近检查 {formatDateTime(updaterState.checkedAt)}
                       </span>
                     )}
                   </div>
                   {updaterState && updaterState.probes.length > 0 && (
                     <div
-                      className="flex flex-wrap items-center gap-2"
                       data-testid="updater-probes"
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: 'var(--ts-space-2)'
+                      }}
                     >
-                      <span className="text-muted-foreground">本机网络环境</span>
+                      <span className="ft-muted">本机网络环境</span>
                       {updaterState.probes.map((probe) => (
-                        <Badge
+                        <CanvasBadge
                           key={probe.source}
-                          variant={probe.available ? 'success' : 'danger'}
+                          tone={probe.available ? 'success' : 'danger'}
                         >
                           {UPDATE_SOURCE_LABELS[probe.source]}：
                           {probe.available
                             ? `可用 ${probe.latencyMs ?? 0} ms`
                             : '不可用'}
-                        </Badge>
+                        </CanvasBadge>
                       ))}
                     </div>
                   )}
                   {updaterState?.error && updaterState.phase === 'error' && (
-                    <div className="text-danger" data-testid="updater-error">
+                    <div
+                      data-testid="updater-error"
+                      style={{ color: 'var(--ts-color-status-danger)' }}
+                    >
                       {updaterState.error.message}
                     </div>
                   )}
-                  {!updaterState && (
-                    <div className="text-muted-foreground">正在读取更新状态…</div>
-                  )}
+                  {!updaterState && <div className="ft-muted">正在读取更新状态…</div>}
                 </div>
               </div>
-            </CardContent>
-          </Card>
+            </section>
+
+            <section className="ft-card" id="about">
+              <div className="ft-card-head">
+                <h3>关于</h3>
+              </div>
+              <div className="ft-cardbody ft-about">
+                <div className="ft-aboutline">
+                  <strong>简程 FlowTask</strong>
+                  <CanvasBadge tone="info">v{data.version}</CanvasBadge>
+                  <CanvasBadge>本地优先</CanvasBadge>
+                </div>
+                <p>
+                  本地优先的 Vibe Coding 任务调度中心。用一个桌面应用管理“想法 → 需求 → 任务树 →
+                  外部 AI 执行 → 双层验收 → 问题闭环”，所有数据保存在本机，不内置任何模型。旧版数据库与配置不会被读取或写入。
+                </p>
+                <div className="ft-chips">
+                  <CanvasBadge>Electron</CanvasBadge>
+                  <CanvasBadge>TypeScript</CanvasBadge>
+                  <CanvasBadge>React</CanvasBadge>
+                  <CanvasBadge>SQLite</CanvasBadge>
+                  <CanvasBadge>Fastify</CanvasBadge>
+                  <CanvasBadge>MCP SDK</CanvasBadge>
+                </div>
+              </div>
+            </section>
+          </div>
         </div>
       </div>
 
@@ -541,6 +735,6 @@ export function SettingsPage() {
         disabled={rotating}
         onConfirm={() => void rotateToken()}
       />
-    </div>
+    </>
   )
 }

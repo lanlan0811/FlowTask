@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { HashRouter } from 'react-router-dom'
 import '@xyflow/react/dist/style.css'
 import './styles/global.css'
+import './styles/canvas.css'
 import App from './App'
 import { UpdaterProvider } from './hooks/useUpdater'
 

@@ -60,7 +60,7 @@ export function RollbackDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl" data-testid="rollback-dialog">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <History className="size-5 text-primary" />

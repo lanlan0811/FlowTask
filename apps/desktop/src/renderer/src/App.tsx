@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Route, Routes, useNavigate, Navigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
@@ -17,6 +17,7 @@ import { McpConfigPage } from '@/pages/McpConfigPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { CognitivePage } from '@/pages/CognitivePage'
 import { UpdateDialog } from '@/components/updater/UpdateDialog'
+import { TaskFormDialog } from '@/components/tasks/TaskFormDialog'
 
 let eventsBound = false
 
@@ -34,6 +35,7 @@ export default function App() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const settings = useSettings()
+  const [newTask, setNewTask] = useState<{ parentId: string | null } | null>(null)
 
   useEffect(() => {
     const preference = settings.data?.preferences.theme
@@ -58,14 +60,17 @@ export default function App() {
   }, [navigate, queryClient])
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-background text-foreground">
-      <Sidebar />
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+    <div className="ft-app">
+      <Sidebar onNewTask={() => setNewTask({ parentId: null })} />
+      <main className="ft-main">
         <AppTopbar />
-        <div className="min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <Routes>
             <Route path="/" element={<Navigate to="/tasks" replace />} />
-            <Route path="/tasks" element={<TasksLayout />}>
+            <Route
+              path="/tasks"
+              element={<TasksLayout onNewTask={(parentId) => setNewTask({ parentId })} />}
+            >
               <Route index element={<TasksOverview />} />
               <Route path=":taskId" element={<TaskDetailPage />} />
             </Route>
@@ -80,6 +85,18 @@ export default function App() {
           </Routes>
         </div>
       </main>
+      <TaskFormDialog
+        open={Boolean(newTask)}
+        onOpenChange={(open) => {
+          if (!open) setNewTask(null)
+        }}
+        mode="create"
+        parentId={newTask?.parentId ?? null}
+        onCreated={(task) => {
+          setNewTask(null)
+          navigate(`/tasks/${task.id}`)
+        }}
+      />
       <Toaster
         position="bottom-right"
         richColors

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import dagre from 'dagre'
@@ -21,33 +21,35 @@ import {
   Archive,
   ArrowLeft,
   Check,
+  CheckCircle2,
   CheckSquare,
   ChevronDown,
   ChevronRight,
   CircleHelp,
   GitFork,
+  Info,
   Lightbulb,
   ListChecks,
+  LoaderCircle,
   Lock,
+  MessageCircle,
   MessageSquare,
   Pencil,
   Plus,
   RotateCcw,
-  Sparkles,
   TriangleAlert,
+  User,
   X
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
+  BrainstormGenerationPreview,
   BrainstormNode,
   BrainstormNodeType,
   BrainstormStage,
-  BrainstormGenerationPreview,
   TaskTreeNode
 } from '@flowtask/contracts'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent } from '@/components/ui/card'
+import { CanvasBadge, type CanvasTone } from '@/components/common/CanvasBadges'
 import { Textarea } from '@/components/ui/textarea'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -66,17 +68,10 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { EmptyState, ErrorState, LoadingState } from '@/components/common/EmptyState'
-import {
-  BrainstormStatusBadge,
-  NodeStatusBadge,
-  NodeTypeBadge,
-  StageBadge
-} from '@/components/common/Badges'
 import { TaskSelect } from '@/components/common/TaskSelect'
-import { errorMessage, formatDateTime, truncateText } from '@/lib/format'
-import { NODE_STATUS_LABEL, NODE_TYPE_LABEL, STAGE_LABEL } from '@/lib/labels'
+import { errorMessage, formatDateTime, formatShortTime, truncateText } from '@/lib/format'
+import { BRAINSTORM_STATUS_LABEL, NODE_STATUS_LABEL, NODE_TYPE_LABEL, STAGE_LABEL } from '@/lib/labels'
+import { cn } from '@/lib/utils'
 
 const NODE_ICON: Record<BrainstormNodeType, typeof Lightbulb> = {
   idea: Lightbulb,
@@ -89,6 +84,52 @@ const NODE_ICON: Record<BrainstormNodeType, typeof Lightbulb> = {
 }
 
 const STAGES: BrainstormStage[] = ['idea', 'clarify', 'structure', 'finalized']
+
+const STAGE_TONE: Record<BrainstormStage, CanvasTone> = {
+  idea: 'neutral',
+  clarify: 'warning',
+  structure: 'info',
+  finalized: 'success'
+}
+
+const NODE_TYPE_TONE: Record<BrainstormNodeType, CanvasTone> = {
+  idea: 'neutral',
+  question: 'warning',
+  answer: 'info',
+  requirement: 'info',
+  acceptance: 'success',
+  constraint: 'neutral',
+  risk: 'danger'
+}
+
+const NODE_STATUS_TONE: Record<BrainstormNode['status'], CanvasTone> = {
+  proposed: 'warning',
+  accepted: 'success',
+  rejected: 'danger'
+}
+
+const FLOW_STYLE = {
+  '--xy-background-color': 'var(--ts-color-bg-canvas)',
+  '--xy-background-pattern-color': 'var(--ts-color-border-default)',
+  '--xy-node-background-color': 'var(--ts-color-bg-surface)',
+  '--xy-node-border': '1px solid var(--ts-color-border-default)',
+  '--xy-node-color': 'var(--ts-color-text-primary)',
+  '--xy-node-boxshadow-selected': '0 0 0 2px var(--ts-color-border-focus)',
+  '--xy-controls-button-background-color': 'var(--ts-color-bg-surface)',
+  '--xy-controls-button-background-color-hover': 'var(--ts-color-bg-sunken)',
+  '--xy-controls-button-color': 'var(--ts-color-text-secondary)',
+  '--xy-controls-button-color-hover': 'var(--ts-color-text-primary)',
+  '--xy-controls-button-border-color': 'var(--ts-color-border-default)',
+  '--xy-controls-box-shadow': 'var(--ts-shadow-md)',
+  '--xy-minimap-background-color': 'var(--ts-color-bg-surface)',
+  '--xy-minimap-mask-background-color': 'var(--ts-color-overlay-scrim)',
+  '--xy-minimap-node-background-color': 'var(--ts-color-border-strong)',
+  '--xy-edge-stroke': 'var(--ts-color-border-strong)',
+  '--xy-handle-background-color': 'var(--ts-color-action-primary)',
+  '--xy-handle-border-color': 'var(--ts-color-bg-surface)',
+  '--xy-selection-background-color': 'var(--ts-color-status-info-bg)',
+  '--xy-selection-border': '1px dotted var(--ts-color-border-focus)'
+} as unknown as CSSProperties
 
 interface FlowNodeData {
   [key: string]: unknown
@@ -105,32 +146,34 @@ function BrainstormNodeCard({ data, selected }: NodeProps<FlowNode>) {
   const Icon = NODE_ICON[node.type] ?? Lightbulb
   return (
     <div className="flow-node" data-status={node.status} data-selected={selected ? 'true' : 'false'}>
-      <Handle type="target" position={Position.Top} className="!size-2 !border-0 !bg-primary" />
+      <Handle type="target" position={Position.Top} className="!size-2 !border-0" />
       <div className="p-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Icon className="size-3.5" />
-            </span>
-            <div className="min-w-0">
-              <div className="truncate text-xs font-semibold">{NODE_TYPE_LABEL[node.type]}</div>
-              <div className="text-[10px] text-muted-foreground">{node.source === 'external' ? '外部来源' : '用户创建'}</div>
-            </div>
-          </div>
-          <NodeStatusBadge status={node.status} />
+        <div className="ft-node-top">
+          <CanvasBadge tone={NODE_TYPE_TONE[node.type]}>
+            <Icon className="size-3" />
+            {NODE_TYPE_LABEL[node.type]}
+          </CanvasBadge>
+          <CanvasBadge tone={NODE_STATUS_TONE[node.status]}>{NODE_STATUS_LABEL[node.status]}</CanvasBadge>
         </div>
-        <div className="mt-2 whitespace-pre-wrap text-sm leading-snug text-foreground">
+        <p className="mt-2 whitespace-pre-wrap text-sm leading-snug text-foreground">
           {truncateText(node.content, 220)}
-        </div>
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="text-[10px] text-muted-foreground">{formatDateTime(node.updatedAt)}</span>
-          <div className="flex items-center gap-1">
+        </p>
+        <div className="ft-node-foot mt-2 flex items-center justify-between gap-2">
+          <span className="inline-flex min-w-0 items-center gap-1">
+            {node.source === 'external' ? <MessageCircle className="ts-icon" /> : <User className="ts-icon" />}
+            <span className="truncate">
+              {node.source === 'external' ? '外部 AI 提议' : '用户'} · {formatShortTime(node.updatedAt)}
+            </span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1">
             {node.status === 'proposed' ? (
               <>
                 <button
                   type="button"
-                  className="rounded-md p-1 text-emerald-600 hover:bg-emerald-500/10"
+                  className="ts-icon-btn"
+                  style={{ width: 28, height: 28, color: 'var(--ts-color-status-success)' }}
                   title="采纳"
+                  aria-label="采纳提议"
                   onMouseDown={(event) => event.stopPropagation()}
                   onClick={(event) => {
                     event.stopPropagation()
@@ -141,8 +184,10 @@ function BrainstormNodeCard({ data, selected }: NodeProps<FlowNode>) {
                 </button>
                 <button
                   type="button"
-                  className="rounded-md p-1 text-red-600 hover:bg-red-500/10"
+                  className="ts-icon-btn"
+                  style={{ width: 28, height: 28, color: 'var(--ts-color-status-danger)' }}
                   title="拒绝"
+                  aria-label="拒绝提议"
                   onMouseDown={(event) => event.stopPropagation()}
                   onClick={(event) => {
                     event.stopPropagation()
@@ -155,8 +200,10 @@ function BrainstormNodeCard({ data, selected }: NodeProps<FlowNode>) {
             ) : null}
             <button
               type="button"
-              className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="ts-icon-btn"
+              style={{ width: 28, height: 28 }}
               title="编辑节点"
+              aria-label="编辑节点"
               onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation()
@@ -165,10 +212,10 @@ function BrainstormNodeCard({ data, selected }: NodeProps<FlowNode>) {
             >
               <Pencil className="size-3.5" />
             </button>
-          </div>
+          </span>
         </div>
       </div>
-      <Handle type="source" position={Position.Bottom} className="!size-2 !border-0 !bg-primary" />
+      <Handle type="source" position={Position.Bottom} className="!size-2 !border-0" />
     </div>
   )
 }
@@ -202,14 +249,22 @@ function buildEdges(nodes: BrainstormNode[]): Edge[] {
   const ids = new Set(nodes.map((node) => node.id))
   return nodes
     .filter((node) => node.parentId && ids.has(node.parentId))
-    .map((node) => ({
-      id: `edge-${node.parentId}-${node.id}`,
-      source: node.parentId as string,
-      target: node.id,
-      type: 'smoothstep',
-      style: { stroke: '#64748b', strokeWidth: 1.4 },
-      markerEnd: { type: MarkerType.ArrowClosed, color: '#64748b', width: 16, height: 16 }
-    }))
+    .map((node) => {
+      const proposed = node.status === 'proposed'
+      const color = proposed ? 'var(--ts-color-status-warning)' : 'var(--ts-color-border-strong)'
+      return {
+        id: `edge-${node.parentId}-${node.id}`,
+        source: node.parentId as string,
+        target: node.id,
+        type: 'smoothstep',
+        style: {
+          stroke: color,
+          strokeWidth: 1.5,
+          ...(proposed ? { strokeDasharray: '4 4' } : {})
+        },
+        markerEnd: { type: MarkerType.ArrowClosed, color, width: 16, height: 16 }
+      }
+    })
 }
 
 function buildNodes(
@@ -259,27 +314,35 @@ function NodeOutline({
     const isCollapsed = collapsed.has(node.id)
     return (
       <div key={node.id}>
-        <div
-          className="flex items-start gap-1 rounded-md px-1 py-1 text-xs hover:bg-muted/60"
-          style={{ paddingLeft: 4 + depth * 14 }}
-        >
+        <div className="ft-outline-row" style={{ paddingLeft: depth * 14 }}>
           <button
             type="button"
-            className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted"
+            className="mt-1 flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted"
             onClick={() => onToggle(node.id)}
             disabled={kids.length === 0}
-            aria-label={isCollapsed ? '展开' : '折叠'}
+            aria-label={isCollapsed ? '展开子节点' : '折叠子节点'}
           >
             {kids.length > 0 ? (
-              isCollapsed ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />
+              isCollapsed ? (
+                <ChevronRight className="size-3" />
+              ) : (
+                <ChevronDown className="size-3" />
+              )
             ) : (
               <span className="size-1 rounded-full bg-border" />
             )}
           </button>
-          <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onEdit(node)}>
-            <span className="mr-1 inline-flex align-middle"><NodeTypeBadge type={node.type} /></span>
-            <span className={node.status === 'rejected' ? 'text-muted-foreground line-through' : ''}>
+          <button
+            type="button"
+            className="ft-outline-main min-w-0 flex-1 text-left"
+            onClick={() => onEdit(node)}
+          >
+            <strong className={node.status === 'rejected' ? 'ft-muted line-through' : undefined}>
               {truncateText(node.content, 80)}
+            </strong>
+            <span>
+              {NODE_TYPE_LABEL[node.type]} · {NODE_STATUS_LABEL[node.status] ?? node.status} ·{' '}
+              {node.source === 'external' ? '外部 AI' : '用户'} · {formatShortTime(node.updatedAt)}
             </span>
           </button>
         </div>
@@ -288,7 +351,7 @@ function NodeOutline({
     )
   }
   const roots = children.get(null) ?? []
-  if (roots.length === 0) return <p className="text-xs text-muted-foreground">还没有节点。</p>
+  if (roots.length === 0) return <p className="ft-tiny ft-muted">还没有节点。</p>
   return <div>{roots.map((root) => render(root, 0))}</div>
 }
 
@@ -297,15 +360,15 @@ function PreviewTree({ nodes, depth = 0 }: { nodes: BrainstormGenerationPreview[
     <div className="grid gap-1.5">
       {nodes.map((node, index) => (
         <div key={`${depth}-${index}-${node.title}`} style={{ marginLeft: depth * 12 }}>
-          <div className="rounded-md border border-border bg-card p-2">
-            <div className="text-xs font-medium">{node.title}</div>
-            {node.description ? (
-              <div className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">{node.description}</div>
-            ) : null}
+          <div className="ft-proposal">
+            <div className="ft-proposal-top">
+              <strong className="text-xs font-medium">{node.title}</strong>
+            </div>
+            {node.description ? <p className="ft-tiny ft-muted">{node.description}</p> : null}
             {node.criteria.length > 0 ? (
-              <ul className="mt-1.5 grid gap-0.5">
+              <ul className="grid gap-0.5">
                 {node.criteria.map((criterion: string, criterionIndex: number) => (
-                  <li key={criterionIndex} className="flex items-start gap-1 text-[11px] text-muted-foreground">
+                  <li key={criterionIndex} className="flex items-start gap-1 ft-tiny ft-muted">
                     <span className="mt-1.5 size-1 shrink-0 rounded-full bg-primary" />
                     {criterion}
                   </li>
@@ -414,15 +477,60 @@ export function BrainstormCanvasPage() {
     [detail]
   )
 
-  if (!brainstormId) return <div className="p-6"><EmptyState title="未选择头脑风暴" /></div>
-  if (detailQuery.isLoading) return <LoadingState label="加载头脑风暴…" />
+  if (!brainstormId) {
+    return (
+      <div className="ft-content h-full">
+        <div className="ft-card">
+          <div className="ts-empty">
+            <span className="ts-empty__icon">
+              <Lightbulb className="ts-icon" />
+            </span>
+            <div className="ts-empty__title">未选择头脑风暴</div>
+            <div className="ts-empty__desc">请从头脑风暴列表打开一个节点图画布。</div>
+            <Link to="/brainstorms" className="ts-btn ts-btn--secondary ts-btn--sm">
+              <ArrowLeft className="ts-icon" />
+              返回头脑风暴
+            </Link>
+          </div>
+        </div>
+      </div>
+    )
+  }
+  if (detailQuery.isLoading) {
+    return (
+      <div className="ft-content h-full">
+        <div className="ft-card">
+          <div className="ts-empty">
+            <span className="ts-empty__icon">
+              <LoaderCircle className="ts-icon animate-spin" />
+            </span>
+            <div className="ts-empty__title">加载头脑风暴…</div>
+          </div>
+        </div>
+      </div>
+    )
+  }
   if (detailQuery.isError || !detail) {
     return (
-      <div className="p-6">
-        <ErrorState
-          message={detailQuery.error ? errorMessage(detailQuery.error) : '头脑风暴不存在'}
-          onRetry={() => void detailQuery.refetch()}
-        />
+      <div className="ft-content h-full">
+        <div className="ft-card">
+          <div className="ts-empty">
+            <span className="ts-empty__icon">
+              <TriangleAlert className="ts-icon" />
+            </span>
+            <div className="ts-empty__title">加载失败</div>
+            <div className="ts-empty__desc">
+              {detailQuery.error ? errorMessage(detailQuery.error) : '头脑风暴不存在'}
+            </div>
+            <button
+              type="button"
+              className="ts-btn ts-btn--secondary ts-btn--sm"
+              onClick={() => void detailQuery.refetch()}
+            >
+              重试
+            </button>
+          </div>
+        </div>
       </div>
     )
   }
@@ -565,189 +673,288 @@ export function BrainstormCanvasPage() {
       : null
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden p-6">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <Link to="/brainstorms" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-3.5" />
-            返回头脑风暴
-          </Link>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-medium tracking-tight">{storm.title}</h1>
-            <StageBadge stage={storm.stage} />
-            <BrainstormStatusBadge status={storm.status} />
+    <div className="ft-content ft-content--flush h-full">
+      <div className="ft-stormpage">
+        <div className="ft-stormhead">
+          <div>
+            <Link to="/brainstorms" className="ft-backlink">
+              <ArrowLeft className="ts-icon" />
+              返回头脑风暴
+            </Link>
+            <div className="ft-stormhead-title">
+              <h2>{storm.title}</h2>
+              <CanvasBadge tone={STAGE_TONE[storm.stage]}>{STAGE_LABEL[storm.stage]}</CanvasBadge>
+              <CanvasBadge tone={storm.status === 'active' ? 'success' : 'neutral'}>
+                {BRAINSTORM_STATUS_LABEL[storm.status]}
+              </CanvasBadge>
+            </div>
+            <p className="ft-stormhead-desc">
+              {truncateText(storm.seedIdea, 240)} 外部 AI 只能提议，以下正式内容均由用户采纳。
+            </p>
           </div>
-          <p className="mt-1 max-w-3xl text-sm leading-relaxed text-muted-foreground">{truncateText(storm.seedIdea, 240)}</p>
+          <div className="ft-btnrow">
+            <button
+              type="button"
+              className="ts-btn ts-btn--secondary ts-btn--sm"
+              data-testid="brainstorm-add-node"
+              onClick={() => {
+                setNodeContent('')
+                setNodeType('requirement')
+                setNodeDialog({ mode: 'create', parentId: null })
+              }}
+            >
+              <Plus className="ts-icon" />
+              添加节点
+            </button>
+            <button
+              type="button"
+              className="ts-btn ts-btn--primary ts-btn--sm"
+              data-testid="brainstorm-finalize"
+              disabled={acceptedRequirementCount === 0}
+              onClick={() => setFinalizeOpen(true)}
+            >
+              <CheckCircle2 className="ts-icon" />
+              定稿
+            </button>
+            <button
+              type="button"
+              className="ts-btn ts-btn--ghost ts-btn--sm"
+              onClick={() => void toggleArchive()}
+            >
+              {storm.status === 'active' ? (
+                <Archive className="ts-icon" />
+              ) : (
+                <RotateCcw className="ts-icon" />
+              )}
+              {storm.status === 'active' ? '归档' : '恢复'}
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            data-testid="brainstorm-add-node"
-            onClick={() => {
-              setNodeContent('')
-              setNodeType('requirement')
-              setNodeDialog({ mode: 'create', parentId: null })
-            }}
-          >
-            <Plus />
-            添加节点
-          </Button>
-          <Button
-            variant="outline"
-            data-testid="brainstorm-finalize"
-            disabled={acceptedRequirementCount === 0}
-            onClick={() => setFinalizeOpen(true)}
-          >
-            <Sparkles />
-            定稿
-          </Button>
-          <Button variant="outline" onClick={() => void toggleArchive()}>
-            {storm.status === 'active' ? <Archive /> : <RotateCcw />}
-            {storm.status === 'active' ? '归档' : '恢复'}
-          </Button>
-        </div>
-      </div>
 
-      <div className="mb-4 flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-2">
-        {STAGES.map((stage, index) => {
-          const active = storm.stage === stage
-          const passed = STAGES.indexOf(storm.stage) >= index
-          return (
-            <div key={stage} className="flex items-center">
+        <div className="ft-stages2" aria-label="阶段：想法 → 澄清 → 结构化 → 定稿">
+          {STAGES.map((stage, index) => {
+            const active = storm.stage === stage
+            const passed = STAGES.indexOf(storm.stage) >= index
+            return (
+              <Fragment key={stage}>
+                <button
+                  type="button"
+                  className={cn(
+                    'ft-stagepill',
+                    active ? 'ft-stagepill--active' : passed ? 'ft-stagepill--done' : undefined
+                  )}
+                  aria-current={active ? 'step' : undefined}
+                  onClick={() => void updateStage(stage)}
+                >
+                  {STAGE_LABEL[stage]}
+                </button>
+                {index < STAGES.length - 1 ? <ChevronRight className="ts-icon" /> : null}
+              </Fragment>
+            )
+          })}
+          <span className="ft-stage-note">
+            阶段由人推进，提示而非强制门禁；定稿会生成不可变版本 v
+            {(detail.versions[0]?.versionNo ?? 0) + 1}。
+          </span>
+        </div>
+
+        {/* 画布设计在窄窗口会隐藏侧栏；这里保留 320px 侧栏，确保提议、大纲与版本操作始终可达。 */}
+        <div className="ft-stormbody" style={{ gridTemplateColumns: 'minmax(0, 1fr) 320px' }}>
+          <div className="ft-graphscroll">
+            <div className="ft-graphwrap">
+              <div className="relative min-h-0 min-w-0 flex-1">
+                <ReactFlow
+                  nodes={nodes}
+                  edges={edges}
+                  nodeTypes={nodeTypes}
+                  onNodesChange={onNodesChange}
+                  onEdgesChange={onEdgesChange}
+                  onNodeDragStop={(_event, node) => {
+                    void window.flowtask.brainstorm
+                      .updateNode({
+                        brainstormId: storm.id,
+                        nodeId: node.id,
+                        positionX: node.position.x,
+                        positionY: node.position.y
+                      })
+                      .catch((error: unknown) => toast.error(errorMessage(error)))
+                  }}
+                  fitView
+                  fitViewOptions={{ padding: 0.25 }}
+                  minZoom={0.2}
+                  maxZoom={1.8}
+                  proOptions={{ hideAttribution: true }}
+                  defaultEdgeOptions={{ type: 'smoothstep' }}
+                  style={FLOW_STYLE}
+                >
+                  <Background color="var(--ts-color-border-default)" gap={24} size={1} />
+                  <Controls />
+                  <MiniMap
+                    pannable
+                    zoomable
+                    nodeColor={() => 'var(--ts-color-border-strong)'}
+                    maskColor="var(--ts-color-overlay-scrim)"
+                  />
+                </ReactFlow>
+              </div>
+            </div>
+            <div className="ft-graphfoot">
+              <Info className="ts-icon" />
+              <span>
+                虚线节点来自外部 AI 提议；采纳后才进入正式内容，拒绝会级联拒绝其提议后代。节点可拖拽，位置会自动保存。
+              </span>
+            </div>
+          </div>
+
+          <aside className="ft-stormaside" style={{ display: 'flex' }} aria-label="提议、大纲与版本">
+            <div className="ts-tabs ft-asidetabs" role="tablist" aria-label="提议、大纲与版本">
               <button
                 type="button"
-                className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                  active
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : passed
-                      ? 'text-primary hover:bg-primary/10'
-                      : 'text-muted-foreground hover:bg-muted'
-                }`}
-                onClick={() => void updateStage(stage)}
+                role="tab"
+                id="brainstorm-tab-proposals"
+                aria-selected={sidebarTab === 'proposals'}
+                aria-controls="brainstorm-panel-proposals"
+                className={cn('ts-tab', sidebarTab === 'proposals' && 'ts-tab--active')}
+                onClick={() => setSidebarTab('proposals')}
               >
-                {STAGE_LABEL[stage]}
+                提议箱{proposalNodes.length > 0 ? ` ${proposalNodes.length}` : ''}
               </button>
-              {index < STAGES.length - 1 ? <ChevronRight className="size-3.5 text-muted-foreground" /> : null}
+              <button
+                type="button"
+                role="tab"
+                id="brainstorm-tab-outline"
+                aria-selected={sidebarTab === 'outline'}
+                aria-controls="brainstorm-panel-outline"
+                className={cn('ts-tab', sidebarTab === 'outline' && 'ts-tab--active')}
+                onClick={() => setSidebarTab('outline')}
+              >
+                大纲
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="brainstorm-tab-versions"
+                aria-selected={sidebarTab === 'versions'}
+                aria-controls="brainstorm-panel-versions"
+                className={cn('ts-tab', sidebarTab === 'versions' && 'ts-tab--active')}
+                onClick={() => setSidebarTab('versions')}
+              >
+                版本
+              </button>
             </div>
-          )
-        })}
-        <span className="ml-2 text-xs text-muted-foreground">
-          阶段由人推进，提示而非强制门禁；定稿会生成不可变版本 v{(detail.versions[0]?.versionNo ?? 0) + 1}。
-        </span>
-      </div>
 
-      <div className="flex min-h-0 flex-1 gap-4">
-        <div className="relative min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-background">
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onNodeDragStop={(_event, node) => {
-              void window.flowtask.brainstorm
-                .updateNode({
-                  brainstormId: storm.id,
-                  nodeId: node.id,
-                  positionX: node.position.x,
-                  positionY: node.position.y
-                })
-                .catch((error: unknown) => toast.error(errorMessage(error)))
-            }}
-            fitView
-            fitViewOptions={{ padding: 0.25 }}
-            minZoom={0.2}
-            maxZoom={1.8}
-            proOptions={{ hideAttribution: true }}
-            defaultEdgeOptions={{ type: 'smoothstep' }}
-          >
-            <Background color="#dadce0" gap={24} size={1} />
-            <Controls />
-            <MiniMap pannable zoomable nodeColor={() => '#1a73e8'} maskColor="rgba(32, 33, 36, 0.12)" />
-          </ReactFlow>
-          <div className="pointer-events-none absolute bottom-3 left-3 rounded-full border border-border bg-background/80 px-3 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur">
-            节点可拖拽，位置会自动保存；悬停节点可编辑、采纳或拒绝提议。
-          </div>
-        </div>
-
-        <aside className="flex w-[360px] shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-          <Tabs value={sidebarTab} onValueChange={(value) => setSidebarTab(value as typeof sidebarTab)} className="flex min-h-0 flex-1 flex-col">
-            <div className="p-2">
-              <TabsList className="w-full">
-                <TabsTrigger value="proposals" className="flex-1">
-                  提议箱{proposalNodes.length > 0 ? ` (${proposalNodes.length})` : ''}
-                </TabsTrigger>
-                <TabsTrigger value="outline" className="flex-1">大纲</TabsTrigger>
-                <TabsTrigger value="versions" className="flex-1">版本</TabsTrigger>
-              </TabsList>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              <TabsContent value="proposals" className="mt-0 grid gap-2">
-                {proposalNodes.length === 0 ? (
-                  <EmptyState
-                    icon={Sparkles}
-                    title="没有待处理提议"
-                    description="外部 AI 通过 MCP / REST 提交的节点会出现在这里，等待你采纳或拒绝。"
-                    className="min-h-36"
-                  />
-                ) : (
-                  proposalNodes.map((node) => {
-                    const parent = node.parentId ? detail.nodes.find((item) => item.id === node.parentId) : null
-                    const parentUnavailable = Boolean(node.parentId && parent?.status !== 'accepted')
-                    return (
-                      <Card key={node.id} className="border-warning/30 bg-warning-bg/50">
-                        <CardContent className="grid gap-2 p-3">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <NodeTypeBadge type={node.type} />
-                            <NodeStatusBadge status={node.status} />
-                            <span className="text-[11px] text-muted-foreground">{node.source === 'external' ? '外部 AI 提议' : '用户提议'}</span>
+            {sidebarTab === 'proposals' ? (
+              <div
+                className="ft-asidepanel"
+                role="tabpanel"
+                id="brainstorm-panel-proposals"
+                aria-labelledby="brainstorm-tab-proposals"
+              >
+                <div className="ft-asideinner">
+                  <div className="ft-asidnote">
+                    <Info className="ts-icon" />
+                    <span>外部 AI 通过 MCP / REST 提交的节点会出现在这里，等待你采纳或拒绝。</span>
+                  </div>
+                  {proposalNodes.length === 0 ? (
+                    <div className="ts-empty" style={{ padding: 'var(--ts-space-6) var(--ts-space-3)' }}>
+                      <span className="ts-empty__icon">
+                        <Check className="ts-icon" />
+                      </span>
+                      <div className="ts-empty__title">没有待处理提议</div>
+                      <div className="ts-empty__desc">
+                        外部 AI 提交的节点会出现在这里，等待你采纳或拒绝。
+                      </div>
+                    </div>
+                  ) : (
+                    proposalNodes.map((node) => {
+                      const parent = node.parentId
+                        ? detail.nodes.find((item) => item.id === node.parentId)
+                        : null
+                      const parentUnavailable = Boolean(node.parentId && parent?.status !== 'accepted')
+                      return (
+                        <div key={node.id} className="ft-proposal ft-proposal--proposed">
+                          <div className="ft-proposal-top">
+                            <CanvasBadge tone={NODE_TYPE_TONE[node.type]}>
+                              {NODE_TYPE_LABEL[node.type]}
+                            </CanvasBadge>
+                            <CanvasBadge tone={NODE_STATUS_TONE[node.status]}>
+                              {NODE_STATUS_LABEL[node.status]}
+                            </CanvasBadge>
+                            <span className="ft-proposal-meta">
+                              {node.source === 'external' ? '外部 AI' : '用户'}
+                            </span>
                           </div>
-                          <p className="whitespace-pre-wrap text-sm leading-relaxed">{truncateText(node.content, 400)}</p>
-                          <div className="text-[11px] text-muted-foreground">
-                            {parent ? `父节点：${truncateText(parent.content, 40)}（${NODE_STATUS_LABEL[parent.status] ?? parent.status}）` : '根节点'}
+                          <p>{truncateText(node.content, 400)}</p>
+                          <div className="ft-proposal-meta">
+                            {parent
+                              ? `父节点：${truncateText(parent.content, 40)}（${NODE_STATUS_LABEL[parent.status] ?? parent.status}）`
+                              : '根节点'}{' '}
+                            · {formatShortTime(node.updatedAt)}
                           </div>
                           {parentUnavailable ? (
-                            <div className="text-[11px] text-warning">
+                            <div
+                              className="ft-proposal-meta"
+                              style={{ color: 'var(--ts-color-status-warning)' }}
+                            >
                               父节点尚未采纳或已被拒绝，暂时不能采纳。请先处理父节点。
                             </div>
                           ) : null}
-                          <div className="flex justify-end gap-2">
-                            <Button size="sm" variant="outline" onClick={() => void rejectNode(node)}>
-                              <X />
+                          <div className="ft-proposal-actions">
+                            <button
+                              type="button"
+                              className="ts-btn ts-btn--ghost ts-btn--sm"
+                              onClick={() => void rejectNode(node)}
+                            >
+                              <X className="ts-icon" />
                               拒绝
-                            </Button>
-                            <Button
-                              size="sm"
+                            </button>
+                            <button
+                              type="button"
+                              className="ts-btn ts-btn--primary ts-btn--sm"
                               data-testid={`proposal-accept-${node.id}`}
                               disabled={parentUnavailable}
                               onClick={() => void acceptNode(node)}
                             >
-                              <Check />
+                              <Check className="ts-icon" />
                               采纳
-                            </Button>
+                            </button>
                           </div>
-                        </CardContent>
-                      </Card>
-                    )
-                  })
-                )}
-                <div className="mt-1 rounded-md border border-border bg-background p-3 text-[11px] leading-relaxed text-muted-foreground">
-                  外部只能提议。采纳、拒绝、定稿、Fork 与生成任务都必须由界面中的用户完成；拒绝提议会级联拒绝其提议后代。
+                        </div>
+                      )
+                    })
+                  )}
+                  <div className="ft-asidnote">
+                    <Info className="ts-icon" />
+                    <span>
+                      外部只能提议。采纳、拒绝、定稿、Fork 与生成任务都必须由界面中的用户完成；拒绝提议会级联拒绝其提议后代。
+                    </span>
+                  </div>
                 </div>
-              </TabsContent>
+              </div>
+            ) : null}
 
-              <TabsContent value="outline" className="mt-0 grid gap-2">
-                <div className="flex items-center justify-between text-xs text-muted-foreground">
-                  <span>{detail.nodes.length} 个节点</span>
-                  <button
-                    type="button"
-                    className="text-primary hover:underline"
-                    onClick={() => setCollapsedOutline(new Set())}
-                  >
-                    全部展开
-                  </button>
-                </div>
-                <div className="rounded-lg border border-border p-1.5">
+            {sidebarTab === 'outline' ? (
+              <div
+                className="ft-asidepanel"
+                role="tabpanel"
+                id="brainstorm-panel-outline"
+                aria-labelledby="brainstorm-tab-outline"
+              >
+                <div className="ft-asideinner">
+                  <div className="ft-proposal-top">
+                    <CanvasBadge tone="success">已采纳需求 {acceptedRequirementCount}</CanvasBadge>
+                    <span className="ft-proposal-meta">
+                      {detail.nodes.length} 个节点 · 待处理 {proposalNodes.length}
+                    </span>
+                    <button
+                      type="button"
+                      className="ts-btn ts-btn--ghost ts-btn--sm"
+                      style={{ marginLeft: 'auto' }}
+                      onClick={() => setCollapsedOutline(new Set())}
+                    >
+                      全部展开
+                    </button>
+                  </div>
                   <NodeOutline
                     nodes={detail.nodes}
                     collapsed={collapsedOutline}
@@ -762,50 +969,58 @@ export function BrainstormCanvasPage() {
                     onEdit={openEditNode}
                   />
                 </div>
-                <div className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
-                  <Badge variant="outline">已采纳需求 {acceptedRequirementCount}</Badge>
-                  <Badge variant="outline">待处理 {proposalNodes.length}</Badge>
-                  <Badge variant="outline">版本 {detail.versions.length}</Badge>
-                </div>
-              </TabsContent>
+              </div>
+            ) : null}
 
-              <TabsContent value="versions" className="mt-0 grid gap-3">
-                {detail.versions.length === 0 ? (
-                  <EmptyState
-                    icon={GitFork}
-                    title="还没有定稿版本"
-                    description="至少采纳一个需求节点后点击“定稿”，会生成不可变快照。"
-                    className="min-h-32"
-                  />
-                ) : (
-                  detail.versions.map((version) => (
-                    <Card key={version.id}>
-                      <CardContent className="grid gap-2 p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <Badge variant="default">v{version.versionNo}</Badge>
-                            <span className="text-xs text-muted-foreground">{formatDateTime(version.createdAt)}</span>
-                          </div>
-                          <div className="flex gap-1">
-                            <Button size="sm" variant="outline" onClick={() => void forkVersion(version.id)}>
-                              <GitFork />
-                              Fork
-                            </Button>
-                          </div>
+            {sidebarTab === 'versions' ? (
+              <div
+                className="ft-asidepanel"
+                role="tabpanel"
+                id="brainstorm-panel-versions"
+                aria-labelledby="brainstorm-tab-versions"
+              >
+                <div className="ft-asideinner">
+                  {detail.versions.length === 0 ? (
+                    <div className="ts-empty" style={{ padding: 'var(--ts-space-6) var(--ts-space-3)' }}>
+                      <span className="ts-empty__icon">
+                        <GitFork className="ts-icon" />
+                      </span>
+                      <div className="ts-empty__title">还没有定稿版本</div>
+                      <div className="ts-empty__desc">
+                        至少采纳一个需求节点后点击“定稿”，会生成不可变快照。
+                      </div>
+                    </div>
+                  ) : (
+                    detail.versions.map((version) => (
+                      <div key={version.id} className="ft-version">
+                        <div className="ft-version-top">
+                          <CanvasBadge tone="info">v{version.versionNo}</CanvasBadge>
+                          <strong>不可变快照</strong>
                         </div>
-                        <div className="text-xs text-muted-foreground">{version.snapshot.nodes.length} 个节点 · {version.note || '无备注'}</div>
-                      </CardContent>
-                    </Card>
-                  ))
-                )}
+                        <p>
+                          {formatDateTime(version.createdAt)} · {version.snapshot.nodes.length} 个节点
+                          {version.note ? ` · ${version.note}` : ''}
+                        </p>
+                        <div className="ft-version-actions">
+                          <button
+                            type="button"
+                            className="ts-btn ts-btn--secondary ts-btn--sm"
+                            onClick={() => void forkVersion(version.id)}
+                          >
+                            <GitFork className="ts-icon" />
+                            Fork 新头脑风暴
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
 
-                <div className="rounded-lg border border-border bg-background p-3">
-                  <div className="text-sm font-medium">从版本生成任务</div>
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                    仅已采纳的需求节点生成任务（按需求父子关系嵌套）；需求节点下已采纳的验收节点成为验收标准；其他类型忽略。
-                  </p>
-                  <div className="mt-3 grid gap-2">
-                    <Label>定稿版本</Label>
+                  <div className="ft-generate">
+                    <strong>从版本生成任务</strong>
+                    <p>
+                      仅已采纳的需求节点生成任务（按需求父子关系嵌套）；需求节点下已采纳的验收节点成为验收标准；其他类型忽略。
+                    </p>
+                    <Label htmlFor="brainstorm-generate-version">定稿版本</Label>
                     <Select
                       value={generateVersionId}
                       onValueChange={(value) => {
@@ -815,7 +1030,7 @@ export function BrainstormCanvasPage() {
                       }}
                       disabled={detail.versions.length === 0}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger id="brainstorm-generate-version">
                         <SelectValue placeholder="选择版本" />
                       </SelectTrigger>
                       <SelectContent>
@@ -837,38 +1052,60 @@ export function BrainstormCanvasPage() {
                       includeRoot
                       rootLabel="新建根任务（以风暴标题命名）"
                     />
-                    <Button variant="outline" data-testid="generate-preview" onClick={() => void previewGeneration()} disabled={!generateVersionId}>
-                      预览生成
-                    </Button>
+                    <div className="ft-btnrow">
+                      <button
+                        type="button"
+                        className="ts-btn ts-btn--secondary ts-btn--sm"
+                        data-testid="generate-preview"
+                        onClick={() => void previewGeneration()}
+                        disabled={!generateVersionId}
+                      >
+                        预览生成
+                      </button>
+                    </div>
                     {generatePreview ? (
-                      <div className="grid gap-2 rounded-lg border border-border bg-card p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="font-medium">
+                      <div className="ft-version">
+                        <div className="ft-version-top">
+                          <strong>
                             {generatePreview.mode === 'new_root'
                               ? `将新建根任务「${generatePreview.rootTitle}」`
                               : '将挂到所选父任务下'}
+                          </strong>
+                          <span className="ft-proposal-meta">
+                            忽略 {generatePreview.ignoredNodeCount} 个节点
                           </span>
-                          <span className="text-muted-foreground">忽略 {generatePreview.ignoredNodeCount} 个节点</span>
                         </div>
                         <div className="max-h-64 overflow-y-auto">
                           <PreviewTree nodes={generatePreview.tasks} />
                         </div>
-                        <Button data-testid="generate-tasks" onClick={() => void generateTasks()} disabled={saving}>
-                          {saving ? '生成中…' : '确认生成任务'}
-                        </Button>
+                        <div className="ft-version-actions">
+                          <button
+                            type="button"
+                            className="ts-btn ts-btn--primary ts-btn--sm"
+                            data-testid="generate-tasks"
+                            onClick={() => void generateTasks()}
+                            disabled={saving}
+                          >
+                            {saving ? '生成中…' : '确认生成任务'}
+                          </button>
+                        </div>
                       </div>
                     ) : null}
                     {generatedRootTaskIds.length > 0 ? (
-                      <Button asChild variant="outline">
-                        <Link to={`/tasks/${generatedRootTaskIds[0]}`}>打开生成的任务</Link>
-                      </Button>
+                      <Link
+                        to={`/tasks/${generatedRootTaskIds[0]}`}
+                        className="ts-btn ts-btn--secondary ts-btn--sm"
+                      >
+                        打开生成的任务
+                      </Link>
                     ) : null}
+                    <p>先预览将创建的任务子树，确认后再写入任务树。外部 AI 不能生成任务。</p>
                   </div>
                 </div>
-              </TabsContent>
-            </div>
-          </Tabs>
-        </aside>
+              </div>
+            ) : null}
+          </aside>
+        </div>
       </div>
 
       <Dialog
@@ -945,12 +1182,21 @@ export function BrainstormCanvasPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setNodeDialog(null)}>
+            <button
+              type="button"
+              className="ts-btn ts-btn--secondary ts-btn--sm"
+              onClick={() => setNodeDialog(null)}
+            >
               取消
-            </Button>
-            <Button onClick={() => void saveNode()} disabled={saving}>
+            </button>
+            <button
+              type="button"
+              className="ts-btn ts-btn--primary ts-btn--sm"
+              onClick={() => void saveNode()}
+              disabled={saving}
+            >
               {saving ? '保存中…' : nodeDialog?.mode === 'edit' ? '保存节点' : '创建节点'}
-            </Button>
+            </button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -965,8 +1211,12 @@ export function BrainstormCanvasPage() {
           </DialogHeader>
           <div className="grid gap-3">
             <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/20 p-3 text-sm">
-              <Badge variant={acceptedRequirementCount > 0 ? 'success' : 'danger'}>已采纳需求 {acceptedRequirementCount}</Badge>
-              {acceptedRequirementCount === 0 ? <span className="text-xs text-muted-foreground">尚不能定稿，请先采纳需求节点。</span> : null}
+              <CanvasBadge tone={acceptedRequirementCount > 0 ? 'success' : 'danger'}>
+                已采纳需求 {acceptedRequirementCount}
+              </CanvasBadge>
+              {acceptedRequirementCount === 0 ? (
+                <span className="text-xs text-muted-foreground">尚不能定稿，请先采纳需求节点。</span>
+              ) : null}
             </div>
             <div className="grid gap-2">
               <Label htmlFor="finalize-note">版本备注（可选）</Label>
@@ -979,12 +1229,21 @@ export function BrainstormCanvasPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setFinalizeOpen(false)}>
+            <button
+              type="button"
+              className="ts-btn ts-btn--secondary ts-btn--sm"
+              onClick={() => setFinalizeOpen(false)}
+            >
               取消
-            </Button>
-            <Button onClick={() => void finalize()} disabled={saving || acceptedRequirementCount === 0}>
+            </button>
+            <button
+              type="button"
+              className="ts-btn ts-btn--primary ts-btn--sm"
+              onClick={() => void finalize()}
+              disabled={saving || acceptedRequirementCount === 0}
+            >
               {saving ? '定稿中…' : '生成定稿版本'}
-            </Button>
+            </button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

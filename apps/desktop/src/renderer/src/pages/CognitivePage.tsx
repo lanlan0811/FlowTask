@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
   BrainCircuit,
@@ -14,7 +14,8 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldAlert,
-  Square
+  Square,
+  UserRound
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
@@ -26,10 +27,7 @@ import type {
   CognitiveSessionStatus,
   CognitiveSignal
 } from '@flowtask/contracts'
-import { PageHeader } from '@/components/common/PageHeader'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Badge, type BadgeProps } from '@/components/ui/badge'
 import {
   Dialog,
   DialogContent,
@@ -39,8 +37,7 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { EmptyState, ErrorState, LoadingState } from '@/components/common/EmptyState'
+import { ErrorState, LoadingState } from '@/components/common/EmptyState'
 import { TaskSelect } from '@/components/common/TaskSelect'
 import { cn } from '@/lib/utils'
 import { errorMessage, formatDateTime, shortId, truncateText } from '@/lib/format'
@@ -55,26 +52,60 @@ import {
   COGNITIVE_WAKE_KIND_LABEL
 } from '@/lib/labels'
 
-type Variant = NonNullable<BadgeProps['variant']>
+type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'info'
 
-function sessionStatusVariant(status: CognitiveSessionStatus): Variant {
-  if (status === 'completed') return 'success'
-  if (status === 'failed') return 'danger'
-  if (status === 'escalated') return 'warning'
-  if (status === 'running') return 'info'
-  if (status === 'waiting' || status === 'paused') return 'secondary'
-  return 'muted'
+const TONE_CLASS: Record<Tone, string> = {
+  neutral: '',
+  success: 'ts-badge--success',
+  warning: 'ts-badge--warning',
+  danger: 'ts-badge--danger',
+  info: 'ts-badge--info'
 }
 
-function decisionVariant(decision: CognitiveDecision): Variant {
+function ToneBadge({
+  tone = 'neutral',
+  children,
+  className
+}: {
+  tone?: Tone
+  children: ReactNode
+  className?: string
+}) {
+  return <span className={cn('ts-badge', TONE_CLASS[tone], className)}>{children}</span>
+}
+
+function sessionStatusTone(status: CognitiveSessionStatus): Tone {
+  if (status === 'completed') return 'success'
+  if (status === 'failed') return 'danger'
+  if (status === 'running') return 'info'
+  if (status === 'waiting' || status === 'escalated') return 'warning'
+  return 'neutral'
+}
+
+function decisionTone(decision: CognitiveDecision): Tone {
   if (decision === 'complete' || decision === 'continue') return 'success'
   if (decision === 'retry' || decision === 'reassess') return 'info'
   if (decision === 'escalate' || decision === 'halt') return 'warning'
-  return 'secondary'
+  return 'neutral'
 }
 
-function riskVariant(risk: CognitiveRiskLevel): Variant {
+function riskTone(risk: CognitiveRiskLevel): Tone {
   return risk === 'high' ? 'danger' : risk === 'medium' ? 'warning' : 'success'
+}
+
+function signalTone(kind: CognitiveSignal['kind']): Tone {
+  if (kind === 'failure') return 'danger'
+  if (
+    kind === 'stall' ||
+    kind === 'retry' ||
+    kind === 'risk' ||
+    kind === 'manual_review' ||
+    kind === 'dependency'
+  ) {
+    return 'warning'
+  }
+  if (kind === 'progress' || kind === 'acceptance' || kind === 'evidence') return 'info'
+  return 'neutral'
 }
 
 function makeRequestId(): string {
@@ -88,12 +119,97 @@ function makeRequestId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
 }
 
-function Stat({ label, children }: { label: string; children: ReactNode }) {
+function clampPercent(value: number): number {
+  return Math.min(100, Math.max(0, Math.round(value * 100)))
+}
+
+const LOOP_STEPS = [
+  { label: '感知', english: 'PERCEIVE', icon: Eye, active: false },
+  { label: '评估', english: 'EVALUATE', icon: ChartLine, active: false },
+  { label: '决策', english: 'DECIDE', icon: Layers, active: true },
+  { label: '调控', english: 'CONTROL', icon: Play, active: false },
+  { label: '验证', english: 'VERIFY', icon: CheckCircle2, active: false }
+] as const
+
+function Kpi({
+  label,
+  value,
+  note,
+  warning = false
+}: {
+  label: string
+  value: ReactNode
+  note?: ReactNode
+  warning?: boolean
+}) {
   return (
-    <div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
-      <div className="text-[11px] text-muted-foreground">{label}</div>
-      <div className="mt-1 text-sm font-medium text-foreground">{children}</div>
+    <div className={cn('ft-kpi', warning && 'ft-kpi--warning')}>
+      <span className="ft-kpi-label">{label}</span>
+      <span className="ft-kpi-value">{value}</span>
+      {note ? <span className="ft-kpi-note">{note}</span> : null}
     </div>
+  )
+}
+
+function CanvasEmpty({
+  icon: Icon,
+  title,
+  description
+}: {
+  icon: typeof Clock
+  title: string
+  description?: string
+}) {
+  return (
+    <div className="ts-empty">
+      <span className="ts-empty__icon">
+        <Icon className="ts-icon" />
+      </span>
+      <div className="ts-empty__title">{title}</div>
+      {description ? <div className="ts-empty__desc">{description}</div> : null}
+    </div>
+  )
+}
+
+function SessionListItem({
+  session,
+  selected,
+  progress,
+  onSelect
+}: {
+  session: CognitiveSession
+  selected: boolean
+  progress?: { cycles: number; percent: number }
+  onSelect: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-current={selected ? 'true' : undefined}
+      className={cn('ft-session w-full text-left', selected && 'ft-session--active')}
+    >
+      <span className="ft-session-top">
+        <span className="ft-session-title">{session.objective.title}</span>
+        <ToneBadge tone={sessionStatusTone(session.status)}>
+          {COGNITIVE_SESSION_STATUS_LABEL[session.status]}
+        </ToneBadge>
+      </span>
+      <span className="ft-session-meta">
+        <span className="truncate" title={`根任务 ${session.rootTaskId}`}>
+          {progress
+            ? `${progress.cycles} 轮 · 进展 ${progress.percent}%`
+            : `根任务 ${shortId(session.rootTaskId)}`}
+        </span>
+        <span className="shrink-0">{formatDateTime(session.updatedAt)}</span>
+      </span>
+      <span className="ts-progress block" aria-hidden="true">
+        <span
+          className="ts-progress__bar"
+          style={{ width: `${progress?.percent ?? 0}%` }}
+        />
+      </span>
+    </button>
   )
 }
 
@@ -101,28 +217,33 @@ function CycleCard({ cycle }: { cycle: CognitiveCycle }) {
   const action = cycle.action
   const decision = cycle.decision
   return (
-    <details className="rounded-lg border border-border bg-card/60 p-3">
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 text-sm [&::-webkit-details-marker]:hidden">
-        <span className="font-mono text-xs text-muted-foreground">#{cycle.seq}</span>
-        <Badge variant="outline">{COGNITIVE_TRIGGER_KIND_LABEL[cycle.triggerKind]}</Badge>
-        {decision ? (
-          <Badge variant={decisionVariant(decision)}>{COGNITIVE_DECISION_LABEL[decision]}</Badge>
-        ) : null}
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-          {action?.reasonText ?? '—'}
-        </span>
-        <Badge variant={cycle.verify.ok ? 'success' : 'danger'}>
-          {cycle.verify.ok ? '验证通过' : '验证失败'}
-        </Badge>
-        <span className="text-[11px] text-muted-foreground">
-          {formatDateTime(cycle.createdAt)}
-        </span>
+    <details className="ft-cycle">
+      <summary className="grid cursor-pointer list-none gap-2 [&::-webkit-details-marker]:hidden">
+        <div className="ft-cycle-head">
+          <ToneBadge tone="info">周期 #{cycle.seq}</ToneBadge>
+          {decision ? (
+            <ToneBadge tone={decisionTone(decision)}>{COGNITIVE_DECISION_LABEL[decision]}</ToneBadge>
+          ) : null}
+          <ToneBadge tone={cycle.verify.ok ? 'success' : 'danger'}>
+            {cycle.verify.ok ? '验证通过' : '验证失败'}
+          </ToneBadge>
+          <time>{formatDateTime(cycle.createdAt)}</time>
+        </div>
+        <p>{action?.reasonText ?? '—'}</p>
+        <div className="ft-cycle-meta">
+          <span>触发：{COGNITIVE_TRIGGER_KIND_LABEL[cycle.triggerKind]}</span>
+          <span>决策：{decision ?? '—'}</span>
+          <span>
+            内环：{COGNITIVE_INNER_STATE_LABEL[cycle.innerLoop.state]} · 第{' '}
+            {cycle.innerLoop.attempt} 次尝试
+          </span>
+        </div>
       </summary>
-      <div className="mt-3 grid gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
+      <div className="mt-1 grid gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
         <div className="grid gap-1.5 sm:grid-cols-2">
           <div>
-            内环：{COGNITIVE_INNER_STATE_LABEL[cycle.innerLoop.state]}（第 {cycle.innerLoop.attempt}{' '}
-            次尝试）
+            内环：{COGNITIVE_INNER_STATE_LABEL[cycle.innerLoop.state]}（第{' '}
+            {cycle.innerLoop.attempt} 次尝试）
             {cycle.innerLoop.taskTitle ? ` · ${cycle.innerLoop.taskTitle}` : ''}
           </div>
           <div>
@@ -130,11 +251,11 @@ function CycleCard({ cycle }: { cycle: CognitiveCycle }) {
             {cycle.evaluation.progress.pending} · 进行中 {cycle.evaluation.progress.inProgress} ·
             阻塞 {cycle.evaluation.progress.blocked}
           </div>
-          <div>
-            风险：
-            <Badge variant={riskVariant(cycle.evaluation.riskLevel)} className="ml-1">
+          <div className="flex flex-wrap items-center gap-1">
+            <span>风险：</span>
+            <ToneBadge tone={riskTone(cycle.evaluation.riskLevel)}>
               {COGNITIVE_RISK_LEVEL_LABEL[cycle.evaluation.riskLevel]}
-            </Badge>
+            </ToneBadge>
             <span className="ml-2">
               稳定性：{COGNITIVE_STABILITY_LABEL[cycle.evaluation.stability]}
             </span>
@@ -167,9 +288,9 @@ function CycleCard({ cycle }: { cycle: CognitiveCycle }) {
         {cycle.verify.checks.length > 0 ? (
           <div className="flex flex-wrap gap-1.5">
             {cycle.verify.checks.map((check) => (
-              <Badge key={check.name} variant={check.ok ? 'success' : 'danger'}>
+              <ToneBadge key={check.name} tone={check.ok ? 'success' : 'danger'}>
                 {check.name}
-              </Badge>
+              </ToneBadge>
             ))}
           </div>
         ) : null}
@@ -181,29 +302,25 @@ function CycleCard({ cycle }: { cycle: CognitiveCycle }) {
 function DecisionItem({ decision }: { decision: CognitiveDecisionRecord }) {
   const action = decision.action
   return (
-    <div className="rounded-lg border border-border bg-card/60 p-3 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={decisionVariant(decision.decision)}>
+    <div className="ft-cycle">
+      <div className="ft-cycle-head">
+        <ToneBadge tone={decisionTone(decision.decision)}>
           {COGNITIVE_DECISION_LABEL[decision.decision]}
-        </Badge>
-        <span className="font-mono text-[11px] text-muted-foreground">{decision.reasonCode}</span>
-        <span className="min-w-0 flex-1 text-muted-foreground">{decision.reason}</span>
-        <span className="text-[11px] text-muted-foreground">
-          {formatDateTime(decision.createdAt)}
-        </span>
+        </ToneBadge>
+        <span className="ft-tiny ft-muted ft-mono">{decision.reasonCode}</span>
+        <time>{formatDateTime(decision.createdAt)}</time>
       </div>
-      <div className="mt-2 grid gap-1 text-muted-foreground sm:grid-cols-2">
-        <div>
-          任务：{action.taskId ? shortId(action.taskId) : '—'} · 会话状态：
-          {COGNITIVE_SESSION_STATUS_LABEL[action.sessionStatusAfter]}
-        </div>
-        <div>
-          重试 {action.retriesUsed ?? 0} 次 · 第 {action.attempt ?? '—'} 次尝试 · 唤醒：
-          {action.wakeKind ? COGNITIVE_WAKE_KIND_LABEL[action.wakeKind] : '—'}
-        </div>
-        <div className="sm:col-span-2">
-          幂等键：<span className="font-mono">{truncateText(action.idempotencyKey, 60)}</span>
-        </div>
+      <p>{decision.reason}</p>
+      <div className="ft-cycle-meta">
+        <span>
+          重试 {action.retriesUsed ?? 0} 次 · 第 {action.attempt ?? '—'} 次尝试
+        </span>
+        <span>任务：{action.taskId ? shortId(action.taskId) : '—'}</span>
+        <span>会话状态：{COGNITIVE_SESSION_STATUS_LABEL[action.sessionStatusAfter]}</span>
+        <span>
+          唤醒：{action.wakeKind ? COGNITIVE_WAKE_KIND_LABEL[action.wakeKind] : '—'}
+        </span>
+        <span className="ft-mono">幂等键：{truncateText(action.idempotencyKey, 60)}</span>
       </div>
     </div>
   )
@@ -211,52 +328,38 @@ function DecisionItem({ decision }: { decision: CognitiveDecisionRecord }) {
 
 function SignalItem({ signal }: { signal: CognitiveSignal }) {
   return (
-    <div className="rounded-lg border border-border bg-card/60 p-3 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline">{COGNITIVE_SIGNAL_KIND_LABEL[signal.kind]}</Badge>
-        <span className="text-[11px] text-muted-foreground">
+    <div className="ft-feed-row">
+      <ToneBadge tone={signalTone(signal.kind)}>
+        {COGNITIVE_SIGNAL_KIND_LABEL[signal.kind]}
+      </ToneBadge>
+      <div className="ft-feed-main">
+        <strong>信号 {shortId(signal.id)}</strong>
+        <p>
+          {signal.cycleId ? `来自周期 ${shortId(signal.cycleId)}` : '不关联具体周期'}
+          {' · '}
           {formatDateTime(signal.createdAt)}
-        </span>
+        </p>
+        <div className="mt-2">
+          <pre className="ft-code whitespace-pre-wrap break-all">
+            {truncateText(JSON.stringify(signal.value), 400)}
+          </pre>
+        </div>
       </div>
-      <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">
-        {truncateText(JSON.stringify(signal.value), 400)}
-      </pre>
+      <time className="ft-feed-time">{formatDateTime(signal.createdAt)}</time>
     </div>
   )
 }
 
-function SessionListItem({
-  session,
-  selected,
-  onSelect
-}: {
-  session: CognitiveSession
-  selected: boolean
-  onSelect: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className={cn(
-        'w-full rounded-lg border px-3 py-2 text-left transition-colors',
-        selected
-          ? 'border-primary/60 bg-primary/5'
-          : 'border-transparent hover:border-border hover:bg-muted/40'
-      )}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-sm font-medium">{session.objective.title}</span>
-        <Badge variant={sessionStatusVariant(session.status)}>
-          {COGNITIVE_SESSION_STATUS_LABEL[session.status]}
-        </Badge>
-      </div>
-      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-        <span>根任务 {shortId(session.rootTaskId)}</span>
-        <span>{formatDateTime(session.updatedAt)}</span>
-      </div>
-    </button>
-  )
+function getActiveTab(
+  event: KeyboardEvent<HTMLButtonElement>,
+  index: number,
+  total: number
+): string | null {
+  if (event.key === 'ArrowRight') return String((index + 1) % total)
+  if (event.key === 'ArrowLeft') return String((index - 1 + total) % total)
+  if (event.key === 'Home') return '0'
+  if (event.key === 'End') return String(total - 1)
+  return null
 }
 
 export function CognitivePage() {
@@ -265,10 +368,19 @@ export function CognitivePage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [rootTaskId, setRootTaskId] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [tab, setTab] = useState<'cycles' | 'decisions' | 'signals' | 'checkpoints'>('cycles')
+  const tabListRef = useRef<HTMLDivElement>(null)
 
   const sessions = useQuery({
     queryKey: ['cognitive', 'sessions'],
     queryFn: () => window.flowtask.cognitive.list({ limit: 100 })
+  })
+  const sessionItems = sessions.data?.items ?? []
+  const sessionDetails = useQueries({
+    queries: sessionItems.map((item) => ({
+      queryKey: ['cognitive', 'detail', item.id],
+      queryFn: () => window.flowtask.cognitive.get({ sessionId: item.id })
+    }))
   })
   const tree = useQuery({
     queryKey: ['tasks', 'tree'],
@@ -302,11 +414,21 @@ export function CognitivePage() {
   })
 
   useEffect(() => {
-    const items = sessions.data?.items ?? []
-    if (selectedId && items.some((item) => item.id === selectedId)) return
-    if (items.length > 0) setSelectedId(items[0]!.id)
+    if (selectedId && sessionItems.some((item) => item.id === selectedId)) return
+    if (sessionItems.length > 0) setSelectedId(sessionItems[0]!.id)
     else if (!sessions.isLoading) setSelectedId(null)
-  }, [sessions.data, sessions.isLoading, selectedId])
+  }, [sessionItems, sessions.isLoading, selectedId])
+
+  // 会话列表进度来自各会话详情的真实状态；未加载完成时显示根任务占位。
+  const progressById = new Map<string, { cycles: number; percent: number }>()
+  sessionItems.forEach((item, index) => {
+    const data = sessionDetails[index]?.data
+    if (!data) return
+    progressById.set(item.id, {
+      cycles: data.cycleCount,
+      percent: clampPercent(data.state?.state.progress.completionRatio ?? 0)
+    })
+  })
 
   const runAction = async (successMessage: string, action: () => Promise<unknown>) => {
     setBusy(successMessage)
@@ -345,6 +467,9 @@ export function CognitivePage() {
   const state = current?.state?.state ?? null
   const control = state?.control ?? null
   const progress = state?.progress ?? null
+  const perception = state?.perception ?? null
+  const execution = state?.execution ?? null
+  const innerLoop = execution?.innerLoop ?? null
   const completionPercent = progress ? Math.round(progress.completionRatio * 100) : 0
   const latestCycle = cycles.data?.items[0] ?? null
   const disabled = busy !== null
@@ -355,103 +480,137 @@ export function CognitivePage() {
     void runAction(message, () => action(session.id, makeRequestId()))
   }
 
+  const tabDefs: Array<{ value: 'cycles' | 'decisions' | 'signals' | 'checkpoints'; label: string }> =
+    [
+      { value: 'cycles', label: `周期 ${current?.cycleCount ?? 0}` },
+      { value: 'decisions', label: `决策 ${current?.decisionCount ?? 0}` },
+      { value: 'signals', label: signals.data ? `信号 ${signals.data.items.length}` : '信号' },
+      {
+        value: 'checkpoints',
+        label: checkpoints.data ? `检查点 ${checkpoints.data.items.length}` : '检查点'
+      }
+    ]
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next = getActiveTab(event, index, tabDefs.length)
+    if (next === null) return
+    const nextTab = tabDefs[Number(next)]
+    if (!nextTab) return
+    event.preventDefault()
+    setTab(nextTab.value)
+    const buttons = tabListRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+    buttons?.[Number(next)]?.focus()
+  }
+
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden p-6">
-      <PageHeader
-        eyebrow="FCVM"
-        title="认知虚拟机"
-        description="任务树定义目标结构，内环推进任务生命周期，外环持续感知、评估、决策、调控与验证，Core 领域服务保证规则与事实可信。"
-        actions={
-          <>
-            <Button
-              variant="outline"
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="ft-content">
+        <div className="ft-page-head">
+          <div>
+            <h2>认知虚拟机</h2>
+            <p>
+              任务树定义目标结构，内环推进任务生命周期，外环持续感知、评估、决策、调控与验证。Core
+              领域服务保证规则与事实可信；不改变任务状态机与人工验收边界。
+            </p>
+          </div>
+          <div className="ft-btnrow">
+            <button
+              type="button"
+              className="ts-btn ts-btn--secondary ts-btn--sm"
               onClick={() => void queryClient.invalidateQueries({ queryKey: ['cognitive'] })}
             >
-              <RefreshCw />
+              <RefreshCw className="ts-icon" />
               刷新
-            </Button>
-            <Button
+            </button>
+            <button
+              type="button"
+              className="ts-btn ts-btn--primary ts-btn--sm"
               onClick={() => {
                 setRootTaskId(null)
                 setCreateOpen(true)
               }}
             >
-              <Plus />
+              <Plus className="ts-icon" />
               新建会话
-            </Button>
-          </>
-        }
-      />
+            </button>
+          </div>
+        </div>
 
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
-        <Card className="flex min-h-0 flex-col">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">认知会话</CardTitle>
-          </CardHeader>
-          <CardContent className="min-h-0 flex-1 overflow-y-auto">
-            {sessions.isLoading ? (
-              <LoadingState label="加载认知会话…" />
-            ) : sessions.isError ? (
-              <ErrorState
-                message={errorMessage(sessions.error)}
-                onRetry={() => void sessions.refetch()}
-              />
-            ) : (sessions.data?.items.length ?? 0) === 0 ? (
-              <EmptyState
-                icon={BrainCircuit}
-                title="还没有认知会话"
-                description="选择一个根任务创建会话，FCVM 会按确定性规则感知任务树并给出下一步认知决策。"
-              />
-            ) : (
-              <div className="flex flex-col gap-1.5">
-                {sessions.data?.items.map((item) => (
+        <div className="ft-cog-grid">
+          <aside className="ft-card ft-cog-side">
+            <div className="ft-card-head">
+              <h3>认知会话</h3>
+              <span className="ts-badge">
+                {sessions.data ? `${sessionItems.length} 个` : '—'}
+              </span>
+            </div>
+            <div className="ft-session-list">
+              {sessions.isLoading ? (
+                <LoadingState label="加载认知会话…" />
+              ) : sessions.isError ? (
+                <ErrorState
+                  message={errorMessage(sessions.error)}
+                  onRetry={() => void sessions.refetch()}
+                />
+              ) : sessionItems.length === 0 ? (
+                <CanvasEmpty
+                  icon={BrainCircuit}
+                  title="还没有认知会话"
+                  description="选择一个根任务创建会话，FCVM 会按确定性规则感知任务树并给出下一步认知决策。"
+                />
+              ) : (
+                sessionItems.map((item) => (
                   <SessionListItem
                     key={item.id}
                     session={item}
                     selected={item.id === selectedId}
+                    progress={progressById.get(item.id)}
                     onSelect={() => setSelectedId(item.id)}
                   />
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                ))
+              )}
+            </div>
+            <div className="ft-side-note">
+              认知状态、周期、决策、信号与检查点可持久化、恢复与追溯；改变任务状态仍需经过领域服务与验收边界。
+            </div>
+          </aside>
 
-        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
-          {!selectedId ? (
-            <EmptyState
-              icon={BrainCircuit}
-              title="选择一个认知会话"
-              description="会话的感知结果、认知决策与检查点会显示在这里。"
-            />
-          ) : detail.isLoading ? (
-            <LoadingState label="加载会话详情…" />
-          ) : detail.isError ? (
-            <ErrorState
-              message={errorMessage(detail.error)}
-              onRetry={() => void detail.refetch()}
-            />
-          ) : current && session ? (
-            <>
-              <Card>
-                <CardHeader className="gap-3">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="ft-cog-main">
+            {!selectedId ? (
+              <div className="ft-card">
+                <CanvasEmpty
+                  icon={BrainCircuit}
+                  title="选择一个认知会话"
+                  description="会话的感知结果、认知决策与检查点会显示在这里。"
+                />
+              </div>
+            ) : detail.isLoading ? (
+              <div className="ft-card">
+                <LoadingState label="加载会话详情…" />
+              </div>
+            ) : detail.isError ? (
+              <ErrorState
+                message={errorMessage(detail.error)}
+                onRetry={() => void detail.refetch()}
+              />
+            ) : current && session ? (
+              <>
+                <div className="ft-card">
+                  <div className="ft-summary-head">
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <CardTitle className="truncate text-lg">
-                          {session.objective.title}
-                        </CardTitle>
-                        <Badge variant={sessionStatusVariant(session.status)}>
+                      <div className="ft-summary-title">
+                        <h3>{session.objective.title}</h3>
+                        <ToneBadge tone={sessionStatusTone(session.status)}>
                           {COGNITIVE_SESSION_STATUS_LABEL[session.status]}
-                        </Badge>
+                        </ToneBadge>
                         {control?.requiresHuman ? (
-                          <Badge variant="warning">需要人工</Badge>
+                          <ToneBadge tone="warning">需要人工</ToneBadge>
                         ) : null}
                       </div>
-                      <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                      <p className="ft-summary-desc">
                         {session.objective.description || '（无目标说明）'}
                       </p>
-                      <div className="mt-1 text-[11px] text-muted-foreground">
+                      <div className="ft-meta-line">
                         根任务 {shortId(session.rootTaskId)} · 创建{' '}
                         {formatDateTime(session.createdAt)} · 策略：重试上限{' '}
                         {session.policy.maxRetriesPerTask} · 退避基数{' '}
@@ -460,10 +619,11 @@ export function CognitivePage() {
                         {session.policy.maxCyclesPerSession}
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="ft-btnrow">
                       {session.status === 'created' ? (
-                        <Button
-                          size="sm"
+                        <button
+                          type="button"
+                          className="ts-btn ts-btn--primary ts-btn--sm"
                           disabled={disabled}
                           onClick={() =>
                             act('会话已开始', (id, requestId) =>
@@ -471,14 +631,15 @@ export function CognitivePage() {
                             )
                           }
                         >
-                          <Play />
+                          <Play className="ts-icon" />
                           开始
-                        </Button>
+                        </button>
                       ) : null}
                       {session.status === 'running' || session.status === 'waiting' ? (
                         <>
-                          <Button
-                            size="sm"
+                          <button
+                            type="button"
+                            className="ts-btn ts-btn--primary ts-btn--sm"
                             disabled={disabled}
                             onClick={() =>
                               act('已推进一轮', (id, requestId) =>
@@ -486,12 +647,12 @@ export function CognitivePage() {
                               )
                             }
                           >
-                            <Play />
+                            <Play className="ts-icon" />
                             推进一轮
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
+                          </button>
+                          <button
+                            type="button"
+                            className="ts-btn ts-btn--secondary ts-btn--sm"
                             disabled={disabled}
                             onClick={() =>
                               act('已重新评估', (id, requestId) =>
@@ -499,12 +660,12 @@ export function CognitivePage() {
                               )
                             }
                           >
-                            <RotateCcw />
+                            <RefreshCw className="ts-icon" />
                             重新评估
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
+                          </button>
+                          <button
+                            type="button"
+                            className="ts-btn ts-btn--secondary ts-btn--sm"
                             disabled={disabled}
                             onClick={() =>
                               act('会话已暂停', (id, requestId) =>
@@ -512,14 +673,15 @@ export function CognitivePage() {
                               )
                             }
                           >
-                            <Pause />
+                            <Pause className="ts-icon" />
                             暂停
-                          </Button>
+                          </button>
                         </>
                       ) : null}
                       {session.status === 'paused' || session.status === 'escalated' ? (
-                        <Button
-                          size="sm"
+                        <button
+                          type="button"
+                          className="ts-btn ts-btn--primary ts-btn--sm"
                           disabled={disabled}
                           onClick={() =>
                             act('会话已恢复', (id, requestId) =>
@@ -527,17 +689,16 @@ export function CognitivePage() {
                             )
                           }
                         >
-                          <RotateCcw />
+                          <RotateCcw className="ts-icon" />
                           恢复
-                        </Button>
+                        </button>
                       ) : null}
                       {session.status !== 'halted' &&
                       session.status !== 'completed' &&
                       session.status !== 'failed' ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-destructive hover:text-destructive"
+                        <button
+                          type="button"
+                          className="ts-btn ts-btn--ghost ts-btn--sm"
                           disabled={disabled}
                           onClick={() =>
                             act('会话已终止', (id, requestId) =>
@@ -545,68 +706,50 @@ export function CognitivePage() {
                             )
                           }
                         >
-                          <Square />
+                          <Square className="ts-icon" />
                           终止
-                        </Button>
+                        </button>
                       ) : null}
                     </div>
                   </div>
-                </CardHeader>
-                <CardContent className="grid gap-4">
-                  {!state || !control || !progress ? (
-                    <div className="text-sm text-muted-foreground">
-                      会话尚未运行，点击「开始」后将生成第一轮感知与认知决策。
-                    </div>
-                  ) : (
-                    <>
+                  <div className="ft-summary-body">
+                    {progress ? (
                       <div>
-                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                        <div className="ft-progress-head">
                           <span>整体进度</span>
                           <span>
-                            {progress.completed}/{progress.total} 已完成 · {completionPercent}%
+                            {progress.completed} / {progress.total} 已完成 · {completionPercent}%
                           </span>
                         </div>
-                        <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
-                          <div
-                            className="h-full rounded-full bg-primary transition-all"
-                            style={{ width: `${Math.min(100, Math.max(0, completionPercent))}%` }}
+                        <div className="ts-progress">
+                          <span
+                            className="ts-progress__bar"
+                            style={{
+                              width: `${Math.min(100, Math.max(0, completionPercent))}%`
+                            }}
                           />
                         </div>
+                        <div className="ft-tiny ft-muted mt-2">
+                          待处理 {progress.pending} · 进行中 {progress.inProgress} · 已完成{' '}
+                          {progress.completed} · 已取消 {progress.cancelled} · 阻塞{' '}
+                          {progress.blocked}
+                        </div>
                       </div>
-
-                      <div className="grid grid-cols-5 gap-2" aria-label="FCVM 外环：感知、评估、决策、调控、验证">
-                        {[
-                          { label: '感知', english: 'PERCEIVE', icon: Eye },
-                          { label: '评估', english: 'EVALUATE', icon: ChartLine },
-                          { label: '决策', english: 'DECIDE', icon: Layers },
-                          { label: '调控', english: 'CONTROL', icon: Play },
-                          { label: '验证', english: 'VERIFY', icon: CheckCircle2 }
-                        ].map((step) => {
-                          const Icon = step.icon
-                          return (
-                            <div
-                              key={step.english}
-                              className="flex flex-col items-center gap-1 rounded-md border border-border bg-background px-2 py-2.5 text-center"
-                            >
-                              <Icon className="size-4 text-muted-foreground" />
-                              <span className="text-xs font-medium text-secondary-foreground">{step.label}</span>
-                              <span className="text-[10px] tracking-wide text-muted-foreground">{step.english}</span>
-                            </div>
-                          )
-                        })}
+                    ) : (
+                      <div className="ft-section-note">
+                        会话尚未运行，点击「开始」后将生成第一轮感知与认知决策。
                       </div>
+                    )}
 
-                      {control.waitReasonText || control.requiresHuman ? (
-                        <div className="rounded-md border border-warning/30 bg-warning-bg p-3 text-xs">
-                          <div className="font-medium text-warning">
+                    {control && (control.waitReasonText || control.requiresHuman) ? (
+                      <div className="ft-waitnote">
+                        <UserRound className="ts-icon" />
+                        <div className="min-w-0">
+                          <div>
                             {control.requiresHuman ? '需要人工介入' : '等待原因'}
+                            {control.waitReasonText ? `：${control.waitReasonText}` : ''}
                           </div>
-                          {control.waitReasonText ? (
-                            <div className="mt-1 text-muted-foreground">
-                              {control.waitReasonText}
-                            </div>
-                          ) : null}
-                          <div className="mt-1 text-muted-foreground">
+                          <div className="ft-tiny ft-muted mt-1">
                             唤醒方式：{COGNITIVE_WAKE_KIND_LABEL[control.wakeKind]}
                             {control.wakeAt ? ` · ${formatDateTime(control.wakeAt)}` : ''}
                             {control.wakeEvents.length > 0
@@ -614,174 +757,290 @@ export function CognitivePage() {
                               : ''}
                           </div>
                         </div>
-                      ) : null}
-
-                      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                        <Stat label="内环状态">
-                          {COGNITIVE_INNER_STATE_LABEL[state.execution.innerLoop.state]} · 第{' '}
-                          {state.execution.innerLoop.attempt} 次尝试
-                          {state.execution.innerLoop.taskTitle ? (
-                            <div className="mt-0.5 truncate text-xs font-normal text-muted-foreground">
-                              {state.execution.innerLoop.taskTitle}
-                            </div>
-                          ) : null}
-                        </Stat>
-                        <Stat label="最近决策">
-                          {control.lastDecision ? (
-                            <span className="flex flex-wrap items-center gap-2">
-                              <Badge variant={decisionVariant(control.lastDecision)}>
-                                {COGNITIVE_DECISION_LABEL[control.lastDecision]}
-                              </Badge>
-                              <span className="text-xs font-normal text-muted-foreground">
-                                {formatDateTime(control.lastDecisionAt)}
-                              </span>
-                            </span>
-                          ) : (
-                            '—'
-                          )}
-                          <div className="mt-0.5 truncate text-xs font-normal text-muted-foreground">
-                            {latestCycle?.action?.reasonText ?? ''}
-                          </div>
-                        </Stat>
-                        <Stat label="风险 · 稳定性">
-                          <span className="mr-2">
-                            <Badge variant={riskVariant(state.perception.riskLevel)}>
-                              {COGNITIVE_RISK_LEVEL_LABEL[state.perception.riskLevel]}
-                            </Badge>
-                          </span>
-                          {COGNITIVE_STABILITY_LABEL[state.perception.stability]}
-                        </Stat>
-                        <Stat label="任务状态分布">
-                          <span className="text-xs font-normal">
-                            待处理 {progress.pending} · 进行中 {progress.inProgress} · 已完成{' '}
-                            {progress.completed} · 已取消 {progress.cancelled} · 阻塞{' '}
-                            {progress.blocked}
-                          </span>
-                        </Stat>
-                        <Stat label="证据覆盖">
-                          {state.perception.evidenceCoverage.tasksWithEvidence}/
-                          {state.perception.evidenceCoverage.tasksWithCriteria} 任务有证据 ·{' '}
-                          {Math.round(state.perception.evidenceCoverage.coverageRatio * 100)}%
-                        </Stat>
-                        <Stat label="依赖与验收健康">
-                          <span className="text-xs font-normal">
-                            依赖阻塞 {state.perception.dependencyHealth.blockedTaskCount} · 连续失败{' '}
-                            {state.perception.acceptanceHealth.consecutiveFailedSubmissions} 次 ·
-                            未解决问题 {state.perception.manualReview.unresolvedSevereIssues} 个严重
-                          </span>
-                        </Stat>
-                        <Stat label="人工复核">
-                          <span className="text-xs font-normal">
-                            待人工复核标准 {state.perception.manualReview.pendingManualCriteria} ·
-                            {state.perception.manualReview.required ? '需要人工验收' : '当前无需人工验收'}
-                          </span>
-                        </Stat>
-                        <Stat label="停滞与动量">
-                          <span className="text-xs font-normal">
-                            {state.perception.stagnation.stalled ? '已停滞' : '未停滞'} · 闲置{' '}
-                            {Math.floor(state.perception.stagnation.idleMs / 1000)} 秒 · 本轮完成{' '}
-                            {state.perception.momentum.completedDelta >= 0 ? '+' : ''}
-                            {state.perception.momentum.completedDelta}
-                          </span>
-                        </Stat>
-                        <Stat label="重试与周期">
-                          <span className="text-xs font-normal">
-                            当前任务重试 {state.execution.retriesUsed}/
-                            {state.execution.maxRetries} · 已运行 {control.cyclesRun} 轮
-                            {state.execution.nextRetryAt
-                              ? ` · 下次重试 ${formatDateTime(state.execution.nextRetryAt)}`
-                              : ''}
-                          </span>
-                        </Stat>
                       </div>
-                    </>
-                  )}
-                </CardContent>
-              </Card>
+                    ) : null}
 
-              <Card className="flex min-h-0 flex-col">
-                <CardContent className="pt-4">
-                  <Tabs defaultValue="cycles">
-                    <TabsList>
-                      <TabsTrigger value="cycles">
-                        <Activity />
-                        周期 {current.cycleCount}
-                      </TabsTrigger>
-                      <TabsTrigger value="decisions">决策 {current.decisionCount}</TabsTrigger>
-                      <TabsTrigger value="signals">信号</TabsTrigger>
-                      <TabsTrigger value="checkpoints">检查点</TabsTrigger>
-                    </TabsList>
-
-                    <TabsContent value="cycles" className="grid gap-2">
-                      {cycles.isLoading ? (
-                        <LoadingState label="加载认知周期…" />
-                      ) : (cycles.data?.items.length ?? 0) === 0 ? (
-                        <EmptyState icon={Clock} title="尚无认知周期" />
-                      ) : (
-                        cycles.data?.items.map((cycle) => (
-                          <CycleCard key={cycle.id} cycle={cycle} />
-                        ))
-                      )}
-                    </TabsContent>
-
-                    <TabsContent value="decisions" className="grid gap-2">
-                      {decisions.isLoading ? (
-                        <LoadingState label="加载认知决策…" />
-                      ) : (decisions.data?.items.length ?? 0) === 0 ? (
-                        <EmptyState icon={ShieldAlert} title="尚无认知决策" />
-                      ) : (
-                        decisions.data?.items.map((decision) => (
-                          <DecisionItem key={decision.id} decision={decision} />
-                        ))
-                      )}
-                    </TabsContent>
-
-                    <TabsContent value="signals" className="grid gap-2">
-                      {signals.isLoading ? (
-                        <LoadingState label="加载认知信号…" />
-                      ) : (signals.data?.items.length ?? 0) === 0 ? (
-                        <EmptyState icon={Activity} title="尚无认知信号" />
-                      ) : (
-                        signals.data?.items.map((signal) => (
-                          <SignalItem key={signal.id} signal={signal} />
-                        ))
-                      )}
-                    </TabsContent>
-
-                    <TabsContent value="checkpoints" className="grid gap-2">
-                      {checkpoints.isLoading ? (
-                        <LoadingState label="加载检查点…" />
-                      ) : (checkpoints.data?.items.length ?? 0) === 0 ? (
-                        <EmptyState icon={Clock} title="尚无检查点" />
-                      ) : (
-                        checkpoints.data?.items.map((checkpoint) => (
-                          <details
-                            key={checkpoint.id}
-                            className="rounded-lg border border-border bg-card/60 p-3 text-xs"
+                    <div
+                      className="ft-loop"
+                      aria-label="认知外环：感知、评估、决策、调控、验证"
+                    >
+                      {LOOP_STEPS.map((step) => {
+                        const Icon = step.icon
+                        return (
+                          <div
+                            key={step.english}
+                            className={cn('ft-loop-step', step.active && 'ft-loop-step--active')}
+                            aria-current={step.active ? 'step' : undefined}
                           >
-                            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 text-sm [&::-webkit-details-marker]:hidden">
-                              <Badge variant="outline">revision {checkpoint.revision}</Badge>
-                              <span className="font-mono text-xs text-muted-foreground">
-                                {checkpoint.reason}
-                              </span>
-                              <span className="ml-auto text-[11px] text-muted-foreground">
-                                {formatDateTime(checkpoint.createdAt)}
-                              </span>
-                            </summary>
-                            <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/40 p-2 font-mono text-[11px] text-muted-foreground">
-                              {JSON.stringify(checkpoint.state, null, 2)}
-                            </pre>
-                          </details>
-                        ))
-                      )}
-                    </TabsContent>
-                  </Tabs>
-                </CardContent>
-              </Card>
-            </>
-          ) : (
-            <EmptyState icon={BrainCircuit} title="会话不存在" />
-          )}
+                            <Icon className="ts-icon" />
+                            <strong>{step.label}</strong>
+                            <small>{step.english}</small>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="ft-card ft-kpi-grid">
+                  <Kpi
+                    label="内环状态"
+                    value={
+                      innerLoop
+                        ? `${COGNITIVE_INNER_STATE_LABEL[innerLoop.state]} · 第 ${innerLoop.attempt} 次尝试`
+                        : '—'
+                    }
+                    note={innerLoop?.taskTitle ?? (innerLoop ? '—' : '会话尚未运行')}
+                  />
+                  <Kpi
+                    label="最近决策"
+                    value={
+                      control?.lastDecision ? (
+                        <>
+                          <ToneBadge tone={decisionTone(control.lastDecision)}>
+                            {COGNITIVE_DECISION_LABEL[control.lastDecision]}
+                          </ToneBadge>
+                          <span>{formatDateTime(control.lastDecisionAt)}</span>
+                        </>
+                      ) : (
+                        '—'
+                      )
+                    }
+                    note={latestCycle?.action?.reasonText ?? '—'}
+                  />
+                  <Kpi
+                    label="风险 · 稳定性"
+                    warning={perception?.riskLevel === 'high'}
+                    value={
+                      perception ? (
+                        <>
+                          <ToneBadge tone={riskTone(perception.riskLevel)}>
+                            {COGNITIVE_RISK_LEVEL_LABEL[perception.riskLevel]}
+                          </ToneBadge>
+                          <span>{COGNITIVE_STABILITY_LABEL[perception.stability]}</span>
+                        </>
+                      ) : (
+                        '—'
+                      )
+                    }
+                    note={
+                      perception
+                        ? `待人工复核标准 ${perception.manualReview.pendingManualCriteria} 项 · 依赖阻塞 ${perception.dependencyHealth.blockedTaskCount} 个`
+                        : '—'
+                    }
+                  />
+                  <Kpi
+                    label="证据覆盖"
+                    value={
+                      perception
+                        ? `${perception.evidenceCoverage.tasksWithEvidence}/${perception.evidenceCoverage.tasksWithCriteria} 任务有证据 · ${Math.round(
+                            perception.evidenceCoverage.coverageRatio * 100
+                          )}%`
+                        : '—'
+                    }
+                    note={
+                      perception
+                        ? `证据 ${perception.evidenceCoverage.evidenceCount} 条 · 有验收标准的任务 ${perception.evidenceCoverage.tasksWithCriteria} 个`
+                        : '—'
+                    }
+                  />
+                  <Kpi
+                    label="人工复核"
+                    warning={Boolean(
+                      perception &&
+                        (perception.manualReview.required ||
+                          perception.manualReview.pendingManualCriteria > 0)
+                    )}
+                    value={
+                      perception
+                        ? `待人工复核标准 ${perception.manualReview.pendingManualCriteria} · ${
+                            perception.manualReview.required
+                              ? '需要人工验收'
+                              : '当前无需人工验收'
+                          }`
+                        : '—'
+                    }
+                    note="人工验收边界保持不变，AI 不能代为通过"
+                  />
+                  <Kpi
+                    label="依赖与验收健康"
+                    value={
+                      perception
+                        ? `依赖阻塞 ${perception.dependencyHealth.blockedTaskCount} · 连续失败 ${perception.acceptanceHealth.consecutiveFailedSubmissions} 次`
+                        : '—'
+                    }
+                    note={
+                      perception
+                        ? `未解决严重问题 ${perception.manualReview.unresolvedSevereIssues} 个`
+                        : '—'
+                    }
+                  />
+                  <Kpi
+                    label="停滞与动量"
+                    warning={perception?.stagnation.stalled}
+                    value={
+                      perception
+                        ? `${perception.stagnation.stalled ? '已停滞' : '未停滞'} · 本轮完成 ${
+                            perception.momentum.completedDelta >= 0 ? '+' : ''
+                          }${perception.momentum.completedDelta}`
+                        : '—'
+                    }
+                    note={
+                      perception
+                        ? `闲置 ${Math.floor(perception.stagnation.idleMs / 1000)} 秒 · 阈值 ${Math.floor(
+                            perception.stagnation.thresholdMs / 1000
+                          )} 秒`
+                        : '—'
+                    }
+                  />
+                  <Kpi
+                    label="重试与周期"
+                    value={
+                      execution && control
+                        ? `当前任务重试 ${execution.retriesUsed}/${execution.maxRetries} · 已运行 ${control.cyclesRun} 轮`
+                        : '—'
+                    }
+                    note={
+                      execution
+                        ? execution.nextRetryAt
+                          ? `下次重试 ${formatDateTime(execution.nextRetryAt)}`
+                          : '当前没有待执行的重试'
+                        : '—'
+                    }
+                  />
+                </div>
+
+                <div className="ft-card">
+                  <div className="ft-card-head">
+                    <h3>运行轨迹</h3>
+                    <span className="ts-badge">只读</span>
+                  </div>
+                  <div
+                    ref={tabListRef}
+                    className="ft-tabbar ts-tabs"
+                    role="tablist"
+                    aria-label="认知运行轨迹"
+                  >
+                    {tabDefs.map((tabDef, index) => (
+                      <button
+                        key={tabDef.value}
+                        type="button"
+                        role="tab"
+                        id={`cognitive-tab-${tabDef.value}`}
+                        aria-selected={tab === tabDef.value}
+                        aria-controls={`cognitive-panel-${tabDef.value}`}
+                        tabIndex={tab === tabDef.value ? 0 : -1}
+                        className={cn('ts-tab', tab === tabDef.value && 'ts-tab--active')}
+                        onClick={() => setTab(tabDef.value)}
+                        onKeyDown={(event) => handleTabKeyDown(event, index)}
+                      >
+                        {tabDef.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {tab === 'cycles' ? (
+                    <div
+                      className="ft-cog-panel"
+                      role="tabpanel"
+                      id="cognitive-panel-cycles"
+                      aria-labelledby="cognitive-tab-cycles"
+                    >
+                      <div className="ft-panelinner">
+                        {cycles.isLoading ? (
+                          <LoadingState label="加载认知周期…" />
+                        ) : (cycles.data?.items.length ?? 0) === 0 ? (
+                          <CanvasEmpty icon={Clock} title="尚无认知周期" />
+                        ) : (
+                          cycles.data?.items.map((cycle) => (
+                            <CycleCard key={cycle.id} cycle={cycle} />
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {tab === 'decisions' ? (
+                    <div
+                      className="ft-cog-panel"
+                      role="tabpanel"
+                      id="cognitive-panel-decisions"
+                      aria-labelledby="cognitive-tab-decisions"
+                    >
+                      <div className="ft-panelinner">
+                        {decisions.isLoading ? (
+                          <LoadingState label="加载认知决策…" />
+                        ) : (decisions.data?.items.length ?? 0) === 0 ? (
+                          <CanvasEmpty icon={ShieldAlert} title="尚无认知决策" />
+                        ) : (
+                          decisions.data?.items.map((decision) => (
+                            <DecisionItem key={decision.id} decision={decision} />
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {tab === 'signals' ? (
+                    <div
+                      className="ft-cog-panel"
+                      role="tabpanel"
+                      id="cognitive-panel-signals"
+                      aria-labelledby="cognitive-tab-signals"
+                    >
+                      <div className="ft-panelinner">
+                        {signals.isLoading ? (
+                          <LoadingState label="加载认知信号…" />
+                        ) : (signals.data?.items.length ?? 0) === 0 ? (
+                          <CanvasEmpty icon={Activity} title="尚无认知信号" />
+                        ) : (
+                          signals.data?.items.map((signal) => (
+                            <SignalItem key={signal.id} signal={signal} />
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {tab === 'checkpoints' ? (
+                    <div
+                      className="ft-cog-panel"
+                      role="tabpanel"
+                      id="cognitive-panel-checkpoints"
+                      aria-labelledby="cognitive-tab-checkpoints"
+                    >
+                      <div className="ft-panelinner">
+                        {checkpoints.isLoading ? (
+                          <LoadingState label="加载检查点…" />
+                        ) : (checkpoints.data?.items.length ?? 0) === 0 ? (
+                          <CanvasEmpty icon={Clock} title="尚无检查点" />
+                        ) : (
+                          checkpoints.data?.items.map((checkpoint) => (
+                            <details key={checkpoint.id} className="ft-checkpoint">
+                              <summary>
+                                <span className="ts-badge">revision {checkpoint.revision}</span>
+                                <span className="ft-mono">{checkpoint.reason}</span>
+                                <time>{formatDateTime(checkpoint.createdAt)}</time>
+                              </summary>
+                              <div className="ft-checkpoint-body">
+                                <pre className="ft-code max-h-64 overflow-auto whitespace-pre-wrap break-all">
+                                  {JSON.stringify(checkpoint.state, null, 2)}
+                                </pre>
+                              </div>
+                            </details>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </>
+            ) : (
+              <div className="ft-card">
+                <CanvasEmpty icon={BrainCircuit} title="会话不存在" />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

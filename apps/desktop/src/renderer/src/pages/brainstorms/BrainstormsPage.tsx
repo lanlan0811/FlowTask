@@ -1,19 +1,13 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArrowRight, Lightbulb, Plus, RotateCcw } from 'lucide-react'
+import { Archive, ArrowLeft, ArrowRight, Info, Lightbulb, LoaderCircle, Plus, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import type { BrainstormStage, BrainstormStatus } from '@flowtask/contracts'
-import { PageHeader } from '@/components/common/PageHeader'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import { CanvasBadge, type CanvasTone } from '@/components/common/CanvasBadges'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { EmptyState, ErrorState, LoadingState } from '@/components/common/EmptyState'
-import { BrainstormStatusBadge, StageBadge } from '@/components/common/Badges'
 import {
   Dialog,
   DialogContent,
@@ -22,11 +16,24 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { errorMessage, formatDateTime, truncateText } from '@/lib/format'
-import { STAGE_LABEL } from '@/lib/labels'
+import { errorMessage, formatShortTime, truncateText } from '@/lib/format'
+import { BRAINSTORM_STATUS_LABEL, STAGE_LABEL } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 
 const STAGE_ORDER: BrainstormStage[] = ['idea', 'clarify', 'structure', 'finalized']
+
+const STAGE_TONE: Record<BrainstormStage, CanvasTone> = {
+  idea: 'neutral',
+  clarify: 'warning',
+  structure: 'info',
+  finalized: 'success'
+}
+
+const STATUS_FILTERS: Array<{ value: 'all' | BrainstormStatus; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'active', label: '进行中' },
+  { value: 'archived', label: '已归档' }
+]
 
 export function BrainstormsPage() {
   const navigate = useNavigate()
@@ -37,6 +44,10 @@ export function BrainstormsPage() {
   const [seedIdea, setSeedIdea] = useState('')
   const [saving, setSaving] = useState(false)
 
+  const allList = useQuery({
+    queryKey: ['brainstorms', 'list', 'all'],
+    queryFn: () => window.flowtask.brainstorm.list({ limit: 100 })
+  })
   const list = useQuery({
     queryKey: ['brainstorms', 'list', filter],
     queryFn: () =>
@@ -45,6 +56,10 @@ export function BrainstormsPage() {
         ...(filter === 'all' ? {} : { status: filter })
       })
   })
+
+  const allItems = allList.data?.items ?? []
+  const countFor = (value: 'all' | BrainstormStatus) =>
+    value === 'all' ? allItems.length : allItems.filter((item) => item.status === value).length
 
   useEffect(() => {
     if (!createOpen) return
@@ -84,119 +99,210 @@ export function BrainstormsPage() {
     }
   }
 
+  const items = list.data?.items ?? []
+  const emptyTitle =
+    filter === 'all'
+      ? '还没有头脑风暴'
+      : filter === 'active'
+        ? '没有进行中的头脑风暴'
+        : '没有已归档的头脑风暴'
+  const emptyDescription =
+    filter === 'archived'
+      ? '归档后的头脑风暴会出现在这里，可随时恢复。'
+      : '从一个模糊想法开始，先发散问题与回答，再收敛成需求和验收要点。'
+
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden p-6">
-      <PageHeader
-        eyebrow="BRAINSTORM"
-        title="头脑风暴"
-        description="从一个种子想法出发，逐步澄清、结构化成需求与验收要点，定稿成不可变版本后再生成任务树。外部 AI 只能提议，采纳后才进入正式内容。"
-        actions={
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus />
+    <div className="ft-content h-full">
+      <div className="ft-page-head">
+        <div>
+          <h2>头脑风暴</h2>
+          <p>
+            从一个种子想法出发，逐步澄清并结构化成需求与验收要点；定稿后生成不可变版本，再交给任务树执行。
+          </p>
+        </div>
+        <div className="ft-btnrow">
+          <Link to="/tasks" className="ts-btn ts-btn--secondary ts-btn--sm">
+            <ArrowLeft className="ts-icon" />
+            返回任务
+          </Link>
+          <button
+            type="button"
+            className="ts-btn ts-btn--primary ts-btn--sm"
+            onClick={() => setCreateOpen(true)}
+          >
+            <Plus className="ts-icon" />
             新建头脑风暴
-          </Button>
-        }
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={filter} onValueChange={(value) => setFilter(value as 'all' | BrainstormStatus)}>
-          <SelectTrigger className="w-[150px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">全部状态</SelectItem>
-            <SelectItem value="active">进行中</SelectItem>
-            <SelectItem value="archived">已归档</SelectItem>
-          </SelectContent>
-        </Select>
-        <Badge variant="outline">共 {list.data?.items.length ?? 0} 个头脑风暴</Badge>
+          </button>
+        </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {list.isLoading ? (
-          <LoadingState label="加载头脑风暴…" />
-        ) : list.isError ? (
-          <ErrorState message={errorMessage(list.error)} onRetry={() => void list.refetch()} />
-        ) : (list.data?.items.length ?? 0) === 0 ? (
-          <EmptyState
-            icon={Lightbulb}
-            title="还没有头脑风暴"
-            description="从一个模糊想法开始，先发散问题与回答，再收敛成需求和验收要点。"
-            action={<Button onClick={() => setCreateOpen(true)}><Plus />新建头脑风暴</Button>}
-          />
-        ) : (
-          <div className="grid gap-4 xl:grid-cols-2">
-            {list.data?.items.map((storm) => (
-              <Card key={storm.id} className="group transition-colors hover:border-primary/40">
-                <CardHeader className="gap-2">
-                  <CardTitle className="flex flex-wrap items-center gap-2">
-                    <span className="line-clamp-1">{storm.title}</span>
-                    <StageBadge stage={storm.stage} />
-                    <BrainstormStatusBadge status={storm.status} />
-                  </CardTitle>
-                  <p className="line-clamp-2 text-sm text-muted-foreground">
+
+      <div className="ft-toolbar">
+        <div className="ft-chiprow" role="group" aria-label="按状态筛选头脑风暴">
+          {STATUS_FILTERS.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              className={cn('ft-chip', filter === item.value && 'ft-chip--active')}
+              aria-pressed={filter === item.value}
+              onClick={() => setFilter(item.value)}
+            >
+              {item.label} {countFor(item.value)}
+            </button>
+          ))}
+        </div>
+        <span className="ft-tiny ft-muted">按最近更新排序 · 阶段由人推进</span>
+      </div>
+
+      <div className="ft-guide">
+        <Info className="ts-icon" />
+        <span>
+          <strong>外部 AI 只能提议。</strong>{' '}
+          采纳、拒绝、定稿、Fork 与生成任务都必须由界面中的用户完成；被拒绝的提议会级联拒绝其提议后代。
+        </span>
+      </div>
+
+      {list.isLoading ? (
+        <div className="ft-card">
+          <div className="ts-empty">
+            <span className="ts-empty__icon">
+              <LoaderCircle className="ts-icon animate-spin" />
+            </span>
+            <div className="ts-empty__title">加载头脑风暴…</div>
+          </div>
+        </div>
+      ) : list.isError ? (
+        <div className="ft-card">
+          <div className="ts-empty">
+            <span className="ts-empty__icon">
+              <Info className="ts-icon" />
+            </span>
+            <div className="ts-empty__title">加载失败</div>
+            <div className="ts-empty__desc">{errorMessage(list.error)}</div>
+            <button
+              type="button"
+              className="ts-btn ts-btn--secondary ts-btn--sm"
+              onClick={() => void list.refetch()}
+            >
+              重试
+            </button>
+          </div>
+        </div>
+      ) : items.length === 0 ? (
+        <div className="ft-card">
+          <div className="ts-empty">
+            <span className="ts-empty__icon">
+              <Lightbulb className="ts-icon" />
+            </span>
+            <div className="ts-empty__title">{emptyTitle}</div>
+            <div className="ts-empty__desc">{emptyDescription}</div>
+            {filter !== 'archived' ? (
+              <button
+                type="button"
+                className="ts-btn ts-btn--primary ts-btn--sm"
+                onClick={() => setCreateOpen(true)}
+              >
+                <Plus className="ts-icon" />
+                新建头脑风暴
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <div className="ft-storms">
+          {items.map((storm) => {
+            const currentIndex = STAGE_ORDER.indexOf(storm.stage)
+            return (
+              <article key={storm.id} className="ft-card ft-storm">
+                <div className="ft-storm-top">
+                  <CanvasBadge tone={STAGE_TONE[storm.stage]}>{STAGE_LABEL[storm.stage]}</CanvasBadge>
+                  <CanvasBadge tone={storm.status === 'active' ? 'success' : 'neutral'}>
+                    {BRAINSTORM_STATUS_LABEL[storm.status]}
+                  </CanvasBadge>
+                  <span className="ft-tiny ft-muted">更新于 {formatShortTime(storm.updatedAt)}</span>
+                </div>
+                <div>
+                  <h3>{storm.title}</h3>
+                  <p className="ft-storm-desc" style={{ marginTop: 'var(--ts-space-2)' }}>
                     {truncateText(storm.seedIdea, 160)}
                   </p>
-                </CardHeader>
-                <CardContent className="grid gap-4">
-                  <div className="grid grid-cols-4 gap-2" aria-label="阶段进度">
-                    {STAGE_ORDER.map((stage, index) => {
-                      const currentIndex = STAGE_ORDER.indexOf(storm.stage)
-                      const reached = index <= currentIndex
-                      return (
-                        <div key={stage} className="grid gap-1">
-                          <div className={cn('h-1 rounded-full', reached ? 'bg-primary' : 'bg-muted')} />
-                          <div
-                            className={cn(
-                              'text-[11px]',
-                              index === currentIndex
-                                ? 'font-medium text-primary'
-                                : reached
-                                  ? 'text-secondary-foreground'
-                                  : 'text-muted-foreground'
-                            )}
-                          >
-                            {STAGE_LABEL[stage]}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                  <div className="grid grid-cols-2 gap-3 border-y border-border py-3 sm:grid-cols-4">
-                    <StormStat label="节点" value={storm.nodeCount} />
-                    <StormStat label="已采纳需求" value={storm.acceptedRequirementCount} />
-                    <StormStat label="待处理提议" value={storm.pendingProposalCount} />
-                    <StormStat label="最新版本" value={storm.latestVersionNo ? `v${storm.latestVersionNo}` : '未定稿'} />
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-[11px] text-muted-foreground">
-                      更新于 {formatDateTime(storm.updatedAt)}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void toggleArchive(storm.id, storm.status)}
-                      >
-                        {storm.status === 'active' ? <Archive /> : <RotateCcw />}
-                        {storm.status === 'active' ? '归档' : '恢复'}
-                      </Button>
-                      <Button size="sm" onClick={() => navigate(`/brainstorms/${storm.id}`)}>
-                        打开画布
-                        <ArrowRight />
-                      </Button>
+                </div>
+                <div className="ft-stagebar" aria-label="阶段：想法 → 澄清 → 结构化 → 定稿">
+                  {STAGE_ORDER.map((stage, index) => (
+                    <div
+                      key={stage}
+                      className={cn(
+                        'ft-stage',
+                        index < currentIndex
+                          ? 'ft-stage--done'
+                          : index === currentIndex
+                            ? 'ft-stage--active'
+                            : undefined
+                      )}
+                    >
+                      {STAGE_LABEL[stage]}
                     </div>
+                  ))}
+                </div>
+                <div className="ft-storm-stats">
+                  <div className="ft-storm-stat">
+                    <strong>{storm.nodeCount}</strong>
+                    <span>节点</span>
                   </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
-      </div>
+                  <div className="ft-storm-stat">
+                    <strong>{storm.acceptedRequirementCount}</strong>
+                    <span>已采纳需求</span>
+                  </div>
+                  <div className="ft-storm-stat">
+                    <strong>{storm.pendingProposalCount}</strong>
+                    <span>待处理提议</span>
+                  </div>
+                  <div className="ft-storm-stat">
+                    <strong>{storm.latestVersionNo ? `v${storm.latestVersionNo}` : '未定稿'}</strong>
+                    <span>最新版本</span>
+                  </div>
+                </div>
+                <div className="ft-storm-foot">
+                  <span className="ft-tiny ft-muted">
+                    {storm.nodeCount} 个节点 · {storm.pendingProposalCount} 个待处理提议
+                  </span>
+                  <div className="ft-btnrow">
+                    <button
+                      type="button"
+                      className="ts-btn ts-btn--ghost ts-btn--sm"
+                      onClick={() => void toggleArchive(storm.id, storm.status)}
+                    >
+                      {storm.status === 'active' ? (
+                        <Archive className="ts-icon" />
+                      ) : (
+                        <RotateCcw className="ts-icon" />
+                      )}
+                      {storm.status === 'active' ? '归档' : '恢复'}
+                    </button>
+                    <button
+                      type="button"
+                      className={cn(
+                        'ts-btn ts-btn--sm',
+                        storm.status === 'active' ? 'ts-btn--primary' : 'ts-btn--secondary'
+                      )}
+                      onClick={() => navigate(`/brainstorms/${storm.id}`)}
+                    >
+                      打开画布
+                      <ArrowRight className="ts-icon" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
+
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>新建头脑风暴</DialogTitle>
             <DialogDescription>
-              阶段：{([ 'idea', 'clarify', 'structure', 'finalized' ] as const).map((stage) => STAGE_LABEL[stage]).join(' → ')}。种子想法会自动成为画布根节点。
+              阶段：{STAGE_ORDER.map((stage) => STAGE_LABEL[stage]).join(' → ')}。种子想法会自动成为画布根节点。
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
@@ -221,22 +327,24 @@ export function BrainstormsPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>取消</Button>
-            <Button onClick={() => void create()} disabled={saving}>
+            <button
+              type="button"
+              className="ts-btn ts-btn--secondary ts-btn--sm"
+              onClick={() => setCreateOpen(false)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="ts-btn ts-btn--primary ts-btn--sm"
+              onClick={() => void create()}
+              disabled={saving}
+            >
               {saving ? '创建中…' : '创建并打开画布'}
-            </Button>
+            </button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  )
-}
-
-function StormStat({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="grid gap-0.5">
-      <span className="text-base font-medium leading-tight text-foreground">{value}</span>
-      <span className="text-[11px] text-muted-foreground">{label}</span>
     </div>
   )
 }

@@ -23,7 +23,7 @@ export function AuditLogDialog({
 }) {
   return (
     <Dialog open={Boolean(log)} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl" data-testid="audit-log-dialog">
         <DialogHeader>
           <DialogTitle>操作详情</DialogTitle>
           <DialogDescription>{log?.summary ?? ''}</DialogDescription>
