@@ -15,10 +15,10 @@ export interface ApiTestContext {
   cleanup: () => Promise<void>
 }
 
-export function createApiContext(): ApiTestContext {
+export function createApiContext(options: { version?: string } = {}): ApiTestContext {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-api-test-'))
   const core = createCore({ dataDir: dir })
-  const app = createApiApp({ core, configStore: core.configStore })
+  const app = createApiApp({ core, configStore: core.configStore, version: options.version })
   const token = core.configStore.get().apiToken
   const auth = { authorization: `Bearer ${token}`, 'x-flowtask-client': 'api-test' }
   return {

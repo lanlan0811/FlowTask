@@ -45,7 +45,7 @@ export function createMcpServer(
   options: { version?: string } = {}
 ): Server {
   const server = new Server(
-    { name: 'flowtask', version: options.version ?? '2.2.0' },
+    { name: 'flowtask', version: options.version ?? '2.2.2' },
     {
       capabilities: { tools: {} },
       instructions: MCP_INSTRUCTIONS

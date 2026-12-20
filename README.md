@@ -5,6 +5,7 @@
 ## 核心能力
 
 - **任务树与调度**：同级任务只由 `position` 决定顺序；依赖未满足的任务及其子树跳过；`blockDeep` 先执行任务自身，再进入子任务。
+- **执行进度实时上报**：Agent 在执行过程中通过 `manage_tasks(action=report_progress)` 在每个可验证步骤上报进度，任务详情与任务树即时刷新；进度不参与调度或验收门禁，任务完成时自动置为 100%。
 - **双层验收**：任务级验收 + 问题级验收。验收失败按失败标准自动生成问题，问题全部解决后仍需重新提交任务级验收。
 - **人工边界由领域硬约束**：`requireManualReview` 的标准只能由界面标记通过；`fatal/serious` 问题禁止 AI 自验；REST / MCP 不能把外部的人工验收伪装成自验。
 - **头脑风暴画布**：种子想法 → 问题/回答 → 需求/验收要点，React Flow 画布 + dagre 自动布局、提议箱、定稿版本与 Fork。外部 AI 只能提议，人采纳后才进入正式内容。
@@ -58,7 +59,7 @@ MCP 恰好提供 7 个工具：
 | --- | --- |
 | `get_next_task` | 获取下一个可执行任务及路径 |
 | `query_tasks` | detail / tree / list 查询 |
-| `manage_tasks` | create / update / move / set_dependencies / update_criteria |
+| `manage_tasks` | create / update / move / set_dependencies / update_criteria / report_progress |
 | `submit_acceptance` | 任务级验收，失败时自动生成问题 |
 | `manage_issues` | list / get / create / verify |
 | `record_evidence` | note / link / git_commit |
@@ -113,6 +114,7 @@ Electron、electron-vite、React、TypeScript 严格模式、Tailwind CSS、shad
 - [领域规则](docs/domain-rules.md)
 - [MCP 工具参考](docs/mcp-tools.md)
 - [开发与测试](docs/development.md)
+- [v2.2.2 发布说明](release/release-2.2.2.md)
 - [v2.2.1 发布说明](release/release-2.2.1.md)
 - [v2.2.0 发布说明](release/release-2.2.0.md)
 - [v2.1.0 发布说明](release/release-2.1.0.md)

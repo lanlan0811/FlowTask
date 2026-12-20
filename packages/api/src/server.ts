@@ -144,11 +144,16 @@ function pagingQuery(q: Record<string, unknown>, extra: Record<string, unknown> 
   return input
 }
 
-function registerRestRoutes(app: FastifyInstance, core: FlowTaskCore, tools: ToolDefinition[]): void {
+function registerRestRoutes(
+  app: FastifyInstance,
+  core: FlowTaskCore,
+  tools: ToolDefinition[],
+  version: string
+): void {
   app.get('/health', async () => ({
     status: 'ok',
     name: 'FlowTask',
-    version: '2.2.0',
+    version,
     time: new Date().toISOString()
   }))
 
@@ -434,7 +439,12 @@ function registerRestRoutes(app: FastifyInstance, core: FlowTaskCore, tools: Too
   })
 }
 
-function registerMcpRoutes(app: FastifyInstance, core: FlowTaskCore, tools: ToolDefinition[]): void {
+function registerMcpRoutes(
+  app: FastifyInstance,
+  core: FlowTaskCore,
+  tools: ToolDefinition[],
+  version: string
+): void {
   interface Session {
     transport: StreamableHTTPServerTransport
     server: McpServer
@@ -455,7 +465,7 @@ function registerMcpRoutes(app: FastifyInstance, core: FlowTaskCore, tools: Tool
         sessions.delete(id)
       }
     })
-    const server = createMcpServer(core, tools)
+    const server = createMcpServer(core, tools, { version })
     const session: Session = { transport, server }
     transport.onclose = () => {
       if (sessionKey) sessions.delete(sessionKey)
@@ -522,6 +532,7 @@ export interface ApiAppOptions {
 
 export function createApiApp(options: ApiAppOptions): FastifyInstance {
   const { core, configStore } = options
+  const version = options.version ?? '2.2.2'
   const tools = createTools(core)
   const app = Fastify({
     logger: false,
@@ -623,8 +634,8 @@ export function createApiApp(options: ApiAppOptions): FastifyInstance {
     return reply.code(404).send(errorEnvelope('NOT_FOUND', '接口不存在'))
   })
 
-  registerRestRoutes(app, core, tools)
-  registerMcpRoutes(app, core, tools)
+  registerRestRoutes(app, core, tools, version)
+  registerMcpRoutes(app, core, tools, version)
   return app
 }
 

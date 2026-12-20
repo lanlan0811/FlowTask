@@ -14,6 +14,14 @@ afterEach(async () => {
 })
 
 describe('REST 鉴权、校验与错误映射', () => {
+  it('/health 使用启动时传入的应用版本', async () => {
+    const context = createApiContext({ version: '9.9.9-test' })
+    contexts.push(context)
+    const response = await context.app.inject({ method: 'GET', url: '/health' })
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({ name: 'FlowTask', version: '9.9.9-test' })
+  })
+
   it('/health 免鉴权，其他 /api 与 /mcp 需要 Bearer 或 x-flowtask-token', async () => {
     const { app, auth, token, core } = setup()
     expect((await app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200)

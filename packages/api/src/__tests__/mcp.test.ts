@@ -23,7 +23,7 @@ const cleanups: Array<() => Promise<void>> = []
 async function startServer(): Promise<RunningTest> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-mcp-test-'))
   const core = createCore({ dataDir: dir })
-  const server = new LocalApiServer(core, core.configStore, { version: '2.2.0' })
+  const server = new LocalApiServer(core, core.configStore, { version: 'test-version' })
   const port = await server.start()
   const token = core.configStore.get().apiToken
   const cleanup = async () => {
@@ -82,6 +82,7 @@ describe('MCP Streamable HTTP（官方 SDK）', () => {
 
     const client = await connectHttp(test, 'mcp-http-test')
     try {
+      expect(client.getServerVersion()).toMatchObject({ name: 'flowtask', version: 'test-version' })
       const tools = await client.listTools()
       expect(tools.tools.map((tool) => tool.name)).toEqual(EXPECTED_TOOLS)
       for (const tool of tools.tools) {
