@@ -2315,3 +2315,95 @@ svg {
   min-height: 0;
   overflow-y: auto;
 }
+
+/* FlowTask UI hardening after canvas extraction. */
+.ft-tree-scroll {
+  overflow-x: hidden;
+}
+
+.ft-treerow {
+  min-width: 0;
+}
+
+.ft-treetitle {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.ft-session-list {
+  min-width: 0;
+}
+
+.ft-session {
+  width: 100%;
+  min-width: 0;
+}
+
+.ft-session-top {
+  min-width: 0;
+  align-items: flex-start;
+}
+
+.ft-session-top > .ts-badge {
+  flex: none;
+}
+
+.ft-session-title {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.ft-session-meta {
+  min-width: 0;
+}
+
+.ft-cog-side,
+.ft-cog-main {
+  min-width: 0;
+}
+
+.ft-step > .ft-stepnum {
+  display: inline-flex;
+  margin-top: 0;
+  color: var(--ts-color-text-secondary);
+  font-size: var(--ts-fs-xs);
+  line-height: 1;
+}
+
+.ft-logtable {
+  min-width: 1000px;
+}
+
+.ft-logtable th:first-child,
+.ft-logtable td:first-child,
+.ft-logtable th:last-child,
+.ft-logtable td:last-child {
+  white-space: nowrap;
+}
+
+.ft-logtable th:last-child,
+.ft-logtable td:last-child {
+  min-width: 148px;
+}
+
+.ft-tableactions {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.ft-tableactions > * {
+  flex: none;
+  white-space: nowrap;
+}

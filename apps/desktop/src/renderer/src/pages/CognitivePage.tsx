@@ -40,7 +40,7 @@ import { Label } from '@/components/ui/label'
 import { ErrorState, LoadingState } from '@/components/common/EmptyState'
 import { TaskSelect } from '@/components/common/TaskSelect'
 import { cn } from '@/lib/utils'
-import { errorMessage, formatDateTime, shortId, truncateText } from '@/lib/format'
+import { errorMessage, formatDateTime, formatShortTime, shortId, truncateText } from '@/lib/format'
 import {
   COGNITIVE_DECISION_LABEL,
   COGNITIVE_INNER_STATE_LABEL,
@@ -190,7 +190,9 @@ function SessionListItem({
       className={cn('ft-session w-full text-left', selected && 'ft-session--active')}
     >
       <span className="ft-session-top">
-        <span className="ft-session-title">{session.objective.title}</span>
+        <span className="ft-session-title" title={session.objective.title}>
+          {session.objective.title}
+        </span>
         <ToneBadge tone={sessionStatusTone(session.status)}>
           {COGNITIVE_SESSION_STATUS_LABEL[session.status]}
         </ToneBadge>
@@ -201,7 +203,7 @@ function SessionListItem({
             ? `${progress.cycles} 轮 · 进展 ${progress.percent}%`
             : `根任务 ${shortId(session.rootTaskId)}`}
         </span>
-        <span className="shrink-0">{formatDateTime(session.updatedAt)}</span>
+        <span className="shrink-0">{formatShortTime(session.updatedAt)}</span>
       </span>
       <span className="ts-progress block" aria-hidden="true">
         <span

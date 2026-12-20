@@ -55,7 +55,7 @@ export interface TaskTreeActions {
 
 export function TaskTreePanel({ nodes, actions }: { nodes: TaskTreeNode[]; actions: TaskTreeActions }) {
   return (
-    <div className="grid content-start gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       {nodes.map((node) => (
         <TaskTreeRow key={node.id} node={node} depth={0} actions={actions} />
       ))}
@@ -81,13 +81,13 @@ function TaskTreeRow({
   const overdue = isOverdue(node, now)
 
   return (
-    <div>
+    <div className="min-w-0">
       <ContextMenu>
         <ContextMenuTrigger asChild>
           <div
             data-testid={`task-node-${node.id}`}
             className={cn(
-              'ft-treerow group',
+              'ft-treerow group relative min-w-0',
               depth === 0 && 'ft-treerow--root',
               isSelected && 'ft-treerow--active'
             )}
@@ -116,10 +116,15 @@ function TaskTreeRow({
               onClick={() => navigate(`/tasks/${node.id}`)}
             >
               <span className={cn('ft-dot', STATUS_DOT[node.status])} />
-              <span className="ft-treetitle">{node.title}</span>
+              <span className="ft-treetitle" title={node.title}>
+                {node.title}
+              </span>
               <span className="flex shrink-0 items-center gap-1">
-                {node.priority === 'urgent' ? <span className="ts-badge ts-badge--danger">紧急</span> : null}
-                {overdue ? <span className="ts-badge ts-badge--warning">逾期</span> : null}
+                {overdue ? (
+                  <span className="ts-badge ts-badge--warning">逾期</span>
+                ) : node.priority === 'urgent' ? (
+                  <span className="ts-badge ts-badge--danger">紧急</span>
+                ) : null}
               </span>
               {node.status === 'in_progress' && node.progressPercent !== null ? (
                 <span
@@ -136,7 +141,7 @@ function TaskTreeRow({
             </button>
             <button
               type="button"
-              className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 hover:bg-background hover:text-foreground group-hover:opacity-100"
+              className="absolute right-1 top-1/2 z-10 hidden size-5 -translate-y-1/2 items-center justify-center rounded bg-card text-muted-foreground shadow-sm hover:bg-background hover:text-foreground group-hover:flex"
               onClick={(event) => {
                 event.stopPropagation()
                 actions.onCreateChild(node)
