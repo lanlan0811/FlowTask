@@ -8,6 +8,7 @@ import type {
   TaskStatus
 } from '@flowtask/contracts'
 import { COGNITIVE_SCHEMA_VERSION } from '@flowtask/contracts'
+import { retryEntryForTask } from './retry'
 
 /**
  * 确定性事实指纹：用于判断事件/恢复周期是否真的看到了新事实。
@@ -130,10 +131,8 @@ export function evaluatePerception(
   }
 
   const activeRetries =
-    activeTask &&
-    previousState &&
-    previousState.execution.currentTaskId === activeTask.id
-      ? previousState.execution.retriesUsed
+    activeTask && previousState
+      ? retryEntryForTask(previousState, activeTask.id).retriesUsed
       : 0
   const retryBudgetExhausted = activeRetries >= policy.maxRetriesPerTask
 

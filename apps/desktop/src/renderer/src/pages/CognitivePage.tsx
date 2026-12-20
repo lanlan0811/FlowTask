@@ -1148,7 +1148,7 @@ export function CognitivePage() {
               />
             )}
             <p className="text-xs text-muted-foreground">
-              默认策略：每任务最多重试 3 次，退避基数 30 秒，停滞阈值 5 分钟，最多 1000 个认知周期。
+              默认策略：每任务最多重试 3 次，退避基数 60 秒，停滞阈值 15 分钟，最多 1000 个认知周期。
             </p>
           </div>
           <DialogFooter>

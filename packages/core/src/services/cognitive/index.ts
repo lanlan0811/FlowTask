@@ -58,6 +58,7 @@ import { findNextTask } from '../scheduler'
 import { evaluatePerception, perceptionFingerprint } from './evaluate'
 import { decideCognitive, type CognitiveDecisionOutcome } from './decide'
 import { resolveCognitivePolicy } from './policy'
+import { emptyRetryEntry, retryLedgerForState } from './retry'
 
 const MAX_CHECKPOINTS = 100
 const RELEVANT_DOMAIN_EVENTS = new Set<string>([
@@ -579,13 +580,19 @@ export class CognitiveService {
       }
       if (stateRow) {
         const previous = stateRow.state
-        const execution: CognitiveExecution = wasEscalated
-          ? {
-              ...previous.execution,
-              retriesUsed: 0,
-              nextRetryAt: null
-            }
-          : previous.execution
+        let execution: CognitiveExecution = previous.execution
+        if (wasEscalated) {
+          const ledger = retryLedgerForState(previous)
+          if (previous.execution.currentTaskId) {
+            ledger[previous.execution.currentTaskId] = emptyRetryEntry()
+          }
+          execution = {
+            ...previous.execution,
+            retriesUsed: 0,
+            nextRetryAt: null,
+            retryByTask: ledger
+          }
+        }
         const state: CognitiveStatePayload = {
           ...previous,
           execution,
@@ -1425,7 +1432,9 @@ export class CognitiveService {
       perception,
       previousState,
       policy: session.policy,
-      now
+      now,
+      triggerKind: trigger.kind,
+      factsFingerprint: factsHash
     })
 
     // CONTROL
@@ -1433,27 +1442,37 @@ export class CognitiveService {
       ? (perception.tasks.find((task) => task.id === perception.nextTask?.taskId) ?? null)
       : null
     const activeTaskId = activeTask?.id ?? null
-    const sameTask =
-      activeTaskId !== null && previousState?.execution.currentTaskId === activeTaskId
     const preInnerLoop = deriveInnerLoop(perception, evaluation, previousState, nowIso)
     const consumeRetry = outcome.consumesRetry
-    const retriesUsed = (sameTask ? (previousState?.execution.retriesUsed ?? 0) : 0) + (consumeRetry ? 1 : 0)
-    const attempt =
-      (activeTask
-        ? sameTask
-          ? (previousState?.execution.innerLoop.attempt ?? 1)
-          : 1
-        : (previousState?.execution.innerLoop.attempt ?? 1)) + (consumeRetry ? 1 : 0)
-    const keepNextRetry =
-      sameTask &&
-      (outcome.decision === 'retry' ||
-        (outcome.decision === 'wait' && outcome.reasonCode === 'retry_backoff'))
-    const nextRetryAt =
-      outcome.decision === 'retry'
-        ? outcome.wakeAt
-        : keepNextRetry
-          ? (previousState?.execution.nextRetryAt ?? null)
-          : null
+    const previousLedger = retryLedgerForState(previousState)
+    const previousEntry = activeTaskId
+      ? (previousLedger[activeTaskId] ?? emptyRetryEntry())
+      : emptyRetryEntry()
+    const retriesUsed = previousEntry.retriesUsed + (consumeRetry ? 1 : 0)
+    const retryByTask = { ...previousLedger }
+    let nextRetryAt: string | null = null
+    if (activeTaskId) {
+      const keepsPendingBackoff =
+        outcome.decision === 'reassess' ||
+        (outcome.decision === 'wait' && outcome.reasonCode === 'retry_backoff')
+      retryByTask[activeTaskId] = {
+        retriesUsed,
+        nextRetryAt:
+          outcome.decision === 'retry'
+            ? outcome.wakeAt
+            : keepsPendingBackoff
+              ? previousEntry.nextRetryAt
+              : null,
+        basisFingerprint:
+          outcome.decision === 'retry' || consumeRetry
+            ? factsHash
+            : previousEntry.basisFingerprint
+      }
+      nextRetryAt = retryByTask[activeTaskId]!.nextRetryAt
+    }
+    const attempt = activeTask
+      ? retriesUsed + 1
+      : (previousState?.execution.innerLoop.attempt ?? 1)
     const innerLoop: CognitiveInnerLoop = {
       ...preInnerLoop,
       attempt,
@@ -1471,7 +1490,8 @@ export class CognitiveService {
       innerLoop,
       retriesUsed,
       maxRetries: session.policy.maxRetriesPerTask,
-      nextRetryAt
+      nextRetryAt,
+      retryByTask
     }
 
     const statusAfter = statusAfterDecision(outcome)
@@ -1500,7 +1520,7 @@ export class CognitiveService {
       wakeAt: outcome.wakeAt,
       requiresHuman: outcome.requiresHuman,
       reassessRequested: false,
-      stallResetAt: stallBaselineAt
+      stallResetAt: outcome.resetStallBaseline ? nowIso : stallBaselineAt
     }
     const state: CognitiveStatePayload = {
       schemaVersion: COGNITIVE_SCHEMA_VERSION,

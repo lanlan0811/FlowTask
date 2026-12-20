@@ -4,9 +4,18 @@ import type {
   CognitivePerception,
   CognitivePolicy,
   CognitiveStatePayload,
+  CognitiveTriggerKind,
   CognitiveWakeKind
 } from '@flowtask/contracts'
 import { retryDelayMs } from './policy'
+import { retryEntryForTask } from './retry'
+
+const ACTIVITY_WAKE_EVENTS = [
+  'tasks.changed',
+  'issues.changed',
+  'evidence.changed',
+  'git.changed'
+]
 
 export interface CognitiveDecisionOutcome {
   decision: CognitiveDecision
@@ -22,6 +31,8 @@ export interface CognitiveDecisionOutcome {
   consumesRetry: boolean
   followUpReassess: boolean
   haltStatus: 'halted' | 'failed' | null
+  /** 本轮是否把停滞基准重置为 now（重试退避后给一个新的完整观察窗口）。 */
+  resetStallBaseline: boolean
 }
 
 export interface CognitiveDecisionInput {
@@ -30,6 +41,9 @@ export interface CognitiveDecisionInput {
   previousState: CognitiveStatePayload | null
   policy: CognitivePolicy
   now: Date
+  triggerKind: CognitiveTriggerKind
+  /** 本轮感知的事实指纹（与 state.perception.factsHash 同算法）。 */
+  factsFingerprint: string
 }
 
 function stallWakeAt(lastActivityAt: string | null, policy: CognitivePolicy, now: Date): string {
@@ -54,6 +68,7 @@ function baseOutcome(partial: Partial<CognitiveDecisionOutcome> & {
     consumesRetry: false,
     followUpReassess: false,
     haltStatus: null,
+    resetStallBaseline: false,
     ...partial
   }
 }
@@ -103,7 +118,7 @@ function retryOutcome(
  * 重试只增加认知侧预算与退避，不修改任务状态，不代替领域验收。
  */
 export function decideCognitive(input: CognitiveDecisionInput): CognitiveDecisionOutcome {
-  const { evaluation, perception, previousState, policy, now } = input
+  const { evaluation, perception, previousState, policy, now, factsFingerprint } = input
 
   if (!perception.rootExists) {
     return baseOutcome({
@@ -195,9 +210,57 @@ export function decideCognitive(input: CognitiveDecisionInput): CognitiveDecisio
   }
 
   const activeTaskId = activeTask.id
-  const sameTask = previousState?.execution.currentTaskId === activeTaskId
-  const retriesUsed = sameTask ? (previousState?.execution.retriesUsed ?? 0) : 0
-  const nextRetryAt = sameTask ? (previousState?.execution.nextRetryAt ?? null) : null
+  const retryEntry = retryEntryForTask(previousState, activeTaskId)
+  const retriesUsed = retryEntry.retriesUsed
+  const nextRetryAt = retryEntry.nextRetryAt
+  const factsUnchangedSinceRetry =
+    retryEntry.basisFingerprint !== null && retryEntry.basisFingerprint === factsFingerprint
+
+  /**
+   * 授权重试前的事实门控：同一 task 上次重试授权后事实从未变化时，纯计时器到点
+   * 不再消耗预算；给一个完整的新观察窗口等待外部活动，窗口再到期才升级。
+   */
+  const authorizeRetry = (
+    reasonCode: string,
+    reasonText: string
+  ): CognitiveDecisionOutcome => {
+    if (factsUnchangedSinceRetry) {
+      if (previousState?.control.lastDecision === 'retry') {
+        const wakeAt = new Date(now.getTime() + policy.stallThresholdMs).toISOString()
+        return baseOutcome({
+          decision: 'wait',
+          reasonCode: 'retry_awaiting_activity',
+          reasonText: `任务「${activeTask.title}」已授权重试，等待外部执行者产生新的执行活动`,
+          taskId: activeTaskId,
+          waitReason: 'retry_awaiting_activity',
+          waitReasonText: `重试退避已结束，等待外部执行活动（${wakeAt} 前无新活动则升级）`,
+          wakeKind: 'event',
+          wakeEvents: ACTIVITY_WAKE_EVENTS,
+          wakeAt,
+          resetStallBaseline: true
+        })
+      }
+      if (evaluation.stagnation.stalled) {
+        return escalate(
+          'retry_not_attempted',
+          `任务「${activeTask.title}」已授权重试，但观察窗口内仍无新的执行活动，需要人工介入`,
+          activeTaskId
+        )
+      }
+      return baseOutcome({
+        decision: 'wait',
+        reasonCode: 'retry_awaiting_activity',
+        reasonText: `任务「${activeTask.title}」已授权重试，等待外部执行者产生新的执行活动`,
+        taskId: activeTaskId,
+        waitReason: 'retry_awaiting_activity',
+        waitReasonText: `等待外部执行活动（事件或停滞复核）`,
+        wakeKind: 'event',
+        wakeEvents: ACTIVITY_WAKE_EVENTS,
+        wakeAt: stallWakeAt(evaluation.stagnation.lastActivityAt, policy, now)
+      })
+    }
+    return retryOutcome(policy, now, retriesUsed, reasonCode, reasonText, activeTaskId)
+  }
 
   const manualOnlyBlocking =
     activeTask.status === 'in_progress' &&
@@ -247,13 +310,9 @@ export function decideCognitive(input: CognitiveDecisionInput): CognitiveDecisio
         wakeAt: nextRetryAt
       })
     }
-    return retryOutcome(
-      policy,
-      now,
-      retriesUsed,
+    return authorizeRetry(
       'acceptance_failed',
       `任务「${activeTask.title}」验收未通过，授权第 ${retriesUsed + 1} 次重试`,
-      activeTaskId
     )
   }
 
@@ -265,13 +324,9 @@ export function decideCognitive(input: CognitiveDecisionInput): CognitiveDecisio
         activeTaskId
       )
     }
-    return retryOutcome(
-      policy,
-      now,
-      retriesUsed,
+    return authorizeRetry(
       'task_stalled',
       `任务「${activeTask.title}」超过停滞阈值，授权第 ${retriesUsed + 1} 次重试`,
-      activeTaskId
     )
   }
 

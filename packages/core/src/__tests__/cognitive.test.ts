@@ -234,7 +234,39 @@ describe('FCVM 外环周期与内环状态', () => {
     test.clock.advance(POLICY.retryBaseDelayMs - 1)
     expect(core.cognitive.handleDueTimers(test.clock.now())).toHaveLength(0)
     test.clock.advance(1)
+    const afterBackoff = test.clock.now()
     expect(core.cognitive.handleDueTimers(test.clock.now())).toHaveLength(1)
+    detail = core.cognitive.getSession(session.id)
+    // 退避到期但没有任何新事实：不再消耗第二次预算，而是等待外部活动。
+    expect(detail.state?.state.execution.retriesUsed).toBe(1)
+    expect(detail.state?.state.execution.innerLoop.attempt).toBe(2)
+    expect(detail.state?.state.execution.nextRetryAt).toBeNull()
+    expect(detail.state?.state.control.lastDecision).toBe('wait')
+    expect(detail.state?.state.control.waitReason).toBe('retry_awaiting_activity')
+    expect(detail.state?.state.control.wakeKind).toBe('event')
+    expect(detail.state?.state.control.wakeEvents).toContain('tasks.changed')
+    expect(detail.state?.state.control.wakeAt).toBe(
+      new Date(afterBackoff.getTime() + POLICY.stallThresholdMs).toISOString()
+    )
+    expect(detail.state?.state.control.stallResetAt).toBe(afterBackoff.toISOString())
+
+    // 新的失败事实到来，才允许消耗第二次重试预算。
+    core.acceptance.submit(
+      {
+        taskId: child.id,
+        passed: false,
+        mode: 'ai_self',
+        notes: '再次未通过',
+        criteriaResults: [{ criterionId: criterion.id, result: 'rejected', evidence: '失败证据2' }]
+      },
+      mcp()
+    )
+    const retriedAgain = core.cognitive.runCycle(
+      session.id,
+      { kind: 'event', key: 'event:acceptance-failed-2', eventType: 'tasks.changed' },
+      test.clock.now()
+    )
+    expect(retriedAgain?.decision.decision).toBe('retry')
     detail = core.cognitive.getSession(session.id)
     expect(detail.state?.state.execution.retriesUsed).toBe(2)
     expect(detail.state?.state.execution.innerLoop.attempt).toBe(3)

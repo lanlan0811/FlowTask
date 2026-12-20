@@ -298,6 +298,14 @@ export const CognitiveInnerLoopSchema = z.object({
 })
 export type CognitiveInnerLoop = z.infer<typeof CognitiveInnerLoopSchema>
 
+export const CognitiveTaskRetrySchema = z.object({
+  retriesUsed: z.number().int().min(0),
+  nextRetryAt: ISODateTimeSchema.nullable(),
+  /** 上次授权重试时的事实指纹；只有事实变化才允许再次消耗重试预算。 */
+  basisFingerprint: z.string().nullable()
+})
+export type CognitiveTaskRetry = z.infer<typeof CognitiveTaskRetrySchema>
+
 export const CognitiveExecutionSchema = z.object({
   schemaVersion: SchemaVersionSchema,
   currentTaskId: UUIDSchema.nullable(),
@@ -305,7 +313,9 @@ export const CognitiveExecutionSchema = z.object({
   innerLoop: CognitiveInnerLoopSchema,
   retriesUsed: z.number().int().min(0),
   maxRetries: z.number().int().min(0),
-  nextRetryAt: ISODateTimeSchema.nullable()
+  nextRetryAt: ISODateTimeSchema.nullable(),
+  /** 每任务独立的重试预算与退避账本；旧状态可能缺省（按旧 execution 字段兼容）。 */
+  retryByTask: z.record(z.string(), CognitiveTaskRetrySchema).optional()
 })
 export type CognitiveExecution = z.infer<typeof CognitiveExecutionSchema>
 
