@@ -1676,33 +1676,33 @@ export class CognitiveService {
 
   private perceive(session: SessionRow, now: Date): CognitivePerception {
     const nowIso = now.toISOString()
-    const allTasks = this.ctx.db.select().from(tasks).all()
-    const taskById = new Map(allTasks.map((task) => [task.id, task]))
-    const rootTask = taskById.get(session.rootTaskId)
-    if (!rootTask) {
-      return {
-        schemaVersion: COGNITIVE_SCHEMA_VERSION,
-        observedAt: nowIso,
-        rootTaskId: session.rootTaskId,
-        rootExists: false,
-        rootStatus: null,
-        structureHash: createHash('sha256').update(`missing:${session.rootTaskId}`).digest('hex').slice(0, 32),
-        tasks: [],
-        dependencies: [],
-        nextTask: null,
-        lastActivityAt: null
-      }
-    }
-
-    const allDependencies = this.ctx.db.select().from(taskDependencies).all()
+    const missingPerception = (): CognitivePerception => ({
+      schemaVersion: COGNITIVE_SCHEMA_VERSION,
+      observedAt: nowIso,
+      rootTaskId: session.rootTaskId,
+      rootExists: false,
+      rootStatus: null,
+      structureHash: createHash('sha256').update(`missing:${session.rootTaskId}`).digest('hex').slice(0, 32),
+      tasks: [],
+      dependencies: [],
+      nextTask: null,
+      lastActivityAt: null
+    })
+    // 先读轻量 id/parent/status 定位子树与祖先；完整任务行只读取子树内的任务。
+    const allTaskBrief = this.ctx.db
+      .select({ id: tasks.id, parentId: tasks.parentId, status: tasks.status })
+      .from(tasks)
+      .all()
+    if (!allTaskBrief.some((task) => task.id === session.rootTaskId)) return missingPerception()
+    const briefById = new Map(allTaskBrief.map((task) => [task.id, task]))
     const childrenByParent = new Map<string | null, string[]>()
-    for (const task of allTasks) {
+    for (const task of allTaskBrief) {
       const list = childrenByParent.get(task.parentId) ?? []
       list.push(task.id)
       childrenByParent.set(task.parentId, list)
     }
     const subtree = new Set<string>()
-    const stack = [rootTask.id]
+    const stack = [session.rootTaskId]
     while (stack.length > 0) {
       const current = stack.pop()
       if (!current || subtree.has(current)) continue
@@ -1710,13 +1710,45 @@ export class CognitiveService {
       for (const childId of childrenByParent.get(current) ?? []) stack.push(childId)
     }
     const subtreeIds = [...subtree]
-    const subtreeTasks = allTasks.filter((task) => subtree.has(task.id))
-    const relevantDependencies = allDependencies
-      .filter((dependency) => subtree.has(dependency.taskId))
+    const subtreeTasks = this.ctx.db
+      .select()
+      .from(tasks)
+      .where(inArray(tasks.id, subtreeIds))
+      .all()
+    const rootTask = subtreeTasks.find((task) => task.id === session.rootTaskId)
+    if (!rootTask) return missingPerception()
+    const taskById = new Map(subtreeTasks.map((task) => [task.id, task]))
+    const relevantDependencies = this.ctx.db
+      .select()
+      .from(taskDependencies)
+      .where(inArray(taskDependencies.taskId, subtreeIds))
+      .all()
       .sort(
         (a, b) =>
           a.taskId.localeCompare(b.taskId) || a.dependsOnTaskId.localeCompare(b.dependsOnTaskId)
       )
+    const externalDependencyIds = [
+      ...new Set(
+        relevantDependencies
+          .map((dependency) => dependency.dependsOnTaskId)
+          .filter((taskId) => !subtree.has(taskId))
+      )
+    ]
+    const externalDependencyTasks =
+      externalDependencyIds.length === 0
+        ? []
+        : this.ctx.db
+            .select({
+              id: tasks.id,
+              title: tasks.title,
+              parentId: tasks.parentId,
+              status: tasks.status,
+              position: tasks.position,
+              blockDeep: tasks.blockDeep
+            })
+            .from(tasks)
+            .where(inArray(tasks.id, externalDependencyIds))
+            .all()
 
     const criteriaRows = this.ctx.db
       .select()
@@ -1729,7 +1761,11 @@ export class CognitiveService {
       .where(inArray(issues.taskId, subtreeIds))
       .all()
     const evidenceRows = this.ctx.db
-      .select({ taskId: evidence.taskId, createdAt: evidence.createdAt })
+      .select({
+        taskId: evidence.taskId,
+        criterionId: evidence.criterionId,
+        createdAt: evidence.createdAt
+      })
       .from(evidence)
       .where(inArray(evidence.taskId, subtreeIds))
       .all()
@@ -1746,7 +1782,9 @@ export class CognitiveService {
       .all()
 
     const criteriaByTask = new Map<string, typeof criteriaRows>()
+    const criterionIds = new Set<string>()
     for (const criterion of criteriaRows) {
+      criterionIds.add(criterion.id)
       const list = criteriaByTask.get(criterion.taskId) ?? []
       list.push(criterion)
       criteriaByTask.set(criterion.taskId, list)
@@ -1765,16 +1803,41 @@ export class CognitiveService {
     for (const row of commitRows) {
       commitCountByTask.set(row.taskId, (commitCountByTask.get(row.taskId) ?? 0) + 1)
     }
+    const criteriaWithEvidenceByTask = new Map<string, Set<string>>()
+    for (const row of evidenceRows) {
+      if (!row.criterionId || !criterionIds.has(row.criterionId)) continue
+      const set = criteriaWithEvidenceByTask.get(row.taskId) ?? new Set<string>()
+      set.add(row.criterionId)
+      criteriaWithEvidenceByTask.set(row.taskId, set)
+    }
     const submissionsByTask = new Map<string, typeof submissionRows>()
+    const latestSubmissionByTask = new Map<string, (typeof submissionRows)[number]>()
     for (const submission of submissionRows) {
       const list = submissionsByTask.get(submission.taskId) ?? []
       list.push(submission)
       submissionsByTask.set(submission.taskId, list)
+      latestSubmissionByTask.set(submission.taskId, submission)
+    }
+    const issueActivityByTask = new Map<string, string>()
+    for (const issue of issueRows) {
+      const current = issueActivityByTask.get(issue.taskId)
+      const latest = maxIso([current, issue.updatedAt, issue.createdAt])
+      if (latest) issueActivityByTask.set(issue.taskId, latest)
+    }
+    const evidenceActivityByTask = new Map<string, string>()
+    for (const row of evidenceRows) {
+      const latest = maxIso([evidenceActivityByTask.get(row.taskId), row.createdAt])
+      if (latest) evidenceActivityByTask.set(row.taskId, latest)
+    }
+    const commitActivityByTask = new Map<string, string>()
+    for (const row of commitRows) {
+      const latest = maxIso([commitActivityByTask.get(row.taskId), row.createdAt])
+      if (latest) commitActivityByTask.set(row.taskId, latest)
     }
 
     const dependencyBlockedIds = new Set<string>()
     for (const dependency of relevantDependencies) {
-      if (taskById.get(dependency.dependsOnTaskId)?.status !== 'completed') {
+      if (briefById.get(dependency.dependsOnTaskId)?.status !== 'completed') {
         dependencyBlockedIds.add(dependency.taskId)
       }
     }
@@ -1782,13 +1845,13 @@ export class CognitiveService {
     const hasCancelledAncestor = (taskId: string): boolean => {
       const cached = cancelledCache.get(taskId)
       if (cached !== undefined) return cached
-      let current = taskById.get(taskId)
+      let current = briefById.get(taskId)
       const visited = new Set<string>()
       let result = false
       while (current?.parentId) {
         if (visited.has(current.parentId)) break
         visited.add(current.parentId)
-        const parent = taskById.get(current.parentId)
+        const parent = briefById.get(current.parentId)
         if (!parent) break
         if (parent.status === 'cancelled') {
           result = true
@@ -1812,7 +1875,7 @@ export class CognitiveService {
         (issue) => issue.severity === 'fatal' || issue.severity === 'serious'
       )
       const submissions = submissionsByTask.get(task.id) ?? []
-      const latest = submissions[submissions.length - 1] ?? null
+      const latest = latestSubmissionByTask.get(task.id) ?? null
       let consecutiveFailures = 0
       for (let index = submissions.length - 1; index >= 0; index -= 1) {
         const submission = submissions[index]
@@ -1838,7 +1901,8 @@ export class CognitiveService {
           rejected: taskCriteria.filter((criterion) => criterion.status === 'rejected').length,
           manualPending: taskCriteria.filter(
             (criterion) => criterion.requireManualReview && criterion.status !== 'passed'
-          ).length
+          ).length,
+          withEvidence: criteriaWithEvidenceByTask.get(task.id)?.size ?? 0
         },
         unresolvedIssues: {
           total: unresolvedIssues.length,
@@ -1862,17 +1926,15 @@ export class CognitiveService {
       taskFacts.push(facts)
       activityCandidates.push(task.updatedAt)
       if (latest) activityCandidates.push(latest.createdAt)
-      for (const issue of taskIssues) activityCandidates.push(issue.updatedAt, issue.createdAt)
-      for (const row of evidenceRows) {
-        if (row.taskId === task.id) activityCandidates.push(row.createdAt)
-      }
-      for (const row of commitRows) {
-        if (row.taskId === task.id) activityCandidates.push(row.createdAt)
-      }
+      activityCandidates.push(
+        issueActivityByTask.get(task.id) ?? null,
+        evidenceActivityByTask.get(task.id) ?? null,
+        commitActivityByTask.get(task.id) ?? null
+      )
     }
 
     const nextCandidate = findNextTask({
-      tasks: allTasks.map((task) => ({
+      tasks: [...subtreeTasks, ...externalDependencyTasks].map((task) => ({
         id: task.id,
         title: task.title,
         parentId: task.parentId,
@@ -1880,7 +1942,7 @@ export class CognitiveService {
         position: task.position,
         blockDeep: task.blockDeep
       })),
-      dependencies: allDependencies,
+      dependencies: relevantDependencies,
       rootTaskId: rootTask.id
     })
     const nextTask = nextCandidate
@@ -1938,7 +2000,7 @@ export class CognitiveService {
       dependencies: relevantDependencies.map((dependency) => ({
         taskId: dependency.taskId,
         dependsOnTaskId: dependency.dependsOnTaskId,
-        dependsOnStatus: taskById.get(dependency.dependsOnTaskId)?.status ?? null
+        dependsOnStatus: briefById.get(dependency.dependsOnTaskId)?.status ?? null
       })),
       nextTask,
       lastActivityAt: maxIso(activityCandidates)

@@ -92,7 +92,14 @@ export function evaluatePerception(
   const tasksWithEvidence = tasks.filter((task) => task.evidenceCount > 0).length
   const evidenceCount = tasks.reduce((sum, task) => sum + task.evidenceCount, 0)
   const coverageRatio =
-    tasksWithCriteria === 0 ? 1 : ratio(Math.min(1, tasksWithEvidence / tasksWithCriteria))
+    tasksWithCriteria === 0 ? 0 : ratio(Math.min(1, tasksWithEvidence / tasksWithCriteria))
+  const criteriaWithEvidence = tasks.reduce(
+    (sum, task) => sum + (task.criteria.withEvidence ?? 0),
+    0
+  )
+  const criteriaCoverageRatio = ratio(
+    criteria.total === 0 ? 0 : Math.min(1, criteriaWithEvidence / criteria.total)
+  )
 
   const rawLastActivityAt = perception.lastActivityAt
   // 停滞基准取“最近任务活动时间”与会话开始/恢复基准（stallBaselineAt）的较晚者，
@@ -183,7 +190,9 @@ export function evaluatePerception(
       evidenceCount,
       tasksWithEvidence,
       tasksWithCriteria,
-      coverageRatio
+      coverageRatio,
+      criteriaWithEvidence,
+      criteriaCoverageRatio
     },
     manualReview,
     stagnation: {

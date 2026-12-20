@@ -139,7 +139,9 @@ export const CognitiveTaskFactsSchema = z.object({
     passed: z.number().int(),
     pending: z.number().int(),
     rejected: z.number().int(),
-    manualPending: z.number().int()
+    manualPending: z.number().int(),
+    /** 至少有一条证据并列到该标准的验收标准数；旧状态/旧周期可能缺省。 */
+    withEvidence: z.number().int().min(0).optional()
   }),
   unresolvedIssues: z.object({
     total: z.number().int(),
@@ -232,7 +234,12 @@ export const CognitiveEvidenceCoverageSchema = z.object({
   evidenceCount: z.number().int().min(0),
   tasksWithEvidence: z.number().int().min(0),
   tasksWithCriteria: z.number().int().min(0),
-  coverageRatio: z.number().min(0).max(1)
+  /** 任务级有证据比例（分母为 0 时取 0），旧状态兼容保留原名。 */
+  coverageRatio: z.number().min(0).max(1),
+  /** 至少有 1 条并列到 criterionId 的证据的验收标准数（去重）。 */
+  criteriaWithEvidence: z.number().int().min(0).optional(),
+  /** 标准级证据覆盖比例（分母为 0 时取 0）；旧状态可能缺省。 */
+  criteriaCoverageRatio: z.number().min(0).max(1).optional()
 })
 export type CognitiveEvidenceCoverage = z.infer<typeof CognitiveEvidenceCoverageSchema>
 

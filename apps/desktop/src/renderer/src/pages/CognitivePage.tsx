@@ -280,6 +280,7 @@ function CycleCard({ cycle }: { cycle: CognitiveCycle }) {
             <span className="ml-2">
               稳定性：{COGNITIVE_STABILITY_LABEL[cycle.evaluation.stability]}
             </span>
+            <span className="ml-2">规则启发式信号，非任务状态</span>
           </div>
           <div>
             唤醒：{COGNITIVE_WAKE_KIND_LABEL[action?.wakeKind ?? 'none']}
@@ -290,8 +291,10 @@ function CycleCard({ cycle }: { cycle: CognitiveCycle }) {
             {cycle.evaluation.manualReview.pendingManualCriteria}
           </div>
           <div>
-            证据覆盖：{cycle.evaluation.evidenceCoverage.tasksWithEvidence}/
-            {cycle.evaluation.evidenceCoverage.tasksWithCriteria} · 依赖阻塞{' '}
+            证据覆盖：任务级 {cycle.evaluation.evidenceCoverage.tasksWithEvidence}/
+            {cycle.evaluation.evidenceCoverage.tasksWithCriteria} · 标准级{' '}
+            {cycle.evaluation.evidenceCoverage.criteriaWithEvidence ?? '—'}/
+            {cycle.evaluation.acceptanceHealth.criteria.total} · 依赖阻塞{' '}
             {cycle.evaluation.dependencyHealth.blockedTaskCount}
           </div>
           <div>
@@ -902,17 +905,23 @@ export function CognitivePage() {
                     }
                   />
                   <Kpi
-                    label="证据覆盖"
+                    label="证据覆盖（任务级 / 标准级）"
                     value={
                       perception
-                        ? `${perception.evidenceCoverage.tasksWithEvidence}/${perception.evidenceCoverage.tasksWithCriteria} 任务有证据 · ${Math.round(
+                        ? `任务级 ${perception.evidenceCoverage.tasksWithEvidence}/${perception.evidenceCoverage.tasksWithCriteria}（${Math.round(
                             perception.evidenceCoverage.coverageRatio * 100
-                          )}%`
+                          )}%）${
+                            perception.evidenceCoverage.criteriaWithEvidence !== undefined
+                              ? ` · 标准级 ${perception.evidenceCoverage.criteriaWithEvidence}/${perception.acceptanceHealth.criteria.total}（${Math.round(
+                                  (perception.evidenceCoverage.criteriaCoverageRatio ?? 0) * 100
+                                )}%）`
+                              : ''
+                          }`
                         : '—'
                     }
                     note={
                       perception
-                        ? `证据 ${perception.evidenceCoverage.evidenceCount} 条 · 有验收标准的任务 ${perception.evidenceCoverage.tasksWithCriteria} 个`
+                        ? `证据 ${perception.evidenceCoverage.evidenceCount} 条 · 任务级=任务有任意证据，标准级=证据通过 criterionId 关联到标准`
                         : '—'
                     }
                   />
