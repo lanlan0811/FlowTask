@@ -116,6 +116,7 @@ Electron、electron-vite、React、TypeScript 严格模式、Tailwind CSS、shad
 - [领域规则](docs/domain-rules.md)
 - [MCP 工具参考](docs/mcp-tools.md)
 - [开发与测试](docs/development.md)
+- [v2.2.3 发布说明](release/release-2.2.3.md)
 - [v2.2.2 发布说明](release/release-2.2.2.md)
 - [v2.2.1 发布说明](release/release-2.2.1.md)
 - [v2.2.0 发布说明](release/release-2.2.0.md)
