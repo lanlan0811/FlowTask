@@ -246,7 +246,7 @@ function CycleCard({ cycle }: { cycle: CognitiveCycle }) {
             <ToneBadge tone={decisionTone(decision)}>{COGNITIVE_DECISION_LABEL[decision]}</ToneBadge>
           ) : null}
           <ToneBadge tone={cycle.verify.ok ? 'success' : 'danger'}>
-            {cycle.verify.ok ? '验证通过' : '验证失败'}
+            {cycle.verify.ok ? '写后校验通过' : '写后校验失败'}
           </ToneBadge>
           <time>{formatDateTime(cycle.createdAt)}</time>
         </div>
@@ -538,8 +538,8 @@ export function CognitivePage() {
           <div>
             <h2>认知虚拟机</h2>
             <p>
-              任务树定义目标结构，内环推进任务生命周期，外环持续感知、评估、决策、调控与验证。Core
-              领域服务保证规则与事实可信；不改变任务状态机与人工验收边界。
+              任务树定义目标结构，内环是任务事实的只读认知投影（不推进任务），外环持续感知、评估、决策、写入认知状态与建议并做写后一致性校验。外部执行者通过既有
+              UI/MCP/REST 通道推进任务，Core 领域服务保证规则与事实可信；不改变任务状态机与人工验收边界。
             </p>
           </div>
           <div className="ft-btnrow">
@@ -854,6 +854,10 @@ export function CognitivePage() {
                         )
                       })}
                     </div>
+                    <p className="text-xs text-muted-foreground">
+                      调控仅写入本轮认知状态与建议，不修改任务事实；验证是写后一致性校验与 complete
+                      的成功条件复核，不验证外部业务效果。
+                    </p>
                   </div>
                 </div>
 

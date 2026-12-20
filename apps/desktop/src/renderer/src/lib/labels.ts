@@ -108,11 +108,8 @@ export const COGNITIVE_DECISION_LABEL: Record<CognitiveDecision, string> = {
 
 export const COGNITIVE_INNER_STATE_LABEL: Record<CognitiveInnerState, string> = {
   idle: '空闲',
-  loading: '加载中',
   ready: '就绪',
   executing: '执行中',
-  submitting: '提交中',
-  accepting: '验收中',
   completed: '已完成',
   feedback: '验收反馈',
   blocked: '阻塞',

@@ -61,6 +61,8 @@ import { resolveCognitivePolicy } from './policy'
 import { emptyRetryEntry, retryLedgerForState } from './retry'
 
 const MAX_CHECKPOINTS = 100
+/** 每会话保留的最新认知周期数；更早的周期级联清理其决策/信号/cycle 检查点。 */
+export const MAX_RETAINED_CYCLES_PER_SESSION = 500
 const RELEVANT_DOMAIN_EVENTS = new Set<string>([
   'tasks.changed',
   'issues.changed',
@@ -121,7 +123,8 @@ const AUTO_TRIGGER_REASON_TEXT: Record<string, string> = {
   session_escalated: '最近会话已升级待人工处理',
   session_completed: '最近会话已完成',
   manual_session: '已存在手动会话',
-  root_goal_completed: '根目标已达成'
+  root_goal_completed: '根目标已达成',
+  overlapping_session: '任务树存在重叠的未结束认知会话'
 }
 
 function assertFcvmContext(wc: WriteContext): void {
@@ -395,14 +398,21 @@ export class CognitiveService {
 
   createSession(input: CreateCognitiveSessionInput, wc: WriteContext): CognitiveSessionDetail {
     assertFcvmContext(wc)
-    return this.ctx.runWrite(() =>
-      this.insertSession(input, wc, {
+    return this.ctx.runWrite(() => {
+      const overlap = this.findOverlappingUnfinishedSession(input.rootTaskId)
+      if (overlap) {
+        throw new FlowTaskError(
+          'STATE_CONFLICT',
+          '该任务树已有未结束的认知会话；请先继续、终止或恢复该会话，再新建'
+        )
+      }
+      return this.insertSession(input, wc, {
         origin: 'manual',
         triggerTool: null,
         triggerClient: null,
         triggeredAt: null
       })
-    )
+    })
   }
 
   private insertSession(
@@ -778,6 +788,10 @@ export class CognitiveService {
           if (this.isRootGoalAchieved(rootTaskId)) {
             return { kind: 'skip', reason: 'root_goal_completed', session: null }
           }
+          const overlap = this.findOverlappingUnfinishedSession(rootTaskId)
+          if (overlap) {
+            return { kind: 'skip', reason: 'overlapping_session', session: overlap }
+          }
           const created = this.insertSession(
             { rootTaskId },
             MCP_AUTO_WC,
@@ -958,6 +972,50 @@ export class CognitiveService {
         .limit(1)
         .get() ?? null
     )
+  }
+
+  /**
+   * 任务树未结束会话互斥：created/running/waiting/paused/escalated 的会话，
+   * 只要其根与候选根存在祖先/后代重叠（任一方在另一方子树内）即视为冲突。
+   * halted/completed/failed 不阻塞；历史已重叠数据不做强制清理。
+   */
+  findOverlappingUnfinishedSession(
+    rootTaskId: string,
+    excludeSessionId?: string
+  ): CognitiveSession | null {
+    const allTasks = this.ctx.db
+      .select({ id: tasks.id, parentId: tasks.parentId })
+      .from(tasks)
+      .all()
+    const parentById = new Map(allTasks.map((task) => [task.id, task.parentId]))
+    const ancestorsOf = (taskId: string): Set<string> => {
+      const result = new Set<string>()
+      let current: string | null | undefined = taskId
+      while (current && !result.has(current)) {
+        result.add(current)
+        current = parentById.get(current) ?? null
+      }
+      return result
+    }
+    const candidateAncestors = ancestorsOf(rootTaskId)
+    const activeStatuses: CognitiveSession['status'][] = [
+      'created',
+      'running',
+      'waiting',
+      'paused',
+      'escalated'
+    ]
+    const rows = this.ctx.db
+      .select()
+      .from(cognitiveSessions)
+      .where(inArray(cognitiveSessions.status, activeStatuses))
+      .all()
+    for (const row of rows) {
+      if (excludeSessionId && row.id === excludeSessionId) continue
+      if (candidateAncestors.has(row.rootTaskId)) return row
+      if (ancestorsOf(row.rootTaskId).has(rootTaskId)) return row
+    }
+    return null
   }
 
   private taskTitle(taskId: string | null): string {
@@ -1647,6 +1705,7 @@ export class CognitiveService {
       nowIso
     )
     this.pruneCheckpoints(sessionId)
+    this.pruneCycles(sessionId)
     writeAudit(this.ctx, {
       entityType: 'cognitive_session',
       entityId: sessionId,
@@ -2308,6 +2367,32 @@ export class CognitiveService {
         .where(inArray(cognitiveCheckpoints.id, excess))
         .run()
     }
+  }
+
+  /**
+   * 保留最新 MAX_RETAINED_CYCLES_PER_SESSION 个周期（按 seq），删除更早周期。
+   * cognitive_decisions / cognitive_signals / cognitive_checkpoints 通过 cycle_id 外键级联清理；
+   * audit_logs、任务、会话与当前状态不受影响。seq 不回退，单调递增。
+   */
+  private pruneCycles(sessionId: string): void {
+    const cutoff = this.ctx.db
+      .select({ seq: cognitiveCycles.seq })
+      .from(cognitiveCycles)
+      .where(eq(cognitiveCycles.sessionId, sessionId))
+      .orderBy(desc(cognitiveCycles.seq))
+      .limit(1)
+      .offset(MAX_RETAINED_CYCLES_PER_SESSION - 1)
+      .get()
+    if (!cutoff) return
+    this.ctx.db
+      .delete(cognitiveCycles)
+      .where(
+        and(
+          eq(cognitiveCycles.sessionId, sessionId),
+          lt(cognitiveCycles.seq, cutoff.seq)
+        )
+      )
+      .run()
   }
 
   private findCycleByTrigger(sessionId: string, triggerKey: string): CycleRow | null {

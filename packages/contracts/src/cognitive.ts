@@ -55,11 +55,8 @@ export type CognitiveTriggerKind = z.infer<typeof CognitiveTriggerKindSchema>
 
 export const COGNITIVE_INNER_STATES = [
   'idle',
-  'loading',
   'ready',
   'executing',
-  'submitting',
-  'accepting',
   'completed',
   'feedback',
   'blocked',

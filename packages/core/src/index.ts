@@ -109,6 +109,7 @@ export { findNextTask } from './services/scheduler'
 export { parseOutline } from './services/outline'
 export { createBackup, listBackups } from './db/connection'
 export { CognitiveService } from './services/cognitive'
+export { MAX_RETAINED_CYCLES_PER_SESSION } from './services/cognitive'
 export type {
   McpAutoTriggerAction,
   McpAutoTriggerInput,
