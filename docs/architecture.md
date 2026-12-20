@@ -139,12 +139,12 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 ## 9. FCVM 认知运行时
 
 - `docs/fcvm-architecture.md` 定义双环认知模型；实现位于 `packages/core/src/services/cognitive/` 与 `apps/desktop/src/main/cognitive-runtime.ts`。
-- Core 认知服务是认知数据的唯一写入口：六张表 `cognitive_sessions / cognitive_states / cognitive_cycles / cognitive_decisions / cognitive_signals / cognitive_checkpoints` 通过 `CoreContext.runWrite` 写入，并记录 `schemaVersion`、revision 乐观锁、幂等 `triggerKey` 与决策 `idempotencyKey`。
+- Core 认知服务是认知数据的唯一写入口：六张表 `cognitive_sessions / cognitive_states / cognitive_cycles / cognitive_decisions / cognitive_signals / cognitive_checkpoints` 通过 `CoreContext.runWrite` 写入，并记录 `schemaVersion`、revision 乐观锁、幂等 `triggerKey` 与决策 `idempotencyKey`。领域事件带稳定 id 与 `scopeTaskIds`；每会话保留最新 500 个周期（级联清理旧 decisions/signals/cycle 检查点，audit/tasks/session/state 保留，seq 不回退）；每任务 retry 账本 `retryByTask`、事实指纹 `factsHash` 等新增字段是可选 JSON 扩展，无需 SQL 迁移。
 - 认知表对任务的引用不建立级联外键；任务删除或回滚不会静默删除认知历史。认知历史也不参与任务的回滚快照。
 - 外环每个周期执行 `PERCEIVE → EVALUATE → DECIDE → CONTROL → VERIFY`；决策为 `continue / wait / retry / reassess / escalate / halt / complete`。`HALT` 只停止认知会话，不取消任务、不回滚任务数据、不修改目标。
 - 内环是任务事实的只读认知投影，只产出 `idle / ready / executing / feedback / blocked / completed / failed` 7 个状态（不存在 `loading / submitting / accepting` 死状态），不写入任务 `status`、不执行任务交接；任务完成仍只由现有 `submitAcceptance` 门禁决定。CONTROL 只写认知状态与建议，VERIFY 是写后一致性校验 + complete 成功条件复核。
-- 桌面 main 的 `CognitiveRuntime` 订阅领域事件，经 40ms 去抖调用 Core 认知服务；定时唤醒基于状态中的 `wakeAt` 精确设置，不使用高频轮询。应用启动时调用 `recover` 重新感知运行中的会话并处理到期等待。
-- 认知查询与控制只通过桌面 IPC（`cognitive.*`）暴露；不新增 MCP 工具，不提供 REST 认知控制端点。外部执行者继续使用既有 UI/MCP/REST 通道提交结果、证据与验收。
+- 桌面 main 的 `CognitiveRuntime` 订阅领域事件，40ms 去抖后一次调用 `handleDomainEvents`：按作用域筛选相关会话、每批每会话最多一轮（`eventTypes∩wakeEvents` 交集唤醒）；同事实的 event/recovery 由 `factsHash` 抑制；定时唤醒基于 `wakeAt` 精确设置，不使用高频轮询。应用启动时 `recover` 对全部 `running/waiting` 会话重新感知（不要求 wakeAt 到期），自动 `created` 会话仍补启动；丢事件后靠此自愈。重试账本按任务保存并只在事实变化后消费预算，退避到期无新事实为 `retry_awaiting_activity`，观察窗无活动为 `retry_not_attempted`；默认 3 次 / 60s / 15min / 1000 周期。
+- 认知查询与控制只通过桌面 IPC（`cognitive.*`）暴露；不新增 MCP 工具，不提供 REST 认知控制端点。`get_next_task` 非空结果可附带只读 `cognitiveGuidance`（祖先活跃会话的最后决策/等待原因/requiresHuman），读取不写库不推进周期；升级 `cognitive.cycle.escalate` 在通知开关开启时发桌面通知，点击经 `IPC_OPEN_COGNITIVE_CHANNEL` 打开对应认知会话；侧栏显示 escalated 的“待人工 N”。`createSession`/自动触发阻止祖先/后代重叠的未结束会话（手动 `STATE_CONFLICT`，自动 skip `overlapping_session`）。
 - MCP 自动触发是唯一自动入口：`executeTool` 成功写操作后调用 `core.cognitive.autoTriggerFromMcpWrite`。根任务取受影响任务操作后的最顶层祖先；开关 `preferences.fcvmAutoTriggerOnMcp` 默认开启；无会话创建 `mcp-auto` 并启动，`created` 补启动，`running/waiting` 复用，手动会话不抢占，最近会话 `paused/halted/failed/escalated/completed` 跳过，根目标已达成不新开；创建与查重同事务并由部分唯一索引兜底。
 - 认知会话增加来源元数据 `origin / triggerTool / triggerClient / triggeredAt`（迁移 `0003_cognitive_auto_trigger`，旧会话回填 `manual`）；认知页展示来源与触发工具/客户端并支持来源筛选；自动触发结果写审计与跳过原因。`CognitiveRuntime.recover` 只为自动来源 `created` 会话补启动。
 - 认知写入的审计来源为 `fcvm`。人工验收边界仍要求 `source === 'ui'`，因此 FCVM 不能提交人工验收或绕过 `requireManualReview`、`fatal/serious` 问题的人工约束。

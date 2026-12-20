@@ -92,19 +92,19 @@ sequenceDiagram
     O->>C: 感知任务树与领域事实
     C-->>O: 返回事实数据
     O->>O: Evaluate + Decide
-    O->>I: CONTINUE
-    I->>C: 读取下一项可执行任务与上下文（只读）
-    C-->>I: 返回任务上下文
-    I->>X: 交付任务上下文，等待外部执行
+    O->>I: 依据本轮事实推导内环状态（只读投影）
+    O->>C: CONTROL：写入认知状态、周期与建议（不改任务）
+    O->>O: VERIFY：写后一致性校验 / complete 成功条件复核
+    O-->>X: 认知页与 get_next_task 的只读 cognitiveGuidance
     X->>C: 按既有领域规则开始任务（UI/MCP/REST）
-    X-->>I: 提交结果与证据（经 Core 领域入口）
+    X->>C: 提交结果与证据（经 Core 领域入口）
     X->>C: submitAcceptance
     C-->>X: 返回验收结果
-    I-->>O: 反馈认知内环状态
-    O->>C: 重新感知并验证
+    C-->>O: 领域事件（去抖批处理）或到期定时器唤醒
+    O->>C: 重新感知
 ```
 
-> 注：图中内环 `I` 只负责读取事实、推导认知状态并向外部执行者交付上下文；将任务置为 `in_progress`、提交证据以及调用 `submitAcceptance` 均由外部执行者 `X` 通过现有 Core 领域入口完成，FCVM 不直接写任务状态。
+> 注：内环 `I` 只是本轮感知事实的只读投影，不投递任务、不接收提交、不驱动任务迁移。将任务置为 `in_progress`、上报进度、提交证据以及调用 `submitAcceptance` 均由外部执行者 `X` 通过现有 Core 领域入口完成；FCVM 不直接写任务状态。CONTROL 只写认知状态与建议；VERIFY 只做同事务写后自检与完成条件复核。
 
 外环采用事件驱动，不使用无休止的高频轮询。进入 WAIT 后保存等待原因和唤醒条件。
 
@@ -269,9 +269,16 @@ Decide 产生决策，Control 执行动作，Verify 验证结果。
 - 外环的 CONTROL 只写入本轮认知状态与建议，不改变任务事实；VERIFY 是同一事务内的写后一致性校验与 `complete` 的成功条件复核，不验证外部业务效果。
 - 每会话保留最近 500 个认知周期，更早周期及其 `cycle_id` 关联的决策、信号、cycle 检查点通过外键级联清理；`audit_logs`、任务、会话与当前状态不受影响。`seq` 不回退。
 - 未结束会话（`created/running/waiting/paused/escalated`）在同一任务树内按祖先/后代子树互斥，只允许一个；终止/完成/失败后可新建。
-- 外环由桌面 main 的 `CognitiveRuntime` 驱动：领域事件短去抖后触发周期，`cognitive.changed`/`logs.changed` 只用于重算下一次定时唤醒时间；定时器只存在于明确的 `wakeAt`，不使用高频轮询。启动时调用 `recover` 重感知运行中会话并处理到期等待；若状态行缺失，先从最新检查点恢复认知状态，再重新感知任务事实。
-- `WAIT` 同时保存等待原因、唤醒事件与停滞复核时间；事件可提前唤醒，超过停滞阈值未恢复则升级人工。
+- **事件契约与作用域**：`DomainEvent` 增加必填稳定 `id`（`CoreContext.emitEvent` 用 UUID 生成）与可选 `scopeTaskIds`。四类 FCVM 相关事件的产出点带作用域；`task.move` 带 task.id + 旧/新父，`task.delete` 带被删任务 + 删除前祖先链 + `dependentIds`，模板/大纲/头脑风暴批量新建带全部新任务 id；rollback 等影响面难界定的写操作显式传 `[]`（全局、保守唤醒）。`undefined` 仅作为旧式/手写事件的回退，按 entityId 解析，解析不到按全局处理。
+- **批量与过滤**：桌面 `CognitiveRuntime` 仍 40ms 去抖，但只调用一次 `CognitiveService.handleDomainEvents(events, now)`。Core 按事件 id 去重，为每个 `running/waiting` 会话筛选自身相关子集（作用域任务在当前子树内、`session.rootTaskId ∈ 范围`、子树内任务直接依赖范围任务，或 move/delete 带旧上下文），每个会话每批最多推进一轮 `event` 周期。批次 `triggerKey = events:sha256(排序事件id)`；`trigger.eventTypes` 与等待态的 `wakeEvents` 取交集决定是否唤醒。`handleDomainEvent` 保留为单事件兼容包装。
+- **事实指纹与空转抑制**：`perceptionFingerprint(perception)` 对除 `observedAt` 外的全部感知事实做规范化哈希；`state.perception.factsHash` 每个周期写入。`event` 与 `recovery` 周期若指纹与上次相同直接返回，不写周期/决策/信号/检查点/审计，不增加 `cyclesRun` 或 revision。旧状态缺 `factsHash` 时首次照常跑一轮补齐。事件幂等键改用稳定 `event.id`，不再由 type/entity/createdAt 拼接（解决同毫秒同实体同 action 误合并）。
+- **启动自愈**：`recover` 对**全部** `running/waiting` 会话重新感知（不再要求 `wakeAt` 已到期；waiting 的 recovery 始终允许）。状态行缺失先按最新检查点恢复；随后用 `recovery:${session.id}:${nextSeq}` 触发一轮，事实指纹未变化则不写周期。这兜住“事务已提交、内存事件尚未消费时进程退出”的丢失唤醒；`auto created` 补启动逻辑不变。定时器仍只存在于明确的 `wakeAt`，不使用高频轮询；`cognitive.changed`/`logs.changed` 只重算下一次定时唤醒时间。
+- **每任务重试账本**：`CognitiveExecution.retryByTask?` 保存 `Record<taskId,{retriesUsed,nextRetryAt,basisFingerprint}>`，新周期写入；`execution.retriesUsed/nextRetryAt` 为当前任务镜像，`attempt = 该任务 retriesUsed + 1`。active task A→B→A 切换不丢其他任务账本；旧状态缺账本时按旧 execution 当前任务字段初始化；`resume` 从 escalated 恢复只重置当前任务条目。
+- **活动门控重试**：只有事实指纹相对该任务上次重试授权的 `basisFingerprint` 发生变化才消耗重试预算（`retry` 写入新退避 `nextRetryAt = now + retryDelayMs(policy, 旧计数)` 并更新 basis）。同事实时：上一轮 `lastDecision === 'retry'` → `wait / retry_awaiting_activity`（`wakeKind='event'`、事件监听四类、`wakeAt=now+stallThresholdMs`、`resetStallBaseline=true`，不增计数）；否则若 `stalled` → `escalate / retry_not_attempted`；否则等待到停滞复核点。预算耗尽仍为 `retry_budget_exhausted` / `stalled_retry_budget_exhausted`。默认策略：`maxRetriesPerTask=3`、`retryBaseDelayMs=60_000`（60s）、`stallThresholdMs=900_000`（15min）、`maxCyclesPerSession=1000`；已存在会话保留其快照策略。
+- **指标口径**：`evidenceCoverage` 新增可选 `criteriaWithEvidence`、`criteriaCoverageRatio`（按 `evidence.criterionId` 去重；标准数分母为 0 时 0）。原 `coverageRatio` 明确定义为任务级（至少一条任意证据的任务 / 有验收标准的任务；分母 0 时 0，不再取 1）。认知页同时展示任务级与标准级覆盖；风险/稳定性是规则启发式信号，不是任务状态。`perceive` 仅完整读取子树任务，外部依赖目标/祖先用轻量读取，evidence/commit 活动用 Map 聚合而非逐任务嵌套遍历。
+- `WAIT` 同时保存等待原因、唤醒事件与停滞复核时间；事件可提前唤醒，超过停滞阈值未恢复则升级人工。新增等待原因 `retry_awaiting_activity` 与升级原因 `retry_not_attempted`。
 - 只通过桌面 IPC 暴露查询与控制（`cognitive.*`），不新增 MCP 工具、REST 控制面或外部执行者回调；外部执行者继续通过现有 UI/MCP/REST 提交验收与证据。
+- **只读建议消费通道**：`CognitiveService.guidanceForTask(taskId)` 取该任务祖先中最近更新的 `running/waiting/escalated` 会话，返回最后一个周期的决策、理由、等待原因、唤醒时间与 `requiresHuman`；`get_next_task` 非空结果按需附加可选 `cognitiveGuidance`（`CognitiveGuidanceSchema`），读取不写库、不推进周期、不改任务原字段，仍固定 7 个 MCP 工具。桌面 main 在 `CognitiveRuntime.start()` 前注册 `cognitive.changed / cognitive.cycle.escalate` 监听：遵守 `notificationsEnabled` 与 `Notification.isSupported()`，以“FCVM 需要人工介入”标题发送包含根目标标题与 `waitReasonText`（最长 220 字符）的桌面通知；点击后经 `IPC_OPEN_COGNITIVE_CHANNEL` 导航到 `/cognitive?session=<id>` 并选中该会话。侧栏查询 `status=escalated` 显示“待人工 N”徽标。
 - 认知写入使用 `source: 'fcvm'`。人工复核仍只接受 `ui` 来源；FCVM 不能把 `requireManualReview` 标准或 `fatal/serious` 问题伪装成人工通过。
 - 桌面端新增「认知」页面展示会话、进度、内环状态、周期、决策理由、等待原因、信号与检查点，并提供开始/暂停/恢复/推进一轮/重新评估/终止操作。
 
@@ -289,9 +296,11 @@ Decide 产生决策，Control 执行动作，Verify 验证结果。
   - 自动来源且 `running/waiting`：复用，不新建、不额外推进周期；
   - 最近会话为 `paused / halted / failed / escalated / completed`：跳过，不自动恢复也不新建，直到用户手动恢复或显式新建；
   - 已有手动会话（`origin=manual`）：不抢占、不自动启动、不另建；
-  - 根目标已达成且无会话：不自动新开。
+  - 根目标已达成且无会话：不自动新开；
+  - 无最近会话但存在祖先/后代重叠的未结束会话（`created/running/waiting/paused/escalated`）：跳过并写 `overlapping_session` 原因，不新建不启动。
 - **幂等与恢复**：查重与创建在同一写事务内完成，并由 `cognitive_sessions_active_auto_unique` 部分唯一索引保证同一根任务至多一个处于 `created/running/waiting` 的自动会话。`start` 失败的事务回滚后会话保持 `created`，下次触发或启动恢复只重试 `start`；`recover` 只为自动来源的 `created` 会话补启动，不改变其他会话恢复语义，也不会被领域事件误启动。
 - **来源元数据与审计**：`cognitive_sessions` 新增 `origin(manual/mcp-auto)`、`trigger_tool`、`trigger_client`、`triggered_at`（迁移 `0003_cognitive_auto_trigger` 内嵌于 `migrations.ts`；仓库此前已有 `0002_task_progress`）。旧会话回填 `manual`。认知页会话列表与详情显示来源、触发工具与客户端，可按来源（全部/手动/MCP 自动）筛选。每次自动触发写 `cognitive.auto_trigger.created/started/reused/skipped/failed` 审计，包含工具、客户端、根任务、会话与跳过/失败原因；认知写入与审计来源均为 `fcvm`。
 - **失败隔离**：`autoTriggerFromMcpWrite` 捕获自身异常并返回结构化结果；API 层任何异常都不会回滚已提交的任务写入，也不会把已成功的 MCP 调用变成 `isError`。自动编排失败写审计，并由 API 写 `integration_logs`（`requestSummary` 含 `autoTrigger: true`、`reason`、`detail`）。
-- **与领域事件的关系**：一次 MCP 写操作会先同步执行 `start` 的首轮周期，其领域事件仍会被桌面 `CognitiveRuntime` 去抖处理后推进一轮周期；现有幂等键不同（`start` 与 `event`），因此可能多一条周期/决策记录。该行为与既有事件驱动 FCVM 一致，不额外抑制；退避期内只记 `wait`，不会重复消耗重试预算。
+- **与领域事件的关系**：一次 MCP 写操作会先同步执行 `start` 的首轮周期，其领域事件随后由桌面 `CognitiveRuntime` 去抖并批量处理。`start` 已写入包含该次写入事实的 `factsHash`，因此同一批事件若不再改变事实会被事实指纹抑制（不写周期、不耗预算）；若期间事实再次变化，才会产生新的 `event` 周期。批处理按事件 id 排序哈希生成幂等键，与 `start` 的键不同。
+- **会话互斥**：除自动会话的 `cognitive_sessions_active_auto_unique` 部分唯一索引外，`createSession` 与自动触发都用 `findOverlappingUnfinishedSession` 检查祖先/后代子树重叠；手动新建冲突抛 `STATE_CONFLICT`（提示先继续/终止/恢复既有会话），自动触发跳过并审计。历史已重叠会话仍可读，不强制清理。
 - **边界不变**：不新增 MCP 工具、不提供 REST 认知控制端点、不改变任务状态机、不代替 `submitAcceptance`、不越过 `requireManualReview` 与 `fatal/serious` 问题人工验收边界。AI 只需正常调用现有 MCP 工具，无需也不能通过额外工具显式开启 FCVM。
