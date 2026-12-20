@@ -15,6 +15,7 @@
 - **证据与 Git 关联**：笔记、链接、文件附件时间线；任务树继承仓库绑定，只读 Git 命令记录提交元数据。
 - **审计与回滚**：所有写操作可审计；任务相关操作保存任务聚合快照，可在日志页预览差异并回滚。
 - **桌面运维**：托盘、到期提醒、令牌轮换、本地服务端口、MCP 配置生成、数据目录与备份。
+- **自动更新**：启动后自动检查、每 24 小时定期检查与设置页手动检查。并发探测 GitHub（境外源）与 GitCode（国内源）的 Release，取可达源中的最高稳定版本，按响应延迟优选下载源并在失败时回退；发现新版本弹窗展示该版本 Release 的完整更新日志，安装包只从白名单 HTTPS 域名下载并强制校验 SHA-256（双源哈希交叉核对），确认后退出应用并打开 NSIS 安装向导。设置页可切换更新源与关闭自动检查。
 
 ## 快速开始
 
@@ -50,6 +51,7 @@ npm run package:win
 - Git 只通过 `execFile('git', [...])` 执行 `rev-parse`、`log`、`show` 等只读命令，不经过 shell。
 - 附件会复制到数据目录 `artifacts/`，记录 SHA-256、大小与 MIME，限制单文件 25MB；删除证据或任务时清理无引用附件。
 - `stdio` MCP 配置不写令牌，桥进程根据 `FLOWTASK_DATA_DIR` 读取 `config.json`，再经本地 REST 调用主进程。
+- 自动更新只访问 GitHub / GitCode 白名单 HTTPS 地址与预期 Release 路径；校验文件与安装包哈希不一致、两源哈希不一致或下载内容校验失败时拒绝更新并清理临时文件；启动安装向导前再次校验 SHA-256。
 
 ## MCP 与 REST
 
@@ -99,14 +101,14 @@ Electron、electron-vite、React、TypeScript 严格模式、Tailwind CSS、shad
 
 - 领域单测与集成：Vitest，使用真实临时 SQLite、真实临时 Git 仓库。
 - 契约与接口：Fastify inject、MCP SDK 客户端、真实 HTTP 的 stdio 子进程冒烟。
-- 桌面 E2E：Playwright for Electron，走完整闭环并模拟外部 REST/MCP 写入。
+- 桌面 E2E：Playwright for Electron，走完整闭环并模拟外部 REST/MCP 写入；自动更新 E2E 用本地模拟更新源验证双源探测、完整更新日志、SHA-256 校验与安装入口。
 - 打包：electron-builder Windows NSIS。
 
 详细测试入口与开发约定见 [docs/development.md](docs/development.md)。
 
 ## 发布
 
-发布说明写在 `release/release-<版本>.md`。CI 通过后，release workflow 会校验说明文件、构建 Windows 安装包并创建 GitHub Release，再通过仓库 Secret `GITCODE_TOKEN` 将同一份发布说明与安装包同步到 GitCode Release；GitCode 已有同名安装包时不会重复上传。详见 [docs/development.md](docs/development.md)。
+发布说明写在 `release/release-<版本>.md`。CI 通过后，release workflow 会校验说明文件、构建 Windows 安装包、生成 SHA-256 校验文件并创建 GitHub Release（安装包与 `.sha256` 一并上传），再通过仓库 Secret `GITCODE_TOKEN` 将安装包、SHA-256 与完整发布说明同步到 GitCode Release；GitCode 已有同摘要附件时跳过，缺失时补齐。详见 [docs/development.md](docs/development.md)。
 
 ## 文档
 

@@ -99,6 +99,13 @@ import {
   type SettingsView
 } from './settings'
 import {
+  UpdaterCheckInputSchema,
+  UpdaterDownloadInputSchema,
+  UpdaterInstallInputSchema,
+  UpdaterStatusInputSchema,
+  type UpdaterState
+} from './updater'
+import {
   ApplyOutlineInputSchema,
   ApplyTemplateInputSchema,
   CreateTemplateFromTaskInputSchema,
@@ -200,6 +207,10 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'settings.configureMcpAgent': ConfigureMcpAgentInputSchema,
   'settings.agentSkills': AgentSkillsInputSchema,
   'settings.installAgentSkill': InstallAgentSkillInputSchema,
+  'updater.status': UpdaterStatusInputSchema,
+  'updater.check': UpdaterCheckInputSchema,
+  'updater.download': UpdaterDownloadInputSchema,
+  'updater.install': UpdaterInstallInputSchema,
   'cognitive.list': ListCognitiveSessionsInputSchema,
   'cognitive.get': CognitiveSessionIdInputSchema,
   'cognitive.create': CreateCognitiveSessionInputSchema,
@@ -340,9 +351,16 @@ export interface FlowTaskApi {
       input: ListCognitiveRecordsInputSchemaInput
     ): Promise<{ items: CognitiveCheckpoint[]; nextCursor: string | null }>
   }
+  updater: {
+    status(input?: UpdaterStatusInputSchemaInput): Promise<UpdaterState>
+    check(input?: UpdaterCheckInputSchemaInput): Promise<UpdaterState>
+    download(input?: UpdaterDownloadInputSchemaInput): Promise<UpdaterState>
+    install(input?: UpdaterInstallInputSchemaInput): Promise<UpdaterState>
+  }
   events: {
     on(callback: (event: DomainEvent) => void): void
     onOpenTask(callback: (taskId: string) => void): void
+    onUpdaterState(callback: (state: UpdaterState) => void): void
   }
 }
 
@@ -412,6 +430,10 @@ type CognitiveSessionIdInputSchemaInput = IpcInput<'cognitive.get'>
 type CreateCognitiveSessionInputSchemaInput = IpcInput<'cognitive.create'>
 type CognitiveSessionActionInputSchemaInput = IpcInput<'cognitive.start'>
 type ListCognitiveRecordsInputSchemaInput = IpcInput<'cognitive.cycles'>
+type UpdaterStatusInputSchemaInput = IpcInput<'updater.status'>
+type UpdaterCheckInputSchemaInput = IpcInput<'updater.check'>
+type UpdaterDownloadInputSchemaInput = IpcInput<'updater.download'>
+type UpdaterInstallInputSchemaInput = IpcInput<'updater.install'>
 
 export const IPC_DOMAINS = {
   tasks: [
@@ -459,6 +481,7 @@ export const IPC_DOMAINS = {
     'agentSkills',
     'installAgentSkill'
   ],
+  updater: ['status', 'check', 'download', 'install'],
   cognitive: [
     'list',
     'get',
@@ -479,6 +502,7 @@ export const IPC_DOMAINS = {
 export const IPC_INVOKE_CHANNEL = 'flowtask:invoke'
 export const IPC_EVENT_CHANNEL = 'flowtask:event'
 export const IPC_OPEN_TASK_CHANNEL = 'flowtask:open-task'
+export const IPC_UPDATER_CHANNEL = 'flowtask:updater-state'
 
 export const IpcInvokeRequestSchema = z.object({
   method: z.string().min(1).max(100),

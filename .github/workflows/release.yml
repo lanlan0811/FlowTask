@@ -59,6 +59,14 @@ jobs:
         if: steps.preflight.outputs.exists == 'false'
         run: npm run package:win
 
+      - name: Generate SHA-256 checksum
+        if: steps.preflight.outputs.exists == 'false'
+        shell: bash
+        env:
+          VERSION: ${{ steps.preflight.outputs.version }}
+        run: |
+          node scripts/release-checksum.mjs "apps/desktop/release/FlowTask-$VERSION-x64.exe"
+
       - name: Publish GitHub Release
         if: steps.preflight.outputs.exists == 'false'
         shell: bash
@@ -68,6 +76,7 @@ jobs:
         run: |
           gh release create "v$VERSION" \
             "apps/desktop/release/FlowTask-$VERSION-x64.exe" \
+            "apps/desktop/release/FlowTask-$VERSION-x64.exe.sha256" \
             --target "${{ github.event.workflow_run.head_sha }}" \
             --title "简程 FlowTask v$VERSION" \
             --notes-file "release/release-$VERSION.md" \
@@ -94,4 +103,5 @@ jobs:
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           GITCODE_REPO: lan0811/flowtask
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
         run: node scripts/publish-gitcode-release.mjs

@@ -4,6 +4,7 @@ import {
   Bell,
   Copy,
   Database,
+  Download,
   Eye,
   EyeOff,
   HardDriveDownload,
@@ -14,7 +15,12 @@ import {
   Server
 } from 'lucide-react'
 import { toast } from 'sonner'
-import type { ThemePreference } from '@flowtask/contracts'
+import type {
+  ThemePreference,
+  UpdateSourceId,
+  UpdateSourcePreference,
+  UpdaterPhase
+} from '@flowtask/contracts'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -26,11 +32,40 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { LoadingState, ErrorState } from '@/components/common/EmptyState'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { useSettings } from '@/hooks/useSettings'
+import { useUpdater } from '@/hooks/useUpdater'
 import { copyText, errorMessage, formatDateTime } from '@/lib/format'
+
+const UPDATE_SOURCE_LABELS: Record<UpdateSourceId, string> = {
+  github: 'GitHub',
+  gitcode: 'GitCode'
+}
+
+function updaterPhaseLabel(phase: UpdaterPhase, version: string | null): string {
+  switch (phase) {
+    case 'checking':
+      return '正在检查更新…'
+    case 'up-to-date':
+      return '已是最新版本'
+    case 'available':
+      return version ? `发现新版本 v${version}` : '发现新版本'
+    case 'downloading':
+      return version ? `正在下载 v${version}` : '正在下载'
+    case 'downloaded':
+      return version ? `已下载并校验 v${version}` : '已下载并校验'
+    case 'installing':
+      return '正在启动安装向导'
+    case 'error':
+      return version ? '下载/校验失败' : '检查更新失败'
+    default:
+      return '尚未检查'
+  }
+}
 
 export function SettingsPage() {
   const queryClient = useQueryClient()
   const settings = useSettings()
+  const { state: updaterState, check: checkUpdate, reopen: reopenUpdate } = useUpdater()
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [revealToken, setRevealToken] = useState(false)
   const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false)
   const [portInput, setPortInput] = useState('')
@@ -96,6 +131,8 @@ export function SettingsPage() {
     theme?: ThemePreference
     notificationsEnabled?: boolean
     closeToTray?: boolean
+    autoCheckUpdates?: boolean
+    updateSource?: UpdateSourcePreference
   }) => {
     setPreferenceBusy(true)
     try {
@@ -106,6 +143,24 @@ export function SettingsPage() {
       toast.error(errorMessage(error))
     } finally {
       setPreferenceBusy(false)
+    }
+  }
+
+  const runUpdateCheck = async () => {
+    setCheckingUpdate(true)
+    try {
+      const next = await checkUpdate()
+      if (next.phase === 'available') {
+        toast.success(`发现新版本 v${next.update?.version ?? ''}`)
+      } else if (next.phase === 'up-to-date') {
+        toast.success('当前已是最新版本')
+      } else if (next.phase === 'error') {
+        toast.error(next.error?.message ?? '检查更新失败')
+      }
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      setCheckingUpdate(false)
     }
   }
 
@@ -121,6 +176,30 @@ export function SettingsPage() {
       setBackingUp(false)
     }
   }
+
+  const updatePhase = updaterState?.phase ?? 'idle'
+  const updateVersion = updaterState?.update?.version ?? null
+  const updateBusy =
+    checkingUpdate ||
+    updatePhase === 'checking' ||
+    updatePhase === 'downloading' ||
+    updatePhase === 'installing'
+  const hasPendingUpdate = Boolean(
+    updaterState?.update &&
+      (updatePhase === 'available' ||
+        updatePhase === 'downloading' ||
+        updatePhase === 'downloaded' ||
+        updatePhase === 'installing' ||
+        updatePhase === 'error')
+  )
+  const updateBadgeVariant =
+    updatePhase === 'error'
+      ? 'danger'
+      : updatePhase === 'up-to-date' || updatePhase === 'downloaded'
+        ? 'success'
+        : updatePhase === 'idle'
+          ? 'outline'
+          : 'default'
 
   return (
     <div className="h-full overflow-y-auto p-6">
@@ -319,6 +398,133 @@ export function SettingsPage() {
                 <Badge variant="outline">SQLite</Badge>
                 <Badge variant="outline">Fastify</Badge>
                 <Badge variant="outline">MCP SDK</Badge>
+              </div>
+              <div className="mt-3 grid gap-3 border-t border-border pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-sm font-medium">
+                      <RefreshCw className="size-3.5" />
+                      自动更新
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      安装包与更新日志来自对应版本的 GitHub / GitCode Release
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void runUpdateCheck()}
+                      disabled={updateBusy}
+                      data-testid="update-check-button"
+                    >
+                      <RefreshCw />
+                      {checkingUpdate || updatePhase === 'checking' ? '检查中…' : '检查更新'}
+                    </Button>
+                    {hasPendingUpdate && (
+                      <Button
+                        size="sm"
+                        onClick={reopenUpdate}
+                        data-testid="updater-open-dialog"
+                      >
+                        <Download />
+                        查看更新
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm">更新源</div>
+                      <div className="text-xs text-muted-foreground">
+                        自动模式并发探测两源，按延迟优选并支持失败回退
+                      </div>
+                    </div>
+                    <Select
+                      value={data.preferences.updateSource}
+                      onValueChange={(value) =>
+                        void updatePreferences({ updateSource: value as UpdateSourcePreference })
+                      }
+                      disabled={preferenceBusy}
+                    >
+                      <SelectTrigger
+                        className="w-[190px]"
+                        data-testid="update-source-select"
+                        aria-label="更新源"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="auto">自动检测（推荐）</SelectItem>
+                        <SelectItem value="github">GitHub（境外源）</SelectItem>
+                        <SelectItem value="gitcode">GitCode（国内源）</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm">自动检查更新</div>
+                      <div className="text-xs text-muted-foreground">
+                        启动后自动检查，之后每 24 小时一次；发现新版本先弹窗确认
+                      </div>
+                    </div>
+                    <Switch
+                      checked={data.preferences.autoCheckUpdates}
+                      disabled={preferenceBusy}
+                      onCheckedChange={(checked) =>
+                        void updatePreferences({ autoCheckUpdates: checked })
+                      }
+                      data-testid="update-auto-check"
+                      aria-label="自动检查更新"
+                    />
+                  </div>
+                </div>
+
+                <div
+                  className="grid gap-1.5 rounded-lg border border-border bg-muted/20 p-3 text-xs"
+                  data-testid="updater-status"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-muted-foreground">检查状态</span>
+                    <Badge variant={updateBadgeVariant}>
+                      {updaterPhaseLabel(updatePhase, updateVersion)}
+                    </Badge>
+                    {updaterState?.checkedAt && (
+                      <span className="text-muted-foreground">
+                        最近检查 {formatDateTime(updaterState.checkedAt)}
+                      </span>
+                    )}
+                  </div>
+                  {updaterState && updaterState.probes.length > 0 && (
+                    <div
+                      className="flex flex-wrap items-center gap-2"
+                      data-testid="updater-probes"
+                    >
+                      <span className="text-muted-foreground">本机网络环境</span>
+                      {updaterState.probes.map((probe) => (
+                        <Badge
+                          key={probe.source}
+                          variant={probe.available ? 'success' : 'danger'}
+                        >
+                          {UPDATE_SOURCE_LABELS[probe.source]}：
+                          {probe.available
+                            ? `可用 ${probe.latencyMs ?? 0} ms`
+                            : '不可用'}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                  {updaterState?.error && updaterState.phase === 'error' && (
+                    <div className="text-danger" data-testid="updater-error">
+                      {updaterState.error.message}
+                    </div>
+                  )}
+                  {!updaterState && (
+                    <div className="text-muted-foreground">正在读取更新状态…</div>
+                  )}
+                </div>
               </div>
             </CardContent>
           </Card>

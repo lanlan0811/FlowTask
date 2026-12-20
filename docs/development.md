@@ -82,6 +82,13 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 `e2e/task-progress.spec.ts` 通过 MCP 在任务未完成时连续上报进度，断言任务详情与任务树实时刷新且页面未重载；`e2e/cognitive.spec.ts` 覆盖认知页面的会话创建、事件驱动周期、暂停/恢复、手动推进与终止；`apps/desktop/src/main/__tests__/cognitive-runtime.test.ts` 使用假时钟验证 main 运行时的启动恢复、事件去抖与定时唤醒。
 
+### 桌面自动更新测试
+
+- `apps/desktop/src/main/__tests__/updater-core.test.ts` 覆盖版本比较、GitHub / GitCode Release 解析、并发探测与延迟排序、下载回退、URL 白名单、哈希交叉校验、下载超时/中断/超限清理与安装包篡改检测。
+- `apps/desktop/src/main/__tests__/updater.test.ts` 使用假时钟验证启动延迟检查、24 小时周期、自动检查开关、下载进度、失败重试与安装前二次校验。
+- `scripts/__tests__` 使用本地 HTTP 模拟 GitCode API / OBS 与 GitHub 资产下载，覆盖 SHA-256 生成、Release 创建/更新、附件上传与幂等、缺令牌、摘要冲突、接口失败与泄漏防护。
+- `e2e/auto-update.spec.ts` 通过环境变量（仅未打包态生效）把更新源指向本地模拟服务：GitHub 不可达、GitCode 提供 v9.9.9，验证偏好持久化、探测结果显示、完整 Release 更新日志弹窗与 HTML 清理、下载 SHA-256 校验、并记录“安装向导”启动路径。
+
 ## 约定
 
 - 项目只在 `main` 分支开发、提交与推送，不创建其他分支。
@@ -91,7 +98,9 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - MCP 工具固定 7 个；新增能力优先放入现有工具的 action，或只通过 UI/REST 暴露细粒度端点。
 - FCVM 认知能力只通过桌面 IPC 暴露；不新增 MCP 工具与 REST 控制端点，外部执行者复用现有验收通道。
 - 跨边界输入必须补 Zod schema；新 IPC 方法必须加入 `packages/contracts/src/ipc.ts` 的输入 schema 白名单，并在 main 的处理器表中实现。
-- 不引入内置模型、自动更新器、Project 实体、SSE 传输、0.0.0.0 监听或旧数据迁移。
+- 不引入内置模型、Project 实体、SSE 传输、0.0.0.0 监听或旧数据迁移。
+- 自动更新只由桌面 main 访问白名单内的 GitHub / GitCode HTTPS 源，不新增 MCP 工具或 REST 更新控制端点；新增 `updater.*` IPC 必须加入 `packages/contracts/src/ipc.ts` 白名单并保持 Zod schema 校验。安装包只有通过 Release SHA-256 校验（双源哈希交叉核对、下载完成后与启动安装前各校验一次）才能交给 NSIS 安装向导。
+- 更新偏好 `autoCheckUpdates` 与 `updateSource`（`auto` / `github` / `gitcode`）写入 `config.json` 的 `preferences`；读取旧配置时必须靠 schema 默认值补齐，不得让应用启动失败。
 
 ## 依赖安全
 
@@ -104,6 +113,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.2.2）。
 - 发布前在 `release/release-<版本>.md` 写发布说明。
 - CI workflow 在 push 到 main 时运行 lint、typecheck、单元/契约测试、构建与 Electron E2E。
-- `.github/workflows/release.yml` 由 CI 成功事件触发：校验版本与发布说明、执行 `npm run package:win`、创建 `v<版本>` GitHub Release 并上传 Windows 安装包；同版本 tag 已存在时跳过 GitHub 构建与发布。
-- 同一 workflow 的 `gitcode` job 在 `release` 成功后运行，使用仓库 Secret `GITCODE_TOKEN` 将发布说明与 `FlowTask-<版本>-x64.exe` 同步到 GitCode Release；GitCode 已有同名安装包时跳过，GitHub Release 已存在而 GitCode 缺失时会补齐。
+- `.github/workflows/release.yml` 由 CI 成功事件触发：校验版本与发布说明、执行 `npm run package:win`、用 `scripts/release-checksum.mjs` 生成 `FlowTask-<版本>-x64.exe.sha256`、创建 `v<版本>` GitHub Release 并同时上传安装包与 SHA-256 文件；同版本 tag 已存在时跳过 GitHub 构建与发布。
+- 同一 workflow 的 `gitcode` job 在 `release` 成功后运行：`scripts/publish-gitcode-release.mjs` 从 GitHub Release 下载 `FlowTask-<版本>-x64.exe` 与 `.sha256`，确认两者一致后调用 `scripts/sync-gitcode-release.mjs`。历史版本（v2.2.2 及更早）的 GitHub Release 没有 `.sha256` 资产时，脚本仅在明确收到 HTTP 404 时从下载到的安装包计算 SHA-256 并补传到 GitCode，校验文件格式非法或哈希不一致会直接中止。`sync-gitcode-release.mjs` 通过 GitCode API v5（`Authorization: Bearer`，令牌只从仓库 Secret `GITCODE_TOKEN` 读取，不写入 URL）创建或更新 Release 名称与完整发布说明，上传缺失的安装包与 SHA-256 附件，并在上传后核对附件名称与摘要；已存在且摘要一致的附件跳过。缺少 `GITCODE_TOKEN` 时该 job 明确失败并提示配置 Secret。
+- GitCode 同步失败时 GitHub Release 已经创建，修复问题（例如补配 Secret）后可在 Actions 重新运行失败的 `gitcode` job：同版本 tag 已存在时 `release` job 会跳过构建，而 `gitcode` job 仍会从 GitHub Release 下载资产补齐 GitCode。
 - 未通过 CI 的提交不会进入发布流程。

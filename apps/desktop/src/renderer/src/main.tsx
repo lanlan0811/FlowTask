@@ -5,6 +5,7 @@ import { HashRouter } from 'react-router-dom'
 import '@xyflow/react/dist/style.css'
 import './styles/global.css'
 import App from './App'
+import { UpdaterProvider } from './hooks/useUpdater'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -23,7 +24,9 @@ ReactDOM.createRoot(root).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <HashRouter>
-        <App />
+        <UpdaterProvider>
+          <App />
+        </UpdaterProvider>
       </HashRouter>
     </QueryClientProvider>
   </React.StrictMode>

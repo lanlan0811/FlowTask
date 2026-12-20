@@ -180,6 +180,46 @@ describe('迁移、备份与配置', () => {
     expect(reopened.migrationBackupPath).toBeNull()
   })
 
+  it('旧版 config.json 缺少更新偏好时补齐默认值，并可更新持久化', () => {
+    const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? '/tmp', 'flowtask-config-upgrade-'))
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }))
+    fs.writeFileSync(
+      path.join(dir, 'config.json'),
+      JSON.stringify({
+        apiToken: 'legacy-token-legacy-token-legacy-01',
+        port: 3456,
+        preferences: {
+          theme: 'dark',
+          notificationsEnabled: false,
+          closeToTray: true
+        }
+      })
+    )
+    const core = createCore({ dataDir: dir })
+    cleanups.push(() => core.close())
+    expect(core.configStore.get().preferences).toEqual({
+      theme: 'dark',
+      notificationsEnabled: false,
+      closeToTray: true,
+      autoCheckUpdates: true,
+      updateSource: 'auto'
+    })
+    const view = core.settings.updatePreferences(
+      { updateSource: 'gitcode', autoCheckUpdates: false },
+      ui()
+    )
+    expect(view.preferences.updateSource).toBe('gitcode')
+    expect(view.preferences.autoCheckUpdates).toBe(false)
+    const persisted = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')) as {
+      preferences: Record<string, unknown>
+    }
+    expect(persisted.preferences).toMatchObject({
+      theme: 'dark',
+      updateSource: 'gitcode',
+      autoCheckUpdates: false
+    })
+  })
+
   it('从 0001_cognitive 旧库升级：备份并应用 0002_task_progress，旧任务进度为空', () => {
     const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? '/tmp', 'flowtask-progress-upgrade-'))
     cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }))

@@ -50,6 +50,8 @@ export class SettingsService {
       patch.notificationsEnabled = input.notificationsEnabled
     }
     if (input.closeToTray !== undefined) patch.closeToTray = input.closeToTray
+    if (input.autoCheckUpdates !== undefined) patch.autoCheckUpdates = input.autoCheckUpdates
+    if (input.updateSource !== undefined) patch.updateSource = input.updateSource
     if (Object.keys(patch).length === 0) {
       throw new FlowTaskError('VALIDATION_FAILED', '至少需要修改一个偏好')
     }

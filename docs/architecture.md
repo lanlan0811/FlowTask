@@ -31,19 +31,20 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 启动顺序：
 
 1. 解析数据目录（`FLOWTASK_DATA_DIR` 优先，否则 Electron `userData`）。
-2. 加载或创建 `config.json`（API 令牌、端口、界面偏好）。
+2. 加载或创建 `config.json`（API 令牌、端口、界面偏好、自动更新偏好）。
 3. 打开 `flowtask-v2.db`，设置 WAL、外键、busy_timeout。
 4. 如果有未应用的迁移，先 `VACUUM INTO` 备份到 `backups/`，再事务内应用内嵌 SQL 迁移；最多保留 10 份备份。
 5. 启动 Fastify，绑定 `127.0.0.1`；端口被占用时在配置端口附近自动寻找可用端口，写入 `server.json`。
-6. 创建窗口、托盘、IPC、提醒定时器；退出时关闭 API、数据库和定时器，清理 `server.json`。
+6. 创建窗口、托盘、IPC、提醒定时器与自动更新管理器（打包态且启用自动检查时，启动 8 秒后检查一次、此后每 24 小时检查一次）；退出时关闭 API、数据库、更新器与定时器，清理 `server.json`。
 
 重要文件：
 
 - `flowtask-v2.db`：SQLite 主库，WAL 模式；
-- `config.json`：令牌、端口、主题/通知/托盘偏好，权限尽可能收紧；
+- `config.json`：令牌、端口、主题/通知/托盘偏好与自动更新偏好（`autoCheckUpdates`、`updateSource`），权限尽可能收紧；
 - `server.json`：运行时实际端口，stdio 桥读取它；
 - `artifacts/`：附件副本；
 - `backups/`：数据库备份。
+- `updates/`：自动更新下载的安装包与 `.part` 残留；启动与安装前会清理旧版本或未完成的文件。
 
 旧版文件不读取、不写入、不迁移。
 
@@ -106,15 +107,26 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 ## 6. 桌面安全基线
 
 - `contextIsolation: true`、`sandbox: true`、`nodeIntegration: false`、`webviewTag: false`；
-- 预加载只暴露白名单 IPC 方法，并接收领域事件；
+- 预加载只暴露白名单 IPC 方法，并接收领域事件与更新状态事件；
 - 主进程校验 IPC 方法、参数 schema 与来源窗口；
 - 严格 CSP 由构建插件注入 HTML（生产环境 `script-src 'self'`；开发环境为 Vite HMR 放宽）；
 - 禁止任意导航与 webview 附加，外链只打开 http/https；
 - 拒绝所有 renderer 权限请求；
-- 不启用 CORS 白名单能力，不暴露非 loopback 监听、自动更新器或内置模型；
+- 不启用 CORS 白名单能力，不暴露非 loopback 监听或内置模型；自动更新仅访问白名单 HTTPS 更新源并强制校验（见第 7 节）；
 - 旧数据、旧配置不会被新程序读写。
 
-## 7. 构建与打包
+## 7. 自动更新
+
+- 更新源固定为 GitHub（境外源，`api.github.com` / `github.com`）与 GitCode（国内源，`api.gitcode.com` / `gitcode.com`）；安装包与更新日志均来自对应版本的 Release，更新日志就是该版本 Release 的完整 `body` 内容。
+- 检查更新时并发探测可达的更新源 Release 列表并记录响应延迟。`auto` 模式在可达源中取最高稳定 semver 版本（仅高于当前版本才提示），按探测延迟排序下载候选；某个源下载或校验失败时自动回退到另一源；手动指定 `github` / `gitcode` 时只访问该源。
+- 每个候选源都必须提供 `FlowTask-<版本>-x64.exe.sha256` 侧车文件：侧车哈希需与 Release 附件 `digest` 一致；两个源都提供同一版本哈希时必须一致，否则拒绝更新。只接受白名单 HTTPS 域名、预期仓库下载路径与资产文件名，校验文件与安装包的最终跳转地址也必须落在白名单内。
+- 安装包流式下载到 `userData/updates/`，边下载边计算 SHA-256；HTTP 失败、超时、中断、超限、哈希不匹配或内容不完整时删除 `.part` 并回退下一候选源。下载成功的文件保留，状态变为 `downloaded`。
+- 用户点击“退出并安装”后，主进程再次校验文件名、常规文件属性与 SHA-256，通过后才以 detached 子进程、无 shell 方式启动 NSIS 安装向导并退出应用；任何校验失败都拒绝执行并清理文件。
+- 渲染层不直接联网：通过 `updater.status` / `updater.check` / `updater.download` / `updater.install` 四个桌面 IPC 方法与 `flowtask:updater-state` 事件获取状态；下载进度经事件实时推送。不新增 MCP 工具或 REST 更新控制端点。
+- 设置页可配置更新源（自动 / GitHub / GitCode）与自动检查开关，并展示当前版本、两源探测结果（可用性与延迟）与最近检查时间；旧 `config.json` 通过 Zod schema 默认值补齐新偏好。
+- 打包后的应用始终使用内置更新源；仅未打包的开发态 / E2E 可通过 `FLOWTASK_UPDATER_GITHUB_API`、`FLOWTASK_UPDATER_GITCODE_API` 指向本地模拟源，此时白名单主机、端口与协议随覆盖地址收敛。
+
+## 8. 构建与打包
 
 - 工作区使用 npm workspaces。
 - `packages/contracts` 产出 CJS + ESM + 类型；`core`、`api` 产出 CJS 与类型；`mcp-stdio` 为单文件 CJS。
@@ -123,7 +135,7 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 - electron-builder 生成 NSIS 安装包；`better-sqlite3` 使用 N-API 预构建二进制，打包时不再现场重建，其 `.node` 由 `asarUnpack` 解包；单文件 MCP 桥作为 extraResource 放到 `resources/mcp-stdio/index.cjs`。
 - 应用图标与托盘图标使用项目 `resources/` 中的 PNG/ICO；界面图标全部使用 SVG（lucide）。
 
-## 8. FCVM 认知运行时
+## 9. FCVM 认知运行时
 
 - `docs/fcvm-architecture.md` 定义双环认知模型；实现位于 `packages/core/src/services/cognitive/` 与 `apps/desktop/src/main/cognitive-runtime.ts`。
 - Core 认知服务是认知数据的唯一写入口：六张表 `cognitive_sessions / cognitive_states / cognitive_cycles / cognitive_decisions / cognitive_signals / cognitive_checkpoints` 通过 `CoreContext.runWrite` 写入，并记录 `schemaVersion`、revision 乐观锁、幂等 `triggerKey` 与决策 `idempotencyKey`。

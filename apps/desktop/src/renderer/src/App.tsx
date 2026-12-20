@@ -16,6 +16,7 @@ import { SettingsPage } from '@/pages/SettingsPage'
 import { McpConfigPage } from '@/pages/McpConfigPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { CognitivePage } from '@/pages/CognitivePage'
+import { UpdateDialog } from '@/components/updater/UpdateDialog'
 
 let eventsBound = false
 
@@ -85,6 +86,7 @@ export default function App() {
         style={{ pointerEvents: 'none' }}
         toastOptions={{ style: { pointerEvents: 'none' } }}
       />
+      <UpdateDialog />
     </div>
   )
 }

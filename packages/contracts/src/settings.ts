@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ISODateTimeSchema } from './common'
+import { UpdateSourcePreferenceSchema } from './updater'
 
 export const ThemePreferenceSchema = z.enum(['system', 'light', 'dark'])
 export type ThemePreference = z.infer<typeof ThemePreferenceSchema>
@@ -7,14 +8,18 @@ export type ThemePreference = z.infer<typeof ThemePreferenceSchema>
 export const AppPreferencesSchema = z.object({
   theme: ThemePreferenceSchema,
   notificationsEnabled: z.boolean(),
-  closeToTray: z.boolean()
+  closeToTray: z.boolean(),
+  autoCheckUpdates: z.boolean().default(true),
+  updateSource: UpdateSourcePreferenceSchema.default('auto')
 })
 export type AppPreferences = z.infer<typeof AppPreferencesSchema>
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
   theme: 'system',
   notificationsEnabled: true,
-  closeToTray: true
+  closeToTray: true,
+  autoCheckUpdates: true,
+  updateSource: 'auto'
 }
 
 export const AppConfigSchema = z.object({
@@ -56,7 +61,9 @@ export const UpdatePreferencesInputSchema = z
   .object({
     theme: ThemePreferenceSchema.optional(),
     notificationsEnabled: z.boolean().optional(),
-    closeToTray: z.boolean().optional()
+    closeToTray: z.boolean().optional(),
+    autoCheckUpdates: z.boolean().optional(),
+    updateSource: UpdateSourcePreferenceSchema.optional()
   })
   .refine((value) => Object.keys(value).length > 0, { message: '至少需要修改一个偏好' })
 export type UpdatePreferencesInput = z.infer<typeof UpdatePreferencesInputSchema>

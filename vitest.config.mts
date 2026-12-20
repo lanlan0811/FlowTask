@@ -6,7 +6,8 @@ export default defineConfig({
     include: [
       'packages/**/src/**/*.test.ts',
       'packages/**/test/**/*.test.ts',
-      'apps/desktop/src/main/**/*.test.ts'
+      'apps/desktop/src/main/**/*.test.ts',
+      'scripts/**/*.test.ts'
     ],
     pool: 'forks',
     fileParallelism: false,

@@ -4,8 +4,10 @@ import {
   IPC_EVENT_CHANNEL,
   IPC_INVOKE_CHANNEL,
   IPC_OPEN_TASK_CHANNEL,
+  IPC_UPDATER_CHANNEL,
   type DomainEvent,
-  type FlowTaskApi
+  type FlowTaskApi,
+  type UpdaterState
 } from '@flowtask/contracts'
 
 interface IpcSuccess {
@@ -51,6 +53,11 @@ api.events = {
   onOpenTask(callback: (taskId: string) => void): void {
     ipcRenderer.on(IPC_OPEN_TASK_CHANNEL, (_event, taskId) => {
       if (typeof taskId === 'string') callback(taskId)
+    })
+  },
+  onUpdaterState(callback: (state: UpdaterState) => void): void {
+    ipcRenderer.on(IPC_UPDATER_CHANNEL, (_event, state) => {
+      if (state && typeof state === 'object') callback(state as UpdaterState)
     })
   }
 }

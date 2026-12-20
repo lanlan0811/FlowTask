@@ -14,6 +14,8 @@ import type { LocalApiServer } from '@flowtask/api'
 import { buildMcpConfig } from './mcp-config'
 import { configureMcpAgent, listMcpAgents } from './mcp-agents'
 import { installAgentSkill, listAgentSkills } from './agent-skills'
+import type { UpdaterManager } from './updater'
+import { UpdaterCoreError } from './updater-core'
 
 export interface IpcDependencies {
   core: FlowTaskCore
@@ -22,6 +24,7 @@ export interface IpcDependencies {
   getWindow: () => BrowserWindow | null
   bridgePath: string
   skillTemplatePath: string
+  updater: UpdaterManager
 }
 
 interface IpcError {
@@ -59,7 +62,7 @@ function errorResponse(error: unknown): IpcResponse {
 }
 
 export function registerIpcHandlers(deps: IpcDependencies): void {
-  const { core, api, configStore, getWindow, bridgePath, skillTemplatePath } = deps
+  const { core, api, configStore, getWindow, bridgePath, skillTemplatePath, updater } = deps
   const wc: WriteContext = { source: 'ui', actor: 'user' }
   const fcvmWc: WriteContext = { source: 'fcvm', actor: 'user' }
   const mcpConfigOptions = (transport: McpTransport) => ({
@@ -83,6 +86,16 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       actualPort: api.port,
       serverRunning: api.isRunning
     })
+  const withUpdaterErrors = async <T>(action: () => Promise<T> | T): Promise<T> => {
+    try {
+      return await action()
+    } catch (error) {
+      if (error instanceof UpdaterCoreError) {
+        throw new FlowTaskError('STATE_CONFLICT', error.message)
+      }
+      throw error
+    }
+  }
 
   const handlers: Record<IpcMethod, (input: any) => unknown | Promise<unknown>> = {
     'tasks.next': (input) => core.tasks.next(input),
@@ -155,7 +168,11 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'logs.rollbackPreview': (input) => core.logs.previewRollback(input.logId),
     'logs.rollback': (input) => core.logs.rollback(input.logId, wc),
     'settings.get': () => view(),
-    'settings.updatePreferences': (input) => core.settings.updatePreferences(input, wc),
+    'settings.updatePreferences': (input) => {
+      const updated = core.settings.updatePreferences(input, wc)
+      updater.refreshPreferences()
+      return updated
+    },
     'settings.rotateToken': () => {
       core.settings.rotateToken(wc)
       return view()
@@ -186,6 +203,10 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'settings.agentSkills': async () => listAgentSkills(await loadSkillTemplate()),
     'settings.installAgentSkill': async (input) =>
       installAgentSkill(input.agent, await loadSkillTemplate()),
+    'updater.status': () => updater.getState(),
+    'updater.check': () => withUpdaterErrors(() => updater.check('manual')),
+    'updater.download': () => withUpdaterErrors(() => updater.download()),
+    'updater.install': () => withUpdaterErrors(() => updater.install()),
     'cognitive.list': (input) => core.cognitive.listSessions(input),
     'cognitive.get': (input) => core.cognitive.getSession(input.sessionId),
     'cognitive.create': (input) => core.cognitive.createSession(input, fcvmWc),

@@ -1,4 +1,6 @@
 import path from 'node:path'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import {
   app,
   BrowserWindow,
@@ -6,6 +8,7 @@ import {
   Notification,
   Tray,
   dialog,
+  net,
   nativeImage,
   session,
   shell
@@ -13,6 +16,7 @@ import {
 import {
   IPC_EVENT_CHANNEL,
   IPC_OPEN_TASK_CHANNEL,
+  IPC_UPDATER_CHANNEL,
   type DomainEvent
 } from '@flowtask/contracts'
 import {
@@ -24,6 +28,12 @@ import {
 import { LocalApiServer } from '@flowtask/api'
 import { registerIpcHandlers } from './ipc'
 import { CognitiveRuntime } from './cognitive-runtime'
+import { UpdaterManager } from './updater'
+import {
+  createUpdateSources,
+  type UpdateSources,
+  type UpdaterFetch
+} from './updater-core'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -37,6 +47,7 @@ let trayDueCount = 0
 let pendingOpenTaskId: string | null = null
 let bridgePath = ''
 let cognitiveRuntime: CognitiveRuntime | null = null
+let updater: UpdaterManager | null = null
 
 const isDev = !app.isPackaged
 
@@ -79,6 +90,26 @@ function sendEvent(event: DomainEvent): void {
     if (!window.isDestroyed()) window.webContents.send(IPC_EVENT_CHANNEL, event)
   }
   if (event.type === 'tasks.changed') void refreshTrayDueCount()
+}
+
+/**
+ * 仅未打包的开发态 / E2E 可通过环境变量指向本地模拟更新源；
+ * 打包后的正式应用始终使用内置的 GitHub 与 GitCode 源以及严格的 HTTPS 主机白名单。
+ */
+function resolveUpdateSources(): UpdateSources | undefined {
+  if (app.isPackaged) return undefined
+  const githubApiUrl = process.env.FLOWTASK_UPDATER_GITHUB_API?.trim()
+  const gitcodeApiUrl = process.env.FLOWTASK_UPDATER_GITCODE_API?.trim()
+  if (!githubApiUrl && !gitcodeApiUrl) return undefined
+  try {
+    return createUpdateSources({
+      ...(githubApiUrl ? { github: { apiUrl: githubApiUrl } } : {}),
+      ...(gitcodeApiUrl ? { gitcode: { apiUrl: gitcodeApiUrl } } : {})
+    })
+  } catch (error) {
+    console.error('[flowtask] 更新源测试覆盖无效:', error instanceof Error ? error.message : error)
+    return undefined
+  }
 }
 
 function updateTrayMenu(): void {
@@ -231,6 +262,8 @@ async function shutdown(): Promise<void> {
   }
   cognitiveRuntime?.stop()
   cognitiveRuntime = null
+  updater?.stop()
+  updater = null
   tray?.destroy()
   tray = null
   try {
@@ -271,13 +304,57 @@ async function bootstrap(): Promise<void> {
   Menu.setApplicationMenu(null)
 
   createWindow()
+  const updatesDir = path.join(app.getPath('userData'), 'updates')
+  const installMarkerPath = !app.isPackaged
+    ? process.env.FLOWTASK_UPDATER_TEST_INSTALL_MARKER?.trim()
+    : undefined
+  const electronFetch: UpdaterFetch = (url, init) =>
+    net.fetch(url, init as Parameters<typeof net.fetch>[1]) as Promise<Response>
+  const settingsStore = configStore
+  updater = new UpdaterManager({
+    currentVersion: app.getVersion(),
+    getPreferences: () => {
+      const preferences = settingsStore.get().preferences
+      return {
+        autoCheckUpdates: preferences.autoCheckUpdates,
+        updateSource: preferences.updateSource
+      }
+    },
+    fetchImpl: electronFetch,
+    updatesDir,
+    sources: resolveUpdateSources(),
+    isPackaged: app.isPackaged,
+    onStateChange: (state) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send(IPC_UPDATER_CHANNEL, state)
+      }
+    },
+    spawnInstaller: (installerPath) => {
+      if (installMarkerPath) {
+        fs.writeFileSync(installMarkerPath, installerPath, 'utf8')
+        return
+      }
+      const child = spawn(installerPath, [], {
+        detached: true,
+        stdio: 'ignore',
+        shell: false
+      })
+      child.unref()
+    },
+    quitApp: () => {
+      if (installMarkerPath) return
+      isQuitting = true
+      app.quit()
+    }
+  })
   registerIpcHandlers({
     core,
     api,
     configStore,
     getWindow: () => mainWindow,
     bridgePath,
-    skillTemplatePath: resourcePath('skills', 'flowtask', 'SKILL.md')
+    skillTemplatePath: resourcePath('skills', 'flowtask', 'SKILL.md'),
+    updater
   })
   createTray()
   core.onDomainEvent(sendEvent)
@@ -287,6 +364,7 @@ async function bootstrap(): Promise<void> {
     void checkDueReminders()
   }, 30_000)
   void checkDueReminders()
+  updater.start()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) showMainWindow()
