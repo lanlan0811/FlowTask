@@ -1,6 +1,6 @@
 {
   "name": "@flowtask/contracts",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "private": true,
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
