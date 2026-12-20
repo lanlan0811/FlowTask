@@ -305,6 +305,8 @@ export type CognitiveExecution = z.infer<typeof CognitiveExecutionSchema>
 export const CognitivePerceptionStateSchema = z.object({
   schemaVersion: SchemaVersionSchema,
   observedAt: ISODateTimeSchema,
+  /** 事实指纹（排除 observedAt），用于事件/恢复周期去重；旧状态可缺省。 */
+  factsHash: z.string().optional(),
   structureHash: z.string(),
   riskLevel: CognitiveRiskLevelSchema,
   stability: CognitiveStabilitySchema,

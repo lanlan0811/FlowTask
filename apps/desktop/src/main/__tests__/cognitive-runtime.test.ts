@@ -9,7 +9,7 @@ function fakeCore() {
   let unsubscribed = false
   const calls = {
     recover: [] as Date[],
-    handleDomainEvent: [] as DomainEvent[],
+    handleDomainEvents: [] as DomainEvent[][],
     handleDueTimers: [] as Date[],
     nextWakeAt: 0
   }
@@ -17,8 +17,8 @@ function fakeCore() {
     recover(now: Date) {
       calls.recover.push(now)
     },
-    handleDomainEvent(event: DomainEvent) {
-      calls.handleDomainEvent.push(event)
+    handleDomainEvents(events: DomainEvent[]) {
+      calls.handleDomainEvents.push(events)
       return []
     },
     handleDueTimers(now: Date) {
@@ -92,25 +92,25 @@ describe('CognitiveRuntime', () => {
     const fake = fakeCore()
     const runtime = new CognitiveRuntime(fake.core)
     runtime.start(new Date('2026-01-01T00:00:00.000Z'))
-    expect(fake.calls.handleDomainEvent).toHaveLength(0)
+    expect(fake.calls.handleDomainEvents).toHaveLength(0)
 
     fake.emit(taskEvent)
     fake.emit({ ...taskEvent, action: 'task.acceptance.submit' })
-    expect(fake.calls.handleDomainEvent).toHaveLength(0)
+    expect(fake.calls.handleDomainEvents).toHaveLength(0)
     vi.advanceTimersByTime(40)
-    expect(fake.calls.handleDomainEvent).toHaveLength(2)
-    expect(fake.calls.handleDomainEvent.map((event) => event.action)).toEqual([
+    expect(fake.calls.handleDomainEvents).toHaveLength(1)
+    expect(fake.calls.handleDomainEvents[0]!.map((event) => event.action)).toEqual([
       'task.update',
       'task.acceptance.submit'
     ])
 
     vi.advanceTimersByTime(40)
-    expect(fake.calls.handleDomainEvent).toHaveLength(2)
+    expect(fake.calls.handleDomainEvents).toHaveLength(1)
 
     runtime.stop()
     fake.emit(taskEvent)
     vi.advanceTimersByTime(1000)
-    expect(fake.calls.handleDomainEvent).toHaveLength(2)
+    expect(fake.calls.handleDomainEvents).toHaveLength(1)
   })
 
   it('cognitive.changed 只重算下一次唤醒，不把认知事件当作领域事实', () => {
@@ -130,7 +130,7 @@ describe('CognitiveRuntime', () => {
     })
     expect(fake.calls.nextWakeAt).toBeGreaterThan(before)
     vi.advanceTimersByTime(50)
-    expect(fake.calls.handleDomainEvent).toHaveLength(0)
+    expect(fake.calls.handleDomainEvents).toHaveLength(0)
     runtime.stop()
   })
 

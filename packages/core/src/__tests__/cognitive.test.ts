@@ -579,8 +579,16 @@ describe('FCVM 风险、重新评估与恢复', () => {
     test.core.close()
     const reopened = createCore({ dataDir: dir, now: test.clock.now })
     try {
+      // 事实没有变化：启动恢复只重新感知，不写空转周期。
+      expect(reopened.cognitive.recover(test.clock.now())).toHaveLength(0)
+      expect(reopened.cognitive.getSession(session.id).cycleCount).toBe(afterFirst.cycleCount)
+      // 模拟进程退出前丢了领域事件：重启后应通过重新感知发现事实变化。
+      reopened.evidence.add(
+        { taskId: root.id, kind: 'note', title: '重启后的新证据', content: '证据内容' },
+        mcp()
+      )
       const outcomes = reopened.cognitive.recover(test.clock.now())
-      expect(outcomes.length).toBeGreaterThanOrEqual(1)
+      expect(outcomes).toHaveLength(1)
       const recovered = reopened.cognitive.getSession(session.id)
       expect(recovered.cycleCount).toBeGreaterThan(afterFirst.cycleCount)
       expect(recovered.session.status).toBe('running')
@@ -598,7 +606,7 @@ describe('FCVM 严格验收补充', () => {
   it('状态缺失时从最新检查点恢复并重新感知事实', () => {
     const test = setup()
     const core = test.core
-    const { root } = createTree(test)
+    const { root, child } = createTree(test)
     const { session } = createSession(test, root.id)
     core.cognitive.start(session.id, 'start-1', fcvm())
     core.cognitive.step(session.id, 'step-before-corruption', fcvm())
@@ -608,6 +616,7 @@ describe('FCVM 严格验收补充', () => {
     core.sqlite.prepare('DELETE FROM cognitive_states WHERE session_id = ?').run(session.id)
     expect(core.cognitive.getSession(session.id).state).toBeNull()
 
+    core.tasks.update({ taskId: child.id, status: 'in_progress' }, ui())
     const outcomes = core.cognitive.recover(test.clock.now())
     expect(outcomes.length).toBeGreaterThanOrEqual(1)
     const after = core.cognitive.getSession(session.id)
@@ -832,6 +841,8 @@ describe('FCVM 严格验收补充', () => {
     expect(detail.state?.state.control.wakeKind).toBe('event')
     expect(detail.state?.state.control.wakeEvents).toContain('git.changed')
     const cyclesBefore = detail.cycleCount
+    // 事件本身必须对应新事实：先让任务进入执行态，再由 git.changed 事件唤醒。
+    core.tasks.update({ taskId: child.id, status: 'in_progress' }, ui())
     const event: DomainEvent = {
       id: 'test-event-git-commit',
       type: 'git.changed',

@@ -72,11 +72,12 @@ export class CognitiveRuntime {
     if (this.disposed) return
     const events = this.eventBuffer
     this.eventBuffer = []
-    for (const event of events) {
+    if (events.length > 0) {
       try {
-        this.core.cognitive.handleDomainEvent(event, new Date())
+        // 一批事件只调用一次 Core：由 Core 按作用域筛选并为每个相关会话合并为一轮。
+        this.core.cognitive.handleDomainEvents(events, new Date())
       } catch (error) {
-        this.logError(`处理领域事件 ${event.type} 失败`, error)
+        this.logError(`批量处理 ${events.length} 个领域事件失败`, error)
       }
     }
     this.scheduleNextWake()

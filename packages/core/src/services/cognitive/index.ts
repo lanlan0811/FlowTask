@@ -55,7 +55,7 @@ import {
 import { decodeListCursor, encodeListCursor, newId } from '../../util'
 import { getSubtreeIds, getTaskOrThrow, writeAudit } from '../shared'
 import { findNextTask } from '../scheduler'
-import { evaluatePerception } from './evaluate'
+import { evaluatePerception, perceptionFingerprint } from './evaluate'
 import { decideCognitive, type CognitiveDecisionOutcome } from './decide'
 import { resolveCognitivePolicy } from './policy'
 
@@ -81,6 +81,7 @@ export interface CognitiveTrigger {
   key: string
   detail?: string | null
   eventType?: string
+  eventTypes?: string[]
 }
 
 export interface CognitiveCycleOutcome {
@@ -146,6 +147,15 @@ function maxIso(values: Array<string | null | undefined>): string | null {
     resultMs = ms
   }
   return result
+}
+
+/**
+ * 稳定事件标识。新事件用 CoreContext.emitEvent 生成的 UUID；
+ * 仅为测试/旧式手写事件保留旧复合键的兜底。
+ */
+function eventIdentity(event: DomainEvent): string {
+  if (typeof event.id === 'string' && event.id.length > 0) return event.id
+  return `legacy:${event.type}:${event.action}:${event.entityId ?? '-'}:${event.createdAt}:${event.source}`
 }
 
 function deriveInnerLoop(
@@ -1001,26 +1011,108 @@ export class CognitiveService {
     event: DomainEvent,
     now: Date = this.ctx.nowDate()
   ): CognitiveCycleOutcome[] {
-    if (!RELEVANT_DOMAIN_EVENTS.has(event.type)) return []
+    return this.handleDomainEvents([event], now)
+  }
+
+  /**
+   * 批量处理领域事件：
+   * - 每个批次按事件作用域过滤到相关会话；
+   * - 同一会话在一个批次内最多推进一轮（事件类型取并集供等待态判断）；
+   * - 幂等键基于稳定事件 id 集合，不依赖可能碰撞的 type/entity/createdAt。
+   */
+  handleDomainEvents(
+    events: DomainEvent[],
+    now: Date = this.ctx.nowDate()
+  ): CognitiveCycleOutcome[] {
+    const unique = new Map<string, DomainEvent>()
+    for (const event of events) {
+      if (!RELEVANT_DOMAIN_EVENTS.has(event.type)) continue
+      const identity = eventIdentity(event)
+      if (!unique.has(identity)) unique.set(identity, event)
+    }
+    const batch = [...unique.values()]
+    if (batch.length === 0) return []
     const sessions = this.ctx.db
       .select()
       .from(cognitiveSessions)
       .where(inArray(cognitiveSessions.status, ['running', 'waiting']))
       .all()
     if (sessions.length === 0) return []
-    const key = normalizeTriggerKey(
-      `event:${event.type}:${event.action}:${event.entityId ?? '-'}:${event.createdAt}:${event.source}`
-    )
+
+    const allTasks = this.ctx.db
+      .select({ id: tasks.id, parentId: tasks.parentId })
+      .from(tasks)
+      .all()
+    const childrenByParent = new Map<string, string[]>()
+    for (const row of allTasks) {
+      if (!row.parentId) continue
+      const list = childrenByParent.get(row.parentId) ?? []
+      list.push(row.id)
+      childrenByParent.set(row.parentId, list)
+    }
+    const subtreeByRoot = new Map<string, Set<string>>()
+    const subtreeFor = (rootId: string): Set<string> => {
+      const cached = subtreeByRoot.get(rootId)
+      if (cached) return cached
+      const result = new Set<string>()
+      const stack = [rootId]
+      while (stack.length > 0) {
+        const current = stack.pop()
+        if (!current || result.has(current)) continue
+        result.add(current)
+        for (const childId of childrenByParent.get(current) ?? []) stack.push(childId)
+      }
+      subtreeByRoot.set(rootId, result)
+      return result
+    }
+    const dependentsByUpstream = new Map<string, string[]>()
+    for (const dependency of this.ctx.db.select().from(taskDependencies).all()) {
+      const list = dependentsByUpstream.get(dependency.dependsOnTaskId) ?? []
+      list.push(dependency.taskId)
+      dependentsByUpstream.set(dependency.dependsOnTaskId, list)
+    }
+    const scoped = new Map<string, { ids: string[] | null; events: DomainEvent[] }>()
+    for (const event of batch) {
+      scoped.set(eventIdentity(event), { ids: this.resolveEventScope(event), events: [event] })
+    }
+
     const outcomes: CognitiveCycleOutcome[] = []
     for (const session of sessions) {
+      const subtree = subtreeFor(session.rootTaskId)
+      const relevant: DomainEvent[] = []
+      for (const event of batch) {
+        const scope = scoped.get(eventIdentity(event))?.ids ?? null
+        if (
+          scope === null ||
+          scope.includes(session.rootTaskId) ||
+          scope.some((id) => {
+            if (subtree.has(id)) return true
+            return (dependentsByUpstream.get(id) ?? []).some((taskId) => subtree.has(taskId))
+          })
+        ) {
+          relevant.push(event)
+        }
+      }
+      if (relevant.length === 0) continue
+      const ids = relevant.map(eventIdentity).sort()
+      const key = normalizeTriggerKey(
+        `events:${createHash('sha256').update(ids.join('\n')).digest('hex').slice(0, 32)}`
+      )
+      const eventTypes = [...new Set(relevant.map((event) => event.type))]
+      const detail = `${relevant.length} 个领域事件：${[
+        ...new Set(relevant.map((event) => `${event.type}:${event.action}`))
+      ]
+        .join('、')
+        .slice(0, 400)}`
       try {
         const outcome = this.runCycleInternal(
           session.id,
           {
             kind: 'event',
             key,
-            detail: `${event.type}:${event.action}`,
-            eventType: event.type
+            detail,
+            eventType: eventTypes[0],
+            eventTypes
           },
           now
         )
@@ -1033,6 +1125,36 @@ export class CognitiveService {
       }
     }
     return outcomes
+  }
+
+  /**
+   * scopeTaskIds 显式给出（含 [] 表示影响面未知→全局）；旧式无 scope 的事件按 entityId
+   * 回退解析；解析不到时返回 null（全局、保守唤醒）。
+   */
+  private resolveEventScope(event: DomainEvent): string[] | null {
+    if (event.scopeTaskIds !== undefined) {
+      return event.scopeTaskIds.length === 0 ? null : [...new Set(event.scopeTaskIds)]
+    }
+    if (event.type === 'tasks.changed' || event.type === 'git.changed') {
+      return event.entityId ? [event.entityId] : null
+    }
+    if (event.type === 'issues.changed' && event.entityId) {
+      const issue = this.ctx.db
+        .select({ taskId: issues.taskId })
+        .from(issues)
+        .where(eq(issues.id, event.entityId))
+        .get()
+      return issue ? [issue.taskId] : null
+    }
+    if (event.type === 'evidence.changed' && event.entityId) {
+      const row = this.ctx.db
+        .select({ taskId: evidence.taskId })
+        .from(evidence)
+        .where(eq(evidence.id, event.entityId))
+        .get()
+      return row ? [row.taskId] : null
+    }
+    return null
   }
 
   handleDueTimers(now: Date = this.ctx.nowDate()): CognitiveCycleOutcome[] {
@@ -1113,44 +1235,31 @@ export class CognitiveService {
     const outcomes: CognitiveCycleOutcome[] = []
     for (const session of sessions) {
       try {
-        let stateRow = this.getStateRow(session.id)
+        const stateRow = this.getStateRow(session.id)
         if (!stateRow) {
-          stateRow = this.restoreStateFromCheckpoint(session.id, now.toISOString())
+          this.restoreStateFromCheckpoint(session.id, now.toISOString())
         }
-        if (session.status === 'running' || !stateRow) {
-          const lastCycle = this.ctx.db
-            .select({ seq: cognitiveCycles.seq })
-            .from(cognitiveCycles)
-            .where(eq(cognitiveCycles.sessionId, session.id))
-            .orderBy(desc(cognitiveCycles.seq))
-            .limit(1)
-            .get()
-          const nextSeq = (lastCycle?.seq ?? 0) + 1
-          const outcome = this.runCycleInternal(
-            session.id,
-            {
-              kind: 'recovery',
-              key: `recovery:${session.id}:${nextSeq}`,
-              detail: 'startup-recovery'
-            },
-            now
-          )
-          if (outcome) outcomes.push(outcome)
-        } else {
-          const control = stateRow.state.control
-          if (control.wakeAt && Date.parse(control.wakeAt) <= now.getTime()) {
-            const outcome = this.runCycleInternal(
-              session.id,
-              {
-                kind: 'recovery',
-                key: `recovery:${session.id}:${control.wakeAt}`,
-                detail: 'startup-recovery-timer'
-              },
-              now
-            )
-            if (outcome) outcomes.push(outcome)
-          }
-        }
+        // 所有 running/waiting 会话都在启动时重新感知：即使 wakeAt 未到，
+        // 也要兜住进程退出前提交了事实、但内存事件还未消费的“丢失唤醒”。
+        // 事实指纹未变化时 executeCycle 会直接返回 null，不产生空转周期。
+        const lastCycle = this.ctx.db
+          .select({ seq: cognitiveCycles.seq })
+          .from(cognitiveCycles)
+          .where(eq(cognitiveCycles.sessionId, session.id))
+          .orderBy(desc(cognitiveCycles.seq))
+          .limit(1)
+          .get()
+        const nextSeq = (lastCycle?.seq ?? 0) + 1
+        const outcome = this.runCycleInternal(
+          session.id,
+          {
+            kind: 'recovery',
+            key: `recovery:${session.id}:${nextSeq}`,
+            detail: 'startup-recovery'
+          },
+          now
+        )
+        if (outcome) outcomes.push(outcome)
       } catch (error) {
         console.error(
           `[flowtask] 认知会话 ${session.id} 重启恢复失败:`,
@@ -1289,6 +1398,16 @@ export class CognitiveService {
 
     // PERCEIVE
     const perception = this.perceive(session, now)
+    const factsHash = perceptionFingerprint(perception)
+
+    // 事件/恢复只是“重新观察”的触发器：事实没有变化时不产生周期、不消耗预算。
+    // 旧状态没有 factsHash 时照常跑一轮并补齐该字段。
+    if (
+      (trigger.kind === 'event' || trigger.kind === 'recovery') &&
+      previousState?.perception.factsHash === factsHash
+    ) {
+      return null
+    }
 
     // EVALUATE
     // 停滞基准取会话开始/恢复时刻与任务最近活动时间的较晚者：旧任务首次启动或人工恢复后
@@ -1391,6 +1510,7 @@ export class CognitiveService {
       perception: {
         schemaVersion: COGNITIVE_SCHEMA_VERSION,
         observedAt: perception.observedAt,
+        factsHash,
         structureHash: perception.structureHash,
         riskLevel: evaluation.riskLevel,
         stability: evaluation.stability,
@@ -1980,15 +2100,22 @@ export class CognitiveService {
     }
     if (session.status === 'waiting') {
       if (trigger.kind === 'manual') return true
-      if (!control) return trigger.kind === 'recovery'
+      // 启动恢复始终允许重新感知，由事实指纹决定是否真的写入新周期。
+      if (trigger.kind === 'recovery') return true
+      if (!control) return false
       if (trigger.kind === 'event') {
+        const eventTypes =
+          trigger.eventTypes && trigger.eventTypes.length > 0
+            ? trigger.eventTypes
+            : trigger.eventType
+              ? [trigger.eventType]
+              : []
         return (
           control.wakeKind === 'event' &&
-          Boolean(trigger.eventType) &&
-          control.wakeEvents.includes(trigger.eventType ?? '')
+          eventTypes.some((type) => control.wakeEvents.includes(type))
         )
       }
-      if (trigger.kind === 'timer' || trigger.kind === 'recovery') {
+      if (trigger.kind === 'timer') {
         return (
           control.wakeAt !== null &&
           Date.parse(control.wakeAt) <= now.getTime()

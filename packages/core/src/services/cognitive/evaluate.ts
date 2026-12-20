@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type {
   CognitiveEvaluation,
   CognitivePerception,
@@ -7,6 +8,32 @@ import type {
   TaskStatus
 } from '@flowtask/contracts'
 import { COGNITIVE_SCHEMA_VERSION } from '@flowtask/contracts'
+
+/**
+ * 确定性事实指纹：用于判断事件/恢复周期是否真的看到了新事实。
+ * observedAt 每次都会变化，必须排除；任务顺序按 id 归一。
+ */
+export function perceptionFingerprint(perception: CognitivePerception): string {
+  const tasks = [...perception.tasks].sort((a, b) => a.id.localeCompare(b.id))
+  const dependencies = [...perception.dependencies].sort(
+    (a, b) =>
+      a.taskId.localeCompare(b.taskId) || a.dependsOnTaskId.localeCompare(b.dependsOnTaskId)
+  )
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        rootTaskId: perception.rootTaskId,
+        rootExists: perception.rootExists,
+        rootStatus: perception.rootStatus,
+        structureHash: perception.structureHash,
+        tasks,
+        dependencies,
+        nextTask: perception.nextTask,
+        lastActivityAt: perception.lastActivityAt
+      })
+    )
+    .digest('hex')
+}
 
 function countStatus(tasks: CognitiveTaskFacts[], status: TaskStatus): number {
   return tasks.filter((task) => task.status === status).length
