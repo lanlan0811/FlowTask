@@ -16,6 +16,7 @@ import { SettingsPage } from '@/pages/SettingsPage'
 import { McpConfigPage } from '@/pages/McpConfigPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { CognitivePage } from '@/pages/CognitivePage'
+import { DeliveryGatePage } from '@/pages/DeliveryGatePage'
 import { UpdateDialog } from '@/components/updater/UpdateDialog'
 import { TaskFormDialog } from '@/components/tasks/TaskFormDialog'
 
@@ -79,6 +80,7 @@ export default function App() {
             </Route>
             <Route path="/brainstorms" element={<BrainstormsPage />} />
             <Route path="/cognitive" element={<CognitivePage />} />
+            <Route path="/delivery-gate" element={<DeliveryGatePage />} />
             <Route path="/brainstorms/:brainstormId" element={<BrainstormCanvasPage />} />
             <Route path="/templates" element={<TemplatesPage />} />
             <Route path="/logs" element={<LogsPage />} />

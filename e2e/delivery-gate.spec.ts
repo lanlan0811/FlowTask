@@ -1,0 +1,217 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import { DELIVERY_CHECK_KEYS, type DeliveryGateRunDetail } from '@flowtask/contracts'
+import { launchApp, rest, type AppContext } from './app-context'
+
+interface GateOverview {
+  currentRun: DeliveryGateRunDetail | null
+  completionAllowed: boolean
+}
+
+function setupWorkspace(): { dir: string; cleanup: () => void } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-gate-ws-'))
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'src', 'app.js'), "export const answer = 42\n", 'utf8')
+  return {
+    dir,
+    cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  }
+}
+
+async function createReadyRoot(
+  context: AppContext,
+  title: string
+): Promise<{ rootId: string; criterionId: string }> {
+  const root = await rest<{ id: string }>(context, '/api/tasks', {
+    method: 'POST',
+    body: JSON.stringify({
+      title,
+      acceptanceCriteria: [{ content: '交付结果可核验' }]
+    })
+  })
+  const detail = await rest<{ criteria: Array<{ id: string }> }>(context, `/api/tasks/${root.id}`)
+  const criterionId = detail.criteria[0]!.id
+  await rest(context, `/api/tasks/${root.id}/evidence`, {
+    method: 'POST',
+    body: JSON.stringify({
+      criterionId,
+      kind: 'note',
+      title: '端到端证据',
+      content: '任务验收与证据均已实际创建'
+    })
+  })
+  await rest(context, `/api/tasks/${root.id}/acceptance`, {
+    method: 'POST',
+    body: JSON.stringify({
+      passed: true,
+      mode: 'ai_self',
+      criteriaResults: [{ criterionId, result: 'passed', evidence: '通过' }]
+    })
+  })
+  return { rootId: root.id, criterionId }
+}
+
+async function openConfigure(page: Page, workspaceRoot: string): Promise<void> {
+  await page.getByTestId('delivery-gate-config').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByTestId('gate-workspace').fill(workspaceRoot)
+}
+
+async function savePolicy(page: Page): Promise<void> {
+  await page.getByTestId('gate-policy-save').click()
+  await expect(page.getByRole('dialog')).toBeHidden({ timeout: 15_000 })
+}
+
+async function configureCustomWithOnly(
+  page: Page,
+  workspaceRoot: string,
+  wanted: 'manual_review' | 'unit_test'
+): Promise<void> {
+  await openConfigure(page, workspaceRoot)
+  await page.getByTestId('gate-policy-profile').selectOption('custom')
+  for (const key of DELIVERY_CHECK_KEYS) {
+    const checkbox = page.getByTestId(`gate-check-toggle-${key}`)
+    if (await checkbox.isChecked()) await checkbox.uncheck()
+  }
+  await page.getByTestId(`gate-check-toggle-${wanted}`).check()
+  await savePolicy(page)
+  await expect(page.getByTestId('delivery-gate-start')).toBeVisible({ timeout: 15_000 })
+}
+
+function gateReview(): Record<string, unknown> {
+  return {
+    scope: 'E2E 完整交付范围',
+    filesReviewed: ['src/app.js'],
+    findings: [],
+    requirements: [{ requirement: '交付结果可核验', status: 'covered', evidence: '任务证据与交付验证' }],
+    conclusion: 'pass',
+    summary: 'E2E 结构化审查通过'
+  }
+}
+
+test('交付门禁页面：配置策略 → 真实 Runner → 结构化审查 → PASS → 日志可查', async () => {
+  const workspace = setupWorkspace()
+  const context = await launchApp()
+  const { page } = context
+  try {
+    const { rootId } = await createReadyRoot(context, 'E2E 交付门禁根任务')
+    await page.getByTestId('nav-delivery-gate').click()
+    await expect(page.getByRole('heading', { name: '交付门禁', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'E2E 交付门禁根任务' }).first()).toBeVisible()
+    await expect(page.getByText('未配置', { exact: true })).toBeVisible()
+
+    await openConfigure(page, workspace.dir)
+    await expect(page.getByTestId('gate-policy-profile')).toHaveValue('development')
+    await page.getByTestId('gate-check-toggle-unit_test').check()
+    await page.getByTestId('gate-command-exe-unit_test').fill(process.execPath)
+    await page
+      .getByTestId('gate-command-args-unit_test')
+      .fill("-e\nconsole.log('gate-e2e-runner-ok'); process.exit(0)")
+    await savePolicy(page)
+    await expect(page.getByTestId('delivery-gate-start')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('delivery-gate-completion')).toHaveText('门禁尚未通过')
+
+    await page.getByTestId('delivery-gate-start').click()
+    await expect(page.getByTestId('delivery-gate-check-status-unit_test')).toHaveText('通过', {
+      timeout: 20_000
+    })
+    await expect(page.getByTestId('delivery-gate-check-status-code_review')).toHaveText('待验证')
+    await expect(page.getByTestId('delivery-gate-check-status-requirement_coverage')).toHaveText('待验证')
+
+    const overview = await rest<GateOverview>(
+      context,
+      `/api/delivery-gates/current?rootTaskId=${rootId}`
+    )
+    expect(overview.currentRun?.status).toBe('validating')
+    expect(overview.currentRun?.checks.find((check) => check.checkKey === 'unit_test')?.status).toBe(
+      'passed'
+    )
+    expect(overview.completionAllowed).toBe(false)
+    const run = overview.currentRun!
+    const review = await rest<DeliveryGateRunDetail>(
+      context,
+      `/api/delivery-gates/runs/${run.id}/reviews`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          snapshotHash: run.snapshotHash,
+          review: gateReview(),
+          relatedTaskIds: [rootId],
+          filePaths: ['src/app.js'],
+          idempotencyKey: 'e2e-review-0001'
+        })
+      }
+    )
+    expect(review.status).toBe('passed')
+    await expect(page.getByTestId('delivery-gate-completion')).toHaveText('允许 FCVM 完成', {
+      timeout: 15_000
+    })
+    await expect(page.getByTestId('delivery-gate-check-status-code_review')).toHaveText('通过')
+    await expect(page.getByTestId('delivery-gate-check-status-requirement_coverage')).toHaveText('通过')
+
+    await page.getByRole('button', { name: '查看日志' }).first().click()
+    const logDialog = page.getByRole('dialog')
+    await expect(logDialog.getByRole('heading', { name: '执行日志' })).toBeVisible()
+    await expect(logDialog.getByText('gate-e2e-runner-ok')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(page.getByTestId('delivery-gate-history-1')).toBeVisible()
+    await expect(page.getByRole('button', { name: /强制通过/ })).toHaveCount(0)
+    expect(context.consoleErrors).toEqual([])
+  } finally {
+    await context.close()
+    workspace.cleanup()
+  }
+})
+
+test('人工审核只能通过桌面 UI 提交；提交说明后门禁进入 PASS', async () => {
+  const workspace = setupWorkspace()
+  const context = await launchApp()
+  const { page } = context
+  try {
+    await createReadyRoot(context, 'E2E 人工审核根任务')
+    await page.getByTestId('nav-delivery-gate').click()
+    await configureCustomWithOnly(page, workspace.dir, 'manual_review')
+    await page.getByTestId('delivery-gate-start').click()
+    await expect(page.getByTestId('delivery-gate-manual-approve')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('delivery-gate-completion')).toHaveText('门禁尚未通过')
+
+    await page.getByTestId('delivery-gate-manual-approve').click()
+    await expect(page.getByRole('heading', { name: '记录人工审核' })).toBeVisible()
+    await page.getByTestId('delivery-gate-manual-note').fill('用户已核对交付结果与证据并确认通过')
+    await page.getByTestId('delivery-gate-manual-submit').click()
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(page.getByTestId('delivery-gate-completion')).toHaveText('允许 FCVM 完成', {
+      timeout: 15_000
+    })
+    await expect(page.getByTestId('delivery-gate-check-status-manual_review')).toHaveText('通过')
+    expect(context.consoleErrors).toEqual([])
+  } finally {
+    await context.close()
+    workspace.cleanup()
+  }
+})
+
+test('必检工程项缺可执行命令时 UI 明确 blocked，不提供跳过放行', async () => {
+  const workspace = setupWorkspace()
+  const context = await launchApp()
+  const { page } = context
+  try {
+    await createReadyRoot(context, 'E2E 缺配置门禁根任务')
+    await page.getByTestId('nav-delivery-gate').click()
+    await configureCustomWithOnly(page, workspace.dir, 'unit_test')
+    await page.getByTestId('delivery-gate-start').click()
+    await expect(page.getByTestId('delivery-gate-check-status-unit_test')).toHaveText('阻断', {
+      timeout: 15_000
+    })
+    await expect(page.getByTestId('delivery-gate-check-unit_test')).toContainText('configuration_missing')
+    await expect(page.getByTestId('delivery-gate-completion')).toHaveText('门禁尚未通过')
+    await expect(page.getByRole('button', { name: /强制通过/ })).toHaveCount(0)
+    expect(context.consoleErrors).toEqual([])
+  } finally {
+    await context.close()
+    workspace.cleanup()
+  }
+})

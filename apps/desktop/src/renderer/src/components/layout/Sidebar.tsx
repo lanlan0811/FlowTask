@@ -9,6 +9,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  ShieldCheck,
   SquareTerminal
 } from 'lucide-react'
 import { BrandMark } from '@/components/common/BrandMark'
@@ -22,7 +23,8 @@ const NAV_GROUPS = [
     items: [
       { to: '/tasks', key: 'tasks', label: '任务', icon: ListTodo },
       { to: '/brainstorms', key: 'brainstorms', label: '头脑风暴', icon: MessageCircle },
-      { to: '/cognitive', key: 'cognitive', label: '认知', icon: RefreshCw }
+      { to: '/cognitive', key: 'cognitive', label: '认知', icon: RefreshCw },
+      { to: '/delivery-gate', key: 'delivery-gate', label: '交付门禁', icon: ShieldCheck }
     ]
   },
   {
