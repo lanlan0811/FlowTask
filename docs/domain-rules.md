@@ -187,7 +187,7 @@
 - 任务树仍是唯一工作结构与调度真相；认知会话只保存根任务、目标快照、策略与认知解释，不维护第二套任务状态。
 - 认知会话状态：`created → running → waiting / paused / escalated / halted / completed / failed`。`waiting` 在唤醒条件满足（领域事件或定时器）后恢复；`paused` 只能通过明确恢复操作继续；`completed` 必须通过根目标成功条件检查（根任务子树全部 `completed` 且无 `open/in_progress` 问题）。
 - 认知决策：`continue / wait / retry / reassess / escalate / halt / complete`。`halt`/`completed`/`failed` 为终态；`halted` 只停止认知会话，不取消任务、不回滚数据。
-- 内环状态是认知运行状态，不是任务状态；不得写入任务 `status`。执行者继续通过现有 `submitAcceptance`、`submit` 等既有通道推进任务事实。
+- 内环是任务事实的只读认知投影，只产出 `idle/ready/executing/feedback/blocked/completed/failed` 7 个状态，不是任务状态；不得写入任务 `status`。执行者继续通过现有 `submitAcceptance`、`submit` 等既有通道推进任务事实。CONTROL 只写认知状态与建议，VERIFY 是写后一致性校验 + complete 成功条件复核，不宣称验证外部业务效果。
 - 重试：每任务最多 `policy.maxRetriesPerTask` 次，指数退避（基数 `retryBaseDelayMs` 且最小 1 毫秒，上限 24 小时），每轮重试在 `cognitive_cycles.attempt` 保留新尝试记录；预算耗尽升级为 `escalated`，恢复时人工重置当前任务重试预算。周期总数受 `maxCyclesPerSession` 限制；因 `cycle_budget_exhausted` 升级的会话不可恢复，需要新建认知会话。
 - 停滞：基准取任务子树内任务、验收提交、问题、证据、Git 提交的最新活动时间与会话开始/人工恢复时刻（`stallResetAt`）的较晚者；超过 `stallThresholdMs` 无活动视为停滞，按预算重试或升级。旧任务首次启动会话或人工恢复后从新的基准重新计时。
 - 任务树结构、依赖或验收标准定义变化、人工请求重新评估时，决策为 `reassess`，同一轮后自动进行一次跟进评估并保留两条周期记录。

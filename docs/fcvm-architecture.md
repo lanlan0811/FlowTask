@@ -47,26 +47,27 @@ FCVM 是 FlowTask 确定性任务运行时之上的认知控制层，不是 Agen
 
 ### Control：调控
 
-只允许通过 Core 领域服务执行白名单动作。Decide 不直接修改业务事实。
+当前实现只把本轮认知状态与建议写入认知表（states / cycles / decisions / signals / checkpoints），不执行任何任务领域动作，也不修改任务事实。对外部执行者的建议通过认知页与 `get_next_task` 的只读 `cognitiveGuidance` 呈现。
 
 ### Verify：验证
 
-重新读取事实，验证调控是否生效，记录结果并更新认知状态。
+写后一致性校验：在同一事务内回读刚写入的 session/state revision、cycle 与 decision 行是否一致，并对 `complete` 决策复核“子树全部 completed 且无未解决 open/in_progress 问题”的成功条件。它不宣称验证外部业务效果（因为 CONTROL 没有外部业务副作用）。
 
 ## 3. 内环架构
 
-内环负责单个任务的生命周期：
+内环是任务事实的**只读认知投影**，不是任务执行器，也不驱动任务状态迁移。当前实现只产出以下 7 个状态：
 
-`IDLE → LOADING → READY → EXECUTING → SUBMITTING → ACCEPTING`
+`IDLE / READY / EXECUTING / FEEDBACK / BLOCKED / COMPLETED / FAILED`
 
-后续分支：
+状态含义：
 
 - `COMPLETED`：任务级验收通过。
 - `FEEDBACK`：验收失败或产生问题，反馈给外环。
 - `BLOCKED`：依赖、权限或人工审核条件不满足。
 - `FAILED`：执行过程发生不可继续的错误。
+- `IDLE / READY / EXECUTING`：没有可执行任务 / 等待外部执行者领取 / 外部执行者执行中。
 
-内环流程（FCVM 认知侧只推导内环状态并感知结果，不直接驱动领域写入）：
+内环流程（FCVM 只推导内环状态并感知结果，不直接驱动领域写入，也没有“交付任务上下文/接收提交”的动作）：
 
 1. FCVM 依据现有调度事实读取候选任务。
 2. 读取任务详情、依赖、验收标准和问题，推导内环状态（`ready / executing / blocked / feedback` 等）。
@@ -76,6 +77,8 @@ FCVM 是 FlowTask 确定性任务运行时之上的认知控制层，不是 Agen
 6. FCVM 在下一次感知中读取任务状态、验收结果与问题，并反馈给外环。
 
 内环状态只是认知运行状态，不是任务状态。不得将内环状态写入任务的 `status` 字段；FCVM 不直接重写任务状态机，也不代替 `submitAcceptance`。
+
+外部执行者可通过认知页或 `get_next_task` 的只读 `cognitiveGuidance` 查看当前建议；该建议不是任务状态或控制命令。`loading / submitting / accepting` 等无法由当前实现产出的状态不在契约中。
 
 ## 4. 双环协作时序
 
@@ -133,9 +136,7 @@ sequenceDiagram
 
 ### 内环
 
-`idle → loading → ready → executing → submitting → accepting`
-
-验收后进入 `completed`、`feedback` 或 `blocked`。
+当前只使用实际可产出的 7 个状态：`idle / ready / executing / feedback / blocked / completed / failed`。
 
 重试必须经过外环授权，并保留新的 attempt 记录，不能覆盖此前失败记录。
 
@@ -264,7 +265,10 @@ Decide 产生决策，Control 执行动作，Verify 验证结果。
 - `packages/contracts` 新增 `cognitive.ts`：会话、状态、周期、决策、信号、检查点 DTO 与 IPC 输入 schema；`Source` 新增 `fcvm`。
 - `packages/core` 新增六张认知表与 `0001_cognitive` 迁移；认知表对任务只保存 `taskId`/标题快照，不建立级联删除外键，因此任务删除与回滚不会静默删除认知历史。
 - `packages/core/src/services/cognitive/` 实现确定性 `evaluatePerception`、`decideCognitive` 与 `CognitiveService`。外环每个周期按 `PERCEIVE → EVALUATE → DECIDE → CONTROL → VERIFY` 执行并写入周期、决策、信号与检查点；控制只写认知状态与决策记录，不改任务状态机，不代替 `submitAcceptance`。
-- 内环状态由任务事实推导（`ready/executing/feedback/blocked/completed/failed` 等），与任务 `status` 分离；每次重试在周期记录中保留新的 `attempt`，旧尝试不被覆盖。重试采用指数退避，受 `maxRetriesPerTask` 与 `maxCyclesPerSession` 限制，预算耗尽升级为 `escalated`。
+- 内环是任务事实的只读认知投影，只产出 `idle / ready / executing / feedback / blocked / completed / failed` 7 个状态，与任务 `status` 分离；不执行交付/领取/提交动作，`loading / submitting / accepting` 已从契约与 UI 标签删除。每一次认知重试在周期记录中保留新的 `attempt`，旧尝试不被覆盖。重试采用指数退避，受每任务账本 `maxRetriesPerTask` 与 `maxCyclesPerSession` 限制；预算耗尽升级为 `escalated`。
+- 外环的 CONTROL 只写入本轮认知状态与建议，不改变任务事实；VERIFY 是同一事务内的写后一致性校验与 `complete` 的成功条件复核，不验证外部业务效果。
+- 每会话保留最近 500 个认知周期，更早周期及其 `cycle_id` 关联的决策、信号、cycle 检查点通过外键级联清理；`audit_logs`、任务、会话与当前状态不受影响。`seq` 不回退。
+- 未结束会话（`created/running/waiting/paused/escalated`）在同一任务树内按祖先/后代子树互斥，只允许一个；终止/完成/失败后可新建。
 - 外环由桌面 main 的 `CognitiveRuntime` 驱动：领域事件短去抖后触发周期，`cognitive.changed`/`logs.changed` 只用于重算下一次定时唤醒时间；定时器只存在于明确的 `wakeAt`，不使用高频轮询。启动时调用 `recover` 重感知运行中会话并处理到期等待；若状态行缺失，先从最新检查点恢复认知状态，再重新感知任务事实。
 - `WAIT` 同时保存等待原因、唤醒事件与停滞复核时间；事件可提前唤醒，超过停滞阈值未恢复则升级人工。
 - 只通过桌面 IPC 暴露查询与控制（`cognitive.*`），不新增 MCP 工具、REST 控制面或外部执行者回调；外部执行者继续通过现有 UI/MCP/REST 提交验收与证据。
