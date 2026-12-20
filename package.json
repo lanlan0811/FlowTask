@@ -1,6 +1,6 @@
 {
   "name": "flowtask",
-  "version": "2.2.4",
+  "version": "2.2.5",
   "private": true,
   "description": "简程 FlowTask - 本地优先的 Vibe Coding 任务调度中心",
   "license": "MIT",

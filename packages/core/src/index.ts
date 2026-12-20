@@ -80,7 +80,7 @@ export class FlowTaskCore {
       this.context,
       this.configStore,
       this.logs,
-      options.appVersion ?? '2.2.4'
+      options.appVersion ?? '2.2.5'
     )
     this.notifications = new NotificationsService(this.context)
     this.cognitive = new CognitiveService(this.context)
