@@ -131,6 +131,12 @@ const LOOP_STEPS = [
   { label: '验证', english: 'VERIFY', icon: CheckCircle2, active: false }
 ] as const
 
+const ORIGIN_FILTERS: Array<{ value: 'all' | 'manual' | 'mcp-auto'; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'manual', label: '手动' },
+  { value: 'mcp-auto', label: 'MCP 自动' }
+]
+
 function Kpi({
   label,
   value,
@@ -204,6 +210,19 @@ function SessionListItem({
             : `根任务 ${shortId(session.rootTaskId)}`}
         </span>
         <span className="shrink-0">{formatShortTime(session.updatedAt)}</span>
+      </span>
+      <span className="ft-session-meta">
+        <ToneBadge tone={session.origin === 'mcp-auto' ? 'info' : 'neutral'}>
+          {session.origin === 'mcp-auto' ? 'MCP 自动触发' : '手动'}
+        </ToneBadge>
+        {session.origin === 'mcp-auto' ? (
+          <span
+            className="truncate"
+            title={`${session.triggerTool ?? '未知工具'} · ${session.triggerClient ?? '未知客户端'}`}
+          >
+            {session.triggerTool ?? '未知工具'} · {session.triggerClient ?? '未知客户端'}
+          </span>
+        ) : null}
       </span>
       <span className="ts-progress block" aria-hidden="true">
         <span
@@ -371,11 +390,16 @@ export function CognitivePage() {
   const [rootTaskId, setRootTaskId] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [tab, setTab] = useState<'cycles' | 'decisions' | 'signals' | 'checkpoints'>('cycles')
+  const [originFilter, setOriginFilter] = useState<'all' | 'manual' | 'mcp-auto'>('all')
   const tabListRef = useRef<HTMLDivElement>(null)
 
   const sessions = useQuery({
-    queryKey: ['cognitive', 'sessions'],
-    queryFn: () => window.flowtask.cognitive.list({ limit: 100 })
+    queryKey: ['cognitive', 'sessions', originFilter],
+    queryFn: () =>
+      window.flowtask.cognitive.list({
+        limit: 100,
+        ...(originFilter === 'all' ? {} : { origin: originFilter })
+      })
   })
   const sessionItems = sessions.data?.items ?? []
   const sessionDetails = useQueries({
@@ -546,6 +570,28 @@ export function CognitivePage() {
                 {sessions.data ? `${sessionItems.length} 个` : '—'}
               </span>
             </div>
+            <div
+              className="ft-btnrow"
+              style={{ padding: '0 var(--ts-space-3) var(--ts-space-2)' }}
+              role="group"
+              aria-label="按来源筛选认知会话"
+            >
+              {ORIGIN_FILTERS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={cn(
+                    'ts-btn ts-btn--sm',
+                    originFilter === option.value ? 'ts-btn--primary' : 'ts-btn--secondary'
+                  )}
+                  aria-pressed={originFilter === option.value}
+                  data-testid={`cognitive-origin-filter-${option.value}`}
+                  onClick={() => setOriginFilter(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
             <div className="ft-session-list">
               {sessions.isLoading ? (
                 <LoadingState label="加载认知会话…" />
@@ -555,11 +601,19 @@ export function CognitivePage() {
                   onRetry={() => void sessions.refetch()}
                 />
               ) : sessionItems.length === 0 ? (
-                <CanvasEmpty
-                  icon={BrainCircuit}
-                  title="还没有认知会话"
-                  description="选择一个根任务创建会话，FCVM 会按确定性规则感知任务树并给出下一步认知决策。"
-                />
+                originFilter === 'all' ? (
+                  <CanvasEmpty
+                    icon={BrainCircuit}
+                    title="还没有认知会话"
+                    description="选择一个根任务创建会话，FCVM 会按确定性规则感知任务树并给出下一步认知决策。"
+                  />
+                ) : (
+                  <CanvasEmpty
+                    icon={BrainCircuit}
+                    title="没有符合条件的会话"
+                    description="切换来源筛选查看其他认知会话。"
+                  />
+                )
               ) : (
                 sessionItems.map((item) => (
                   <SessionListItem
@@ -605,6 +659,9 @@ export function CognitivePage() {
                         <ToneBadge tone={sessionStatusTone(session.status)}>
                           {COGNITIVE_SESSION_STATUS_LABEL[session.status]}
                         </ToneBadge>
+                        <ToneBadge tone={session.origin === 'mcp-auto' ? 'info' : 'neutral'}>
+                          {session.origin === 'mcp-auto' ? 'MCP 自动触发' : '手动'}
+                        </ToneBadge>
                         {control?.requiresHuman ? (
                           <ToneBadge tone="warning">需要人工</ToneBadge>
                         ) : null}
@@ -619,6 +676,19 @@ export function CognitivePage() {
                         {session.policy.retryBaseDelayMs}ms · 停滞阈值{' '}
                         {session.policy.stallThresholdMs}ms · 周期上限{' '}
                         {session.policy.maxCyclesPerSession}
+                      </div>
+                      <div className="ft-meta-line" data-testid="cognitive-session-origin">
+                        {session.origin === 'mcp-auto'
+                          ? `来源：MCP 自动触发 · 触发工具 ${
+                              session.triggerTool ?? '未知工具'
+                            } · MCP 客户端 ${
+                              session.triggerClient ?? '未知客户端'
+                            }${
+                              session.triggeredAt
+                                ? ` · 触发时间 ${formatDateTime(session.triggeredAt)}`
+                                : ''
+                            }`
+                          : '来源：手动创建'}
                       </div>
                     </div>
                     <div className="ft-btnrow">

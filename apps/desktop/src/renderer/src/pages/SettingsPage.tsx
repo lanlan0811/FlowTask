@@ -1,6 +1,7 @@
 import { useRef, useState, type MouseEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
+  Activity,
   Copy,
   Database,
   Download,
@@ -40,6 +41,7 @@ const SECTION_NAV = [
   { id: 'service', label: '本地服务', icon: Server },
   { id: 'token', label: 'API 令牌', icon: KeyRound },
   { id: 'preferences', label: '界面与托盘', icon: Sun },
+  { id: 'fcvm', label: 'FCVM 自动触发', icon: Activity },
   { id: 'data', label: '数据与备份', icon: Database },
   { id: 'update', label: '自动更新', icon: RefreshCw },
   { id: 'about', label: '关于', icon: Info }
@@ -175,6 +177,7 @@ export function SettingsPage() {
     closeToTray?: boolean
     autoCheckUpdates?: boolean
     updateSource?: UpdateSourcePreference
+    fcvmAutoTriggerOnMcp?: boolean
   }) => {
     setPreferenceBusy(true)
     try {
@@ -470,6 +473,47 @@ export function SettingsPage() {
                 </div>
               </section>
             </div>
+
+            <section className="ft-card" id="fcvm">
+              <div className="ft-card-head">
+                <h3>FCVM 自动触发</h3>
+                <CanvasBadge>全局开关</CanvasBadge>
+              </div>
+              <div className="ft-cardbody">
+                <div className="ft-switchrows">
+                  <div className="ft-switchrow">
+                    <div className="ft-switchtext">
+                      <strong>AI 通过 MCP 操作任务时自动触发 FCVM</strong>
+                      <span>
+                        AI 通过 MCP
+                        成功写入任务相关数据时，自动为对应任务树创建并启动认知会话，无需手动添加；关闭后不影响手动创建与启动
+                        FCVM。
+                      </span>
+                    </div>
+                    <input
+                      className="ft-toggle"
+                      type="checkbox"
+                      role="switch"
+                      aria-label="AI 通过 MCP 操作任务时自动触发 FCVM"
+                      data-testid="fcvm-auto-trigger"
+                      data-state={
+                        data.preferences.fcvmAutoTriggerOnMcp ? 'checked' : 'unchecked'
+                      }
+                      checked={data.preferences.fcvmAutoTriggerOnMcp}
+                      disabled={preferenceBusy}
+                      onChange={(event) =>
+                        void updatePreferences({
+                          fcvmAutoTriggerOnMcp: event.target.checked
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+                <p className="ft-hint">
+                  开关即时生效并持久化到本机偏好。用户暂停或终止的会话不会被自动恢复；已有手动会话不会被抢占。
+                </p>
+              </div>
+            </section>
 
             <section className="ft-card" id="data">
               <div className="ft-card-head">
