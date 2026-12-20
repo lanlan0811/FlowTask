@@ -1,6 +1,9 @@
 # AI-tools
 .trae/
 .dsh/
+.rivet/
+.dsh-canvas/
+.rivet.md
 AGENTS.md
 
 # Dependencies
