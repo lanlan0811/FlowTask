@@ -10,7 +10,8 @@
 - **人工边界由领域硬约束**：`requireManualReview` 的标准只能由界面标记通过；`fatal/serious` 问题禁止 AI 自验；REST / MCP 不能把外部的人工验收伪装成自验。
 - **头脑风暴画布**：种子想法 → 问题/回答 → 需求/验收要点，React Flow 画布 + dagre 自动布局、提议箱、定稿版本与 Fork。外部 AI 只能提议，人采纳后才进入正式内容。
 - **FCVM 认知虚拟机**：任务树定义目标结构，内环是任务事实的只读认知投影（不推进任务），外环按 `PERCEIVE → EVALUATE → DECIDE → CONTROL → VERIFY` 持续感知、评估、写入认知建议并做写后一致性校验；Core 领域服务保证规则与事实可信。认知状态、周期、决策、信号与检查点可持久化、可恢复、可追溯；查询与控制只通过桌面 IPC 暴露，不改变任务状态机与人工验收边界。AI 通过 MCP 成功写入任务相关数据时，系统会自动为对应任务树创建并启动 FCVM 会话（无需手动添加、无需新增 MCP 工具）；设置页提供全局开关（默认开启），认知页显示手动/MCP 自动来源、触发工具与客户端并支持按来源筛选。用户暂停或终止的会话不会被自动恢复，已有手动会话不会被抢占。
-- **外部 AI 接入**：内置 Fastify 本地 REST 服务与 MCP 服务（stdio + Streamable HTTP），固定 7 个粗粒度 MCP 工具；支持一键配置 Trae CN / DSH 的全局 MCP，并安装 `flowtask` Skill 让 AI 知道如何使用；同一套服务层、同一套审计与调用日志。
+- **FCVM 交付门禁**：可对根任务显式启用版本化交付策略（development / bugfix / custom），把当前代码/任务事实快照、真实受控 Runner 命令、结构化 AI 审查、人工审核、问题闭环与修复 attempt 绑在一起；只有当前快照上全部必检项有效通过，FCVM 才能将会话标记为完成（数据库触发器兜底）。旧策略变更或代码/任务变化会让旧 PASS 立即失效；未配置策略的根任务保持旧行为。详见 [交付门禁](docs/delivery-gate.md)。
+- **外部 AI 接入**：内置 Fastify 本地 REST 服务与 MCP 服务（stdio + Streamable HTTP），固定 8 个粗粒度 MCP 工具；支持一键配置 Trae CN / DSH 的全局 MCP，并安装 `flowtask` Skill 让 AI 知道如何使用；同一套服务层、同一套审计与调用日志。
 - **模板与批量拆解**：任务子树可另存为模板；Markdown 列表/缩进大纲可预览后批量写入。
 - **证据与 Git 关联**：笔记、链接、文件附件时间线；任务树继承仓库绑定，只读 Git 命令记录提交元数据。
 - **审计与回滚**：所有写操作可审计；任务相关操作保存任务聚合快照，可在日志页预览差异并回滚。
@@ -55,7 +56,7 @@ npm run package:win
 
 ## MCP 与 REST
 
-MCP 恰好提供 7 个工具：
+MCP 恰好提供 8 个工具：
 
 | 工具 | 用途 |
 | --- | --- |
@@ -66,6 +67,7 @@ MCP 恰好提供 7 个工具：
 | `manage_issues` | list / get / create / verify |
 | `record_evidence` | note / link / git_commit |
 | `manage_brainstorms` | list / get / propose_nodes（只能提议） |
+| `manage_delivery_gate` | get_request / start_validation / submit_check_result / submit_review / get_status（不能改策略、人工裁决或直接设置 PASS） |
 
 推荐工作流与完整动作说明见 [docs/mcp-tools.md](docs/mcp-tools.md)。本地 REST 端点、错误格式与调用日志见 [docs/architecture.md](docs/architecture.md)。
 
@@ -85,7 +87,7 @@ package.json                  # npm workspaces
 apps/desktop/                 # Electron main / preload / React renderer
 packages/contracts/           # Zod schema、DTO、IPC 通道、错误码
 packages/core/                # SQLite/Drizzle、领域服务、调度、审计回滚
-packages/api/                 # Fastify REST + 7 个 MCP 工具 + Streamable HTTP
+packages/api/                 # Fastify REST + 8 个 MCP 工具 + Streamable HTTP
 packages/mcp-stdio/           # stdio 桥接进程（单文件 CJS bundle）
 docs/                         # 架构、领域规则、MCP 参考、开发与测试
 e2e/                          # Playwright for Electron E2E
@@ -101,9 +103,9 @@ Electron、electron-vite、React、TypeScript 严格模式、Tailwind CSS、shad
 
 ## 测试
 
-- 领域单测与集成：Vitest，使用真实临时 SQLite、真实临时 Git 仓库。
+- 领域单测与集成：Vitest，使用真实临时 SQLite、真实临时 Git 仓库、真实子进程 Runner 与交付快照。
 - 契约与接口：Fastify inject、MCP SDK 客户端、真实 HTTP 的 stdio 子进程冒烟。
-- 桌面 E2E：Playwright for Electron，走完整闭环并模拟外部 REST/MCP 写入；自动更新 E2E 用本地模拟更新源验证双源探测、完整更新日志、SHA-256 校验与安装入口。
+- 桌面 E2E：Playwright for Electron，走完整闭环并模拟外部 REST/MCP 写入；交付门禁 E2E 真实启动 Electron，配置临时 workspace、执行真实命令、覆盖 AI 审查/人工审核/失败修复/缺命令阻断；自动更新 E2E 用本地模拟更新源验证双源探测、完整更新日志、SHA-256 校验与安装入口。
 - 打包：electron-builder Windows NSIS。
 
 详细测试入口与开发约定见 [docs/development.md](docs/development.md)。
@@ -118,6 +120,7 @@ Electron、electron-vite、React、TypeScript 严格模式、Tailwind CSS、shad
 - [领域规则](docs/domain-rules.md)
 - [MCP 工具参考](docs/mcp-tools.md)
 - [开发与测试](docs/development.md)
+- [交付门禁](docs/delivery-gate.md)
 - [v2.3.2 发布说明](release/release-2.3.2.md)
 - [v2.3.1 发布说明](release/release-2.3.1.md)
 - [v2.3.0 发布说明](release/release-2.3.0.md)

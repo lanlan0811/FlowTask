@@ -2,7 +2,7 @@
 
 **项目：** FlowTask  
 **名称：** FlowTask Cognitive Virtual Machine（FCVM，简程循环认知虚拟机）  
-**状态：** Implemented（Phase 1-4；桌面端内部能力）  
+**状态：** Implemented（Phase 1-4；交付门禁见第 13 节）
 **目标：** 在不改变 FlowTask 既有任务领域规则的前提下，引入可持久化、可解释、可恢复的双环认知调度机制。
 
 ## 1. 核心定位
@@ -51,7 +51,7 @@ FCVM 是 FlowTask 确定性任务运行时之上的认知控制层，不是 Agen
 
 ### Verify：验证
 
-写后一致性校验：在同一事务内回读刚写入的 session/state revision、cycle 与 decision 行是否一致，并对 `complete` 决策复核“子树全部 completed 且无未解决 open/in_progress 问题”的成功条件。它不宣称验证外部业务效果（因为 CONTROL 没有外部业务副作用）。
+写后一致性校验：在同一事务内回读刚写入的 session/state revision、cycle 与 decision 行是否一致，并对 `complete` 决策复核“子树全部 completed 且无未解决 open/in_progress 问题”的成功条件；根任务存在强制交付策略时，`completeSession` 还在同一事务实时核验当前快照/策略/最新 run/人工项（第 13 节）。它不宣称验证外部业务效果。
 
 ## 3. 内环架构
 
@@ -130,7 +130,7 @@ sequenceDiagram
 
 - `waiting` 可以在唤醒条件满足后恢复。
 - `paused` 只能通过明确恢复操作继续。
-- `completed` 必须经过根目标成功条件检查。
+- `completed` 必须经过根目标成功条件检查；存在强制交付门禁时还必须通过当前快照的 Delivery Gate。
 - `halted` 只停止认知会话，不取消任务。
 - `failed` 表示认知运行无法安全继续。
 
@@ -179,9 +179,9 @@ sequenceDiagram
 
 继续使用现有 `pending / in_progress / completed / cancelled` 及既有合法迁移。
 
-### B4：验收是唯一完成门禁
+### B4：验收与交付门禁是完成边界
 
-任务完成必须经过现有 `submitAcceptance` 逻辑。不能通过认知判断直接宣布任务完成。
+任务完成必须经过现有 `submitAcceptance` 逻辑。不能通过认知判断直接宣布任务完成；根任务显式启用强制交付策略后，FCVM 的 `complete` 还必须通过当前有效派生的 Delivery Gate，二者不能互相代替。
 
 ### B5：人工审核不可绕过
 
@@ -277,8 +277,8 @@ Decide 产生决策，Control 执行动作，Verify 验证结果。
 - **活动门控重试**：只有事实指纹相对该任务上次重试授权的 `basisFingerprint` 发生变化才消耗重试预算（`retry` 写入新退避 `nextRetryAt = now + retryDelayMs(policy, 旧计数)` 并更新 basis）。同事实时：上一轮 `lastDecision === 'retry'` → `wait / retry_awaiting_activity`（`wakeKind='event'`、事件监听四类、`wakeAt=now+stallThresholdMs`、`resetStallBaseline=true`，不增计数）；否则若 `stalled` → `escalate / retry_not_attempted`；否则等待到停滞复核点。预算耗尽仍为 `retry_budget_exhausted` / `stalled_retry_budget_exhausted`。默认策略：`maxRetriesPerTask=3`、`retryBaseDelayMs=60_000`（60s）、`stallThresholdMs=900_000`（15min）、`maxCyclesPerSession=1000`；已存在会话保留其快照策略。
 - **指标口径**：`evidenceCoverage` 新增可选 `criteriaWithEvidence`、`criteriaCoverageRatio`（按 `evidence.criterionId` 去重；标准数分母为 0 时 0）。原 `coverageRatio` 明确定义为任务级（至少一条任意证据的任务 / 有验收标准的任务；分母 0 时 0，不再取 1）。认知页同时展示任务级与标准级覆盖；风险/稳定性是规则启发式信号，不是任务状态。`perceive` 仅完整读取子树任务，外部依赖目标/祖先用轻量读取，evidence/commit 活动用 Map 聚合而非逐任务嵌套遍历。
 - `WAIT` 同时保存等待原因、唤醒事件与停滞复核时间；事件可提前唤醒，超过停滞阈值未恢复则升级人工。新增等待原因 `retry_awaiting_activity` 与升级原因 `retry_not_attempted`。
-- 只通过桌面 IPC 暴露查询与控制（`cognitive.*`），不新增 MCP 工具、REST 控制面或外部执行者回调；外部执行者继续通过现有 UI/MCP/REST 提交验收与证据。
-- **只读建议消费通道**：`CognitiveService.guidanceForTask(taskId)` 取该任务祖先中最近更新的 `running/waiting/escalated` 会话，返回最后一个周期的决策、理由、等待原因、唤醒时间与 `requiresHuman`；`get_next_task` 非空结果按需附加可选 `cognitiveGuidance`（`CognitiveGuidanceSchema`），读取不写库、不推进周期、不改任务原字段，仍固定 7 个 MCP 工具。桌面 main 在 `CognitiveRuntime.start()` 前注册 `cognitive.changed / cognitive.cycle.escalate` 监听：遵守 `notificationsEnabled` 与 `Notification.isSupported()`，以“FCVM 需要人工介入”标题发送包含根目标标题与 `waitReasonText`（最长 220 字符）的桌面通知；点击后经 `IPC_OPEN_COGNITIVE_CHANNEL` 导航到 `/cognitive?session=<id>` 并选中该会话。侧栏查询 `status=escalated` 显示“待人工 N”徽标。
+- 只通过桌面 IPC 暴露认知查询与控制（`cognitive.*`），不新增认知 MCP 工具或 REST 控制面；第 8 个工具 `manage_delivery_gate` 仅用于交付验证证据/状态，外部执行者继续通过现有 UI/MCP/REST 提交验收与证据。
+- **只读建议消费通道**：`CognitiveService.guidanceForTask(taskId)` 取该任务祖先中最近更新的 `running/waiting/escalated` 会话，返回最后一个周期的决策、理由、等待原因、唤醒时间与 `requiresHuman`；`get_next_task` 非空结果按需附加可选 `cognitiveGuidance`（`CognitiveGuidanceSchema`），读取不写库、不推进周期、不改任务原字段；2.4.0 起共固定 8 个 MCP 工具，交付门禁不是认知控制面。桌面 main 在 `CognitiveRuntime.start()` 前注册 `cognitive.changed / cognitive.cycle.escalate` 监听：遵守 `notificationsEnabled` 与 `Notification.isSupported()`，以“FCVM 需要人工介入”标题发送包含根目标标题与 `waitReasonText`（最长 220 字符）的桌面通知；点击后经 `IPC_OPEN_COGNITIVE_CHANNEL` 导航到 `/cognitive?session=<id>` 并选中该会话。侧栏查询 `status=escalated` 显示“待人工 N”徽标。
 - 认知写入使用 `source: 'fcvm'`。人工复核仍只接受 `ui` 来源；FCVM 不能把 `requireManualReview` 标准或 `fatal/serious` 问题伪装成人工通过。
 - 桌面端新增「认知」页面展示会话、进度、内环状态、周期、决策理由、等待原因、信号与检查点，并提供开始/暂停/恢复/推进一轮/重新评估/终止操作。
 
@@ -303,4 +303,19 @@ Decide 产生决策，Control 执行动作，Verify 验证结果。
 - **失败隔离**：`autoTriggerFromMcpWrite` 捕获自身异常并返回结构化结果；API 层任何异常都不会回滚已提交的任务写入，也不会把已成功的 MCP 调用变成 `isError`。自动编排失败写审计，并由 API 写 `integration_logs`（`requestSummary` 含 `autoTrigger: true`、`reason`、`detail`）。
 - **与领域事件的关系**：一次 MCP 写操作会先同步执行 `start` 的首轮周期，其领域事件随后由桌面 `CognitiveRuntime` 去抖并批量处理。`start` 已写入包含该次写入事实的 `factsHash`，因此同一批事件若不再改变事实会被事实指纹抑制（不写周期、不耗预算）；若期间事实再次变化，才会产生新的 `event` 周期。批处理按事件 id 排序哈希生成幂等键，与 `start` 的键不同。
 - **会话互斥**：除自动会话的 `cognitive_sessions_active_auto_unique` 部分唯一索引外，`createSession` 与自动触发都用 `findOverlappingUnfinishedSession` 检查祖先/后代子树重叠；手动新建冲突抛 `STATE_CONFLICT`（提示先继续/终止/恢复既有会话），自动触发跳过并审计。历史已重叠会话仍可读，不强制清理。
-- **边界不变**：不新增 MCP 工具、不提供 REST 认知控制端点、不改变任务状态机、不代替 `submitAcceptance`、不越过 `requireManualReview` 与 `fatal/serious` 问题人工验收边界。AI 只需正常调用现有 MCP 工具，无需也不能通过额外工具显式开启 FCVM。
+- **边界不变**：不因自动触发新增 MCP 工具、不提供 REST 认知控制端点、不改变任务状态机、不代替 `submitAcceptance`、不越过 `requireManualReview` 与 `fatal/serious` 问题人工验收边界。AI 正常使用 8 个工具；`manage_delivery_gate` 只提交交付验证候选证据/读状态，不能显式开启、修改或豁免 FCVM 门禁。
+
+## 13. FCVM Delivery Gate（v2.4.0 实现说明）
+
+完整产品/协议/安全说明见 [交付门禁](delivery-gate.md)，领域规则见 [领域规则](domain-rules.md) 第 14 节。
+
+- **范围与 opt-in**：每个根任务可由桌面 UI 显式保存 DeliveryPolicy；没有策略保持旧行为。`development/bugfix` 强制且基础必检锁定，`custom` 可配强制；`allowUnverifiedChecks=false`。策略/人工审核只经桌面 IPC，外部 AI 只有 8 个 MCP 工具中的 `manage_delivery_gate` 与认证 `/api/delivery-gates/*` 证据协议。
+- **数据模型**：迁移 `0004_delivery_gate` 创建 `delivery_gate_configs / runs / checks / evidence / runner_executions / repairs`；run 不随任务删除级联，保留验证历史。每根一个开放 run 的部分唯一索引、attempt 唯一、`(run,checkKey)` 唯一、证据 `(run,idempotencyKey)` 唯一；状态更新走 CAS/revision 与审计/事件。
+- **策略/快照**：`DeliveryPolicy` 冻结必检/选检、基础 flags、工作区、include/exclude、命令（绝对 exe、args、cwd、timeout、输出上限）。`DeliverySnapshot` 对 Git HEAD/跟踪/未跟踪或非 Git 文件内容、任务树/依赖/验收/问题/证据/Git/策略事实做 SHA-256；哈希不依赖 capturedAt/mtime，日志在数据目录且排除，运行中内容变化会使候选结果 stale。
+- **检查与证据**：16 个 checkKey 包括 4 个 Core 事实检查、2 个 AI 审查（code_review/requirement_coverage）、9 个 Runner/回归命令、1 个 manual_review。证据绑定 run/check/snapshot，重算 contentHash。evaluator 是纯函数；pending/running → incomplete；终态后 missing → failed → blocked → passed；skipped/invalid/旧快照不能 PASS。AI 报告是有结构候选，Runner 结果来自真实执行，人工只 UI。
+- **Runner**：`DeliveryRunner` 使用 `spawn(...,{shell:false})`、绝对 exe（Windows 仅 .exe/.com）、realpath cwd 在工作区内、最小环境白名单（不继承 NODE_OPTIONS/FlowTask token）、超时/取消/输出字节上限、输出散列、固定数据目录日志（按 executionId 读取）。命令指纹与执行记录可查；进程树尽力清理，崩溃/重启由 recover 标 interrupted，绝不复活旧 PASS。Runner 依赖用户 OS 权限，不是安全沙箱。
+- **生命周期与修复**：同快照/策略复用 run；同幂等 key 同内容返回原证据、不同内容冲突；旧 run/快照/迟到 execution 不污染新 run。失败项幂等关联原任务或新建 pending `delivery-gate-repair` 子任务并创建问题；不重置已完成任务树。修复完成/工作 ready 后新 attempt 重验；blocked/cancelled/interrupted/failed/repair_required/stale 永不等于 passed。取消/重试/恢复/所有审计与 `delivery_gate.changed` 事件见交付门禁文档。
+- **感知/决策/控制**：`executeCycle` 在 PERCEIVE 后调用 `deliveryGate.syncForRoot` 并加入可选 `deliveryGate` 摘要（只读），摘要参与 state factsHash。强制门禁未通过时 `decideCognitive` 返回 `wait`，等待原因 `delivery_gate_*`，`wakeEvents` 含 `delivery_gate.changed`；`requiresHuman` 在需要人工时保留。事件唤醒桌面运行时与 Core watcher 不依赖 MCP 自动触发。
+- **COMPLETE 硬保护**：所有 `completed` 写入只经 `completeSession`；同事务实时调用 `assertCompletionAllowed`，重新同步/捕获当前快照与策略、核对最新 run、evaluator 与人工项，任何校验失败抛 `DELIVERY_GATE_REQUIRED/STALE` 并整体回滚，verify 将门禁结果记入事实。`0004_delivery_gate` 的 BEFORE UPDATE trigger 对直接 SQL completed 写入兜底；唯一入口静态可检索。启动时先 `deliveryGate.recover` 再认知运行时恢复。
+- **桌面**：侧栏“交付门禁”页 `/delivery-gate` 展示根任务策略/版本/状态/快照一致性/检查/证据/修复关联/历史 attempt/日志；策略配置与执行器命令选择器；人工通过/拒绝+说明对话框；开始/取消/重试；任务详情链接。全部图标为 lucide SVG，无 emoji；`deliveryGate.*` IPC 白名单严格 schema，日志仅 UUID executionId。
+- **测试与验收**：见 [交付门禁 §10](delivery-gate.md)、[开发与测试](development.md)；最终真实执行结果与发布证据见 `release/release-2.4.0.md`。这一阶段不改变任务状态机，不引入 OS 沙箱声明，不用门禁代替既有验收/人工边界。

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { expect, test, type Page } from '@playwright/test'
 import { DELIVERY_CHECK_KEYS, type DeliveryGateRunDetail } from '@flowtask/contracts'
 import { launchApp, rest, type AppContext } from './app-context'
@@ -10,13 +11,37 @@ interface GateOverview {
   completionAllowed: boolean
 }
 
-function setupWorkspace(): { dir: string; cleanup: () => void } {
+function makeWritableTree(target: string): void {
+  try {
+    const stat = fs.lstatSync(target)
+    if (stat.isDirectory()) {
+      fs.chmodSync(target, 0o777)
+      for (const name of fs.readdirSync(target)) makeWritableTree(path.join(target, name))
+    } else if (!stat.isSymbolicLink()) {
+      fs.chmodSync(target, 0o666)
+    }
+  } catch {
+    // 清理时忽略无法调整属性的节点
+  }
+}
+
+function setupWorkspace(git = false): { dir: string; cleanup: () => void } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-gate-ws-'))
   fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'src', 'app.js'), "export const answer = 42\n", 'utf8')
+  if (git) {
+    execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' })
+    execFileSync('git', ['config', 'user.email', 'e2e@flowtask.local'], { cwd: dir, stdio: 'ignore' })
+    execFileSync('git', ['config', 'user.name', 'FlowTask E2E'], { cwd: dir, stdio: 'ignore' })
+    execFileSync('git', ['add', 'src/app.js'], { cwd: dir, stdio: 'ignore' })
+    execFileSync('git', ['commit', '-m', 'e2e initial source'], { cwd: dir, stdio: 'ignore' })
+  }
   return {
     dir,
-    cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    cleanup: () => {
+      makeWritableTree(dir)
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    }
   }
 }
 
@@ -92,7 +117,7 @@ function gateReview(): Record<string, unknown> {
 }
 
 test('交付门禁页面：配置策略 → 真实 Runner → 结构化审查 → PASS → 日志可查', async () => {
-  const workspace = setupWorkspace()
+  const workspace = setupWorkspace(true)
   const context = await launchApp()
   const { page } = context
   try {

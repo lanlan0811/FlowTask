@@ -1,11 +1,12 @@
 # MCP 工具参考
 
-MCP 服务固定提供 7 个粗粒度工具，不提供删除任务、回滚、模板、头脑风暴采纳/拒绝/定稿/生成任务等需要人判断的操作。所有规则在服务端强制，工具描述只写关键语义。
+MCP 服务固定提供 8 个粗粒度工具，不提供删除任务、回滚、模板、头脑风暴采纳/拒绝/定稿/生成任务、交付策略修改、人工审核裁决或强制通过等需要人判断/仅界面完成的操作。所有规则在服务端强制，工具描述只写关键语义。
 
 ## 推荐工作流
 
 ```text
 get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → submit_acceptance → manage_issues
+  → manage_delivery_gate(get_request / start_validation / submit_review / submit_check_result / get_status)
 ```
 
 1. 用 `get_next_task` 领取下一个可执行任务（不改变状态）；
@@ -15,6 +16,7 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 5. 完成后用 `submit_acceptance` 提交；
 6. 未通过时用 `manage_issues` 读取/验收问题；
 7. 可选：用 `record_evidence` 记录执行证据，用 `manage_brainstorms(propose_nodes)` 提议新想法。
+8. 根任务启用交付门禁后，先用 `manage_delivery_gate(action=get_request)` 读取当前请求；按清单启动真实验证、提交 AI/回归报告，再轮询 `get_status`。只有当前 `status=passed` 且 `completionAllowed=true` 才能报告最终交付完成；failed/blocked/repair_required 按返回的修复关联继续处理。
 
 ## 1. get_next_task
 
@@ -109,9 +111,36 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 
 提议节点固定为 `proposed + source=external`，可引用同批 `tempId` 作为父节点；只能产生提案，不能采纳、拒绝、定稿或生成任务。
 
+## 8. manage_delivery_gate
+
+仅在第 8 个工具中为外部 AI 提供**提交候选证据和读取验证状态**的能力；不提供任何策略修改、人工审核、跳过检查、强制通过或直接设置最终状态的 action。参数和返回均通过严格 Zod schema。
+
+`action` 可辨识联合：
+
+| action | 关键参数 | 说明 |
+| --- | --- | --- |
+| `get_request` | `rootTaskId` 或 `runId` | 读取当前最新验证请求：runId/rootTaskId/sessionId/attempt/profile/status/snapshotHash/policyVersion/workspaceRoot、必检/选检项的 kind、允许 evidenceTypes、runnerConfigured、冻结 command、instructions。没有请求时返回 `{ request: null, available: false }`；旧 run 不作当前请求。 |
+| `start_validation` | `runId` | 对当前合法 requested run 幂等开始。deterministic 项由 DeliveryRunner 执行策略中冻结的命令；AI 不能传命令/路径/参数。 |
+| `submit_check_result` | `runId`、`snapshotHash`、`checkKey`、`reportedStatus`、`evidenceType`、`report`、`relatedTaskIds?`、`filePaths?`、`idempotencyKey` | 只能提交 `ai_review`（结构化审查）或 `regression`（bugfix 报告）候选证据；`reportedStatus` 只是报告，最终状态由 evaluator 派生。 |
+| `submit_review` | `runId`、`snapshotHash`、`review`、`summary?`、`relatedTaskIds?`、`filePaths?`、`idempotencyKey` | 提交 `code_review` / `requirement_coverage` 的 AI 结构化审查报告。 |
+| `get_status` | `rootTaskId` 或 `runId` | 只读最新 overview 或指定 run detail，含当前判定、门禁摘要、completionAllowed、检查/证据/修复等。 |
+
+`review` 字段：`{scope, filesReviewed?, findings[{title, severity(blocker/major/minor/info), location, rationale, suggestedFix}], requirements[{requirement, status(covered/missing/not_applicable), evidence?, note?}], conclusion(pass|fail|blocked), summary?}`。`conclusion=fail`、major/blocker finding、`missing` 需求或证据结构不完整会被 evaluator 判不能通过。
+
+`regression` 报告字段：`{bugSummary, reproductionSteps[], expectedBehavior, actualBehavior, preFixEvidence, regressionScopes[], limitations?, conclusion}`；`preFixEvidence` 必须诚实：`{available:true, evidenceRefs[], summary}` 或 `{available:false, reason, alternativeVerification}`，不得伪造修复前 RED→GREEN。bugfix 还必须有真实回归 Runner 退出码 0。
+
+权限/边界：
+
+- 证据必须绑定当前 run、snapshotHash、checkKey、证据类型并带 content hash；`idempotencyKey` 同内容重复提交返回原证据，同 key 不同内容报 `DELIVERY_GATE_IDEMPOTENCY_CONFLICT`。旧 run/旧快照报 `DELIVERY_GATE_STALE`。
+- 对 core/runner/manual 项提交、传 `deterministic`/`manual`/`environment`、伪造 passed 最终状态或任何策略/人工/强制通过操作都会被 schema 拒绝或返回 `DELIVERY_GATE_FORBIDDEN`。
+- 请求只返回当前最新 run；不提供任意文件读取、命令执行或日志读取的 MCP 入口。Runner 执行日志只在桌面 UI 按 executionId 查看。
+- `start_validation`、`submit_check_result`、`submit_review` 的写入来源由传输层记为 `mcp`/`rest`，不接受客户端指定；该工具不会自动豁免人工边界，也不会把“任务完成”变成“交付通过”。
+
+完整语义与状态机见 [交付门禁](delivery-gate.md)。外部 AI 推荐顺序：`get_request → start_validation → submit_review / submit_check_result → get_status`；failed/repair_required 时按修复任务或问题继续修复，等待新 attempt 后重验。
+
 ## FCVM 自动触发（内部行为，不新增工具）
 
-AI 只需正常调用现有 7 个工具，无需也不能通过额外工具显式开启 FCVM。用户开启全局开关「AI 通过 MCP 操作任务时自动触发 FCVM」（`preferences.fcvmAutoTriggerOnMcp`，默认开启）后，FlowTask 会在 MCP 成功写操作后由 Core 内部自动创建/启动或复用对应任务树的 FCVM 会话：
+AI 正常使用 8 个工具即可；交付门禁由用户策略和 FCVM 自动创建验证请求，不能用 `manage_delivery_gate` 开启、修改或豁免门禁。用户开启全局开关「AI 通过 MCP 操作任务时自动触发 FCVM」（`preferences.fcvmAutoTriggerOnMcp`，默认开启）后，FlowTask 会在 MCP 成功写操作后由 Core 内部自动创建/启动或复用对应任务树的 FCVM 会话：
 
 - 触发：`manage_tasks` 的 `create / update / move / set_dependencies / update_criteria / report_progress`、`submit_acceptance`、`record_evidence`、能定位到任务的 `manage_issues(create/verify)`；
 - 不触发：`get_next_task`、`query_tasks`、`manage_issues(list/get)`、`manage_brainstorms`、参数校验失败/业务失败调用与普通 UI/REST 写入；

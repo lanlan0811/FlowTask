@@ -663,4 +663,142 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
       5000
     )
   })
+
+  it('策略版本变化使旧 PASS/证据失效并产生新 attempt；移除策略仅 UI 且保留历史', async () => {
+    const flow = setupBaseFlow()
+    const core = flow.test.core
+    await startFlow(flow)
+    const passed = core.deliveryGate.submitReview(reviewInput(flow, 'policy-change-review-001'), mcp())
+    expect(passed.status).toBe('passed')
+    expect(core.deliveryGate.getOverview(flow.rootId).completionAllowed).toBe(true)
+    const oldEvidenceIds = passed.evidence.map((item) => item.id)
+
+    const changed = saveBasePolicy(core, flow.rootId, flow.workspaceRoot)
+    expect(changed.version).toBe(2)
+    const synced = core.deliveryGate.syncForRoot(flow.rootId)
+    expect(synced?.attempt).toBe(2)
+    expect(synced?.status).toBe('requested')
+    const old = core.deliveryGate.getRunDetail(flow.run.id)
+    expect(old.status).toBe('stale')
+    expect(old.invalidationReason).toBe('policy_changed')
+    expect(old.evidence.every((item) => item.valid === false)).toBe(true)
+    expect(old.evidence.map((item) => item.id)).toEqual(oldEvidenceIds)
+    expect(core.deliveryGate.getOverview(flow.rootId).completionAllowed).toBe(false)
+
+    expect(errorCode(() => core.deliveryGate.removePolicy(flow.rootId, mcp()))).toBe(
+      'DELIVERY_GATE_FORBIDDEN'
+    )
+    const removed = core.deliveryGate.removePolicy(flow.rootId, ui())
+    expect(removed.policy).toBeNull()
+    expect(removed.enforced).toBe(false)
+    expect(removed.completionAllowed).toBe(true)
+    expect(removed.currentRun?.status).toBe('stale')
+    expect(removed.currentRun?.invalidationReason).toBe('policy_removed')
+    expect(core.deliveryGate.listRuns({ rootTaskId: flow.rootId }).items).toHaveLength(2)
+  })
+
+  it('根任务删除使旧 PASS 失效且历史 run 仍可读取，不重建任务', async () => {
+    const flow = setupBaseFlow()
+    const core = flow.test.core
+    await startFlow(flow)
+    expect(core.deliveryGate.submitReview(reviewInput(flow, 'deleted-root-review-001'), mcp()).status).toBe(
+      'passed'
+    )
+    core.tasks.deleteTask({ taskId: flow.rootId }, ui())
+    expect(core.deliveryGate.syncForRoot(flow.rootId)).toBeNull()
+    const old = core.deliveryGate.getRunDetail(flow.run.id)
+    expect(old.status).toBe('stale')
+    expect(old.outcome).toBe('passed')
+    expect(old.invalidationReason).toBe('root_task_missing')
+    expect(old.evidence.every((item) => item.valid === false)).toBe(true)
+    expect(core.deliveryGate.listRuns({ rootTaskId: flow.rootId }).items).toHaveLength(1)
+    expect(() => core.tasks.detail(flow.rootId)).toThrow()
+  })
+
+  it('人工审核拒绝进入修复闭环；重复 start 不重复执行同一条真实命令', async () => {
+    const test = createTestCore()
+    cleanups.push(test.cleanup)
+    const workspace = makeTempDir('flowtask-gate-manual-reject-', { 'a.txt': 'manual-reject' })
+    cleanups.push(workspace.cleanup)
+    const { rootId } = createReadyRoot(test.core)
+    test.core.deliveryGate.savePolicy(
+      {
+        rootTaskId: rootId,
+        profile: 'custom',
+        enforced: true,
+        requiredChecks: ['task_tree', 'acceptance_coverage', 'manual_review'],
+        optionalChecks: [],
+        workspaceRoot: workspace.path,
+        snapshotIncludePaths: [],
+        snapshotExcludePaths: [],
+        commands: []
+      },
+      ui()
+    )
+    const run = currentRun(test.core, rootId)
+    await test.core.deliveryGate.startValidation(run.id, mcp())
+    const rejected = test.core.deliveryGate.submitManualReview(
+      {
+        runId: run.id,
+        snapshotHash: run.snapshotHash,
+        decision: 'rejected',
+        note: '人工核对发现交付遗漏'
+      },
+      ui('reviewer')
+    )
+    expect(rejected.status).toBe('repair_required')
+    expect(rejected.outcome).toBe('failed')
+    expect(rejected.checks.find((check) => check.checkKey === 'manual_review')?.status).toBe('failed')
+    expect(rejected.repairs).toHaveLength(1)
+    const repair = rejected.repairs[0]!
+    expect(repair.wasTaskCreated).toBe(true)
+    const repairTask = test.core.tasks.detail(repair.targetTaskId!)
+    expect(repairTask.task.parentId).toBe(rootId)
+    expect(repairTask.task.status).toBe('pending')
+    expect(test.core.deliveryGate.getOverview(rootId).completionAllowed).toBe(false)
+    expect(test.core.issues.list({ taskId: repair.targetTaskId!, status: 'open' }).items.length).toBeGreaterThan(0)
+
+    const test2 = createTestCore()
+    cleanups.push(test2.cleanup)
+    const workspace2 = makeTempDir('flowtask-gate-double-start-', { 'a.txt': 'double-start' })
+    cleanups.push(workspace2.cleanup)
+    const root2 = createReadyRoot(test2.core)
+    test2.core.deliveryGate.savePolicy(
+      {
+        rootTaskId: root2.rootId,
+        profile: 'custom',
+        enforced: true,
+        requiredChecks: ['task_tree', 'acceptance_coverage', 'unit_test'],
+        optionalChecks: [],
+        workspaceRoot: workspace2.path,
+        snapshotIncludePaths: [],
+        snapshotExcludePaths: [],
+        commands: [
+          {
+            checkKey: 'unit_test',
+            executable: findNodeExecutable(),
+            args: ['-e', 'setTimeout(() => {}, 120)'],
+            cwd: '.',
+            timeoutMs: 30000,
+            maxOutputBytes: 65536
+          }
+        ]
+      },
+      ui()
+    )
+    const run2 = currentRun(test2.core, root2.rootId)
+    await Promise.all([
+      test2.core.deliveryGate.startValidation(run2.id, mcp()),
+      test2.core.deliveryGate.startValidation(run2.id, mcp())
+    ])
+    const detail2 = test2.core.deliveryGate.getRunDetail(run2.id)
+    expect(detail2.executions).toHaveLength(1)
+    const completed = await waitFor(
+      () => test2.core.deliveryGate.getRunDetail(run2.id),
+      (value) => value.status === 'passed' || value.status === 'blocked' || value.status === 'failed',
+      10000
+    )
+    expect(completed.status).toBe('passed')
+    expect(completed.executions).toHaveLength(1)
+  })
 })

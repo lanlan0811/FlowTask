@@ -4,7 +4,7 @@ import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DELIVERY_BASE_CHECKS } from '@flowtask/contracts'
 import { createCore, DeliveryGateService } from '..'
-import { createTestCore, errorCode, mcp, ui } from './helpers'
+import { createTestCore, errorCode, fcvm, mcp, ui } from './helpers'
 import { createReadyRoot, makeTempDir } from './delivery-gate-helpers'
 
 const cleanups: Array<() => void> = []
@@ -274,8 +274,51 @@ describe('交付门禁策略与迁移', () => {
     const dir = tempPrefix('flowtask-gate-migration-')
     const paths = path.join(dir, 'flowtask-v2.db')
     const old = createCore({ dataDir: dir })
-    const oldRoot = old.tasks.create({ title: '迁移前任务' }, ui())
+    const oldRoot = old.tasks.create(
+      { title: '迁移前任务', acceptanceCriteria: [{ content: '迁移前验收标准' }] },
+      ui()
+    )
     const taskId = oldRoot.id
+    const criterionId = old.tasks.detail(taskId).criteria[0]!.id
+    old.tasks.update({ taskId, status: 'in_progress' }, ui())
+    old.evidence.add(
+      { taskId, criterionId, kind: 'note', title: '迁移前证据', content: '旧库证据内容保持不变' },
+      ui()
+    )
+    old.acceptance.submit(
+      {
+        taskId,
+        passed: true,
+        mode: 'ai_self',
+        criteriaResults: [{ criterionId, result: 'passed', evidence: '旧库验收通过' }]
+      },
+      ui()
+    )
+    old.issues.create({ taskId, title: '迁移前问题', severity: 'normal' }, ui())
+    const legacySession = old.cognitive.createSession({ rootTaskId: taskId }, fcvm())
+    old.cognitive.start(legacySession.session.id, 'migration-baseline', fcvm())
+    const legacyTables = [
+      'tasks',
+      'acceptance_criteria',
+      'acceptance_submissions',
+      'issues',
+      'evidence',
+      'cognitive_sessions',
+      'cognitive_cycles',
+      'cognitive_decisions'
+    ]
+    const legacyBefore = Object.fromEntries(
+      legacyTables.map((table) => [
+        table,
+        old.sqlite.prepare(`SELECT * FROM ${table} ORDER BY id`).all() as Array<Record<string, unknown>>
+      ])
+    )
+    expect(legacyBefore.tasks).toHaveLength(1)
+    expect(legacyBefore.acceptance_criteria).toHaveLength(1)
+    expect(legacyBefore.acceptance_submissions).toHaveLength(1)
+    expect(legacyBefore.issues).toHaveLength(1)
+    expect(legacyBefore.evidence).toHaveLength(1)
+    expect(legacyBefore.cognitive_sessions).toHaveLength(1)
     old.close()
 
     const raw = new Database(paths)
@@ -299,6 +342,15 @@ describe('交付门禁策略与迁移', () => {
     expect(upgraded.migrationBackupPath).toBeTruthy()
     expect(fs.existsSync(upgraded.migrationBackupPath!)).toBe(true)
     expect(upgraded.tasks.detail(taskId).task.title).toBe('迁移前任务')
+    const legacyAfter = Object.fromEntries(
+      legacyTables.map((table) => [
+        table,
+        upgraded.sqlite.prepare(`SELECT * FROM ${table} ORDER BY id`).all() as Array<Record<string, unknown>>
+      ])
+    )
+    expect(legacyAfter).toEqual(legacyBefore)
+    expect(upgraded.tasks.detail(taskId).issues[0]?.title).toBe('迁移前问题')
+    expect(upgraded.tasks.detail(taskId).evidence[0]?.content).toBe('旧库证据内容保持不变')
     const tables = upgraded.sqlite
       .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'delivery_gate_%' ORDER BY name")
       .all() as Array<{ name: string }>

@@ -53,6 +53,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 证据与附件、Git 绑定与提交元数据；
 - 到期通知去重、迁移幂等、备份保留。
 - FCVM：六张认知表迁移、从 `0000_init`/`0001_cognitive`/`0002_task_progress` 旧库升级到最新迁移（自动备份与旧数据保留，含 `0003_cognitive_auto_trigger` 来源字段回填与活跃自动会话唯一约束）、任务删除/回滚后的认知历史保留、外环五阶段周期、7 个只读内环状态、确定性评估/决策、人工复核边界、事件幂等、状态 revision 乐观锁、状态缺失时从最新检查点恢复、周期预算、重启恢复与游标分页；2.3.1 起还包括：`event-scope.test.ts`（DomainEvent id/scope 与 move/delete/rollback/outline/git）、`cognitive-batch.test.ts`（作用域过滤、每批一会话一轮、反向依赖/移动删除上下文、同事实抑制、丢事件启动自愈）、`cognitive-metrics.test.ts`（任务级/标准级证据口径、0 分母、旧状态兼容）、`cognitive-retry.test.ts`（retryByTask、retry_awaiting_activity/retry_not_attempted、每任务预算、默认 3/60000/900000/1000）、`cognitive-governance.test.ts`（7 状态契约、500 周期保留与级联、重叠会话单主规则）、`cognitive-guidance.test.ts`（只读 guidance）。旧 v2.3.0 认知 JSON 状态缺 `factsHash`/`retryByTask`/标准级字段时按缺省兼容。
+- 2.4.0 交付门禁：`delivery-gate-policy.test.ts`（5 用例：策略归一化/强制/非法来源/迁移 0004 自动备份/旧库完整性）、`delivery-gate-evaluator.test.ts`（8 用例：纯函数全部证据/状态矩阵）、`delivery-gate-snapshot.test.ts`（3 用例：时间/平台/Git 文件/任务事实哈希）、`delivery-gate-runner.test.ts`（4 用例：真实子进程退出/超时/取消/输出上限/路径与环境边界）、`delivery-gate-service.test.ts`（16 用例：生命周期/幂等/失效/修复/恢复/取消/来源无关触发；策略版本变化/移除策略仅 UI且保留历史、根任务删除失效、人工拒绝进入修复、并发 start 只执行一条真实命令）、`delivery-gate-completion.test.ts`（2 用例：决策矩阵/完成 guard 回滚/DB trigger）。`system.test.ts` 迁移断言更新为 `0004_delivery_gate`。
 - MCP 自动触发：根任务最顶层祖先解析与父链循环保护、开关、无会话创建并启动、auto created 补启动、running/waiting 复用、手动会话不抢占、paused/halted/failed/escalated/completed 跳过、根目标已达成不新开、重叠未结束会话 skip `overlapping_session`、启动失败保留 created 与恢复只补启动、审计与跳过原因、source=fcvm 与任务状态不变。
 - 任务进度：仅进行中任务可上报、完成自动置 100、重开清空、审计回滚、旧快照缺少进度字段兼容。
 
@@ -64,13 +65,15 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 - Fastify inject：鉴权、错误码、错误包、分页、请求体过大；
 - 完整 REST 验收闭环与调用日志；
-- 官方 MCP SDK 客户端验证恰好 7 个工具、schema、actions 与关键错误；
+- 官方 MCP SDK 客户端验证恰好 8 个工具、schema、actions 与关键错误；
+- `delivery-gate-api.test.ts`：第 8 工具五 action、严格 source/证据类型边界（伪造 core/deterministic/manual 被 `DELIVERY_GATE_FORBIDDEN`）、认证 REST 的 current/history/start/reviews 与无策略/人工端点；
 - Streamable HTTP 真连接；
 - stdio 桥以真实子进程（Electron 可执行文件 + `ELECTRON_RUN_AS_NODE=1`）启动并对真实 HTTP 做冒烟。
 - `packages/mcp-stdio/src/__tests__/installer-guard.test.ts`：覆盖 Windows `LOCALAPPDATA` 标记路径与回退、无标记/非法内容/死亡 PID 忽略并清理、存活安装器 PID 命中、启动时与轮询命中及销毁监听；`apps/desktop/src/main/__tests__/app-identity.test.ts`：覆盖安装版与 dev/E2E 的 AUMID 隔离。
 - MCP 自动触发：覆盖范围 A 的全部成功写操作逐条触发并复用同一会话；只读/`manage_brainstorms`/失败/校验失败/UI-REST 写入不触发；自动编排抛错与启动失败不影响 MCP 成功返回且留下审计/集成日志；Streamable HTTP 与 stdio 桥均断言自动会话来源与触发客户端。
-- MCP 只读 guidance（`mcp-guidance.test.ts`）：`get_next_task` 有活跃祖先会话时附加 `cognitiveGuidance`、无会话/终止后不出现、读取不改 cycleCount/revision/state revision、null 结果不变、仍恰好 7 个工具。
+- MCP 只读 guidance（`mcp-guidance.test.ts`）：`get_next_task` 有活跃祖先会话时附加 `cognitiveGuidance`、无会话/终止后不出现、读取不改 cycleCount/revision/state revision、null 结果不变、固定 8 个工具。
 - 桌面通知（`apps/desktop/src/main/__tests__/cognitive-notification.test.ts`）：仅 escalate + 通知开 + 平台支持时通知，标题/正文含根目标与等待原因且 220 截断；main 在 CognitiveRuntime.start 前注册监听并把点击导航到认知会话（E2E 回归）。
+- 交付门禁 IPC/任务/技能：`delivery-gate-ipc.test.ts`（13 方法白名单、非法 executionId/额外 path/source/空人工说明拒绝）、`delivery-gate-completion.test.ts`（真实 SQLite trigger/rollback）、`agent-skills.test.ts`（8 工具和任务完成≠交付完成等关键句子）。
 
 ### E2E
 
@@ -89,6 +92,8 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 `e2e/cognitive-auto-trigger.spec.ts` 覆盖设置页自动触发开关默认开启与持久化、关闭后 MCP 写操作不触发、MCP 写操作后认知页出现自动会话与来源/触发工具/客户端标识、REST 写入不触发、手动会话不被抢占或自动启动、来源筛选，以及暂停/终止后的 MCP 写入不自动恢复或新建会话。
 
+`e2e/delivery-gate.spec.ts` 真实启动 Electron：第一个场景实际初始化并提交临时 Git 工作区（其余场景为非 Git 临时目录），在 UI 配置 workspace 和 development 策略，启动真实 node Runner 执行 unit_test 并通过、提交结构化审查 → PASS → 查看日志；UI-only 人工审核通过/说明；custom 必检缺命令 → blocked/configuration_missing；失败审查 → 修复关联/任务详情跳转/历史 attempt 展示。所有测试断言 renderer 无 console error。
+
 ### 桌面自动更新测试
 
 - `apps/desktop/src/main/__tests__/updater-core.test.ts` 覆盖版本比较、GitHub / GitCode Release 解析、并发探测与延迟排序、下载回退、URL 白名单、哈希交叉校验、下载超时/中断/超限清理与安装包篡改检测。
@@ -102,8 +107,8 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - commit 使用中文；完成一个功能后提交并推送。
 - 图标使用 SVG（lucide）；不使用 emoji 作为图标。
 - 所有写操作必须经 `packages/core` 与 `runWrite`，并写审计。
-- MCP 工具固定 7 个；新增能力优先放入现有工具的 action，或只通过 UI/REST 暴露细粒度端点。
-- FCVM 认知查询与控制只通过桌面 IPC 暴露；不新增 MCP 工具与 REST 控制端点。MCP 成功写操作后的 Core 内部自动编排是唯一自动入口，外部执行者复用现有验收通道。
+- MCP 工具固定 8 个；新增能力优先放入现有工具的 action，或只通过 UI/REST 暴露细粒度端点。`manage_delivery_gate` 只能提交验证证据/读取状态，不得扩展出策略、人工或强制完成能力。
+- FCVM 认知查询与控制只通过桌面 IPC 暴露；除交付门禁证据提交/状态读取外不新增 FCVM 认知 MCP 工具与 REST 控制端点。MCP 成功写操作后的 Core 内部自动编排是唯一自动入口，外部执行者复用现有验收通道并只能按交付请求提交候选证据。交付门禁的策略/人工审核仅 UI，Runner 只执行用户冻结命令（不是 OS 沙箱）。
 - 跨边界输入必须补 Zod schema；新 IPC 方法必须加入 `packages/contracts/src/ipc.ts` 的输入 schema 白名单，并在 main 的处理器表中实现。
 - 不引入内置模型、Project 实体、SSE 传输、0.0.0.0 监听或旧数据迁移。
 - 自动更新只由桌面 main 访问白名单内的 GitHub / GitCode HTTPS 源，不新增 MCP 工具或 REST 更新控制端点；新增 `updater.*` IPC 必须加入 `packages/contracts/src/ipc.ts` 白名单并保持 Zod schema 校验。安装包只有通过 Release SHA-256 校验（双源哈希交叉核对、下载完成后与启动安装前各校验一次）才能交给 NSIS 安装向导。
@@ -117,7 +122,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 ## 发布流程
 
-- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.3.2）。
+- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.4.0）。
 - 发布前在 `release/release-<版本>.md` 写发布说明。
 - CI workflow 在 push 到 main 时运行 lint、typecheck、单元/契约测试、构建与 Electron E2E。
 - `.github/workflows/release.yml` 由 CI 成功事件触发：校验版本与发布说明、执行 `npm run package:win`、用 `scripts/release-checksum.mjs` 生成 `FlowTask-<版本>-x64.exe.sha256`、创建 `v<版本>` GitHub Release 并同时上传安装包与 SHA-256 文件；同版本 tag 已存在时跳过 GitHub 构建与发布。

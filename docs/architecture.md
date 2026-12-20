@@ -21,8 +21,8 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 | 包 | 职责 |
 | --- | --- |
 | `packages/contracts` | 所有跨边界 Zod schema、DTO、IPC 方法白名单、领域事件、统一错误码 |
-| `packages/core` | SQLite/Drizzle schema 与迁移、配置与数据目录、调度纯函数、任务/验收/问题/头脑风暴/模板/证据/Git/日志/通知服务 |
-| `packages/api` | Fastify 鉴权与 REST、7 个 MCP 工具注册、Streamable HTTP 会话、stdio 桥使用的工具中转端点 |
+| `packages/core` | SQLite/Drizzle schema 与迁移、配置与数据目录、调度纯函数、任务/验收/问题/头脑风暴/模板/证据/Git/日志/通知、交付门禁/快照/Runner 服务 |
+| `packages/api` | Fastify 鉴权与 REST、8 个 MCP 工具注册、Streamable HTTP 会话、stdio 桥使用的工具中转端点 |
 | `packages/mcp-stdio` | 单文件 CJS 桥：MCP stdio 协议 ↔ 本地 REST |
 | `apps/desktop` | Electron main/preload 与 React renderer |
 
@@ -93,7 +93,7 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 
 - 使用官方 `@modelcontextprotocol/sdk` 的底层 `Server` 与 `StreamableHTTPServerTransport`。
 - 每个会话一个 MCP Server；`POST /mcp` 初始化/调用，`GET /mcp` 与 `DELETE /mcp` 支持会话流与关闭。
-- 工具定义共享注册表：`packages/api/src/tool-registry.ts`，恰好 7 个工具。
+- 工具定义共享注册表：`packages/api/src/tool-registry.ts`，恰好 8 个工具（第 8 个 `manage_delivery_gate` 只提交验证证据/读取状态，不提供策略、人工裁决或强制完成入口）。
 - `packages/mcp-stdio` 以 stdio 暴露同样工具，内部通过 `GET /api/mcp/tools` 和 `POST /api/mcp/call` 走本地 REST。
 - 每次工具调用记录 `integration_logs`：来源 MCP、工具名、客户端、耗时、成功与否、错误码、参数摘要；结果超过 512KB 报 `RESULT_TOO_LARGE`。
 - 任务相关的成功 MCP 写操作会在返回结果前触发 Core 内部 FCVM 自动编排，不新增工具、不改变入参或返回结构；只读、头脑风暴、失败/校验失败调用与普通 UI/REST 写入不触发。自动编排失败只写审计与集成日志，不影响已成功的 MCP 返回（详见 `docs/fcvm-architecture.md` 第 12 节）。
@@ -143,10 +143,19 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 - Core 认知服务是认知数据的唯一写入口：六张表 `cognitive_sessions / cognitive_states / cognitive_cycles / cognitive_decisions / cognitive_signals / cognitive_checkpoints` 通过 `CoreContext.runWrite` 写入，并记录 `schemaVersion`、revision 乐观锁、幂等 `triggerKey` 与决策 `idempotencyKey`。领域事件带稳定 id 与 `scopeTaskIds`；每会话保留最新 500 个周期（级联清理旧 decisions/signals/cycle 检查点，audit/tasks/session/state 保留，seq 不回退）；每任务 retry 账本 `retryByTask`、事实指纹 `factsHash` 等新增字段是可选 JSON 扩展，无需 SQL 迁移。
 - 认知表对任务的引用不建立级联外键；任务删除或回滚不会静默删除认知历史。认知历史也不参与任务的回滚快照。
 - 外环每个周期执行 `PERCEIVE → EVALUATE → DECIDE → CONTROL → VERIFY`；决策为 `continue / wait / retry / reassess / escalate / halt / complete`。`HALT` 只停止认知会话，不取消任务、不回滚任务数据、不修改目标。
-- 内环是任务事实的只读认知投影，只产出 `idle / ready / executing / feedback / blocked / completed / failed` 7 个状态（不存在 `loading / submitting / accepting` 死状态），不写入任务 `status`、不执行任务交接；任务完成仍只由现有 `submitAcceptance` 门禁决定。CONTROL 只写认知状态与建议，VERIFY 是写后一致性校验 + complete 成功条件复核。
+- 内环是任务事实的只读认知投影，只产出 `idle / ready / executing / feedback / blocked / completed / failed` 7 个状态（不存在 `loading / submitting / accepting` 死状态），不写入任务 `status`、不执行任务交接；任务级完成仍由验收/问题规则决定，FCVM 的 `complete` 还必须通过第 10 节交付门禁的实时快照/策略/人工检查。CONTROL 只写认知状态与建议，VERIFY 是写后一致性校验 + complete 成功条件复核。
 - 桌面 main 的 `CognitiveRuntime` 订阅领域事件，40ms 去抖后一次调用 `handleDomainEvents`：按作用域筛选相关会话、每批每会话最多一轮（`eventTypes∩wakeEvents` 交集唤醒）；同事实的 event/recovery 由 `factsHash` 抑制；定时唤醒基于 `wakeAt` 精确设置，不使用高频轮询。应用启动时 `recover` 对全部 `running/waiting` 会话重新感知（不要求 wakeAt 到期），自动 `created` 会话仍补启动；丢事件后靠此自愈。重试账本按任务保存并只在事实变化后消费预算，退避到期无新事实为 `retry_awaiting_activity`，观察窗无活动为 `retry_not_attempted`；默认 3 次 / 60s / 15min / 1000 周期。
 - 认知查询与控制只通过桌面 IPC（`cognitive.*`）暴露；不新增 MCP 工具，不提供 REST 认知控制端点。`get_next_task` 非空结果可附带只读 `cognitiveGuidance`（祖先活跃会话的最后决策/等待原因/requiresHuman），读取不写库不推进周期；升级 `cognitive.cycle.escalate` 在通知开关开启时发桌面通知，点击经 `IPC_OPEN_COGNITIVE_CHANNEL` 打开对应认知会话；侧栏显示 escalated 的“待人工 N”。`createSession`/自动触发阻止祖先/后代重叠的未结束会话（手动 `STATE_CONFLICT`，自动 skip `overlapping_session`）。
 - MCP 自动触发是唯一自动入口：`executeTool` 成功写操作后调用 `core.cognitive.autoTriggerFromMcpWrite`。根任务取受影响任务操作后的最顶层祖先；开关 `preferences.fcvmAutoTriggerOnMcp` 默认开启；无会话创建 `mcp-auto` 并启动，`created` 补启动，`running/waiting` 复用，手动会话不抢占，最近会话 `paused/halted/failed/escalated/completed` 跳过，根目标已达成不新开；创建与查重同事务并由部分唯一索引兜底。
 - 认知会话增加来源元数据 `origin / triggerTool / triggerClient / triggeredAt`（迁移 `0003_cognitive_auto_trigger`，旧会话回填 `manual`）；认知页展示来源与触发工具/客户端并支持来源筛选；自动触发结果写审计与跳过原因。`CognitiveRuntime.recover` 只为自动来源 `created` 会话补启动。
 - 认知写入的审计来源为 `fcvm`。人工验收边界仍要求 `source === 'ui'`，因此 FCVM 不能提交人工验收或绕过 `requireManualReview`、`fatal/serious` 问题的人工约束。
 - 「认知」页面展示会话列表、目标与策略、整体进度、内环状态、最近决策、等待原因、周期、决策、信号与检查点。
+
+## 10. 交付门禁（Delivery Gate）
+
+- 详细规格、状态机、命令与证据边界见 [交付门禁](delivery-gate.md)；实现在 `packages/core/src/services/delivery-gate/`、`packages/contracts/src/delivery-gate.ts`、`apps/desktop/src/renderer/src/pages/DeliveryGatePage.tsx`。
+- 每根任务可选一份策略，只有桌面 UI 的 `deliveryGate.savePolicy/removePolicy` 可写；`development/bugfix` 强制并锁定基础项，`custom` 显式 enforced，`allowUnverifiedChecks` 恒为 false。没有配置的根任务保持旧 FCVM 行为。
+- `DeliveryGateService` 用 `DeliveryPolicy`、`DeliverySnapshot`、`DeliveryCheck`、`DeliveryEvidence`、`DeliveryRunnerExecution`、`DeliveryRepair` 与 6 张表记录验证；每次快照/策略/任务事实变化使旧 PASS 失效并保留历史，同根开放 run 唯一。失败项幂等关联原任务或创建修复任务/问题，不重置已完成任务树；取消、超时、中断、配置缺失都为 blocked 而非 PASS。
+- `DeliveryRunner` 只执行策略冻结命令（绝对 exe、`shell:false`、最小环境、cwd 边界、超时、输出上限、完整散列、数据目录受限日志）；AI 只能提交结构化 AI/回归候选证据。AI/人工自报不等于最终状态，evaluator 与当前快照一致性才决定 PASS。
+- FCVM 感知摘要包含只读 `deliveryGate` 并进入 facts 指纹；强制门禁未通过时 decide 返回 wait 并以 `delivery_gate.changed` 唤醒，禁止 `complete`。唯一 `completeSession` 在同一事务内实时重验最新 run/快照/策略/人工，失败整体回滚；`0004_delivery_gate` 的 SQLite trigger 对直接 SQL 写 completed 兜底。策略与人工只通过桌面 IPC，外部只有 8 个 MCP 工具中的 `manage_delivery_gate` 与认证 REST `/api/delivery-gates/*` 的证据提交/状态查询，不提供人工、策略或强制通过端点。
+- 迁移自动备份后应用，旧库数据保留。Runner 是本地用户信任内的工程约束，**不是 OS 沙箱**；不可信代码需外部容器/最小权限隔离。
