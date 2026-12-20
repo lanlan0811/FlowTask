@@ -106,7 +106,7 @@ Electron、electron-vite、React、TypeScript 严格模式、Tailwind CSS、shad
 
 ## 发布
 
-发布说明写在 `release/release-<版本>.md`。CI 通过后，release workflow 会校验说明文件、构建 Windows 安装包并创建 GitHub Release；版本已存在时不会重复发布。详见 [docs/development.md](docs/development.md)。
+发布说明写在 `release/release-<版本>.md`。CI 通过后，release workflow 会校验说明文件、构建 Windows 安装包并创建 GitHub Release，再通过仓库 Secret `GITCODE_TOKEN` 将同一份发布说明与安装包同步到 GitCode Release；GitCode 已有同名安装包时不会重复上传。详见 [docs/development.md](docs/development.md)。
 
 ## 文档
 

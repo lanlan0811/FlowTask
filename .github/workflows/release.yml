@@ -72,3 +72,26 @@ jobs:
             --title "简程 FlowTask v$VERSION" \
             --notes-file "release/release-$VERSION.md" \
             --latest
+
+  gitcode:
+    name: Publish GitCode release
+    needs: release
+    if: needs.release.result == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Publish GitCode release
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_REPO: lan0811/flowtask
+        run: node scripts/publish-gitcode-release.mjs
