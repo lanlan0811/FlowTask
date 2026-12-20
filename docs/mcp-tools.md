@@ -154,6 +154,8 @@ MCP 配置页生成的配置以 Electron 可执行文件启动单文件桥：
 
 stdio 配置不含令牌。桥进程每次调用读取 `config.json` 的令牌与 `server.json` 的实际端口，通过本地 REST 转发到主进程。主程序必须正在运行。
 
+Windows 上，安装、更新或卸载 FlowTask 时，NSIS 安装器会在 `%LOCALAPPDATA%\flowtask-installer-stop.pid` 写入自身 PID。stdio 桥从启动起每 250ms 检查该标记，发现存活的安装器 PID 就退出以释放被其占用的 `简程 FlowTask.exe`，让安装器能替换可执行文件；安装成功后标记被删除。标记缺失、内容非法或 PID 已退出的陈旧标记不会阻止桥启动。2.3.1 的旧桥不认识此标记，首次升级到 2.3.2 前需先结束旧桥或退出持有它的 MCP 客户端；2.3.2 起更新会中断 stdio MCP 连接，安装后由客户端重新连接。
+
 ## 错误与日志
 
 - 工具错误以 `isError: true` 的 CallToolResult 返回，内容是 JSON 错误包 `{ error: { code, message, details? } }`；

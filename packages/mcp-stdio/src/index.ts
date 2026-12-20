@@ -7,6 +7,7 @@ import {
   ListToolsRequestSchema,
   type CallToolResult
 } from '@modelcontextprotocol/sdk/types.js'
+import { watchInstallerStop } from './installer-guard'
 
 const INSTRUCTIONS = [
   'FlowTask 是本地优先的任务调度中心。推荐工作流：get_next_task → query_tasks → manage_tasks → submit_acceptance → manage_issues。',
@@ -97,8 +98,9 @@ function errorResult(code: string, message: string): CallToolResult {
 }
 
 async function main(): Promise<void> {
+  watchInstallerStop()
   const server = new Server(
-      { name: 'flowtask-stdio', version: '2.3.1' },
+      { name: 'flowtask-stdio', version: '2.3.2' },
     {
       capabilities: { tools: {} },
       instructions: INSTRUCTIONS

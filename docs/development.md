@@ -67,6 +67,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 官方 MCP SDK 客户端验证恰好 7 个工具、schema、actions 与关键错误；
 - Streamable HTTP 真连接；
 - stdio 桥以真实子进程（Electron 可执行文件 + `ELECTRON_RUN_AS_NODE=1`）启动并对真实 HTTP 做冒烟。
+- `packages/mcp-stdio/src/__tests__/installer-guard.test.ts`：覆盖 Windows `LOCALAPPDATA` 标记路径与回退、无标记/非法内容/死亡 PID 忽略并清理、存活安装器 PID 命中、启动时与轮询命中及销毁监听；`apps/desktop/src/main/__tests__/app-identity.test.ts`：覆盖安装版与 dev/E2E 的 AUMID 隔离。
 - MCP 自动触发：覆盖范围 A 的全部成功写操作逐条触发并复用同一会话；只读/`manage_brainstorms`/失败/校验失败/UI-REST 写入不触发；自动编排抛错与启动失败不影响 MCP 成功返回且留下审计/集成日志；Streamable HTTP 与 stdio 桥均断言自动会话来源与触发客户端。
 - MCP 只读 guidance（`mcp-guidance.test.ts`）：`get_next_task` 有活跃祖先会话时附加 `cognitiveGuidance`、无会话/终止后不出现、读取不改 cycleCount/revision/state revision、null 结果不变、仍恰好 7 个工具。
 - 桌面通知（`apps/desktop/src/main/__tests__/cognitive-notification.test.ts`）：仅 escalate + 通知开 + 平台支持时通知，标题/正文含根目标与等待原因且 220 截断；main 在 CognitiveRuntime.start 前注册监听并把点击导航到认知会话（E2E 回归）。
@@ -116,7 +117,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 ## 发布流程
 
-- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.3.1）。
+- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.3.2）。
 - 发布前在 `release/release-<版本>.md` 写发布说明。
 - CI workflow 在 push 到 main 时运行 lint、typecheck、单元/契约测试、构建与 Electron E2E。
 - `.github/workflows/release.yml` 由 CI 成功事件触发：校验版本与发布说明、执行 `npm run package:win`、用 `scripts/release-checksum.mjs` 生成 `FlowTask-<版本>-x64.exe.sha256`、创建 `v<版本>` GitHub Release 并同时上传安装包与 SHA-256 文件；同版本 tag 已存在时跳过 GitHub 构建与发布。

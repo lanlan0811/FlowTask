@@ -50,7 +50,7 @@ npm run package:win
 - 所有跨边界输入（IPC、REST、MCP）使用 Zod 校验；IPC 方法有白名单与来源窗口校验；请求体/返回值与工具结果均有大小限制。
 - Git 只通过 `execFile('git', [...])` 执行 `rev-parse`、`log`、`show` 等只读命令，不经过 shell。
 - 附件会复制到数据目录 `artifacts/`，记录 SHA-256、大小与 MIME，限制单文件 25MB；删除证据或任务时清理无引用附件。
-- `stdio` MCP 配置不写令牌，桥进程根据 `FLOWTASK_DATA_DIR` 读取 `config.json`，再经本地 REST 调用主进程。
+- `stdio` MCP 配置不写令牌，桥进程根据 `FLOWTASK_DATA_DIR` 读取 `config.json`，再经本地 REST 调用主进程。Windows 安装、更新或卸载时，安装器会写入 `%LOCALAPPDATA%\flowtask-installer-stop.pid`（安装器 PID）；stdio 桥看到存活的安装器 PID 后退出，释放被占用的 `简程 FlowTask.exe`；正常退出或失效标记不会阻止桥启动。
 - 自动更新只访问 GitHub / GitCode 白名单 HTTPS 地址与预期 Release 路径；校验文件与安装包哈希不一致、两源哈希不一致或下载内容校验失败时拒绝更新并清理临时文件；启动安装向导前再次校验 SHA-256。
 
 ## MCP 与 REST
@@ -118,6 +118,7 @@ Electron、electron-vite、React、TypeScript 严格模式、Tailwind CSS、shad
 - [领域规则](docs/domain-rules.md)
 - [MCP 工具参考](docs/mcp-tools.md)
 - [开发与测试](docs/development.md)
+- [v2.3.2 发布说明](release/release-2.3.2.md)
 - [v2.3.1 发布说明](release/release-2.3.1.md)
 - [v2.3.0 发布说明](release/release-2.3.0.md)
 - [v2.2.5 发布说明](release/release-2.2.5.md)

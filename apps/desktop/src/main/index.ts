@@ -34,6 +34,7 @@ import {
   shouldNotifyCognitiveEscalation
 } from './cognitive-notification'
 import { UpdaterManager } from './updater'
+import { resolveAppUserModelId } from './app-identity'
 import {
   createUpdateSources,
   type UpdateSources,
@@ -429,7 +430,7 @@ if (!gotLock) {
   })
 
   app.whenReady().then(async () => {
-    if (process.platform === 'win32') app.setAppUserModelId('com.flowtask.desktop')
+    if (process.platform === 'win32') app.setAppUserModelId(resolveAppUserModelId(app.isPackaged))
     try {
       await bootstrap()
     } catch (error) {

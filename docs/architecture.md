@@ -134,6 +134,7 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 - Electron main 与 preload 由 electron-vite 构建；main 打包内联工作区包，只外置原生 `better-sqlite3`。
 - renderer 由 Vite 构建为单页应用。
 - electron-builder 生成 NSIS 安装包；`better-sqlite3` 使用 N-API 预构建二进制，打包时不再现场重建，其 `.node` 由 `asarUnpack` 解包；单文件 MCP 桥作为 extraResource 放到 `resources/mcp-stdio/index.cjs`。
+- Windows NSIS 自定义 include `apps/desktop/resources/installer.nsh` 在 electron-builder 的运行进程检查前写入 `%LOCALAPPDATA%\flowtask-installer-stop.pid`（当前安装器/卸载器 PID）。mcp-stdio 桥以 250ms 周期检查该标记，发现存活的安装器 PID 就退出并释放被占用的 `简程 FlowTask.exe`；安装/卸载成功后清理标记，取消或异常退出留下的标记因 PID 已不存在而被忽略并清理。2.3.2 起安装版使用 `com.flowtask.desktop`（与 `build.appId` 一致），未打包的 dev/E2E 使用独立的 `com.flowtask.desktop.dev`，避免 Windows 通知快捷方式与正式安装共用 AUMID 导致任务栏图标或通知归属错误。
 - 应用图标与托盘图标使用项目 `resources/` 中的 PNG/ICO；界面图标全部使用 SVG（lucide）。
 
 ## 9. FCVM 认知运行时
