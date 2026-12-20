@@ -481,9 +481,17 @@ describe('stdio 桥（子进程 → REST → 主服务）', () => {
         arguments: { action: 'create', title: 'stdio 创建的任务' }
       })
       expect(created.isError).not.toBe(true)
+      const createdTask = textResult(created) as { id: string }
       const next = await client.callTool({ name: 'get_next_task', arguments: {} })
       expect(next.isError).not.toBe(true)
       expect(textResult(next)).toMatchObject({ task: { title: 'stdio 创建的任务' } })
+      const sessions = test.core.cognitive.listSessions({ rootTaskId: createdTask.id }).items
+      expect(sessions).toHaveLength(1)
+      expect(sessions[0]).toMatchObject({
+        origin: 'mcp-auto',
+        triggerTool: 'manage_tasks',
+        triggerClient: 'stdio-bridge-test'
+      })
       const invalid = await client.callTool({
         name: 'query_tasks',
         arguments: { mode: 'detail', taskId: 'not-a-uuid' }

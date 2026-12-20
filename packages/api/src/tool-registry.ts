@@ -20,7 +20,7 @@ import {
   VerifyIssueInputSchema,
   type WriteContext
 } from '@flowtask/contracts'
-import type { FlowTaskCore } from '@flowtask/core'
+import type { FlowTaskCore, McpAutoTriggerResult } from '@flowtask/core'
 import { FlowTaskError, isFlowTaskError } from '@flowtask/core'
 
 export interface ToolDefinition {
@@ -436,8 +436,16 @@ export async function executeTool(
     actor: context.client === 'unknown' ? 'mcp' : context.client
   }
   try {
-    const value = await Promise.race([
-      Promise.resolve(definition.handler(parsed.data, wc)),
+    const outcome = await Promise.race([
+      (async () => {
+        const value = await Promise.resolve(definition.handler(parsed.data, wc))
+        const text = JSON.stringify(value ?? null)
+        if (Buffer.byteLength(text, 'utf8') > MAX_TOOL_RESULT_BYTES) {
+          throw new FlowTaskError('RESULT_TOO_LARGE', '结果过大，请收窄查询条件或降低 maxDepth')
+        }
+        tryAutoTriggerFcvm(core, name, parsed.data, value, context, startedAt)
+        return { text }
+      })(),
       new Promise<never>((_resolve, reject) => {
         setTimeout(
           () => reject(new FlowTaskError('INTERNAL_ERROR', '工具调用超时')),
@@ -445,22 +453,6 @@ export async function executeTool(
         ).unref()
       })
     ])
-    const text = JSON.stringify(value ?? null)
-    if (Buffer.byteLength(text, 'utf8') > MAX_TOOL_RESULT_BYTES) {
-      const { result } = errorResult(
-        new FlowTaskError('RESULT_TOO_LARGE', '结果过大，请收窄查询条件或降低 maxDepth')
-      )
-      core.logs.recordIntegration({
-        kind: 'mcp',
-        toolOrRoute: name,
-        client: context.client,
-        durationMs: Math.round(performance.now() - startedAt),
-        ok: false,
-        errorCode: 'RESULT_TOO_LARGE',
-        requestSummary: JSON.stringify(parsed.data).slice(0, 1000)
-      })
-      return result
-    }
     core.logs.recordIntegration({
       kind: 'mcp',
       toolOrRoute: name,
@@ -470,7 +462,7 @@ export async function executeTool(
       errorCode: null,
       requestSummary: JSON.stringify(parsed.data).slice(0, 1000)
     })
-    return { content: [{ type: 'text', text }] }
+    return { content: [{ type: 'text', text: outcome.text }] }
   } catch (error) {
     const { result, code } = errorResult(error)
     core.logs.recordIntegration({
@@ -483,5 +475,118 @@ export async function executeTool(
       requestSummary: JSON.stringify(parsed.data).slice(0, 1000)
     })
     return result
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null
+}
+
+function recordString(record: Record<string, unknown> | null, key: string): string | null {
+  const value = record?.[key]
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
+/**
+ * 把成功的 MCP 写操作映射到受影响任务。只读工具、manage_brainstorms
+ * 与无法定位任务的结果返回 null，不进入 FCVM 自动编排。
+ */
+export function affectedTaskIdForMcpCall(
+  name: string,
+  args: unknown,
+  result: unknown
+): string | null {
+  const input = asRecord(args)
+  const output = asRecord(result)
+  if (name === 'manage_tasks') {
+    const taskId = recordString(input, 'taskId')
+    if (taskId) return taskId
+    if (input?.action === 'create') return recordString(output, 'id')
+    return null
+  }
+  if (name === 'submit_acceptance' || name === 'record_evidence') {
+    return recordString(input, 'taskId') ?? recordString(asRecord(output?.task), 'id')
+  }
+  if (name === 'manage_issues') {
+    if (input?.action === 'create') return recordString(input, 'taskId')
+    if (input?.action === 'verify') return recordString(output, 'taskId')
+    return null
+  }
+  return null
+}
+
+function tryAutoTriggerFcvm(
+  core: FlowTaskCore,
+  name: string,
+  args: unknown,
+  result: unknown,
+  context: ToolExecuteContext,
+  startedAt: number
+): void {
+  try {
+    const taskId = affectedTaskIdForMcpCall(name, args, result)
+    if (!taskId) return
+    let trigger: McpAutoTriggerResult
+    try {
+      trigger = core.cognitive.autoTriggerFromMcpWrite({
+        taskId,
+        tool: name,
+        client: context.client
+      })
+    } catch (error) {
+      recordAutoTriggerIntegration(core, name, context, startedAt, {
+        taskId,
+        rootTaskId: null,
+        sessionId: null,
+        reason: 'exception',
+        detail: error instanceof Error ? error.message : String(error)
+      })
+      return
+    }
+    if (trigger.action === 'failed') {
+      recordAutoTriggerIntegration(core, name, context, startedAt, {
+        taskId,
+        rootTaskId: trigger.rootTaskId,
+        sessionId: trigger.sessionId,
+        reason: trigger.reason,
+        detail: trigger.detail
+      })
+    }
+  } catch (error) {
+    console.error(
+      '[flowtask] FCVM 自动触发处理失败:',
+      error instanceof Error ? error.message : error
+    )
+  }
+}
+
+function recordAutoTriggerIntegration(
+  core: FlowTaskCore,
+  name: string,
+  context: ToolExecuteContext,
+  startedAt: number,
+  payload: {
+    taskId: string
+    rootTaskId: string | null
+    sessionId: string | null
+    reason: string | null
+    detail: string | null
+  }
+): void {
+  try {
+    core.logs.recordIntegration({
+      kind: 'mcp',
+      toolOrRoute: name,
+      client: context.client,
+      durationMs: Math.round(performance.now() - startedAt),
+      ok: false,
+      errorCode: 'INTERNAL_ERROR',
+      requestSummary: JSON.stringify({ autoTrigger: true, ...payload }).slice(0, 1000)
+    })
+  } catch (error) {
+    console.error(
+      '[flowtask] 记录 FCVM 自动触发集成日志失败:',
+      error instanceof Error ? error.message : error
+    )
   }
 }
