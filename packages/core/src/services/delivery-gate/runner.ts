@@ -76,10 +76,10 @@ export function prepareRunnerCommand(
     let executableStat: fs.Stats
     let cwd: string
     try {
-      root = fs.realpathSync(workspaceRoot)
-      executable = fs.realpathSync(command.executable)
+    root = fs.realpathSync.native(workspaceRoot)
+    executable = fs.realpathSync.native(command.executable)
       executableStat = fs.statSync(executable)
-      cwd = fs.realpathSync(path.resolve(root, command.cwd))
+    cwd = fs.realpathSync.native(path.resolve(root, command.cwd))
     } catch (error) {
       return { ok: false, error: `命令路径不可访问：${error instanceof Error ? error.message : String(error)}` }
     }

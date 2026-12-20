@@ -145,8 +145,8 @@ function fingerprintPath(workspaceRoot: string, relative: string, absolute: stri
   }
   // Realpath check prevents a symlinked directory or file from smuggling content from
   // outside the bound workspace into the snapshot.
-  const realRoot = fs.realpathSync(workspaceRoot)
-  const realFile = fs.realpathSync(absolute)
+  const realRoot = fs.realpathSync.native(workspaceRoot)
+  const realFile = fs.realpathSync.native(absolute)
   const rel = path.relative(realRoot, realFile)
   if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
     throw new Error('工作区包含指向外部的符号链接，拒绝计算交付快照')
@@ -168,7 +168,7 @@ function hashEntries(entries: FileFingerprint[]): string {
 }
 
 function captureFiles(policy: DeliveryPolicy): FileSnapshot {
-  const workspaceRoot = fs.realpathSync(policy.workspaceRoot)
+  const workspaceRoot = fs.realpathSync.native(policy.workspaceRoot)
   if (!fs.statSync(workspaceRoot).isDirectory()) throw new Error('绑定工作区不是目录')
 
   const excluded = policy.snapshotExcludePaths
@@ -179,7 +179,7 @@ function captureFiles(policy: DeliveryPolicy): FileSnapshot {
   let gitHeadSha: string | null = null
 
   if (gitMarker) {
-    const top = fs.realpathSync(git(workspaceRoot, ['rev-parse', '--show-toplevel']).trim())
+    const top = fs.realpathSync.native(git(workspaceRoot, ['rev-parse', '--show-toplevel']).trim())
     try {
       const head = git(workspaceRoot, ['rev-parse', '--verify', 'HEAD']).trim()
       if (/^[0-9a-fA-F]{40,128}$/.test(head)) gitHeadSha = head

@@ -34,6 +34,16 @@ function initGitRepo(dir: string): void {
   runGit(dir, ['commit', '-m', 'initial'])
 }
 
+function windowsShortPath(dir: string): string {
+  if (process.platform !== 'win32') return dir
+  const script = `(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${dir.replace(/'/g, "''")}').ShortPath`
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8',
+    windowsHide: true
+  })
+  return result.status === 0 ? result.stdout.trim() || dir : dir
+}
+
 function savePolicyVariant(
   core: ReturnType<typeof createTestCore>['core'],
   rootId: string,
@@ -139,6 +149,25 @@ describe('Delivery Snapshot 内容指纹', () => {
     fs.writeFileSync(path.join(ws.path, 'ignored', 'bundle.bin'), 'artifact-v3', 'utf8')
     const included2 = captureDeliverySnapshot(test.core.context, root.id, policy)
     expect(snapshotHashOf(included2)).not.toBe(snapshotHashOf(included1))
+  })
+
+  it('Windows 8.3 短路径经 native realpath 规范化后仍能捕获 Git 工作区变化', () => {
+    if (process.platform !== 'win32') return
+    const test = createTestCore()
+    cleanups.push(test.cleanup)
+    const ws = makeTempDir('flowtask-gate-git-short-path-', {})
+    cleanups.push(ws.cleanup)
+    initGitRepo(ws.path)
+    const shortPath = windowsShortPath(ws.path)
+    // 某些磁盘禁用 8.3 名称时 FSO 会返回原路径；该情况下此用例仍验证 canonical path。
+    const root = test.core.tasks.create({ title: 'Git 短路径根' }, ui())
+    const policy = savePolicyVariant(test.core, root.id, shortPath)
+    expect(policy.workspaceRoot).toBe(fs.realpathSync.native(ws.path))
+    const before = captureDeliverySnapshot(test.core.context, root.id, policy)
+    expect(before.workspaceAvailable).toBe(true)
+    fs.writeFileSync(path.join(ws.path, 'src', 'main.txt'), 'changed through canonical workspace\n', 'utf8')
+    const after = captureDeliverySnapshot(test.core.context, root.id, policy)
+    expect(snapshotHashOf(after)).not.toBe(snapshotHashOf(before))
   })
 
   it('任务结构、验收、问题、任务证据、策略版本变化分别改变事实哈希', () => {

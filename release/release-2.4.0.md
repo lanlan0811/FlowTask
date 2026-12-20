@@ -48,11 +48,11 @@
 以下为 v2.4.0 最终本地验收运行的真实结果（新增门禁测试无一跳过）：
 
 - `npm run lint`：通过，0 warning；`npm run typecheck`：contracts/core/api/mcp-stdio/desktop 全部通过。
-- `npm test`：37 个测试文件通过、1 个跳过；**263 项测试通过、1 项跳过**（264 项）。跳过项是需显式环境的既有 `updater-live.test.ts`，不属于交付门禁。
-- 门禁新增测试：policy 5、evaluator 8、snapshot 3、runner 4、service 16、completion 2；API 协议 2、桌面 IPC 2；覆盖迁移、策略版本/移除/删除失效、真实子进程退出码/超时/取消/输出上限/路径越界、环境白名单、快照漂移、重复/冲突幂等、旧执行中断、失败修复、人工通过/拒绝、完成 guard 回滚与 DB trigger。
+- `npm test`：37 个测试文件通过、1 个跳过；**264 项测试通过、1 项跳过**（265 项）。跳过项是需显式环境的既有 `updater-live.test.ts`，不属于交付门禁。
+- 门禁新增测试：policy 5、evaluator 8、snapshot 4、runner 4、service 16、completion 2；API 协议 2、桌面 IPC 2；覆盖迁移、策略版本/移除/删除失效、真实子进程退出码/超时/取消/输出上限/路径越界、环境白名单、快照漂移、重复/冲突幂等、旧执行中断、失败修复、人工通过/拒绝、完成 guard 回滚与 DB trigger。另含 Windows 8.3 短路径经 `realpathSync.native` 展开的 Git 快照回归（解决 Windows CI runner 临时目录短路径导致漏算跟踪文件的失败），runner/policy/snapshot 全部改用 native realpath 规范工作区与可执行路径。
 - `npm run test:e2e`：**13 passed（约 3.1 分钟）**，其中新增 `e2e/delivery-gate.spec.ts` 4 项真实 Electron 场景：实际初始化并提交临时 Git 工作区、配置存在检查项命令的真实 node Runner → PASS → 日志；仅 UI 人工审核通过；必检缺命令 blocked；失败审查修复关联/任务链接/历史。其余门禁 E2E 使用非 Git 临时工作区。
 - `npm audit --omit=dev --audit-level=high`：`found 0 vulnerabilities`。
-- `npm run package:win`：成功生成 `FlowTask-2.4.0-x64.exe`（132,363,879 字节），解包可执行文件 `FileVersion 2.4.0`、`ProductVersion 2.4.0.0`。本次本地打包文件 SHA-256 为 `355FFF3899A1253FBC78770BD826831E1D4BA40F59F120F70ADF97D017FE8D44`；NSIS 构建不是逐字节可复现，正式下载请以 Release 附件同名 `.sha256` 为准。
+- `npm run package:win`：成功生成 `FlowTask-2.4.0-x64.exe`（132,363,910 字节），解包可执行文件 `FileVersion 2.4.0`、`ProductVersion 2.4.0.0`。本次本地打包文件 SHA-256 为 `E9E92D21282D3BF0537D167A30570484C63D83B0BD46E375ACA1D3D8460B6C1D`；NSIS 构建不是逐字节可复现，正式下载请以 Release 附件同名 `.sha256` 为准。
 - 发布由 `.github/workflows/release.yml` 在 GitHub Actions CI 对最终 main 提交全绿后执行，不手工打 tag，不在 CI 未绿时发布。GitHub Release 的 `v2.4.0` 附安装包与 `.sha256`，随后同步到 GitCode 同名 Release；tag 指向通过 CI 的最终 main 提交。
 
 ## 安装与升级注意事项

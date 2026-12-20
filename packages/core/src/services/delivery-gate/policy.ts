@@ -139,7 +139,9 @@ export function normalizePolicyForSave(
 ): DeliveryPolicy {
   let workspaceRoot: string
   try {
-    workspaceRoot = fs.realpathSync(path.resolve(input.workspaceRoot))
+    // native realpath 在 Windows 上会展开 8.3 短路径；JS realpath 可能保留短名，
+    // 导致与 git rev-parse 返回的长路径比较时把工作区文件误判为越界。
+    workspaceRoot = fs.realpathSync.native(path.resolve(input.workspaceRoot))
     if (!fs.statSync(workspaceRoot).isDirectory()) {
       throw new FlowTaskError('VALIDATION_FAILED', '工作区路径不是目录')
     }
