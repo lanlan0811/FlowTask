@@ -4,6 +4,7 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { DomainEvent, Source } from '@flowtask/contracts'
 import * as schema from './db/schema'
 import type { Schema } from './db/schema'
+import { newId } from './util'
 
 export type CoreDb = BetterSQLite3Database<Schema>
 
@@ -72,14 +73,17 @@ export class CoreContext {
     type: DomainEvent['type'],
     action: string,
     source: Source,
-    entityId?: string
+    entityId?: string,
+    scopeTaskIds?: string[]
   ): void {
     const event: DomainEvent = {
+      id: newId(),
       type,
       action,
       source,
       entityId,
-      createdAt: this.nowIso()
+      createdAt: this.nowIso(),
+      ...(scopeTaskIds !== undefined ? { scopeTaskIds: [...scopeTaskIds] } : {})
     }
     if (this.transactionDepth > 0) {
       this.pendingEvents.push(event)

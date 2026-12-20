@@ -232,7 +232,13 @@ export class TemplatesService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'template.apply', wc.source, created.rootTaskIds[0])
+      this.ctx.emitEvent(
+        'tasks.changed',
+        'template.apply',
+        wc.source,
+        created.rootTaskIds[0],
+        created.createdTaskIds
+      )
       return {
         templateId: row.id,
         rootTaskIds: created.rootTaskIds,

@@ -55,6 +55,7 @@ function fakeCore() {
 }
 
 const taskEvent: DomainEvent = {
+  id: 'runtime-task-event',
   type: 'tasks.changed',
   action: 'task.update',
   entityId: 'task-1',
@@ -120,6 +121,7 @@ describe('CognitiveRuntime', () => {
     runtime.start(new Date('2026-01-01T00:00:00.000Z'))
     const before = fake.calls.nextWakeAt
     fake.emit({
+      id: 'runtime-cognitive-event',
       type: 'cognitive.changed',
       action: 'cognitive.cycle.continue',
       entityId: 'session-1',

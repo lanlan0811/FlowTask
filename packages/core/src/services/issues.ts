@@ -131,7 +131,7 @@ export class IssuesService {
         after,
         wc
       })
-      this.ctx.emitEvent('issues.changed', 'issue.create', wc.source, id)
+      this.ctx.emitEvent('issues.changed', 'issue.create', wc.source, id, [task.id])
       return getIssueDetail(this.ctx, id)
     })
   }
@@ -181,7 +181,7 @@ export class IssuesService {
         after,
         wc
       })
-      this.ctx.emitEvent('issues.changed', 'issue.update', wc.source, issue.id)
+      this.ctx.emitEvent('issues.changed', 'issue.update', wc.source, issue.id, [task.id])
       return getIssueDetail(this.ctx, issue.id)
     })
   }
@@ -267,7 +267,7 @@ export class IssuesService {
         after,
         wc
       })
-      this.ctx.emitEvent('issues.changed', 'issue.verify', wc.source, issue.id)
+      this.ctx.emitEvent('issues.changed', 'issue.verify', wc.source, issue.id, [task.id])
       return getIssueDetail(this.ctx, issue.id)
     })
   }

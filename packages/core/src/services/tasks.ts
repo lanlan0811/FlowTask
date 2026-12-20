@@ -282,7 +282,7 @@ export class TasksService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'task.create', wc.source, id)
+      this.ctx.emitEvent('tasks.changed', 'task.create', wc.source, id, [id])
       return getTaskOrThrow(this.ctx, id)
     })
   }
@@ -378,7 +378,7 @@ export class TasksService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'task.update', wc.source, task.id)
+      this.ctx.emitEvent('tasks.changed', 'task.update', wc.source, task.id, [task.id])
       return getTaskOrThrow(this.ctx, task.id)
     })
   }
@@ -422,7 +422,7 @@ export class TasksService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'task.progress', wc.source, task.id)
+      this.ctx.emitEvent('tasks.changed', 'task.progress', wc.source, task.id, [task.id])
       return getTaskOrThrow(this.ctx, task.id)
     })
   }
@@ -498,7 +498,13 @@ export class TasksService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'task.move', wc.source, task.id)
+      this.ctx.emitEvent(
+        'tasks.changed',
+        'task.move',
+        wc.source,
+        task.id,
+        [task.id, oldParentId, newParentId].filter((id): id is string => id !== null)
+      )
       return getTaskOrThrow(this.ctx, task.id)
     })
   }
@@ -512,6 +518,7 @@ export class TasksService {
       }
       const deletedIds = input.cascade ? getSubtreeIdsSafe(this.ctx, task.id) : [task.id]
       const deletedSet = new Set(deletedIds)
+      const oldAncestorIds = collectAncestorIds(this.ctx, task.id)
       const parentSiblings = childrenOf(this.ctx, task.parentId)
       const dependentRows = this.ctx.db
         .select({ taskId: taskDependencies.taskId, dependsOnTaskId: taskDependencies.dependsOnTaskId })
@@ -552,7 +559,13 @@ export class TasksService {
         wc
       })
       cleanupUnreferencedArtifacts(this.ctx, artifactIds)
-      this.ctx.emitEvent('tasks.changed', 'task.delete', wc.source, task.id)
+      this.ctx.emitEvent(
+        'tasks.changed',
+        'task.delete',
+        wc.source,
+        task.id,
+        [...new Set([...deletedIds, ...oldAncestorIds, ...dependentIds])]
+      )
       return { deletedTaskIds: deletedIds }
     })
   }
@@ -611,7 +624,7 @@ export class TasksService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'task.dependencies', wc.source, task.id)
+      this.ctx.emitEvent('tasks.changed', 'task.dependencies', wc.source, task.id, [task.id])
       return this.detail(task.id)
     })
   }
@@ -660,7 +673,13 @@ export class TasksService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'task.outline_apply', wc.source, created.rootTaskIds[0])
+      this.ctx.emitEvent(
+        'tasks.changed',
+        'task.outline_apply',
+        wc.source,
+        created.rootTaskIds[0],
+        created.createdTaskIds
+      )
       return created
     })
   }
@@ -689,6 +708,18 @@ function getSubtreeIdsSafe(ctx: CoreContext, rootId: string): string[] {
     if (!current) continue
     result.push(current)
     for (const child of children.get(current) ?? []) stack.push(child)
+  }
+  return result
+}
+
+function collectAncestorIds(ctx: CoreContext, taskId: string): string[] {
+  const result: string[] = []
+  const visited = new Set<string>()
+  let current = getTaskById(ctx, taskId)
+  while (current?.parentId && !visited.has(current.parentId)) {
+    visited.add(current.parentId)
+    result.push(current.parentId)
+    current = getTaskById(ctx, current.parentId)
   }
   return result
 }

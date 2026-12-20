@@ -910,7 +910,13 @@ export class BrainstormsService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'brainstorm.generate_tasks', wc.source, storm.id)
+      this.ctx.emitEvent(
+        'tasks.changed',
+        'brainstorm.generate_tasks',
+        wc.source,
+        storm.id,
+        createdTaskIds
+      )
       this.ctx.emitEvent('brainstorms.changed', 'brainstorm.generate_tasks', wc.source, storm.id)
       return {
         rootTaskIds,

@@ -500,7 +500,7 @@ export function applyRollback(ctx: CoreContext, log: AuditLog, wc: WriteContext)
       after: currentAfter,
       wc
     })
-    ctx.emitEvent('tasks.changed', 'task.rollback', wc.source, log.entityId)
+    ctx.emitEvent('tasks.changed', 'task.rollback', wc.source, log.entityId, [])
     const row = ctx.db.select().from(auditLogs).where(eq(auditLogs.id, auditId)).get()
     if (!row) throw new FlowTaskError('INTERNAL_ERROR', '回滚审计记录写入失败')
     return {

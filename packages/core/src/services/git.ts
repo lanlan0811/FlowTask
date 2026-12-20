@@ -201,7 +201,7 @@ export class GitService {
           after: updated,
           wc
         })
-        this.ctx.emitEvent('git.changed', 'git.repo.bind', wc.source, input.taskId)
+        this.ctx.emitEvent('git.changed', 'git.repo.bind', wc.source, input.taskId, [input.taskId])
         return updated
       }
       const row: GitRepo = {
@@ -220,7 +220,7 @@ export class GitService {
         after: row,
         wc
       })
-      this.ctx.emitEvent('git.changed', 'git.repo.bind', wc.source, input.taskId)
+      this.ctx.emitEvent('git.changed', 'git.repo.bind', wc.source, input.taskId, [input.taskId])
       return row
     })
   }
@@ -277,7 +277,7 @@ export class GitService {
         after: row,
         wc
       })
-      this.ctx.emitEvent('git.changed', 'git.commit.record', wc.source, input.taskId)
+      this.ctx.emitEvent('git.changed', 'git.commit.record', wc.source, input.taskId, [input.taskId])
       return row
     })
   }

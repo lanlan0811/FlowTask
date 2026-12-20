@@ -367,6 +367,7 @@ describe('FCVM 人工边界与完成门禁', () => {
     expect(core.tasks.detail(root.id).task.status).toBe('completed')
 
     const event: DomainEvent = {
+      id: 'test-event-manual-review-done',
       type: 'tasks.changed',
       action: 'task.acceptance.submit',
       entityId: root.id,
@@ -832,6 +833,7 @@ describe('FCVM 严格验收补充', () => {
     expect(detail.state?.state.control.wakeEvents).toContain('git.changed')
     const cyclesBefore = detail.cycleCount
     const event: DomainEvent = {
+      id: 'test-event-git-commit',
       type: 'git.changed',
       action: 'git.commit.record',
       entityId: child.id,
@@ -1154,6 +1156,7 @@ describe('MCP 自动触发认知编排', () => {
     expect(core.cognitive.getSession(failed.sessionId!).session.status).toBe('created')
 
     const event: DomainEvent = {
+      id: 'test-event-auto-created-progress',
       type: 'tasks.changed',
       action: 'task.progress',
       entityId: autoRoot.id,
