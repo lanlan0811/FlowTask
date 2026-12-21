@@ -268,6 +268,18 @@ export const SaveDeliveryPolicyInputSchema = z
     commands: z.array(DeliveryRunnerCommandSchema).max(32).default([])
   })
   .strict()
+  .superRefine((value, ctx) => {
+    if (new Set(value.requiredChecks).size !== value.requiredChecks.length) {
+      ctx.addIssue({ code: 'custom', path: ['requiredChecks'], message: '必检项不能重复' })
+    }
+    if (new Set(value.optionalChecks).size !== value.optionalChecks.length) {
+      ctx.addIssue({ code: 'custom', path: ['optionalChecks'], message: '选检项不能重复' })
+    }
+    const required = new Set(value.requiredChecks)
+    if (value.optionalChecks.some((key) => required.has(key))) {
+      ctx.addIssue({ code: 'custom', path: ['optionalChecks'], message: '检查项不能同时为必检和选检' })
+    }
+  })
 export type SaveDeliveryPolicyInput = z.infer<typeof SaveDeliveryPolicyInputSchema>
 
 const HashStringSchema = z.string().regex(/^[a-f0-9]{64}$/, '必须是 64 位小写 SHA-256')
@@ -464,7 +476,7 @@ export const DeliveryGateReviewReportSchema = z
     scope: z.string().trim().min(1).max(4000),
     filesReviewed: z.array(z.string().trim().min(1).max(2000)).max(100).optional(),
     findings: z.array(DeliveryGateReviewFindingSchema).max(100),
-    requirements: z.array(DeliveryGateRequirementCoverageSchema).min(1).max(100),
+    requirements: z.array(DeliveryGateRequirementCoverageSchema).min(1).max(500),
     conclusion: z.enum(['pass', 'fail', 'blocked']),
     summary: z.string().trim().max(4000).optional()
   })
@@ -529,6 +541,7 @@ export const DeliveryGateRequestSchema = z
     workspaceRoot: z.string(),
     requiredChecks: z.array(DeliveryGateRequestCheckSchema),
     optionalChecks: z.array(DeliveryGateRequestCheckSchema),
+    requirementChecklist: z.array(z.string().trim().min(1).max(4000)).max(500),
     instructions: z.array(z.string())
   })
   .strict()

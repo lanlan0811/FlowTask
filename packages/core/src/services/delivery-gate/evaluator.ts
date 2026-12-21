@@ -9,10 +9,12 @@ import {
   type DeliveryGateEvaluation,
   type DeliveryGateEvidence,
   type DeliveryGateReviewReport,
+  type DeliveryGateRunnerExecution,
   type DeliveryJsonObject,
   type DeliveryPolicy
 } from '@flowtask/contracts'
 import { hashJson } from './hash'
+import { commandFingerprint } from './policy'
 
 function orderEvidence(left: DeliveryGateEvidence, right: DeliveryGateEvidence): number {
   if (left.createdAt !== right.createdAt) return left.createdAt < right.createdAt ? 1 : -1
@@ -94,7 +96,14 @@ export function deriveCheckStatusFromEvidence(
     const item = evidence
       .filter((entry) => entry.valid && entry.evidenceType === 'manual')
       .sort(orderEvidence)[0]
-    if (!item) return { status: 'pending', evidenceType: null, summary: '等待人工审核', details: { code: 'manual_review_pending' } }
+    if (!item) {
+      return {
+        status: 'blocked',
+        evidenceType: null,
+        summary: '等待人工审核',
+        details: { code: 'manual_review_pending' }
+      }
+    }
     if (item.content.decision === 'approved') {
       return { status: 'passed', evidenceType: 'manual', summary: '用户已通过人工审核', details: { evidenceId: item.id } }
     }
@@ -143,7 +152,23 @@ export function deriveCheckStatusFromEvidence(
       .filter((entry) => entry.valid && entry.evidenceType === 'ai_review')
       .sort(orderEvidence)
     if (!reports.length) return { status: 'pending', evidenceType: null, summary: '等待结构化审查报告', details: { code: 'review_missing' } }
-    return { ...issueOutcome(checkKey, reports[0]!.content.report), evidenceType: 'ai_review' }
+    const latestReport = reports[0]!
+    const outcome = issueOutcome(checkKey, latestReport.content.report)
+    const audit = latestReport.content.requirementAudit as
+      | { passed?: unknown; missing?: unknown }
+      | undefined
+    if (checkKey === 'requirement_coverage' && outcome.status === 'passed' && audit && audit.passed !== true) {
+      const missing = Array.isArray(audit.missing)
+        ? audit.missing.filter((item): item is string => typeof item === 'string').slice(0, 10)
+        : []
+      return {
+        status: 'failed',
+        evidenceType: 'ai_review',
+        summary: `需求覆盖清单未覆盖实际验收要求${missing.length > 0 ? `：${missing.join('；')}` : ''}`,
+        details: { code: 'requirement_coverage_incomplete', missing, audit }
+      }
+    }
+    return { ...outcome, evidenceType: 'ai_review' }
   }
   // 工程命令检查：以最新一条合法 deterministic 证据为准。
   const deterministic = usable.sort(orderEvidence)[0]
@@ -169,17 +194,27 @@ function validEvidenceForCheck(
 
 function verifyPassedEvidence(
   check: DeliveryGateCheck,
-  evidence: DeliveryGateEvidence[]
+  evidence: DeliveryGateEvidence[],
+  policy: DeliveryPolicy,
+  executions: DeliveryGateRunnerExecution[]
 ): { ok: boolean; reason?: string } {
   const usable = validEvidenceForCheck(check, evidence)
   const definition = getDeliveryCheckDefinition(check.checkKey)
   if (check.kind === 'core') {
     const proof = usable.find((item) => item.evidenceType === 'acceptance')
     if (!proof) return { ok: false, reason: '缺少 Core 验收证据' }
+    if (proof.source !== 'core') return { ok: false, reason: 'Core 验收证据来源无效' }
     if (proof.content.result !== 'passed') return { ok: false, reason: 'Core 验收证据未声明通过' }
     return { ok: true }
   }
   if (check.kind === 'manual') {
+    const manualEvidence = usable
+      .filter((item) => item.evidenceType === 'manual')
+      .sort(orderEvidence)[0]
+    if (!manualEvidence) return { ok: false, reason: '缺少人工审核证据' }
+    if (manualEvidence.source !== 'ui') {
+      return { ok: false, reason: '人工审核证据必须由桌面 UI 记录' }
+    }
     const outcome = deriveCheckStatusFromEvidence(check.checkKey, usable)
     return outcome.status === 'passed' ? { ok: true } : { ok: false, reason: '人工审核未通过或缺少证据' }
   }
@@ -188,9 +223,62 @@ function verifyPassedEvidence(
       return { ok: false, reason: '缺少允许类型的有效证据' }
     }
     const outcome = deriveCheckStatusFromEvidence(check.checkKey, usable)
-    return outcome.status === 'passed' ? { ok: true } : { ok: false, reason: outcome.summary ?? '检查证据不足以通过' }
+    if (outcome.status !== 'passed') {
+      return { ok: false, reason: outcome.summary ?? '检查证据不足以通过' }
+    }
+    if (check.kind === 'runner' || check.kind === 'regression') {
+      const deterministic = usable
+        .filter((item) => item.evidenceType === 'deterministic')
+        .sort(orderEvidence)[0]
+      if (!deterministic) return { ok: false, reason: '缺少确定性 Runner 证据' }
+      return verifyRunnerEvidence(check, deterministic, policy, executions)
+    }
+    return { ok: true }
   }
   return { ok: false, reason: '未知检查类型' }
+}
+
+function verifyRunnerEvidence(
+  check: DeliveryGateCheck,
+  evidence: DeliveryGateEvidence,
+  policy: DeliveryPolicy,
+  executions: DeliveryGateRunnerExecution[]
+): { ok: boolean; reason?: string } {
+  if (evidence.source !== 'delivery_runner') {
+    return { ok: false, reason: '确定性证据不是 DeliveryRunner 产生' }
+  }
+  const executionId = evidence.content.executionId
+  if (typeof executionId !== 'string') return { ok: false, reason: '确定性证据缺少 executionId' }
+  const execution = executions.find((item) => item.id === executionId)
+  if (!execution) return { ok: false, reason: '缺少与证据绑定的 execution 记录' }
+  if (execution.runId !== check.runId || execution.checkId !== check.id) {
+    return { ok: false, reason: 'execution 与本 run/check 不匹配' }
+  }
+  if (execution.snapshotHash !== evidence.snapshotHash) {
+    return { ok: false, reason: 'execution 与证据快照不一致' }
+  }
+  if (execution.status !== 'exited' || execution.exitCode !== 0 || execution.timedOut || execution.cancelled) {
+    return { ok: false, reason: 'execution 未以真实退出码 0 正常结束' }
+  }
+  const content = evidence.content
+  if (
+    content.snapshotHash !== execution.snapshotHash ||
+    content.status !== execution.status ||
+    content.exitCode !== execution.exitCode ||
+    content.timedOut !== execution.timedOut ||
+    content.cancelled !== execution.cancelled ||
+    content.commandFingerprint !== execution.commandFingerprint ||
+    content.stdoutHash !== execution.stdoutHash ||
+    content.stderrHash !== execution.stderrHash
+  ) {
+    return { ok: false, reason: '确定性证据与实际 execution 记录不一致' }
+  }
+  const command = policy.commands.find((item) => item.checkKey === check.checkKey)
+  if (!command) return { ok: false, reason: '策略快照中没有该检查项的命令配置' }
+  if (execution.commandFingerprint !== commandFingerprint(command)) {
+    return { ok: false, reason: 'execution 命令指纹与冻结策略不一致' }
+  }
+  return { ok: true }
 }
 
 export interface EvaluateDeliveryGateInput {
@@ -202,6 +290,7 @@ export interface EvaluateDeliveryGateInput {
   policyVersion: number
   currentPolicyVersion: number
   workspaceAvailable?: boolean
+  executions?: DeliveryGateRunnerExecution[]
 }
 
 /**
@@ -230,6 +319,7 @@ export function evaluateDeliveryGate(input: EvaluateDeliveryGateInput): Delivery
   const blockingReasons: DeliveryGateEvaluation['blockingReasons'] = []
   let invalidPassed = 0
   const workspaceAvailable = input.workspaceAvailable !== false
+  const executions = input.executions ?? []
 
   if (!snapshotMatches) {
     blockingReasons.push({ code: 'snapshot_mismatch', message: '验证快照与当前交付快照不一致' })
@@ -250,7 +340,7 @@ export function evaluateDeliveryGate(input: EvaluateDeliveryGateInput): Delivery
     }
     if (check.status === 'passed') {
       const usable = usableEvidence.filter((item) => item.checkId === check.id)
-      const verification = verifyPassedEvidence(check, usable)
+      const verification = verifyPassedEvidence(check, usable, input.policy, executions)
       if (!verification.ok) {
         invalidPassed += 1
         blockingReasons.push({
@@ -278,7 +368,16 @@ export function evaluateDeliveryGate(input: EvaluateDeliveryGateInput): Delivery
       })
       continue
     }
-    pendingChecks.push(key)
+    if (check.kind === 'manual') {
+      blockedChecks.push(key)
+      blockingReasons.push({
+        code: 'check_blocked',
+        message: `${check.title} 被阻塞：等待桌面用户人工审核`,
+        checkKey: key
+      })
+    } else {
+      pendingChecks.push(key)
+    }
   }
 
   let result: DeliveryGateEvaluation['result']
@@ -301,7 +400,15 @@ export function evaluateDeliveryGate(input: EvaluateDeliveryGateInput): Delivery
     // 仍然确保判定通过时不存在未经过 verifyPassedEvidence 的通过状态。
     for (const key of input.policy.requiredChecks) {
       const check = checksByKey.get(key)
-      if (check?.status === 'passed' && !verifyPassedEvidence(check, usableEvidence.filter((item) => item.checkId === check.id)).ok) {
+      if (
+        check?.status === 'passed' &&
+        !verifyPassedEvidence(
+          check,
+          usableEvidence.filter((item) => item.checkId === check.id),
+          input.policy,
+          executions
+        ).ok
+      ) {
         result = 'blocked'
         blockingReasons.push({ code: 'evidence_invalid', message: `${check.title} 证据验证失败`, checkKey: key })
         break

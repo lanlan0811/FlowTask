@@ -81,7 +81,7 @@ export function PolicyDialog({
   const [required, setRequired] = useState<DeliveryCheckKey[]>(
     policy?.requiredChecks ?? defaultRequired(initialProfile)
   )
-  const [optional] = useState<DeliveryCheckKey[]>(policy?.optionalChecks ?? [])
+  const [optional, setOptional] = useState<DeliveryCheckKey[]>(policy?.optionalChecks ?? [])
   const [workspaceRoot, setWorkspaceRoot] = useState(policy?.workspaceRoot ?? '')
   const [includePaths, setIncludePaths] = useState((policy?.snapshotIncludePaths ?? []).join('\n'))
   const [excludePaths, setExcludePaths] = useState((policy?.snapshotExcludePaths ?? []).join('\n'))
@@ -105,13 +105,25 @@ export function PolicyDialog({
 
   function changeProfile(next: DeliveryProfile): void {
     setProfile(next)
-    if (next !== 'custom') setRequired(defaultRequired(next))
+    if (next !== 'custom') {
+      const nextRequired = defaultRequired(next)
+      setRequired(nextRequired)
+      setOptional((previous) => previous.filter((key) => !nextRequired.includes(key)))
+    }
     if (next !== 'custom') setEnforced(true)
   }
 
   function toggleRequired(key: DeliveryCheckKey): void {
     if (locked.has(key)) return
+    setOptional((previous) => previous.filter((item) => item !== key))
     setRequired((previous) =>
+      previous.includes(key) ? previous.filter((item) => item !== key) : [...previous, key]
+    )
+  }
+
+  function toggleOptional(key: DeliveryCheckKey): void {
+    if (locked.has(key) || requiredSet.has(key)) return
+    setOptional((previous) =>
       previous.includes(key) ? previous.filter((item) => item !== key) : [...previous, key]
     )
   }
@@ -315,7 +327,20 @@ export function PolicyDialog({
                         </span>
                       </span>
                     </label>
-                    {checked && definition.commandBacked ? (
+                    {!isLocked ? (
+                      <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          data-testid={`gate-check-optional-${definition.checkKey}`}
+                          className="size-3.5 accent-[var(--primary)]"
+                          checked={optionalSet.has(definition.checkKey)}
+                          disabled={checked}
+                          onChange={() => toggleOptional(definition.checkKey)}
+                        />
+                        仅记录（选检，不阻断）
+                      </label>
+                    ) : null}
+                    {(checked || optionalSet.has(definition.checkKey)) && definition.commandBacked ? (
                       <div className="mt-3 grid gap-2 border-t border-border/60 pt-3">
                         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                           <Input

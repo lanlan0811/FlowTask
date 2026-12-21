@@ -25,11 +25,18 @@ import { policyFingerprint } from './policy'
 
 interface FileFingerprint {
   path: string
-  kind: 'file' | 'missing' | 'symlink'
+  kind: 'file' | 'missing' | 'symlink' | 'submodule'
   executable: boolean
   size: number | null
   sha256: string | null
   linkTarget?: string
+  submodule?: {
+    indexedCommit: string
+    initialized: boolean
+    head: string | null
+    workingTreeFingerprint: string | null
+    untrackedFilesFingerprint: string | null
+  }
 }
 
 interface FileSnapshot {
@@ -167,7 +174,8 @@ function hashEntries(entries: FileFingerprint[]): string {
   )
 }
 
-function captureFiles(policy: DeliveryPolicy): FileSnapshot {
+function captureFiles(policy: DeliveryPolicy, submoduleDepth = 0): FileSnapshot {
+  if (submoduleDepth > 8) throw new Error('交付快照的子模块嵌套层级超过上限')
   const workspaceRoot = fs.realpathSync.native(policy.workspaceRoot)
   if (!fs.statSync(workspaceRoot).isDirectory()) throw new Error('绑定工作区不是目录')
 
@@ -176,6 +184,7 @@ function captureFiles(policy: DeliveryPolicy): FileSnapshot {
   const selected = new Map<string, string>()
   const tracked = new Map<string, string>()
   const untracked = new Map<string, string>()
+  const gitlinks = new Map<string, string>()
   let gitHeadSha: string | null = null
 
   if (gitMarker) {
@@ -193,6 +202,24 @@ function captureFiles(policy: DeliveryPolicy): FileSnapshot {
         const absolute = path.resolve(top, relativeRepo.split('/').join(path.sep))
         addIfInsideWorkspace(workspaceRoot, absolute, target)
       }
+    }
+    for (const entry of git(top, ['ls-files', '--stage', '-z']).split('\0')) {
+      const tab = entry.indexOf('\t')
+      if (tab < 0) continue
+      const [mode, objectId] = entry.slice(0, tab).split(' ')
+      if (mode !== '160000' || !objectId) continue
+      const relativeRepo = entry.slice(tab + 1)
+      const absolute = path.resolve(top, relativeRepo.split('/').join(path.sep))
+      const relative = path.relative(workspaceRoot, absolute)
+      if (
+        !relative ||
+        relative === '..' ||
+        relative.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(relative)
+      ) {
+        continue
+      }
+      gitlinks.set(normalizeForMatch(relative), objectId)
     }
     addFromGit(tracked, ['ls-files', '-z', '--cached'])
     addFromGit(untracked, ['ls-files', '-z', '--others', '--exclude-standard'])
@@ -223,7 +250,55 @@ function captureFiles(policy: DeliveryPolicy): FileSnapshot {
   }
   const entries: FileFingerprint[] = []
   for (const [relative, absolute] of selected) {
-    entries.push(fingerprintPath(workspaceRoot, relative, absolute))
+    const indexedCommit = gitlinks.get(relative)
+    if (!indexedCommit) {
+      entries.push(fingerprintPath(workspaceRoot, relative, absolute))
+      continue
+    }
+    let initialized = false
+    let subHead: string | null = null
+    let subWorking: string | null = null
+    let subUntracked: string | null = null
+    if (fs.existsSync(absolute)) {
+      const realSubmodule = fs.realpathSync.native(absolute)
+      const relToWorkspace = path.relative(workspaceRoot, realSubmodule)
+      if (
+        relToWorkspace === '..' ||
+        relToWorkspace.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(relToWorkspace)
+      ) {
+        throw new Error(`子模块 ${relative} 指向工作区外部`)
+      }
+      if (fs.existsSync(path.join(absolute, '.git'))) {
+        const nested = captureFiles(
+          {
+            ...policy,
+            workspaceRoot: absolute,
+            snapshotIncludePaths: [],
+            snapshotExcludePaths: []
+          },
+          submoduleDepth + 1
+        )
+        initialized = true
+        subHead = nested.gitHeadSha
+        subWorking = nested.workingTreeFingerprint
+        subUntracked = nested.untrackedFilesFingerprint
+      }
+    }
+    entries.push({
+      path: relative,
+      kind: 'submodule',
+      executable: false,
+      size: null,
+      sha256: null,
+      submodule: {
+        indexedCommit,
+        initialized,
+        head: subHead,
+        workingTreeFingerprint: subWorking,
+        untrackedFilesFingerprint: subUntracked
+      }
+    })
   }
   const untrackedEntries = [...untracked.entries()]
     .filter(([relative]) => !isExcluded(relative, excluded))
@@ -251,6 +326,17 @@ function captureDatabaseFacts(
     .from(taskDependencies)
     .where(inArray(taskDependencies.taskId, subtreeIds))
     .all()
+  const subtreeSet = new Set(subtreeIds)
+  const externalDependencyIds = [
+    ...new Set(
+      depRows
+        .map((row) => row.dependsOnTaskId)
+        .filter((taskId) => !subtreeSet.has(taskId))
+    )
+  ]
+  const externalDependencyRows = externalDependencyIds.length
+    ? ctx.db.select().from(tasks).where(inArray(tasks.id, externalDependencyIds)).all()
+    : []
   const criterionRows = ctx.db
     .select()
     .from(acceptanceCriteria)
@@ -280,26 +366,28 @@ function captureDatabaseFacts(
     : []
   const artifactById = new Map(artifactRows.map((row) => [row.id, row]))
 
+  const taskStructureFact = (row: (typeof taskRows)[number]) => ({
+    id: row.id,
+    parentId: row.parentId,
+    title: row.title,
+    description: row.description,
+    status: row.status,
+    priority: row.priority,
+    dueAt: row.dueAt,
+    blockDeep: row.blockDeep,
+    position: row.position,
+    tags: [...row.tags].sort()
+  })
   const taskStructureHash = hashJson({
-    tasks: taskRows
-      .map((row) => ({
-        id: row.id,
-        parentId: row.parentId,
-        title: row.title,
-        description: row.description,
-        status: row.status,
-        priority: row.priority,
-        dueAt: row.dueAt,
-        blockDeep: row.blockDeep,
-        position: row.position,
-        tags: [...row.tags].sort()
-      }))
-      .sort(byId),
+    tasks: taskRows.map(taskStructureFact).sort(byId),
     dependencies: depRows
       .map((row) => ({ taskId: row.taskId, dependsOnTaskId: row.dependsOnTaskId }))
       .sort((left, right) =>
         left.taskId.localeCompare(right.taskId) || left.dependsOnTaskId.localeCompare(right.dependsOnTaskId)
-      )
+      ),
+    // task_tree 会读取子树外被依赖任务的当前状态；外部依赖事实必须同样进入
+    // 快照，否则只重开外部依赖就能继续复用旧 PASS。
+    externalDependencyTasks: externalDependencyRows.map(taskStructureFact).sort(byId)
   })
 
   const acceptanceHash = hashJson({

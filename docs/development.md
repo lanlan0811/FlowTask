@@ -53,7 +53,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 证据与附件、Git 绑定与提交元数据；
 - 到期通知去重、迁移幂等、备份保留。
 - FCVM：六张认知表迁移、从 `0000_init`/`0001_cognitive`/`0002_task_progress` 旧库升级到最新迁移（自动备份与旧数据保留，含 `0003_cognitive_auto_trigger` 来源字段回填与活跃自动会话唯一约束）、任务删除/回滚后的认知历史保留、外环五阶段周期、7 个只读内环状态、确定性评估/决策、人工复核边界、事件幂等、状态 revision 乐观锁、状态缺失时从最新检查点恢复、周期预算、重启恢复与游标分页；2.3.1 起还包括：`event-scope.test.ts`（DomainEvent id/scope 与 move/delete/rollback/outline/git）、`cognitive-batch.test.ts`（作用域过滤、每批一会话一轮、反向依赖/移动删除上下文、同事实抑制、丢事件启动自愈）、`cognitive-metrics.test.ts`（任务级/标准级证据口径、0 分母、旧状态兼容）、`cognitive-retry.test.ts`（retryByTask、retry_awaiting_activity/retry_not_attempted、每任务预算、默认 3/60000/900000/1000）、`cognitive-governance.test.ts`（7 状态契约、500 周期保留与级联、重叠会话单主规则）、`cognitive-guidance.test.ts`（只读 guidance）。旧 v2.3.0 认知 JSON 状态缺 `factsHash`/`retryByTask`/标准级字段时按缺省兼容。
-- 2.4.0 交付门禁：`delivery-gate-policy.test.ts`（5 用例：策略归一化/强制/非法来源/迁移 0004 自动备份/旧库完整性）、`delivery-gate-evaluator.test.ts`（8 用例：纯函数全部证据/状态矩阵）、`delivery-gate-snapshot.test.ts`（4 用例：时间/平台/Git 文件/任务事实哈希，含 Windows 8.3 短路径 native realpath 规范化回归）、`delivery-gate-runner.test.ts`（4 用例：真实子进程退出/超时/取消/输出上限/路径与环境边界）、`delivery-gate-service.test.ts`（16 用例：生命周期/幂等/失效/修复/恢复/取消/来源无关触发；策略版本变化/移除策略仅 UI且保留历史、根任务删除失效、人工拒绝进入修复、并发 start 只执行一条真实命令）、`delivery-gate-completion.test.ts`（2 用例：决策矩阵/完成 guard 回滚/DB trigger）。`system.test.ts` 迁移断言更新为 `0004_delivery_gate`。
+- 2.4.1 交付门禁加固：`delivery-gate-policy.test.ts`（5 用例：策略归一化/强制/非法来源/重复与交叉必检选检拒绝/迁移 0004 自动备份/旧库完整性）、`delivery-gate-evaluator.test.ts`（10 用例：纯函数全部证据/状态矩阵、execution 与策略命令指纹溯源、需求覆盖审计）、`delivery-gate-snapshot.test.ts`（6 用例：时间/平台/Git 文件/任务事实/子树外依赖状态/Git 子模块 HEAD 与工作树哈希，含 Windows 8.3 短路径 native realpath 规范化回归）、`delivery-gate-runner.test.ts`（6 用例：真实子进程退出/超时/取消/输出上限/路径与环境边界、脱离进程组后代的超时清理与限时落库、全局并发 1 串行）、`delivery-gate-service.test.ts`（16 用例：生命周期/幂等/失效/修复/恢复/取消/来源无关触发；策略版本变化/移除策略仅 UI且保留历史、根任务删除失效、人工拒绝进入修复、并发 start 只执行一条真实命令）、`delivery-gate-completion.test.ts`（4 用例：决策矩阵/完成 guard 回滚与补偿/DB trigger、真实代码变化后 stale 与重新请求、自定义非强制提示语义）、`delivery-gate-hardening.test.ts`（7 用例：外部依赖重开失效、事务回滚补偿、移动根/子任务会话门禁解析、取消后人工审核与重试、validating 无 execution 恢复、事件作用域与 interrupted、requirement_coverage 绑定）。`system.test.ts` 迁移断言更新为 `0004_delivery_gate`。
 - MCP 自动触发：根任务最顶层祖先解析与父链循环保护、开关、无会话创建并启动、auto created 补启动、running/waiting 复用、手动会话不抢占、paused/halted/failed/escalated/completed 跳过、根目标已达成不新开、重叠未结束会话 skip `overlapping_session`、启动失败保留 created 与恢复只补启动、审计与跳过原因、source=fcvm 与任务状态不变。
 - 任务进度：仅进行中任务可上报、完成自动置 100、重开清空、审计回滚、旧快照缺少进度字段兼容。
 
@@ -66,7 +66,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - Fastify inject：鉴权、错误码、错误包、分页、请求体过大；
 - 完整 REST 验收闭环与调用日志；
 - 官方 MCP SDK 客户端验证恰好 8 个工具、schema、actions 与关键错误；
-- `delivery-gate-api.test.ts`：第 8 工具五 action、严格 source/证据类型边界（伪造 core/deterministic/manual 被 `DELIVERY_GATE_FORBIDDEN`）、认证 REST 的 current/history/start/reviews 与无策略/人工端点；
+- `delivery-gate-api.test.ts`：第 8 工具五 action、`runId`/`rootTaskId` 严格二选一（混用返回 `VALIDATION_FAILED`）、get_status 最新 run 语义、伪造 core/set_status 被拒、认证 REST 的 current/history/start/reviews 与无策略/人工端点；确定性与人工证据的服务层来源/权限由 `delivery-gate-service.test.ts`、`delivery-gate-evaluator.test.ts` 覆盖；
 - Streamable HTTP 真连接；
 - stdio 桥以真实子进程（Electron 可执行文件 + `ELECTRON_RUN_AS_NODE=1`）启动并对真实 HTTP 做冒烟。
 - `packages/mcp-stdio/src/__tests__/installer-guard.test.ts`：覆盖 Windows `LOCALAPPDATA` 标记路径与回退、无标记/非法内容/死亡 PID 忽略并清理、存活安装器 PID 命中、启动时与轮询命中及销毁监听；`apps/desktop/src/main/__tests__/app-identity.test.ts`：覆盖安装版与 dev/E2E 的 AUMID 隔离。
@@ -92,7 +92,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 `e2e/cognitive-auto-trigger.spec.ts` 覆盖设置页自动触发开关默认开启与持久化、关闭后 MCP 写操作不触发、MCP 写操作后认知页出现自动会话与来源/触发工具/客户端标识、REST 写入不触发、手动会话不被抢占或自动启动、来源筛选，以及暂停/终止后的 MCP 写入不自动恢复或新建会话。
 
-`e2e/delivery-gate.spec.ts` 真实启动 Electron：第一个场景实际初始化并提交临时 Git 工作区（其余场景为非 Git 临时目录），在 UI 配置 workspace 和 development 策略，启动真实 node Runner 执行 unit_test 并通过、提交结构化审查 → PASS → 查看日志；UI-only 人工审核通过/说明；custom 必检缺命令 → blocked/configuration_missing；失败审查 → 修复关联/任务详情跳转/历史 attempt 展示。所有测试断言 renderer 无 console error。
+`e2e/delivery-gate.spec.ts` 真实启动 Electron：第一个场景实际初始化并提交临时 Git 工作区（其余场景为非 Git 临时目录），在 UI 配置 workspace 和 development 策略，启动真实 node Runner 执行 unit_test 并通过、查看验证请求、提交结构化审查 → PASS → 查看日志；UI-only 人工审核通过/说明；custom 必检缺命令 → blocked/configuration_missing；失败审查 → 修复关联/任务详情跳转/历史 attempt 展示；取消后人工批准保持 blocked 并通过 UI 重新验证生成 attempt 2；策略对话框可显式配置选检项。所有测试断言 renderer 无 console error。
 
 ### 桌面自动更新测试
 
@@ -122,7 +122,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 ## 发布流程
 
-- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.4.0）。
+- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.4.1）。
 - 发布前在 `release/release-<版本>.md` 写发布说明。
 - CI workflow 在 push 到 main 时运行 lint、typecheck、单元/契约测试、构建与 Electron E2E。
 - `.github/workflows/release.yml` 由 CI 成功事件触发：校验版本与发布说明、执行 `npm run package:win`、用 `scripts/release-checksum.mjs` 生成 `FlowTask-<版本>-x64.exe.sha256`、创建 `v<版本>` GitHub Release 并同时上传安装包与 SHA-256 文件；同版本 tag 已存在时跳过 GitHub 构建与发布。

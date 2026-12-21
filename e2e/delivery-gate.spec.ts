@@ -144,6 +144,13 @@ test('交付门禁页面：配置策略 → 真实 Runner → 结构化审查 �
     })
     await expect(page.getByTestId('delivery-gate-check-status-code_review')).toHaveText('待验证')
     await expect(page.getByTestId('delivery-gate-check-status-requirement_coverage')).toHaveText('待验证')
+    await page.getByTestId('delivery-gate-view-request').click()
+    const requestDialog = page.getByTestId('delivery-gate-request-dialog')
+    await expect(requestDialog).toBeVisible()
+    await expect(requestDialog.getByText('需求覆盖清单（requirementChecklist）')).toBeVisible()
+    await expect(requestDialog.getByText('交付结果可核验').first()).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(requestDialog).toBeHidden()
 
     const overview = await rest<GateOverview>(
       context,
@@ -303,6 +310,77 @@ test('失败审查进入需要修复：UI 展示失败项、修复关联、任�
     await expect(page.getByTestId('delivery-gate-history-1')).toContainText('需要修复')
     await expect(page.getByTestId('delivery-gate-completion')).toHaveText('门禁尚未通过')
     await expect(page.getByRole('button', { name: /强制通过/ })).toHaveCount(0)
+    expect(context.consoleErrors).toEqual([])
+  } finally {
+    await context.close()
+    workspace.cleanup()
+  }
+})
+
+test('取消后人工审核保持阻断，UI 可重新验证生成新 attempt', async () => {
+  const workspace = setupWorkspace()
+  const context = await launchApp()
+  const { page } = context
+  try {
+    const { rootId } = await createReadyRoot(context, 'E2E 取消人工重试根任务')
+    await page.getByTestId('nav-delivery-gate').click()
+    await openConfigure(page, workspace.dir)
+    await page.getByTestId('gate-policy-profile').selectOption('custom')
+    for (const key of DELIVERY_CHECK_KEYS) {
+      const checkbox = page.getByTestId(`gate-check-toggle-${key}`)
+      if (await checkbox.isChecked()) await checkbox.uncheck()
+    }
+    await page.getByTestId('gate-check-toggle-manual_review').check()
+    await page.getByTestId('gate-check-toggle-unit_test').check()
+    await page.getByTestId('gate-command-exe-unit_test').fill(process.execPath)
+    await page.getByTestId('gate-command-args-unit_test').fill('-e\nsetTimeout(() => {}, 30000)')
+    await savePolicy(page)
+    await expect(page.getByTestId('delivery-gate-start')).toBeVisible()
+
+    await page.getByTestId('delivery-gate-start').click()
+    await expect(page.getByTestId('delivery-gate-cancel')).toBeVisible()
+    await page.getByTestId('delivery-gate-cancel').click()
+    await expect(page.getByTestId('delivery-gate-manual-approve')).toBeVisible({ timeout: 15_000 })
+    await page.getByTestId('delivery-gate-manual-approve').click()
+    await page.getByTestId('delivery-gate-manual-note').fill('取消后仅记录人工审核，不跳过验证')
+    await page.getByTestId('delivery-gate-manual-submit').click()
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(page.getByTestId('delivery-gate-retry')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('delivery-gate-completion')).toHaveText('门禁尚未通过')
+    await page.getByTestId('delivery-gate-retry').click()
+    await expect(page.getByTestId('delivery-gate-start')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('delivery-gate-history-2')).toBeVisible()
+    const overview = await rest<GateOverview>(context, `/api/delivery-gates/current?rootTaskId=${rootId}`)
+    expect(overview.currentRun?.attempt).toBe(2)
+    expect(overview.currentRun?.status).toBe('requested')
+    expect(context.consoleErrors).toEqual([])
+  } finally {
+    await context.close()
+    workspace.cleanup()
+  }
+})
+
+test('策略对话框可显式配置选检项（不阻断）', async () => {
+  const workspace = setupWorkspace()
+  const context = await launchApp()
+  const { page } = context
+  try {
+    const { rootId } = await createReadyRoot(context, 'E2E 可选检查根任务')
+    await page.getByTestId('nav-delivery-gate').click()
+    await openConfigure(page, workspace.dir)
+    await page.getByTestId('gate-policy-profile').selectOption('custom')
+    for (const key of DELIVERY_CHECK_KEYS) {
+      const checkbox = page.getByTestId(`gate-check-toggle-${key}`)
+      if (await checkbox.isChecked()) await checkbox.uncheck()
+    }
+    await page.getByTestId('gate-check-toggle-task_tree').check()
+    await page.getByTestId('gate-check-optional-code_review').check()
+    await savePolicy(page)
+    const overview = await rest<{
+      policy: { requiredChecks: string[]; optionalChecks: string[] } | null
+    }>(context, `/api/delivery-gates/current?rootTaskId=${rootId}`)
+    expect(overview.policy?.requiredChecks).toEqual(['task_tree'])
+    expect(overview.policy?.optionalChecks).toEqual(['code_review'])
     expect(context.consoleErrors).toEqual([])
   } finally {
     await context.close()

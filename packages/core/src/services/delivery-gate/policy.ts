@@ -150,7 +150,18 @@ export function normalizePolicyForSave(
     throw new FlowTaskError('VALIDATION_FAILED', '工作区路径不存在或不可访问')
   }
 
+  if (new Set(input.requiredChecks).size !== input.requiredChecks.length) {
+    throw new FlowTaskError('VALIDATION_FAILED', '必检项不能重复')
+  }
+  if (new Set(input.optionalChecks).size !== input.optionalChecks.length) {
+    throw new FlowTaskError('VALIDATION_FAILED', '选检项不能重复')
+  }
   const requiredSet = new Set<DeliveryCheckKey>(input.requiredChecks)
+  for (const key of input.optionalChecks) {
+    if (requiredSet.has(key)) {
+      throw new FlowTaskError('VALIDATION_FAILED', `检查项 ${key} 不能同时为必检和选检`)
+    }
+  }
   if (input.requireManualReview) requiredSet.add('manual_review')
   for (const base of DELIVERY_BASE_CHECKS) {
     if (input.profile !== 'custom' && !requiredSet.has(base)) {
@@ -164,7 +175,7 @@ export function normalizePolicyForSave(
   if (requiredChecks.length === 0) {
     throw new FlowTaskError('VALIDATION_FAILED', '强制门禁至少需要一个必检项')
   }
-  const optionalSet = new Set(input.optionalChecks.filter((key) => !requiredSet.has(key)))
+  const optionalSet = new Set(input.optionalChecks)
   const optionalChecks = canonicalCheckOrder(optionalSet)
 
   const enforced = input.enforced ?? true

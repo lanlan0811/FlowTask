@@ -218,13 +218,13 @@
 
 详细设计、检查目录、协议与信任边界见 [交付门禁](delivery-gate.md)。
 
-- 策略按根任务绑定且只由桌面 UI 保存/移除；“未配置”保持旧 FCVM 行为。`development/bugfix` 保存即强制、基础必检不可关闭，`custom` 用显式 enforced 开关。不能允许未验证检查通过（`allowUnverifiedChecks=false`）。
+- 策略按根任务绑定且只由桌面 UI 保存/移除；“未配置”保持旧 FCVM 行为。`development/bugfix` 保存即强制、基础必检不可关闭，`custom` 用显式 enforced 开关。不能允许未验证检查通过（`allowUnverifiedChecks=false`）；重复/交叉必检选检被拒，已绑定策略的根任务不能被 move 为子任务，子任务会话的完成 guard 向上解析实际根任务策略。
 - 策略覆盖必检/选检、工作区、快照 include/exclude、冻结 Runner 命令、超时与输出上限；每次保存版本递增并规范化派生 flags/指纹。仅 UI 人工审核通过/拒绝，其他来源不能提交；门禁没有跳过、强制 PASS 或 AI 人工裁决入口。
-- 一次 DeliveryRun 绑定不可变快照哈希与策略版本。Git HEAD、已跟踪/未跟踪内容、非 Git 工作区、任务结构/依赖、验收、问题、证据、策略任一变化都会改变快照/事实散列；旧 PASS/证据保留但失效，当前根任务自动生成新 attempt。运行日志不进入工作区快照。
-- 必检 Runner/回归项没有可执行命令时进入 `blocked/configuration_missing`，不 skipped。核心事实检查（任务树/验收/证据/问题）绑定当前验收与证据；AI 报告只是候选证据，结论 fail、blocker/major finding、missing requirement或不完整结构不能通过。
-- 必检项仍 pending/running 时 run 保持 validating；全部终态后按 missing → failed → blocked → passed 判定。blocked、stale、cancelled、interrupted、failed、repair_required 都不等于 PASS，必检 skipped/invalid evidence 也不能通过。
+- 一次 DeliveryRun 绑定不可变快照哈希与策略版本。Git HEAD、已跟踪/未跟踪内容、Git 子模块 HEAD/工作树、非 Git 工作区、任务结构/依赖、子树外被依赖任务状态、验收、问题、证据、策略任一变化都会改变快照/事实散列；旧 PASS/证据保留但失效，当前根任务自动生成新 attempt。运行日志不进入工作区快照。
+- 必检 Runner/回归项没有可执行命令时进入 `blocked/configuration_missing`，不 skipped。核心事实检查（任务树/验收/证据/问题）绑定当前验收与证据；AI 报告只是候选证据，结论 fail、blocker/major finding、missing requirement、不完整结构或未覆盖 request.requirementChecklist（实际根任务验收标准）都不能通过。Core/AI/manual/runner 来源及 Runner execution/策略命令指纹受 evaluator 核验。
+- 必检 Runner/AI 项仍 pending/running 时 run 保持 validating；必检人工未审为 blocked，全部终态后按 missing → failed → blocked → passed 判定。blocked、stale、cancelled、interrupted、failed、repair_required 都不等于 PASS，必检 skipped/invalid evidence 也不能通过；取消后的 Runner 检查保持 blocked，必须 UI retry 新 attempt。
 - 失败项幂等关联原任务或创建 pending 修复任务+问题；不把已完成任务重置为 in_progress。修复使工作再次 ready 后新快照/新 attempt 验证；历史失败与修复记录保留。每个根任务最多一个开放 run，attempt 唯一，同快照/策略不重复尝试。
 - 幂等：同 `(run, idempotencyKey)` 同内容返回原证据、不同内容冲突；旧 run/旧快照/旧 revision/迟到 execution 不能污染当前 run。取消/超时/中断/启动失败/spawn 失败/输出超限均为非通过可解释状态。
-- DeliveryRunner 只执行用户冻结命令，`shell:false`、绝对可执行文件（Windows `.exe/.com`）、工作区边界 cwd、最小环境、超时、输出上限、完整输出散列与受限数据目录日志；命令期间快照变化使结果失效。Runner 是当前用户权限下的信任内约束，不是 OS 沙箱，不宣称恶意代码隔离。
-- FCVM 的 complete 在唯一 `completeSession` 的事务内实时重验最新 run/当前快照/策略版本/人工项；失败整体回滚、会话保持未完成。数据库 `0004_delivery_gate` trigger 兜底直接 SQL 写入 completed 的绕过。启动恢复先中断未完成 execution 再评估，旧 PASS 不复活。
+- DeliveryRunner 只执行用户冻结命令，`shell:false`、绝对可执行文件（Windows `.exe/.com`）、工作区边界 cwd、最小环境、超时、输出上限、完整输出散列与受限数据目录日志；全局并发 1、同 run 串行，超时/取消尽力终止整棵进程树（含脱离进程组后代）并限时落非通过终态；命令期间快照变化使结果失效。Runner 是当前用户权限下的信任内约束，不是 OS 沙箱，不宣称恶意代码隔离。
+- FCVM 的 complete 在唯一 `completeSession` 的事务内实时重验最新 run/当前快照/策略版本/人工项；失败整体回滚、会话保持未完成，事务内触发的 stale 由回滚补偿独立持久化并创建新 attempt。数据库 `0004_delivery_gate` trigger 兜底直接 SQL 写入 completed 的绕过。启动恢复先中断未完成 execution（包括 validating 无 execution 的未启动命令窗口）再评估，旧 PASS 不复活。
 - 外部 AI 只能经 `manage_delivery_gate`（8 个 MCP 工具之一）提交 `ai_review`/`regression` 结构化报告、开始验证或只读状态；deterministic/manual/environment 与最终状态不能由外部提交。REST 仅提供认证的查询/请求/开始/报告/取消路由，source 由传输层写入；策略/人工/强制通过仅桌面 IPC。

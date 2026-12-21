@@ -27,6 +27,7 @@ import { FlowTaskError } from '../errors'
 import {
   acceptanceSubmissions,
   artifacts,
+  deliveryGateConfigs,
   evidence,
   gitRepos,
   issueVerifications,
@@ -431,6 +432,19 @@ export class TasksService {
     return this.ctx.runWrite(() => {
       const task = getTaskOrThrow(this.ctx, input.taskId)
       const newParentId = input.parentId
+      if (newParentId !== null) {
+        const gateConfig = this.ctx.db
+          .select({ rootTaskId: deliveryGateConfigs.rootTaskId })
+          .from(deliveryGateConfigs)
+          .where(eq(deliveryGateConfigs.rootTaskId, task.id))
+          .get()
+        if (gateConfig) {
+          throw new FlowTaskError(
+            'DELIVERY_GATE_FORBIDDEN',
+            '已配置交付门禁策略的根任务不能移动为子任务；请先由桌面用户明确移除策略后再调整层级'
+          )
+        }
+      }
       if (newParentId !== null) {
         getTaskOrThrow(this.ctx, newParentId)
         if (isDescendant(this.ctx, task.id, newParentId)) {

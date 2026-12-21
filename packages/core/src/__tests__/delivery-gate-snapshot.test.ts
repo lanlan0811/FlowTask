@@ -7,6 +7,7 @@ import { captureDeliverySnapshot, snapshotHashOf } from '../services/delivery-ga
 import { createTestCore, ui } from './helpers'
 import {
   addProofAndAccept,
+  createReadyRoot,
   makeTempDir,
   saveBasePolicy
 } from './delivery-gate-helpers'
@@ -216,5 +217,74 @@ describe('Delivery Snapshot 内容指纹', () => {
     addProofAndAccept(test.core, added.id, addedCriterion.id)
     const afterAcceptance = captureDeliverySnapshot(test.core.context, root.id, policy)
     expect(afterAcceptance.acceptanceHash).not.toBe(afterPolicy.acceptanceHash)
+  })
+
+  it('子树外被依赖任务的状态与内容进入快照，重开后哈希必须变化', () => {
+    const test = createTestCore()
+    cleanups.push(test.cleanup)
+    const ws = makeTempDir('flowtask-gate-external-dependency-', { 'src/a.txt': 'v1' })
+    cleanups.push(ws.cleanup)
+    const root = createReadyRoot(test.core)
+    const external = createReadyRoot(test.core)
+    test.core.tasks.setDependencies(
+      { taskId: root.rootId, dependsOnTaskIds: [external.rootId] },
+      ui()
+    )
+    const policy = saveBasePolicy(test.core, root.rootId, ws.path)
+    const before = captureDeliverySnapshot(test.core.context, root.rootId, policy)
+
+    test.core.tasks.update({ taskId: external.rootId, status: 'pending' }, ui())
+    const after = captureDeliverySnapshot(test.core.context, root.rootId, policy)
+    expect(after.taskStructureHash).not.toBe(before.taskStructureHash)
+    expect(snapshotHashOf(after)).not.toBe(snapshotHashOf(before))
+
+    test.core.tasks.update({ taskId: external.rootId, title: '外部依赖更名' }, ui())
+    const renamed = captureDeliverySnapshot(test.core.context, root.rootId, policy)
+    expect(renamed.taskStructureHash).not.toBe(after.taskStructureHash)
+  })
+
+  it('Git 子模块的 HEAD 与工作树内容变化都会改变快照', () => {
+    const test = createTestCore()
+    cleanups.push(test.cleanup)
+    const outer = makeTempDir('flowtask-gate-sub-outer-', {})
+    const inner = makeTempDir('flowtask-gate-sub-inner-', {})
+    cleanups.push(outer.cleanup, inner.cleanup)
+    for (const dir of [outer.path, inner.path]) {
+      runGit(dir, ['init'])
+      runGit(dir, ['config', 'user.email', 'gate-test@example.test'])
+      runGit(dir, ['config', 'user.name', 'Gate Test'])
+    }
+    fs.writeFileSync(path.join(inner.path, 'lib.txt'), 'inside submodule v1\n', 'utf8')
+    runGit(inner.path, ['add', '.'])
+    runGit(inner.path, ['commit', '-m', 'initial submodule'])
+    fs.writeFileSync(path.join(outer.path, 'README.md'), 'outer\n', 'utf8')
+    runGit(outer.path, ['add', 'README.md'])
+    runGit(outer.path, ['commit', '-m', 'initial outer'])
+    const relativeInner = path.relative(outer.path, inner.path).replace(/\\/g, '/')
+    runGit(outer.path, [
+      '-c',
+      'protocol.file.allow=always',
+      'submodule',
+      'add',
+      relativeInner,
+      'sub'
+    ])
+    runGit(outer.path, ['commit', '-m', 'add submodule'])
+
+    const root = test.core.tasks.create({ title: 'Git 子模块根任务' }, ui())
+    const policy = saveBasePolicy(test.core, root.id, outer.path)
+    const base = captureDeliverySnapshot(test.core.context, root.id, policy)
+    expect(base.workspaceAvailable).toBe(true)
+
+    fs.writeFileSync(path.join(outer.path, 'sub', 'lib.txt'), 'dirty submodule worktree\n', 'utf8')
+    const dirty = captureDeliverySnapshot(test.core.context, root.id, policy)
+    expect(dirty.workspaceAvailable).toBe(true)
+    expect(snapshotHashOf(dirty)).not.toBe(snapshotHashOf(base))
+
+    runGit(path.join(outer.path, 'sub'), ['add', '.'])
+    runGit(path.join(outer.path, 'sub'), ['commit', '-m', 'advance submodule head'])
+    const advanced = captureDeliverySnapshot(test.core.context, root.id, policy)
+    expect(advanced.workspaceAvailable).toBe(true)
+    expect(snapshotHashOf(advanced)).not.toBe(snapshotHashOf(dirty))
   })
 })

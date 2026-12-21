@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   DELIVERY_BASE_CHECKS,
@@ -11,9 +13,11 @@ import { decideCognitive } from '../services/cognitive/decide'
 import { DEFAULT_COGNITIVE_POLICY } from '../services/cognitive/policy'
 import {
   addProofAndAccept,
+  createReadyRoot,
   currentRun,
   makeTempDir,
-  reviewReport
+  reviewReport,
+  saveBasePolicy
 } from './delivery-gate-helpers'
 import { createTestCore, errorCode, fcvm, mcp, ui } from './helpers'
 
@@ -134,6 +138,11 @@ describe('FCVM 交付门禁决策与 COMPLETE 硬保护', () => {
     expect(waiting.session.status).toBe('waiting')
     expect(waiting.state?.state.control.lastDecision).toBe('wait')
     expect(waiting.state?.state.control.waitReason).toBe('delivery_gate_requested')
+    expect(
+      errorCode(() =>
+        test.core.context.runWrite(() => test.core.deliveryGate.assertCompletionAllowed(root.id))
+      )
+    ).toBe('DELIVERY_GATE_REQUIRED')
 
     const originalSummary = test.core.deliveryGate.getCognitiveSummary
     test.core.deliveryGate.getCognitiveSummary = () =>
@@ -165,11 +174,20 @@ describe('FCVM 交付门禁决策与 COMPLETE 硬保护', () => {
 
     // 正常路径：真实走完待验证态 → 通过 gate → 才允许 COMPLETE。
     await test.core.deliveryGate.startValidation(run.id, mcp())
+    expect(
+      errorCode(() =>
+        test.core.context.runWrite(() => test.core.deliveryGate.assertCompletionAllowed(root.id))
+      )
+    ).toBe('DELIVERY_GATE_REQUIRED')
     const passed = test.core.deliveryGate.submitReview(
       {
         runId: run.id,
         snapshotHash: run.snapshotHash,
-        review: reviewReport(),
+        review: reviewReport({
+          requirements: [
+            { requirement: '交付完整', status: 'covered', evidence: '任务验收与证据' }
+          ]
+        }),
         relatedTaskIds: [root.id],
         filePaths: ['src/a.txt'],
         idempotencyKey: 'completion-pass-001'
@@ -186,5 +204,75 @@ describe('FCVM 交付门禁决策与 COMPLETE 硬保护', () => {
         (check) => check.name === 'delivery_gate_passed' && check.ok
       )
     ).toBe(true)
+  })
+
+  it('PASS 后真实代码变化进入等待，旧 PASS 失效并生成新的 requested attempt', async () => {
+    const test = createTestCore()
+    cleanups.push(test.cleanup)
+    const workspace = makeTempDir('flowtask-gate-complete-stale-', { 'src/a.txt': 'v1' })
+    cleanups.push(workspace.cleanup)
+    const core = test.core
+    const { rootId } = createReadyRoot(core)
+    saveBasePolicy(core, rootId, workspace.path)
+    const run = currentRun(core, rootId)
+    const session = core.cognitive.createSession({ rootTaskId: rootId }, fcvm())
+    const started = core.cognitive.start(session.session.id, undefined, fcvm())
+    expect(started.session.status).toBe('waiting')
+    expect(started.state?.state.control.waitReason).toBe('delivery_gate_requested')
+
+    await core.deliveryGate.startValidation(run.id, mcp())
+    const passed = core.deliveryGate.submitReview(
+      {
+        runId: run.id,
+        snapshotHash: run.snapshotHash,
+        review: reviewReport(),
+        relatedTaskIds: [rootId],
+        filePaths: ['src/a.txt'],
+        idempotencyKey: 'completion-after-pass-changed-001'
+      },
+      mcp()
+    )
+    expect(passed.status).toBe('passed')
+
+    fs.writeFileSync(path.join(workspace.path, 'src/a.txt'), 'changed after pass', 'utf8')
+    const changed = core.cognitive.step(session.session.id, 'step-after-code-change', fcvm())
+    expect(changed.session.status).toBe('waiting')
+    expect(changed.state?.state.control.lastDecision).toBe('wait')
+    expect(changed.state?.state.control.waitReason).toBe('delivery_gate_requested')
+    const old = core.deliveryGate.getRunDetail(run.id)
+    expect(old.status).toBe('stale')
+    expect(old.evidence.every((item) => !item.valid)).toBe(true)
+    const next = core.deliveryGate.getOverview(rootId).currentRun!
+    expect(next.attempt).toBe(2)
+    expect(next.status).toBe('requested')
+    expect(core.deliveryGate.getOverview(rootId).completionAllowed).toBe(false)
+  })
+
+  it('custom 非强制策略仅提示，不阻断 COMPLETE', () => {
+    const test = createTestCore()
+    cleanups.push(test.cleanup)
+    const workspace = makeTempDir('flowtask-gate-complete-hint-', { 'src/a.txt': 'v1' })
+    cleanups.push(workspace.cleanup)
+    const core = test.core
+    const { rootId } = createReadyRoot(core)
+    core.deliveryGate.savePolicy(
+      {
+        rootTaskId: rootId,
+        profile: 'custom',
+        enforced: false,
+        requiredChecks: ['manual_review'],
+        optionalChecks: [],
+        workspaceRoot: workspace.path,
+        snapshotIncludePaths: [],
+        snapshotExcludePaths: [],
+        commands: []
+      },
+      ui()
+    )
+    expect(core.deliveryGate.getOverview(rootId).required).toBe(false)
+    expect(core.deliveryGate.getOverview(rootId).completionAllowed).toBe(true)
+    const session = core.cognitive.createSession({ rootTaskId: rootId }, fcvm())
+    const started = core.cognitive.start(session.session.id, undefined, fcvm())
+    expect(started.session.status).toBe('completed')
   })
 })

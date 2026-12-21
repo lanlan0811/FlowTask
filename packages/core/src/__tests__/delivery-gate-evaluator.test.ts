@@ -7,6 +7,7 @@ import {
   type DeliveryCheckStatus,
   type DeliveryGateCheck,
   type DeliveryGateEvidence,
+  type DeliveryGateRunnerExecution,
   type DeliveryPolicy
 } from '@flowtask/contracts'
 import {
@@ -14,6 +15,7 @@ import {
   evaluateDeliveryGate
 } from '../services/delivery-gate/evaluator'
 import { hashJson } from '../services/delivery-gate/hash'
+import { commandFingerprint } from '../services/delivery-gate/policy'
 import { bugfixReport, reviewReport } from './delivery-gate-helpers'
 
 const RUN_ID = '11111111-1111-4111-8111-111111111111'
@@ -79,7 +81,14 @@ function makeEvidence(
     id: randomUUID(),
     runId: RUN_ID,
     checkId: check.id,
-    source: 'test',
+    source:
+      evidenceType === 'deterministic'
+        ? 'delivery_runner'
+        : evidenceType === 'acceptance'
+          ? 'core'
+          : evidenceType === 'manual'
+            ? 'ui'
+            : 'test',
     evidenceType,
     snapshotHash: SNAP,
     content,
@@ -224,7 +233,7 @@ describe('交付门禁 evaluator', () => {
 
   it('人工审核必须由有效 manual 证据通过；未通过、缺证据均不能放行', () => {
     const manual = makeCheck('manual_review', 'pending')
-    expect(evaluate(['manual_review'], [manual], []).result).toBe('incomplete')
+    expect(evaluate(['manual_review'], [manual], []).result).toBe('blocked')
 
     manual.status = 'passed'
     expect(evaluate(['manual_review'], [manual], []).result).toBe('blocked')
@@ -297,5 +306,89 @@ describe('交付门禁 evaluator', () => {
     expect(deriveCheckStatusFromEvidence('regression_test', [report, command]).status).toBe('passed')
     const commandFailed = { ...command, content: { executionId: 'e-reg2', status: 'exited', exitCode: 1 }, contentHash: hashJson({ executionId: 'e-reg2', status: 'exited', exitCode: 1 }) }
     expect(deriveCheckStatusFromEvidence('regression_test', [report, commandFailed]).status).toBe('failed')
+  })
+
+  it('Runner 证据必须绑定真实 execution、冻结策略命令指纹与 runner 来源', () => {
+    const command = {
+      checkKey: 'unit_test' as const,
+      executable: 'C:\\flowtask-audit\\node.exe',
+      args: ['-e', 'process.exit(0)'],
+      cwd: '.',
+      timeoutMs: 5000,
+      maxOutputBytes: 4096
+    }
+    const policy: DeliveryPolicy = { ...makePolicy(['unit_test']), commands: [command] }
+    const check = makeCheck('unit_test', 'passed')
+    const fingerprint = commandFingerprint(command)
+    const content = {
+      executionId: 'exec-proof-1',
+      commandFingerprint: fingerprint,
+      snapshotHash: SNAP,
+      status: 'exited',
+      exitCode: 0,
+      timedOut: false,
+      cancelled: false,
+      stdoutHash: 'a'.repeat(64),
+      stderrHash: 'b'.repeat(64),
+      stdoutBytes: 0,
+      stderrBytes: 0
+    }
+    const evidence = makeEvidence(check, 'deterministic', content)
+    const execution: DeliveryGateRunnerExecution = {
+      id: 'exec-proof-1',
+      runId: RUN_ID,
+      checkId: check.id,
+      snapshotHash: SNAP,
+      commandFingerprint: fingerprint,
+      status: 'exited',
+      exitCode: 0,
+      timedOut: false,
+      cancelled: false,
+      stdoutHash: 'a'.repeat(64),
+      stderrHash: 'b'.repeat(64),
+      stdoutBytes: 0,
+      stderrBytes: 0,
+      outputLocation: null,
+      environment: {},
+      errorSummary: null,
+      startedAt: '2026-01-01T00:00:00.000Z',
+      completedAt: '2026-01-01T00:00:01.000Z',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    }
+    const evaluateProof = (items: DeliveryGateRunnerExecution[], proof = evidence) =>
+      evaluateDeliveryGate({
+        policy,
+        checks: [check],
+        evidence: [proof],
+        snapshotHash: SNAP,
+        currentSnapshotHash: SNAP,
+        policyVersion: 1,
+        currentPolicyVersion: 1,
+        workspaceAvailable: true,
+        executions: items
+      })
+
+    expect(evaluateProof([execution]).result).toBe('passed')
+    expect(evaluateProof([]).result).toBe('blocked')
+    expect(
+      evaluateProof([{ ...execution, commandFingerprint: 'c'.repeat(64) }]).result
+    ).toBe('blocked')
+    expect(evaluateProof([execution], { ...evidence, source: 'mcp' }).result).toBe('blocked')
+    expect(evaluateProof([{ ...execution, status: 'timed_out', timedOut: true }]).result).toBe(
+      'blocked'
+    )
+  })
+
+  it('需求覆盖审计缺失即失败，并由派生检查读取', () => {
+    const check = makeCheck('requirement_coverage', 'pending')
+    const evidence = makeEvidence(check, 'ai_review', {
+      report: reviewReport({
+        requirements: [{ requirement: '无关项', status: 'not_applicable' }]
+      }),
+      requirementAudit: { passed: false, missing: ['验收标准可核验'] }
+    })
+    const outcome = deriveCheckStatusFromEvidence('requirement_coverage', [evidence])
+    expect(outcome.status).toBe('failed')
+    expect(outcome.summary).toContain('验收标准可核验')
   })
 })

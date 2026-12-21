@@ -106,6 +106,27 @@ describe('交付门禁策略与迁移', () => {
         )
       )
     ).toBe('VALIDATION_FAILED')
+    expect(
+      errorCode(() =>
+        test.core.deliveryGate.savePolicy(
+          { ...base, requiredChecks: [...DELIVERY_BASE_CHECKS, 'task_tree'] },
+          ui()
+        )
+      )
+    ).toBe('VALIDATION_FAILED')
+    expect(
+      errorCode(() =>
+        test.core.deliveryGate.savePolicy(
+          { ...base, optionalChecks: ['unit_test', 'unit_test'] },
+          ui()
+        )
+      )
+    ).toBe('VALIDATION_FAILED')
+    expect(
+      errorCode(() =>
+        test.core.deliveryGate.savePolicy({ ...base, optionalChecks: ['task_tree'] }, ui())
+      )
+    ).toBe('VALIDATION_FAILED')
 
     // 非根任务与外部 AI 来源均不能写策略
     const child = test.core.tasks.create({ title: '子任务', parentId: root.id }, ui())

@@ -164,6 +164,36 @@ describe('MCP/REST 交付门禁协议与权限', () => {
     const view = parseResult<{ currentRun: DeliveryGateRunDetail; completionAllowed: boolean }>(status)
     expect(view.currentRun.status).toBe('passed')
     expect(view.completionAllowed).toBe(true)
+
+    const byRun = await executeTool(
+      context.core,
+      tools,
+      'manage_delivery_gate',
+      { action: 'get_status', runId: run.id },
+      { client: 'api-gate-test' }
+    )
+    expect(byRun.isError).not.toBe(true)
+    expect(parseResult<{ currentRun: DeliveryGateRunDetail }>(byRun).currentRun.id).toBe(run.id)
+
+    const mixedRequest = await executeTool(
+      context.core,
+      tools,
+      'manage_delivery_gate',
+      { action: 'get_request', runId: run.id, rootTaskId: rootId },
+      { client: 'api-gate-test' }
+    )
+    expect(mixedRequest.isError).toBe(true)
+    expect(parseResult<{ error: { code: string } }>(mixedRequest).error.code).toBe('VALIDATION_FAILED')
+
+    const mixedStatus = await executeTool(
+      context.core,
+      tools,
+      'manage_delivery_gate',
+      { action: 'get_status', runId: run.id, rootTaskId: rootId },
+      { client: 'api-gate-test' }
+    )
+    expect(mixedStatus.isError).toBe(true)
+    expect(parseResult<{ error: { code: string } }>(mixedStatus).error.code).toBe('VALIDATION_FAILED')
   })
 
   it('认证 REST 路由覆盖查询/开始/报告，未授权被拒；没有策略修改/人工审核/强制通过路由', async () => {

@@ -259,7 +259,7 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     expect(core.deliveryGate.getOverview(flow.rootId).readiness.ready).toBe(false)
   })
 
-  it('人工审核只能由 UI 提交，批准后 blocked/validating 才能继续到 PASS；AI/MCP 不能代审', async () => {
+  it('人工审核只能由 UI 提交，待审时 blocked，批准后才 PASS；AI/MCP 不能代审', async () => {
     const test = createTestCore()
     cleanups.push(test.cleanup)
     const workspace = makeTempDir('flowtask-gate-manual-', { 'a.txt': 'manual' })
@@ -281,8 +281,8 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     )
     const run = currentRun(test.core, rootId)
     await test.core.deliveryGate.startValidation(run.id, mcp())
-    expect(test.core.deliveryGate.getRunDetail(run.id).status).toBe('validating')
-    expect(test.core.deliveryGate.getRunDetail(run.id).checks.find((check) => check.checkKey === 'manual_review')?.status).toBe('pending')
+    expect(test.core.deliveryGate.getRunDetail(run.id).status).toBe('blocked')
+    expect(test.core.deliveryGate.getRunDetail(run.id).checks.find((check) => check.checkKey === 'manual_review')?.status).toBe('blocked')
 
     const manualInput = {
       runId: run.id,
@@ -293,7 +293,7 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     expect(errorCode(() => test.core.deliveryGate.submitManualReview(manualInput, mcp()))).toBe(
       'DELIVERY_GATE_FORBIDDEN'
     )
-    expect(test.core.deliveryGate.getRunDetail(run.id).status).toBe('validating')
+    expect(test.core.deliveryGate.getRunDetail(run.id).status).toBe('blocked')
 
     const approved = test.core.deliveryGate.submitManualReview(manualInput, ui('reviewer'))
     expect(approved.status).toBe('passed')

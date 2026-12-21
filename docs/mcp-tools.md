@@ -119,19 +119,19 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 
 | action | 关键参数 | 说明 |
 | --- | --- | --- |
-| `get_request` | `rootTaskId` 或 `runId` | 读取当前最新验证请求：runId/rootTaskId/sessionId/attempt/profile/status/snapshotHash/policyVersion/workspaceRoot、必检/选检项的 kind、允许 evidenceTypes、runnerConfigured、冻结 command、instructions。没有请求时返回 `{ request: null, available: false }`；旧 run 不作当前请求。 |
+| `get_request` | `rootTaskId` 或 `runId`（严格二选一） | 读取当前最新验证请求：runId/rootTaskId/sessionId/attempt/profile/status/snapshotHash/policyVersion/workspaceRoot、必检/选检项的 kind、允许 evidenceTypes、runnerConfigured、冻结 command、requirementChecklist、instructions。没有请求时返回 `{ request: null, available: false }`；旧 run 不作当前请求。 |
 | `start_validation` | `runId` | 对当前合法 requested run 幂等开始。deterministic 项由 DeliveryRunner 执行策略中冻结的命令；AI 不能传命令/路径/参数。 |
 | `submit_check_result` | `runId`、`snapshotHash`、`checkKey`、`reportedStatus`、`evidenceType`、`report`、`relatedTaskIds?`、`filePaths?`、`idempotencyKey` | 只能提交 `ai_review`（结构化审查）或 `regression`（bugfix 报告）候选证据；`reportedStatus` 只是报告，最终状态由 evaluator 派生。 |
 | `submit_review` | `runId`、`snapshotHash`、`review`、`summary?`、`relatedTaskIds?`、`filePaths?`、`idempotencyKey` | 提交 `code_review` / `requirement_coverage` 的 AI 结构化审查报告。 |
-| `get_status` | `rootTaskId` 或 `runId` | 只读最新 overview 或指定 run detail，含当前判定、门禁摘要、completionAllowed、检查/证据/修复等。 |
+| `get_status` | `rootTaskId` 或 `runId`（严格二选一） | 只读 overview，含当前判定、门禁摘要、completionAllowed、检查/证据/修复等；按 runId 时仅接受该根最新 run，旧 run 返回 `DELIVERY_GATE_STALE`，不会用旧 run 拼当前 completionAllowed。 |
 
-`review` 字段：`{scope, filesReviewed?, findings[{title, severity(blocker/major/minor/info), location, rationale, suggestedFix}], requirements[{requirement, status(covered/missing/not_applicable), evidence?, note?}], conclusion(pass|fail|blocked), summary?}`。`conclusion=fail`、major/blocker finding、`missing` 需求或证据结构不完整会被 evaluator 判不能通过。
+`review` 字段：`{scope, filesReviewed?, findings[{title, severity(blocker/major/minor/info), location, rationale, suggestedFix}], requirements[{requirement, status(covered/missing/not_applicable), evidence?, note?}], conclusion(pass|fail|blocked), summary?}`。`conclusion=fail`、major/blocker finding、`missing` 需求或证据结构不完整会被 evaluator 判不能通过。提交 `requirement_coverage` 时，requirements 必须逐条覆盖请求 `requirementChecklist` 中根任务实际验收要求（无验收标准时为根标题）：每条需要 `status=covered` 并在 requirement/evidence/note 引用原文，缺失会以 `requirement_coverage_incomplete` 失败；只是填无关项或 not_applicable 不能通过。
 
 `regression` 报告字段：`{bugSummary, reproductionSteps[], expectedBehavior, actualBehavior, preFixEvidence, regressionScopes[], limitations?, conclusion}`；`preFixEvidence` 必须诚实：`{available:true, evidenceRefs[], summary}` 或 `{available:false, reason, alternativeVerification}`，不得伪造修复前 RED→GREEN。bugfix 还必须有真实回归 Runner 退出码 0。
 
 权限/边界：
 
-- 证据必须绑定当前 run、snapshotHash、checkKey、证据类型并带 content hash；`idempotencyKey` 同内容重复提交返回原证据，同 key 不同内容报 `DELIVERY_GATE_IDEMPOTENCY_CONFLICT`。旧 run/旧快照报 `DELIVERY_GATE_STALE`。
+- 证据必须绑定当前 run、snapshotHash、checkKey、证据类型并带 content hash；`idempotencyKey` 同内容重复提交返回原证据，同 key 不同内容报 `DELIVERY_GATE_IDEMPOTENCY_CONFLICT`。旧 run/旧快照报 `DELIVERY_GATE_STALE`。`runId` 与 `rootTaskId` 必须且只能提供一个，否则返回 `VALIDATION_FAILED`。
 - 对 core/runner/manual 项提交、传 `deterministic`/`manual`/`environment`、伪造 passed 最终状态或任何策略/人工/强制通过操作都会被 schema 拒绝或返回 `DELIVERY_GATE_FORBIDDEN`。
 - 请求只返回当前最新 run；不提供任意文件读取、命令执行或日志读取的 MCP 入口。Runner 执行日志只在桌面 UI 按 executionId 查看。
 - `start_validation`、`submit_check_result`、`submit_review` 的写入来源由传输层记为 `mcp`/`rest`，不接受客户端指定；该工具不会自动豁免人工边界，也不会把“任务完成”变成“交付通过”。

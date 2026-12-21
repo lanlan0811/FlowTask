@@ -36,6 +36,7 @@ import {
 import type { CoreContext } from '../../context'
 import { FlowTaskError } from '../../errors'
 import {
+  acceptanceCriteria,
   deliveryGateChecks,
   deliveryGateConfigs,
   deliveryGateEvidence,
@@ -53,9 +54,10 @@ import {
   evaluateDeliveryGate,
   type DerivedCheckOutcome
 } from './evaluator'
-import { hashJson, sha256Hex } from './hash'
+import { hashJson } from './hash'
 import {
   allPolicyChecks,
+  commandFingerprint,
   getCommandForCheck,
   normalizePolicyForSave,
   policyFingerprint
@@ -76,6 +78,10 @@ const MAX_LOG_RESPONSE_BYTES = 256 * 1024
 
 function toJsonValue(value: unknown): Record<string, unknown> {
   return JSON.parse(JSON.stringify(value ?? {})) as Record<string, unknown>
+}
+
+function normalizeRequirementText(value: string): string {
+  return value.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
 }
 
 function auditRunState(row: RunRow): Record<string, unknown> {
@@ -305,6 +311,23 @@ export class DeliveryGateService implements DeliveryGatePortal {
     )
   }
 
+  /**
+   * 返回某个任务所属的有效门禁根任务。策略只能保存在顶层根任务上，
+   * 但认知会话仍可把任意任务作为其目标边界；此时必须向上解析到实际
+   * 根任务的策略，不能让子任务会话绕过强制门禁。
+   */
+  resolveGateRootId(taskId: string): string {
+    let current = getTaskById(this.ctx, taskId)
+    const visited = new Set<string>()
+    while (current && !visited.has(current.id)) {
+      visited.add(current.id)
+      if (this.getConfigRow(current.id)) return current.id
+      if (!current.parentId) break
+      current = getTaskById(this.ctx, current.parentId)
+    }
+    return taskId
+  }
+
   private checksForRun(runId: string): CheckRow[] {
     return this.ctx.db
       .select()
@@ -372,7 +395,16 @@ export class DeliveryGateService implements DeliveryGatePortal {
 
   savePolicy(input: SaveDeliveryPolicyInput, wc: WriteContext): DeliveryGateOverview {
     this.requireUi(wc, '交付门禁策略配置')
-    const parsed = SaveDeliveryPolicyInputSchema.parse(input)
+    const parsedResult = SaveDeliveryPolicyInputSchema.safeParse(input)
+    if (!parsedResult.success) {
+      throw new FlowTaskError('VALIDATION_FAILED', '交付门禁策略参数校验失败', {
+        issues: parsedResult.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message
+        }))
+      })
+    }
+    const parsed = parsedResult.data
     this.ctx.runWrite(() => {
       const root = getTaskById(this.ctx, parsed.rootTaskId)
       if (!root) throw new FlowTaskError('NOT_FOUND', '根任务不存在')
@@ -713,7 +745,8 @@ export class DeliveryGateService implements DeliveryGatePortal {
         currentSnapshotHash: currentHash,
         policyVersion: detail.policyVersion,
         currentPolicyVersion: config?.policyVersion ?? -1,
-        workspaceAvailable: currentSnapshot?.workspaceAvailable ?? false
+        workspaceAvailable: currentSnapshot?.workspaceAvailable ?? false,
+        executions: detail.executions
       })
     }
     const required = Boolean(config?.enforced)
@@ -780,7 +813,8 @@ export class DeliveryGateService implements DeliveryGatePortal {
           currentSnapshotHash: currentHash,
           policyVersion: detail.policyVersion,
           currentPolicyVersion: config?.policyVersion ?? -1,
-          workspaceAvailable: snapshot?.workspaceAvailable ?? false
+          workspaceAvailable: snapshot?.workspaceAvailable ?? false,
+          executions: detail.executions
         })
       : null
     const pendingManualReview = Boolean(
@@ -821,9 +855,23 @@ export class DeliveryGateService implements DeliveryGatePortal {
   /**
    * 完成认知会话前的硬保护。必须由 CognitiveService 在同一个 write 事务中调用。
    */
-  assertCompletionAllowed(rootTaskId: string, sessionId: string | null = null): void {
+  assertCompletionAllowed(taskId: string, sessionId: string | null = null): void {
+    const rootTaskId = this.resolveGateRootId(taskId)
     const config = this.getConfigRow(rootTaskId)
     if (!config || !config.enforced) return
+    // completeSession 在 executeCycle 的写事务内调用本方法。若这里先 sync
+    // 发现 stale 再抛错，外层回滚会连同 stale 一起撤销；登记回滚补偿，
+    // 让失效与新 attempt 在事务外独立提交。
+    this.ctx.afterRollback(() => {
+      try {
+        this.syncForRoot(rootTaskId, sessionId, ENGINE_WC)
+      } catch (error) {
+        console.error(
+          '[flowtask] 完成保护回滚后的门禁补偿失败:',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    })
     this.syncForRoot(rootTaskId, sessionId, ENGINE_WC)
     const latest = this.latestRunRow(rootTaskId)
     if (!latest || latest.status !== 'passed' || latest.invalidatedAt) {
@@ -853,7 +901,8 @@ export class DeliveryGateService implements DeliveryGatePortal {
       currentSnapshotHash: snapshotHashOf(currentSnapshot),
       policyVersion: latest.policyVersion,
       currentPolicyVersion: currentConfig.policyVersion,
-      workspaceAvailable: currentSnapshot.workspaceAvailable
+      workspaceAvailable: currentSnapshot.workspaceAvailable,
+      executions: detail.executions
     })
     if (evaluation.result !== 'passed') {
       throw new FlowTaskError('DELIVERY_GATE_REQUIRED', '交付门禁最终判定不是 PASS，不能完成认知会话')
@@ -872,6 +921,53 @@ export class DeliveryGateService implements DeliveryGatePortal {
   // ---------------------------------------------------------------------------
   // 请求协议
   // ---------------------------------------------------------------------------
+
+  private requirementChecklistForRoot(rootTaskId: string): string[] {
+    const root = getTaskById(this.ctx, rootTaskId)
+    if (!root) return []
+    const criteria = this.ctx.db
+      .select()
+      .from(acceptanceCriteria)
+      .where(eq(acceptanceCriteria.taskId, rootTaskId))
+      .orderBy(asc(acceptanceCriteria.position), asc(acceptanceCriteria.id))
+      .all()
+    const raw = criteria.length > 0 ? criteria.map((item) => item.content) : [root.title]
+    const seen = new Set<string>()
+    const checklist: string[] = []
+    for (const item of raw) {
+      const trimmed = item.trim()
+      const normalized = normalizeRequirementText(trimmed)
+      if (!normalized || seen.has(normalized)) continue
+      seen.add(normalized)
+      checklist.push(trimmed)
+    }
+    return checklist
+  }
+
+  /**
+   * 把 AI 报告里的自由文本需求覆盖清单与实际验收要求做确定性绑定。
+   * 至少每条根任务验收要求（无标准时用根标题）必须有一条 covered 项
+   * 明确引用；仅声明无关项或 not_applicable 不算覆盖。
+   */
+  private auditRequirementCoverage(
+    rootTaskId: string,
+    report: { requirements: Array<{ requirement: string; status: string; evidence?: string; note?: string }> }
+  ): { passed: boolean; checklist: string[]; missing: string[] } {
+    const checklist = this.requirementChecklistForRoot(rootTaskId)
+    const coveredTexts = report.requirements
+      .filter((item) => item.status === 'covered')
+      .map((item) =>
+        normalizeRequirementText(
+          [item.requirement, item.evidence ?? '', item.note ?? ''].join(' ')
+        )
+      )
+      .filter(Boolean)
+    const missing = checklist.filter((expected) => {
+      const normalized = normalizeRequirementText(expected)
+      return !coveredTexts.some((text) => text.includes(normalized))
+    })
+    return { passed: missing.length === 0, checklist, missing }
+  }
 
   private buildRequest(run: RunRow): DeliveryGateRequest {
     const checks = this.checksForRun(run.id)
@@ -894,6 +990,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
       '按 requiredChecks 完整逐项验证；强制检查项不能跳过，缺少配置/证据/人工审核不能通过。',
       'deterministic 结果只能由 DeliveryRunner 执行你配置在策略快照里的真实命令产生；外部 AI 不得通过 submit_check_result 伪造 deterministic、manual 或最终门禁状态。',
       'code_review 与 requirement_coverage 使用 submit_review 提交结构化审查报告（范围、发现、严重度、位置、依据、修复建议、需求覆盖清单、结论）。候选声明不等于最终 PASS。',
+      '提交 requirement_coverage 时，requirements 必须为 requirementChecklist 中每一条实际验收要求各提供一个 status=covered 的条目（requirement/evidence/note 中明确引用原文）；无关条目或 not_applicable 不能替代实际要求的覆盖。',
       'bugfix 的 regression_test 使用 submit_check_result 提交结构化 bugfix 报告（evidenceType=regression），并与已通过的真实回归命令证据一起由 evaluator 判定；不得伪造修复前 RED→GREEN。',
       '所有强制检查提交并终态后，用 get_status 读取最终判定。失败时按修复问题/修复任务继续修复，工作再次满足条件时 FCVM 会产生新的 attempt；只有明确 PASSED 才能向用户报告最终交付完成。',
       '任务级完成不等于交付完成。'
@@ -910,11 +1007,15 @@ export class DeliveryGateService implements DeliveryGatePortal {
       workspaceRoot: policy.workspaceRoot,
       requiredChecks: checks.filter((check) => check.required).map((check) => describe(check, true)),
       optionalChecks: checks.filter((check) => !check.required).map((check) => describe(check, false)),
+      requirementChecklist: this.requirementChecklistForRoot(run.rootTaskId),
       instructions
     }
   }
 
   getRequest(input: { runId?: string; rootTaskId?: string }): DeliveryGateRequest | null {
+    if (Boolean(input.runId) === Boolean(input.rootTaskId)) {
+      throw new FlowTaskError('VALIDATION_FAILED', 'runId 与 rootTaskId 必须且只能提供一个')
+    }
     let row: RunRow | null
     if (input.runId) {
       row = this.getRunRow(input.runId)
@@ -995,7 +1096,9 @@ export class DeliveryGateService implements DeliveryGatePortal {
       after: { checkKey: check.checkKey, status: outcome.status, evidenceType: outcome.evidenceType },
       wc
     })
-    this.ctx.emitEvent('delivery_gate.changed', 'delivery_gate.check_changed', wc.source, check.id, [check.runId])
+    this.ctx.emitEvent('delivery_gate.changed', 'delivery_gate.check_changed', wc.source, check.id, [
+      this.getRunRow(check.runId).rootTaskId
+    ])
     return check
   }
 
@@ -1008,7 +1111,8 @@ export class DeliveryGateService implements DeliveryGatePortal {
       const pinned =
         check.details?.code === 'configuration_missing' ||
         check.details?.code === 'optional_not_configured' ||
-        check.details?.code === 'runner_interrupted'
+        check.details?.code === 'runner_interrupted' ||
+        check.details?.code === 'cancelled'
       if (outcome.status === 'pending' && pinned) continue
       this.updateCheckOutcome(check, outcome, wc)
     }
@@ -1095,10 +1199,12 @@ export class DeliveryGateService implements DeliveryGatePortal {
       if (targets.length === 0) {
         throw new FlowTaskError('DELIVERY_GATE_FORBIDDEN', '当前运行未配置 AI 审查检查项')
       }
+      const requirementAudit = this.auditRequirementCoverage(run.rootTaskId, parsed.review)
       const content = {
         report: parsed.review,
         relatedTaskIds: parsed.relatedTaskIds,
         filePaths: parsed.filePaths,
+        requirementAudit,
         ...(parsed.summary ? { summary: parsed.summary } : {})
       }
       const existing = this.checkIdempotency(run.id, targets.map((check) => `${parsed.idempotencyKey}:${check.checkKey}`))
@@ -1150,12 +1256,17 @@ export class DeliveryGateService implements DeliveryGatePortal {
           throw new FlowTaskError('VALIDATION_FAILED', 'regression_test 必须提交合规 bugfix 报告和 regression 证据类型')
         }
       }
+      const requirementAudit =
+        check.kind === 'ai_review'
+          ? this.auditRequirementCoverage(run.rootTaskId, DeliveryGateReviewReportSchema.parse(parsed.report))
+          : undefined
       const content = {
         report: parsed.report,
         reportedStatus: parsed.reportedStatus,
         summary: parsed.summary ?? null,
         relatedTaskIds: parsed.relatedTaskIds,
-        filePaths: parsed.filePaths
+        filePaths: parsed.filePaths,
+        ...(requirementAudit ? { requirementAudit } : {})
       }
       const existing = this.checkIdempotency(run.id, [parsed.idempotencyKey])
       if (existing) {
@@ -1295,7 +1406,13 @@ export class DeliveryGateService implements DeliveryGatePortal {
         currentSnapshotHash: currentHash,
         policyVersion: run.policyVersion,
         currentPolicyVersion: config?.policyVersion ?? -1,
-        workspaceAvailable: snapshot?.workspaceAvailable ?? false
+        workspaceAvailable: snapshot?.workspaceAvailable ?? false,
+        executions: this.ctx.db
+          .select()
+          .from(deliveryGateRunnerExecutions)
+          .where(eq(deliveryGateRunnerExecutions.runId, run.id))
+          .all()
+          .map((row) => this.executionDto(row))
       })
       evaluation = result
       const now = this.ctx.nowIso()
@@ -1535,7 +1652,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
             runId: run.id,
             checkId: check.id,
             snapshotHash: run.snapshotHash,
-            commandFingerprint: commandFingerprintFor(command),
+            commandFingerprint: commandFingerprint(command),
             status: 'running',
             exitCode: null,
             timedOut: false,
@@ -1561,7 +1678,9 @@ export class DeliveryGateService implements DeliveryGatePortal {
           after: { status: 'running', executionId },
           wc
         })
-        this.ctx.emitEvent('delivery_gate.changed', 'delivery_gate.check_changed', wc.source, check.id, [run.id])
+        this.ctx.emitEvent('delivery_gate.changed', 'delivery_gate.check_changed', wc.source, check.id, [
+          run.rootTaskId
+        ])
         job = { executionId, runId: run.id, command, workspaceRoot: run.policyJson.workspaceRoot }
         return
       }
@@ -1784,43 +1903,48 @@ export class DeliveryGateService implements DeliveryGatePortal {
   recover(): void {
     if (this.recovering) return
     this.recovering = true
+    const evaluateAfter: string[] = []
     try {
       const rows = this.ctx.db.select().from(deliveryGateRuns).all()
       for (const row0 of rows) {
         try {
           this.ctx.runWrite(() => {
             const run = this.getRunRow(row0.id)
-            if (run.status === 'stale') return
             const now = this.ctx.nowIso()
-            if (run.status === 'pending') {
-              this.updateRunRow(run, { status: 'requested' }, ENGINE_WC, 'requested', '启动恢复：将待请求运行恢复为请求中')
-              return
-            }
-            if (run.status === 'validating') {
-              const executions = this.ctx.db
-                .select()
-                .from(deliveryGateRunnerExecutions)
-                .where(eq(deliveryGateRunnerExecutions.runId, run.id))
-                .all()
-                .filter((item) => item.status === 'running')
-              if (executions.length > 0) {
-                for (const execution of executions) {
-                  this.ctx.db
-                    .update(deliveryGateRunnerExecutions)
-                    .set({ status: 'interrupted', completedAt: now, errorSummary: '应用重启，执行中断，不视为通过' })
-                    .where(eq(deliveryGateRunnerExecutions.id, execution.id))
-                    .run()
+            const executions = this.ctx.db
+              .select()
+              .from(deliveryGateRunnerExecutions)
+              .where(eq(deliveryGateRunnerExecutions.runId, run.id))
+              .all()
+            const runningExecutions = executions.filter((item) => item.status === 'running')
+            if (runningExecutions.length > 0) {
+              for (const execution of runningExecutions) {
+                this.ctx.db
+                  .update(deliveryGateRunnerExecutions)
+                  .set({ status: 'interrupted', completedAt: now, errorSummary: '应用重启，执行中断，不视为通过' })
+                  .where(eq(deliveryGateRunnerExecutions.id, execution.id))
+                  .run()
+              }
+              for (const check of this.checksForRun(run.id)) {
+                const interruptedCheck = runningExecutions.some((execution) => execution.checkId === check.id)
+                if (check.status === 'running' && interruptedCheck) {
+                  this.updateCheckOutcome(
+                    check,
+                    {
+                      status: 'blocked',
+                      evidenceType: check.evidenceType,
+                      summary: '执行因应用重启中断，需要重新验证',
+                      details: { code: 'runner_interrupted' }
+                    },
+                    ENGINE_WC,
+                    { completedAt: now }
+                  )
                 }
-                for (const check of this.checksForRun(run.id)) {
-                  if (check.status === 'running') {
-                    this.updateCheckOutcome(
-                      check,
-                      { status: 'blocked', evidenceType: check.evidenceType, summary: '执行因应用重启中断，需要重新验证', details: { code: 'runner_interrupted' } },
-                      ENGINE_WC,
-                      { completedAt: now }
-                    )
-                  }
-                }
+              }
+              this.ctx.emitEvent('delivery_gate.changed', 'delivery_gate.interrupted', ENGINE_WC.source, run.id, [
+                run.rootTaskId
+              ])
+              if (run.status === 'validating') {
                 this.updateRunRow(
                   run,
                   { status: 'blocked', outcome: 'blocked', completedAt: now },
@@ -1828,6 +1952,54 @@ export class DeliveryGateService implements DeliveryGatePortal {
                   'blocked',
                   '启动恢复：验证执行中断，已阻断，绝不视为通过'
                 )
+                return
+              }
+            }
+            if (run.status === 'stale') return
+            if (run.status === 'pending') {
+              this.updateRunRow(run, { status: 'requested' }, ENGINE_WC, 'requested', '启动恢复：将待请求运行恢复为请求中')
+              return
+            }
+            if (run.status === 'validating') {
+              const checks = this.checksForRun(run.id)
+              const unstartedRunnerChecks = checks.filter(
+                (check) =>
+                  check.status === 'pending' && (check.kind === 'runner' || check.kind === 'regression')
+              )
+              if (unstartedRunnerChecks.length > 0) {
+                for (const check of unstartedRunnerChecks) {
+                  this.updateCheckOutcome(
+                    check,
+                    {
+                      status: 'blocked',
+                      evidenceType: check.evidenceType,
+                      summary: '应用重启时该验证命令尚未启动，需要重新验证',
+                      details: { code: 'runner_interrupted' }
+                    },
+                    ENGINE_WC,
+                    { completedAt: now }
+                  )
+                }
+                this.updateRunRow(
+                  run,
+                  { status: 'blocked', outcome: 'blocked', completedAt: now },
+                  ENGINE_WC,
+                  'blocked',
+                  '启动恢复：存在未启动的验证命令，已阻断，需重新验证'
+                )
+                this.ctx.emitEvent(
+                  'delivery_gate.changed',
+                  'delivery_gate.interrupted',
+                  ENGINE_WC.source,
+                  run.id,
+                  [run.rootTaskId]
+                )
+                return
+              }
+              // 没有运行中或待启动的 Runner 检查时，只是等待 AI/人工证据；
+              // 若所有检查已终态（崩溃发生在最后一次评估前），离开本事务后重新评估。
+              if (!checks.some((check) => check.status === 'pending' || check.status === 'running')) {
+                evaluateAfter.push(run.id)
               }
               return
             }
@@ -1857,6 +2029,16 @@ export class DeliveryGateService implements DeliveryGatePortal {
           console.error(`[flowtask] 门禁运行 ${row0.id} 启动恢复失败:`, error instanceof Error ? error.message : error)
         }
       }
+      for (const runId of evaluateAfter) {
+        try {
+          this.evaluateRun(runId, ENGINE_WC)
+        } catch (error) {
+          console.error(
+            `[flowtask] 门禁运行 ${runId} 恢复后重新评估失败:`,
+            error instanceof Error ? error.message : error
+          )
+        }
+      }
       this.reconcileAll(ENGINE_WC)
     } finally {
       this.recovering = false
@@ -1866,19 +2048,8 @@ export class DeliveryGateService implements DeliveryGatePortal {
 
 export interface DeliveryGatePortal {
   getPolicy(rootTaskId: string): DeliveryPolicy | null
+  resolveGateRootId(taskId: string): string
   getCognitiveSummary(rootTaskId: string): CognitiveDeliveryGateSummary
   assertCompletionAllowed(rootTaskId: string, sessionId?: string | null): void
   syncForRoot(rootTaskId: string, sessionId?: string | null, wc?: WriteContext): DeliveryGateRunDetail | null
-}
-
-function commandFingerprintFor(command: DeliveryRunnerCommand): string {
-  return sha256Hex(
-    JSON.stringify({
-      executable: command.executable.replace(/\\/g, '/'),
-      args: command.args,
-      cwd: command.cwd,
-      timeoutMs: command.timeoutMs,
-      maxOutputBytes: command.maxOutputBytes
-    })
-  )
 }

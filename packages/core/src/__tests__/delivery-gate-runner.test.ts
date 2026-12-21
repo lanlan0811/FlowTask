@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { DeliveryRunnerCommand } from '@flowtask/contracts'
 import {
+  DeliveryRunner,
   prepareRunnerCommand,
   runDeliveryCommand,
   type DeliveryRunnerOutcome
@@ -170,5 +171,87 @@ describe('DeliveryRunner 真实受控执行器', () => {
       if (previousNodeOptions === undefined) delete process.env.NODE_OPTIONS
       else process.env.NODE_OPTIONS = previousNodeOptions
     }
+  })
+
+  it('超时后终止脱离进程组且继承 stdio 的后代，并限时落成 timed_out', async () => {
+    const setupDirs = setup()
+    const parentPath = path.join(setupDirs.workspace, 'parent.cjs')
+    const grandchildPath = path.join(setupDirs.workspace, 'grandchild.cjs')
+    const pidFile = path.join(setupDirs.workspace, 'grandchild.pid')
+    fs.writeFileSync(
+      parentPath,
+      [
+        "const { spawn } = require('node:child_process')",
+        "const child = spawn(process.execPath, [require('node:path').join(__dirname, 'grandchild.cjs')], { stdio: 'inherit', detached: true })",
+        "child.on('spawn', () => setTimeout(() => process.exit(0), 200))"
+      ].join('\n'),
+      'utf8'
+    )
+    fs.writeFileSync(
+      grandchildPath,
+      [
+        "const fs = require('node:fs')",
+        "const path = require('node:path')",
+        "fs.writeFileSync(path.join(__dirname, 'grandchild.pid'), String(process.pid))",
+        'setInterval(() => {}, 60000)'
+      ].join('\n'),
+      'utf8'
+    )
+    let orphanPid: number | null = null
+    cleanups.push(() => {
+      if (!orphanPid) return
+      try {
+        process.kill(orphanPid, 'SIGKILL')
+      } catch {
+        // 已被 Runner 清理
+      }
+    })
+
+    const started = Date.now()
+    const outcome = await execute(
+      setupDirs,
+      baseCommand({ args: [parentPath], timeoutMs: 1000 })
+    )
+    if (fs.existsSync(pidFile)) orphanPid = Number(fs.readFileSync(pidFile, 'utf8'))
+    expect(outcome.status).toBe('timed_out')
+    expect(outcome.timedOut).toBe(true)
+    expect(Date.now() - started).toBeLessThan(8000)
+    if (orphanPid) {
+      let alive = true
+      for (let i = 0; i < 20 && alive; i += 1) {
+        try {
+          process.kill(orphanPid, 0)
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        } catch {
+          alive = false
+        }
+      }
+      expect(alive).toBe(false)
+    }
+  })
+
+  it('不同 run 的 Runner 命令共享全局并发 1，不交错执行', async () => {
+    const setupDirs = setup()
+    const runner = new DeliveryRunner(setupDirs.dataDir)
+    cleanups.push(() => runner.shutdown())
+    const orderLog = path.join(setupDirs.workspace, 'order.log')
+    const script =
+      "const fs=require('node:fs');const [label,log]=process.argv.slice(1);fs.appendFileSync(log,'start-'+label+'\\n');setTimeout(()=>{fs.appendFileSync(log,'end-'+label+'\\n')},250)"
+    const jobFor = (label: string) =>
+      runner.run({
+        runId: randomUUID(),
+        executionId: randomUUID(),
+        workspaceRoot: setupDirs.workspace,
+        command: baseCommand({ args: ['-e', script, label, orderLog] })
+      })
+    const [first, second] = await Promise.all([jobFor('A'), jobFor('B')])
+    expect(first.status).toBe('exited')
+    expect(second.status).toBe('exited')
+    expect(fs.readFileSync(orderLog, 'utf8').trim().split(/\r?\n/)).toEqual([
+      'start-A',
+      'end-A',
+      'start-B',
+      'end-B'
+    ])
   })
 })

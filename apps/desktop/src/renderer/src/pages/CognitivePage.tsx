@@ -44,6 +44,7 @@ import { cn } from '@/lib/utils'
 import { errorMessage, formatDateTime, formatShortTime, shortId, truncateText } from '@/lib/format'
 import {
   COGNITIVE_DECISION_LABEL,
+  COGNITIVE_DELIVERY_WAIT_REASON_LABEL,
   COGNITIVE_INNER_STATE_LABEL,
   COGNITIVE_RISK_LEVEL_LABEL,
   COGNITIVE_SESSION_STATUS_LABEL,
@@ -308,7 +309,13 @@ function CycleCard({ cycle }: { cycle: CognitiveCycle }) {
             触发键：<span className="font-mono">{truncateText(cycle.triggerKey, 42)}</span>
           </div>
         </div>
-        {action?.waitReasonText ? <div>等待原因：{action.waitReasonText}</div> : null}
+        {action?.waitReasonText ? (
+          <div>
+            等待原因：
+            {action.waitReason ? `${COGNITIVE_DELIVERY_WAIT_REASON_LABEL[action.waitReason] ?? action.waitReason} · ` : ''}
+            {action.waitReasonText}
+          </div>
+        ) : null}
         {cycle.innerLoop.detail ? <div>内环说明：{cycle.innerLoop.detail}</div> : null}
         {cycle.verify.checks.length > 0 ? (
           <div className="flex flex-wrap gap-1.5">
@@ -332,7 +339,9 @@ function DecisionItem({ decision }: { decision: CognitiveDecisionRecord }) {
         <ToneBadge tone={decisionTone(decision.decision)}>
           {COGNITIVE_DECISION_LABEL[decision.decision]}
         </ToneBadge>
-        <span className="ft-tiny ft-muted ft-mono">{decision.reasonCode}</span>
+        <span className="ft-tiny ft-muted ft-mono">
+          {COGNITIVE_DELIVERY_WAIT_REASON_LABEL[decision.reasonCode] ?? decision.reasonCode}
+        </span>
         <time>{formatDateTime(decision.createdAt)}</time>
       </div>
       <p>{decision.reason}</p>

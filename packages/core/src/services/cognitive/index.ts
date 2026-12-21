@@ -1524,10 +1524,11 @@ export class CognitiveService {
     let perception = this.perceive(session, now)
     if (this.deliveryGate) {
       try {
-        this.deliveryGate.syncForRoot(session.rootTaskId, session.id)
+        const gateRootId = this.deliveryGate.resolveGateRootId(session.rootTaskId)
+        this.deliveryGate.syncForRoot(gateRootId, session.id)
         perception = {
           ...perception,
-          deliveryGate: this.deliveryGate.getCognitiveSummary(session.rootTaskId)
+          deliveryGate: this.deliveryGate.getCognitiveSummary(gateRootId)
         }
       } catch (error) {
         console.error(
@@ -2241,7 +2242,8 @@ export class CognitiveService {
         detail: '根目标完成条件：全部任务 completed 且无未解决问题'
       })
       if (this.deliveryGate) {
-        const gate = this.deliveryGate.getCognitiveSummary(input.rootTaskId)
+        const gateRootId = this.deliveryGate.resolveGateRootId(input.rootTaskId)
+        const gate = this.deliveryGate.getCognitiveSummary(gateRootId)
         checks.push({
           name: 'delivery_gate_passed',
           ok:

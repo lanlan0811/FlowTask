@@ -156,3 +156,14 @@ export const COGNITIVE_WAKE_KIND_LABEL: Record<CognitiveWakeKind, string> = {
   manual: '等待人工操作',
   none: '无'
 }
+
+export const COGNITIVE_DELIVERY_WAIT_REASON_LABEL: Record<string, string> = {
+  delivery_gate_required: '需要交付门禁验证',
+  delivery_gate_requested: '等待开始交付验证',
+  delivery_gate_validating: '交付验证进行中',
+  delivery_gate_failed: '交付验证失败',
+  delivery_gate_repair_required: '交付门禁待修复',
+  delivery_gate_blocked: '交付门禁被阻塞',
+  delivery_gate_stale: '交付验证已失效',
+  goal_completed_with_delivery_gate: '工作完成且交付门禁有效通过'
+}

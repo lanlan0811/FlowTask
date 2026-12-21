@@ -6,6 +6,7 @@ import {
   CreateIssueInputSchema,
   CreateTaskInputSchema,
   CriterionOperationSchema,
+  DeliveryGateLookupInputSchema,
   DeliveryGateRunIdInputSchema,
   ISODateTimeSchema,
   IssueIdInputSchema,
@@ -349,21 +350,22 @@ export function createTools(core: FlowTaskCore): ToolDefinition[] {
       { title: '管理交付门禁', ...WRITE },
       async (args: z.infer<typeof ManageDeliveryGateInput>, wc) => {
         if (args.action === 'get_request') {
-          const request = core.deliveryGate.getRequest({
+          const lookup = DeliveryGateLookupInputSchema.parse({
             runId: args.runId,
             rootTaskId: args.rootTaskId
           })
+          const request = core.deliveryGate.getRequest(lookup)
           return request ?? { request: null, available: false }
         }
         if (args.action === 'get_status') {
-          if (!args.runId && !args.rootTaskId) {
-            throw new FlowTaskError('VALIDATION_FAILED', 'get_status 需要 runId 或 rootTaskId')
-          }
-          const rootTaskId = args.rootTaskId ?? core.deliveryGate.getRunDetail(args.runId!).rootTaskId
+          const lookup = DeliveryGateLookupInputSchema.parse({
+            runId: args.runId,
+            rootTaskId: args.rootTaskId
+          })
+          const rootTaskId = lookup.rootTaskId ?? core.deliveryGate.getRunDetail(lookup.runId!).rootTaskId
           const overview = core.deliveryGate.getOverview(rootTaskId)
-          if (args.runId) {
-            const run = core.deliveryGate.getRunDetail(args.runId)
-            return { ...overview, currentRun: run }
+          if (lookup.runId && overview.currentRun?.id !== lookup.runId) {
+            throw new FlowTaskError('DELIVERY_GATE_STALE', '只能查询当前最新门禁运行状态；历史运行请查询历史记录')
           }
           return overview
         }

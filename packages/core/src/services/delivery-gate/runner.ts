@@ -8,7 +8,8 @@ import {
   type DeliveryRunnerCommand
 } from '@flowtask/contracts'
 import { FlowTaskError } from '../../errors'
-import { sha256Hex, stableStringify } from './hash'
+import { sha256Hex } from './hash'
+import { commandFingerprint } from './policy'
 
 const SAFE_ENV_KEYS = new Set([
   'PATH',
@@ -112,17 +113,7 @@ export function prepareRunnerCommand(
   }
 }
 
-export function deliveryCommandFingerprint(command: DeliveryRunnerCommand): string {
-  return sha256Hex(
-    stableStringify({
-      executable: path.normalize(command.executable),
-      args: command.args,
-      cwd: command.cwd,
-      timeoutMs: command.timeoutMs,
-      maxOutputBytes: command.maxOutputBytes
-    })
-  )
-}
+export const deliveryCommandFingerprint = commandFingerprint
 
 export interface DeliveryRunnerOutcome {
   status: 'exited' | 'timed_out' | 'cancelled' | 'spawn_failed' | 'output_limit'
@@ -171,11 +162,22 @@ function killProcessTree(child: ReturnType<typeof spawn>): void {
     return
   }
   if (process.platform === 'win32') {
+    // Windows 的 taskkill /T 依赖“父进程仍存在”的进程树；主进程若已退出，
+    // 脱离进程组但继承了 stdio 的后代仍可能存活。Win32_Process 保留
+    // ParentProcessId，可在此按原始父子链收集后代并补杀。
+    const descendants = windowsDescendantPids(child.pid)
     spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
       stdio: 'ignore',
       windowsHide: true,
       timeout: 5_000
     })
+    for (const pid of descendants.reverse()) {
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch {
+        // 后代可能已被 taskkill 清理或已自行退出
+      }
+    }
     try {
       child.kill()
     } catch {
@@ -191,6 +193,48 @@ function killProcessTree(child: ReturnType<typeof spawn>): void {
     } catch {
       // 进程可能已退出
     }
+  }
+}
+
+function windowsDescendantPids(rootPid: number): number[] {
+  if (process.platform !== 'win32' || rootPid <= 0) return []
+  const script =
+    "$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId | ConvertTo-Json -Compress"
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 6_000,
+    maxBuffer: 4 * 1024 * 1024
+  })
+  if (result.status !== 0 || !result.stdout) return []
+  try {
+    const parsed = JSON.parse(result.stdout.replace(/^\uFEFF/, '')) as unknown
+    const rows = (Array.isArray(parsed) ? parsed : [parsed]) as Array<{
+      ProcessId?: unknown
+      ParentProcessId?: unknown
+    }>
+    const children = new Map<number, number[]>()
+    for (const row of rows) {
+      const processId = Number(row.ProcessId)
+      const parentId = Number(row.ParentProcessId)
+      if (!Number.isInteger(processId) || !Number.isInteger(parentId) || processId <= 0) continue
+      const list = children.get(parentId) ?? []
+      list.push(processId)
+      children.set(parentId, list)
+    }
+    const descendants: number[] = []
+    const queue = [...(children.get(rootPid) ?? [])]
+    const visited = new Set<number>([rootPid])
+    while (queue.length > 0) {
+      const pid = queue.shift()!
+      if (visited.has(pid)) continue
+      visited.add(pid)
+      descendants.push(pid)
+      queue.push(...(children.get(pid) ?? []))
+    }
+    return descendants
+  } catch {
+    return []
   }
 }
 
@@ -272,6 +316,8 @@ export async function runDeliveryCommand(
     let stdoutExceeded = false
     let stderrExceeded = false
     let timer: ReturnType<typeof setTimeout> | null = null
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null
+    let mainExitCode: number | null = null
     const stdoutHash = createHash('sha256')
     const stderrHash = createHash('sha256')
     const stdoutChunks: Buffer[] = []
@@ -313,6 +359,7 @@ export async function runDeliveryCommand(
       if (settled) return
       settled = true
       if (timer) clearTimeout(timer)
+      if (fallbackTimer) clearTimeout(fallbackTimer)
       signal?.removeEventListener('abort', onAbort)
       const outputLocation = writeOutputLogs(job, stdoutChunks, stderrChunks)
       const status = spawnFailed
@@ -324,7 +371,7 @@ export async function runDeliveryCommand(
             : cancelled
               ? 'cancelled'
               : 'exited'
-      resolve({
+      const outcome: DeliveryRunnerOutcome = {
         status,
         exitCode,
         timedOut,
@@ -340,11 +387,25 @@ export async function runDeliveryCommand(
         errorSummary,
         startedAt,
         completedAt: now().toISOString()
-      })
+      }
+      child.stdout?.removeAllListeners('data')
+      child.stderr?.removeAllListeners('data')
+      child.stdout?.destroy()
+      child.stderr?.destroy()
+      resolve(outcome)
     }
 
     const stop = (): void => {
       if (!settled) killProcessTree(child)
+    }
+
+    const armFallback = (): void => {
+      if (fallbackTimer || settled) return
+      // 即使后代仍持有管道或进程清理失败，超时/取消也必须尽快落成非通过终态，
+      // 不能让 Promise 永久悬挂。正常 close 会先到达并清除本定时器。
+      fallbackTimer = setTimeout(() => {
+        if (!settled) finish(mainExitCode)
+      }, 750)
     }
 
     const onAbort = (): void => {
@@ -352,6 +413,7 @@ export async function runDeliveryCommand(
       cancelled = true
       errorSummary = '验证被取消'
       stop()
+      armFallback()
     }
 
     if (signal?.aborted) onAbort()
@@ -362,6 +424,7 @@ export async function runDeliveryCommand(
       timedOut = true
       errorSummary = `命令执行超时（${command.timeoutMs}ms）`
       stop()
+      armFallback()
     }, command.timeoutMs)
 
     child.stdout?.on('data', (chunk: Buffer) => {
@@ -373,6 +436,7 @@ export async function runDeliveryCommand(
         outputLimit = true
         errorSummary = '标准输出超过配置上限'
         stop()
+        armFallback()
       }
     })
     child.stderr?.on('data', (chunk: Buffer) => {
@@ -384,6 +448,7 @@ export async function runDeliveryCommand(
         outputLimit = true
         errorSummary = '标准错误输出超过配置上限'
         stop()
+        armFallback()
       }
     })
     child.once('error', (error) => {
@@ -391,30 +456,111 @@ export async function runDeliveryCommand(
       errorSummary = error.message
       finish(null)
     })
+    child.once('exit', (code) => {
+      mainExitCode = code
+    })
     child.once('close', (code) => {
       finish(code)
     })
   })
 }
 
+function cancelledBeforeStart(
+  job: Omit<RunDeliveryCommandJob, 'dataDir'>,
+  errorSummary: string
+): DeliveryRunnerOutcome {
+  const now = new Date().toISOString()
+  return {
+    status: 'cancelled',
+    exitCode: null,
+    timedOut: false,
+    cancelled: true,
+    stdoutHash: sha256Hex(''),
+    stderrHash: sha256Hex(''),
+    stdoutBytes: 0,
+    stderrBytes: 0,
+    stdoutTruncated: false,
+    stderrTruncated: false,
+    outputLocation: null,
+    environment: {
+      platform: process.platform,
+      arch: process.arch,
+      node: process.version,
+      runner: 'flowtask-delivery-runner/1',
+      checkKey: job.command.checkKey,
+      cwd: job.command.cwd
+    },
+    errorSummary,
+    startedAt: now,
+    completedAt: now
+  }
+}
+
+interface PendingRunnerJob {
+  job: Omit<RunDeliveryCommandJob, 'dataDir'>
+  controller: AbortController
+  resolve: (outcome: DeliveryRunnerOutcome) => void
+  reject: (error: unknown) => void
+}
+
 export class DeliveryRunner {
   private readonly active = new Map<string, { runId: string; controller: AbortController }>()
+  private readonly queue: PendingRunnerJob[] = []
+  private disposed = false
 
   constructor(private readonly dataDir: string) {}
 
   run(job: Omit<RunDeliveryCommandJob, 'dataDir'>): Promise<DeliveryRunnerOutcome> {
-    const controller = new AbortController()
-    this.active.set(job.executionId, { runId: job.runId, controller })
-    return runDeliveryCommand({ ...job, dataDir: this.dataDir }, controller.signal).finally(() => {
-      this.active.delete(job.executionId)
+    if (this.disposed) {
+      return Promise.resolve(cancelledBeforeStart(job, '交付门禁执行器已关闭'))
+    }
+    return new Promise<DeliveryRunnerOutcome>((resolve, reject) => {
+      this.queue.push({ job, controller: new AbortController(), resolve, reject })
+      this.pump()
     })
   }
 
+  /**
+   * 全局默认并发 1：同一实例中所有 run/根任务共享一个队列，一个命令
+   * 结束后才启动下一条，避免多个 Runner 同时改写共享工作区。
+   */
+  private pump(): void {
+    if (this.disposed || this.active.size > 0) return
+    while (this.queue.length > 0) {
+      const item = this.queue.shift()!
+      if (item.controller.signal.aborted) {
+        item.resolve(cancelledBeforeStart(item.job, '验证在排队期间被取消'))
+        continue
+      }
+      this.active.set(item.job.executionId, {
+        runId: item.job.runId,
+        controller: item.controller
+      })
+      void runDeliveryCommand(
+        { ...item.job, dataDir: this.dataDir },
+        item.controller.signal
+      )
+        .then(item.resolve, item.reject)
+        .finally(() => {
+          this.active.delete(item.job.executionId)
+          this.pump()
+        })
+      return
+    }
+  }
+
   cancel(executionId: string): boolean {
-    const entry = this.active.get(executionId)
-    if (!entry) return false
-    entry.controller.abort()
-    return true
+    const active = this.active.get(executionId)
+    if (active) {
+      active.controller.abort()
+      return true
+    }
+    const queued = this.queue.find((item) => item.job.executionId === executionId)
+    if (queued) {
+      queued.controller.abort()
+      return true
+    }
+    return false
   }
 
   cancelRun(runId: string): number {
@@ -425,10 +571,21 @@ export class DeliveryRunner {
         count += 1
       }
     }
+    for (const queued of this.queue) {
+      if (queued.job.runId === runId) {
+        queued.controller.abort()
+        count += 1
+      }
+    }
     return count
   }
 
   shutdown(): void {
+    this.disposed = true
     for (const entry of this.active.values()) entry.controller.abort()
+    const queued = this.queue.splice(0)
+    for (const item of queued) {
+      item.resolve(cancelledBeforeStart(item.job, '应用正在关闭，验证未开始'))
+    }
   }
 }

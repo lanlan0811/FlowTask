@@ -334,10 +334,24 @@ export function DeliveryGatePage() {
   const [logTarget, setLogTarget] = useState<DeliveryGateRunnerExecution | null>(null)
   const [logData, setLogData] = useState<DeliveryGateExecutionLog | null>(null)
   const [logLoading, setLogLoading] = useState(false)
+  const [requestOpen, setRequestOpen] = useState(false)
 
   const rootsQuery = useQuery({
     queryKey: ['deliveryGate', 'rootTasks'],
-    queryFn: () => window.flowtask.tasks.list({ rootOnly: true, limit: 100 })
+    queryFn: async () => {
+      const items: Array<{ id: string; title: string }> = []
+      let cursor: string | null = null
+      do {
+        const page = await window.flowtask.tasks.list({
+          rootOnly: true,
+          limit: 100,
+          ...(cursor ? { cursor } : {})
+        })
+        items.push(...page.items)
+        cursor = page.nextCursor
+      } while (cursor && items.length < 5000)
+      return { items, nextCursor: null }
+    }
   })
   const roots = rootsQuery.data?.items ?? []
   const requestedRootId = searchParams.get('rootTaskId')
@@ -369,6 +383,11 @@ export function DeliveryGatePage() {
   const isCurrent = Boolean(
     activeRun && overview?.currentRun && activeRun.id === overview.currentRun.id
   )
+  const requestQuery = useQuery({
+    queryKey: ['deliveryGate', 'request', activeRun?.id],
+    queryFn: () => window.flowtask.deliveryGate.request({ runId: activeRun!.id }),
+    enabled: requestOpen && Boolean(activeRun) && isCurrent
+  })
 
   const actionMutation = useMutationLike(async (variables: {
     kind: 'start' | 'cancel' | 'retry'
@@ -700,6 +719,18 @@ export function DeliveryGatePage() {
                         开始验证
                       </Button>
                     ) : null}
+                    {isCurrent && activeRun ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid="delivery-gate-view-request"
+                        onClick={() => setRequestOpen(true)}
+                      >
+                        <FileSearch className="size-4" />
+                        查看验证请求
+                      </Button>
+                    ) : null}
                     {isCurrent &&
                     (activeRun?.status === 'validating' || activeRun?.status === 'requested') ? (
                       <Button
@@ -883,6 +914,76 @@ export function DeliveryGatePage() {
           onClose={() => setPolicyOpen(false)}
           onSaved={invalidate}
         />
+      ) : null}
+
+      {requestOpen && activeRun && isCurrent ? (
+        <Dialog open onOpenChange={(next) => !next && setRequestOpen(false)}>
+          <DialogContent className="max-w-3xl" data-testid="delivery-gate-request-dialog">
+            <DialogHeader>
+              <DialogTitle>交付验证请求</DialogTitle>
+              <DialogDescription>
+                当前 run 的冻结策略、完整检查清单、需求覆盖清单与提交格式。外部 AI 不能修改该请求。
+              </DialogDescription>
+            </DialogHeader>
+            {requestQuery.isLoading ? (
+              <LoadingState label="加载验证请求…" />
+            ) : requestQuery.isError ? (
+              <ErrorState
+                message={errorMessage(requestQuery.error)}
+                onRetry={() => void requestQuery.refetch()}
+              />
+            ) : requestQuery.data ? (
+              <div className="grid gap-3 text-sm" data-testid="delivery-gate-request-content">
+                <div className="grid gap-1 text-xs text-muted-foreground">
+                  <span>runId：{requestQuery.data.runId}</span>
+                  <span>
+                    attempt {requestQuery.data.attempt} · policyVersion {requestQuery.data.policyVersion} · snapshot{' '}
+                    {shortId(requestQuery.data.snapshotHash, 16)}
+                  </span>
+                </div>
+                <div>
+                  <h4 className="text-xs font-medium">需求覆盖清单（requirementChecklist）</h4>
+                  <ul className="mt-1 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+                    {requestQuery.data.requirementChecklist.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <h4 className="text-xs font-medium">必检 / 选检项</h4>
+                  <div className="mt-1 grid gap-1 text-xs text-muted-foreground">
+                    {[...requestQuery.data.requiredChecks, ...requestQuery.data.optionalChecks].map((item) => (
+                      <div key={item.checkKey} className="rounded border border-border/70 px-2.5 py-1.5">
+                        <span className="font-medium text-foreground">{item.required ? '必检' : '选检'} · {item.title}</span>
+                        <span>（{item.checkKey}）· 证据类型：{item.evidenceTypes.join(' / ')}</span>
+                        {item.command ? (
+                          <div className="mt-1 break-all font-mono">
+                            {item.command.executable} {item.command.args.join(' ')} · cwd={item.command.cwd} · timeout={item.command.timeoutMs}ms
+                          </div>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <details className="rounded-md border border-border/70">
+                  <summary className="cursor-pointer px-2.5 py-2 text-xs font-medium">查看完整请求与提交说明</summary>
+                  <div className="grid gap-2 border-t border-border/60 p-2.5">
+                    <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+                      {requestQuery.data.instructions.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/60 p-2 font-mono text-[11px]">
+                      {JSON.stringify(requestQuery.data, null, 2)}
+                    </pre>
+                  </div>
+                </details>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">当前没有可用的验证请求。</p>
+            )}
+          </DialogContent>
+        </Dialog>
       ) : null}
 
       {manualTarget && activeRun && isCurrent ? (
