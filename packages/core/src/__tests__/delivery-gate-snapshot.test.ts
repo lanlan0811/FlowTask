@@ -281,6 +281,8 @@ describe('Delivery Snapshot 内容指纹', () => {
     expect(dirty.workspaceAvailable).toBe(true)
     expect(snapshotHashOf(dirty)).not.toBe(snapshotHashOf(base))
 
+    runGit(path.join(outer.path, 'sub'), ['config', 'user.email', 'gate-test@example.test'])
+    runGit(path.join(outer.path, 'sub'), ['config', 'user.name', 'Gate Test'])
     runGit(path.join(outer.path, 'sub'), ['add', '.'])
     runGit(path.join(outer.path, 'sub'), ['commit', '-m', 'advance submodule head'])
     const advanced = captureDeliverySnapshot(test.core.context, root.id, policy)
