@@ -15,6 +15,7 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 - `packages/core` 不引用 Electron，可在普通 Node 或测试中运行。
 - 核心服务发出领域事件；Electron main 将事件广播到窗口。外部 AI 通过 REST/MCP 的写入同样触发事件，界面实时刷新。
 - 任务执行期间，外部 AI 通过 `manage_tasks(action=report_progress)` 持续上报进度；每次上报写入审计、触发 `tasks.changed`，界面立即刷新任务详情与任务树，不另设进度推送通道。
+- 侧栏活动计数是由现有领域数据派生的纯前端视图：任务只计 `pending/in_progress`，头脑风暴只计 `active`，认知只计未结束会话（`created/running/waiting/paused/escalated`）；计数为 0 不渲染徽标。列表按游标分页计数，随领域事件失效并实时刷新，不新增后端计数接口或数据模型。
 
 ## 2. 工作区
 

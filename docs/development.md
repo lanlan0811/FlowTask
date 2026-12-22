@@ -57,6 +57,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 2.4.2 交付门禁刷新与链接加固：新增 `delivery-gate-links.test.ts`（6 用例：Git 忽略目录经目录链接/Junction 纳入且目标内容变化改哈希、工作区外 Junction 阻断且不泄露外部路径、文件符号链接绑定 Git 忽略目标内容、链接目标被排除/断链/循环阻断、多级链接内容变化、嵌套目录相对链接解析）；`delivery-gate-snapshot.test.ts` 的子模块用例补充测试内 Git 身份配置以适配 CI。桌面端交付门禁概览以 1 秒轮询 + `delivery_gate.changed` 事件刷新，桌面 IPC `overview` 经 `refreshOverview` 协调已变化快照；快照不可用时返回 `workspaceError` 并阻断新/活动运行，Runner 排队启动前以 `beforeStart` 二次校验快照。
 - 2.4.3 Codex（ChatGPT）一键接入：新增 `apps/desktop/src/main/codex-config.ts`，使用 `toml-eslint-parser` 对 `mcp_servers.flowtask` 做 AST 范围局部编辑（标准表、`[mcp_servers]` 下 flowtask 内联表、env/http_headers 内联表或子表、隐式父表；父级内联表、dotted assignment、数组表报 conflict），写后重新解析并核对必需字段、enabled 与除 FlowTask 条目外的语义不变，保留注释/空行/BOM/CRLF/自定义选项并清理旧传输字段。`mcp-agents.test.ts` 新增 14 项 Codex 用例（状态矩阵、轮换、切换传输、内联/子表与引号键名、冲突/无效、符号链接、缺失目录、`CODEX_HOME`、幂等与令牌不泄漏）；`agent-skills.test.ts` 新增 4 项 Codex 用例（第三项与目标路径、按需创建 skills、重复/旧版更新/未托管冲突、各级链接与文件拒绝、`CODEX_HOME` 同时移动 MCP 与 Skill、不写 `.agents/skills` 与 `.system`）；`e2e/mcp-agent-config.spec.ts` 扩展为在临时 HOME 中验证 Trae CN、DSH、Codex 三 Agent 的 MCP 与 Skill 一键接入，断言 Codex 原生 TOML 内容、状态徽标、成功提示与 `.codex/skills/flowtask/SKILL.md`。
 - 2.4.4 门禁默认自动强制：`delivery-gate-auto-enforcement.test.ts` 复现无手动启用场景，验证创建即安装自动策略、无工作区自动阻断、唯一 Git 绑定后自动升级/开始、自动执行用户命令只一次、缺配置 DB 触发器拒绝、legacy 历史不补 PASS；`delivery-gate-auto-guidance.test.ts` 验证业务 MCP 回执的 `deliveryGate` 指引与关闭 FCVM 自动触发仍强制；并更新 `delivery-gate-*.test.ts` 的自动 attempt/版本基线、用户策略可覆盖自动设置、恢复自动默认后仍强制、系统迁移 `0005_delivery_gate_auto_enforcement` 断言。E2E 改为保存设置后自动开始，无启用/开始前置按钮。
+- 2.4.5 侧栏活动计数：新增 `apps/desktop/src/renderer/src/lib/nav-counts.test.ts`（5 用例：任务 4 状态、头脑风暴 2 状态、认知 8 状态矩阵；0/undefined/负数不显示；本机 44 完成 / 2 归档 / 6 完成+1 终止数据复现），`vitest.config.mts` 纳入 renderer 纯函数测试。新增 `e2e/sidebar-counts.spec.ts`（2 用例，真实 Electron）：初始空库不渲染计数徽标，REST 创建/完成/取消/重开任务实时切换未结束数量，UI 新建/归档/恢复头脑风暴实时切换；MCP 自动触发 FCVM 会话后提交验收，任务完成后任务徽标消失、认知徽标保留，UI 终止会话后隐藏，新建手动会话重新显示后终止隐藏。全程不刷新页面。
 - MCP 自动触发：根任务最顶层祖先解析与父链循环保护、开关、无会话创建并启动、auto created 补启动、running/waiting 复用、手动会话不抢占、paused/halted/failed/escalated/completed 跳过、根目标已达成不新开、重叠未结束会话 skip `overlapping_session`、启动失败保留 created 与恢复只补启动、审计与跳过原因、source=fcvm 与任务状态不变。
 - 任务进度：仅进行中任务可上报、完成自动置 100、重开清空、审计回滚、旧快照缺少进度字段兼容。
 
@@ -125,7 +126,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 ## 发布流程
 
-- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.4.4）。
+- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.4.5）。
 - 发布前在 `release/release-<版本>.md` 写发布说明。
 - CI workflow 在 push 到 main 时运行 lint、typecheck、单元/契约测试、构建与 Electron E2E。
 - `.github/workflows/release.yml` 由 CI 成功事件触发：校验版本与发布说明、执行 `npm run package:win`、用 `scripts/release-checksum.mjs` 生成 `FlowTask-<版本>-x64.exe.sha256`、创建 `v<版本>` GitHub Release 并同时上传安装包与 SHA-256 文件；同版本 tag 已存在时跳过 GitHub 构建与发布。
