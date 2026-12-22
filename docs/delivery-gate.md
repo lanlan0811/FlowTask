@@ -1,6 +1,6 @@
 # FCVM Delivery Gate（简程交付门禁）
 
-**版本：** v2.4.1
+**版本：** v2.4.2
 
 **状态：** Implemented
 
@@ -87,12 +87,15 @@
 
 `snapshotHash` 排除 `capturedAt`，相同内容重复捕获得到相同哈希。策略内容/版本和命令指纹进入快照；运行日志保存在数据目录的 `delivery-gate-logs/`，不在工作区中，不改变快照。快照不可读取时不能判通过，策略保存时不可读工作区会被拒绝。
 
+桌面端通过 `deliveryGate.overview` 读取概览时，若已满足工作完成条件但当前快照与最新 run 不一致，会经 `refreshOverview` 主动同步根任务（失效旧结果并按当前快照重建 attempt 或 blocked 状态）。外部 REST GET 与 MCP 查询保持只读，不会触发写操作。
+
 有效性规则：
 
 - 证据必须 `valid=true`、绑定本次 run/check 与 `snapshotHash`，并重算 `contentHash` 等于保存值。旧快照、无效证据、标记为 passed 但证据验证失败的检查都阻断 PASS。
 - Core 验收证据必须来源为 `core`，人工证据必须来源为 `ui`；确定性/回归证据必须来源为 `delivery_runner`，并由 evaluator 对照同一 run/check 的 execution 记录、快照、真实 exited/exitCode=0/未取消未超时、stdout/stderr 散列以及按冻结策略命令重算的命令指纹。单写一条伪 deterministic JSON 不再能通过。
 - 代码、任务、依赖、验收、问题、证据、策略变化会让旧 PASS 失效：旧 run 与证据保留但标 `stale`/`invalidated`，系统为当前根任务创建新 attempt。
 - `evaluateDeliveryGate` 是纯函数：有必检项 pending/running 时结果 `incomplete`（run 保持 validating）；必检人工审核未提交时为 blocked（`check_blocked` / `manual_review_pending`），快照/策略不一致或工作区不可用也先 blocked；所有必检项终态后按 missing → failed → blocked → passed 的优先级判定。失败不因另有 blocked 而消失。
+- 工作区快照不可用（`workspaceAvailable=false`）时，新 run 直接进入 `blocked` 并记录 `workspaceError`；已有 run 会被取消或失效，不能继续判通过。DeliveryRunner 在真正启动排队命令前以 `beforeStart` 再次同步当前根任务，若 run 已不在 validating、已被取代或快照不可用，则取消该 execution 且不执行命令。
 - 选检项的结果保存在 run 中供查看，但不阻断 PASS；必检项 skipped 也不等于通过。
 
 ## 5. 生命周期与修复闭环
@@ -134,6 +137,7 @@
 侧栏“工作 → 交付门禁”（路由 `/delivery-gate`）按根任务查看：
 
 - 策略 profile、强制/提示模式、版本、工作区快照一致性与当前 run 状态；
+- 概览每秒轮询并监听 `delivery_gate.changed`（按当前根任务过滤），外部验证、Runner 或人工审核推进状态后自动更新概览与历史；工作区快照不可用时显示“不可用”与 `workspaceError` 详情，不提供人工通过/拒绝或重新验证入口；
 - 必检/选检标识、check 状态、证据类型、退出码、失败/阻断原因、是否仍为当前快照；
 - 可展开的证据内容（JSON 转义显示，不执行其中内容）、修复关联与“在任务详情查看”跳转；
 - 受控 execution 状态、真实退出码、截断提示与 stdout/stderr 日志对话框（仅按 executionId 从数据目录固定路径读取，不接受任意文件路径）；
@@ -209,8 +213,9 @@ POST body 的 `runId` 来自路径；`source` 由传输层写入，不接受客�
 门禁相关自动化覆盖位于：
 
 - `packages/core/src/__tests__/delivery-gate-*.test.ts`：策略归一化/迁移/权限、快照与内容哈希、evaluator 纯函数矩阵、Runner 真实子进程、生命周期/幂等/修复/恢复、FCVM 决策与 COMPLETE 硬保护；
+- `delivery-gate-links.test.ts`：6 项符号链接回归（工作区内文件/目录链接与 Windows Junction 目标内容入快照、目标变化改哈希、工作区外/目标被排除/断链/循环阻断、多级链接与嵌套相对链接解析）。
 - `packages/api/src/__tests__/delivery-gate-api.test.ts`：第 8 MCP 工具与 REST 权限、来源绑定、无人工/策略路由；
 - `apps/desktop/src/main/__tests__/delivery-gate-ipc.test.ts`、`agent-skills.test.ts`：IPC 白名单、严格输入、Skill 工作流；
 - `e2e/delivery-gate.spec.ts`：真实 Electron + 临时 Git/非 Git workspace + 真实 Runner → UI PASS、UI 人工审核、缺命令 blocked、失败修复/历史/任务跳转、查看验证请求、取消后人工复核保持 blocked 并重试，以及策略对话框显式配置选检项；恢复/中断/并发/外部依赖与根身份加固由 Core 交付门禁加固测试覆盖。
 
-完整验收结果、命令、基线与发布记录见 `release/release-2.4.1.md`。门禁不替代 CI、代码审查、测试设计或发布资产校验；它是本地 FCVM 完成决策的必要条件，不是所有验证的替代品。
+完整验收结果、命令、基线与发布记录见 `release/release-2.4.2.md`。门禁不替代 CI、代码审查、测试设计或发布资产校验；它是本地 FCVM 完成决策的必要条件，不是所有验证的替代品。
