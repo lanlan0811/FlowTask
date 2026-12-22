@@ -134,6 +134,7 @@ export interface DeliveryRunnerOutcome {
 }
 
 export interface RunDeliveryCommandJob {
+  beforeStart?: () => boolean
   runId: string
   executionId: string
   command: DeliveryRunnerCommand
@@ -530,6 +531,15 @@ export class DeliveryRunner {
       const item = this.queue.shift()!
       if (item.controller.signal.aborted) {
         item.resolve(cancelledBeforeStart(item.job, '验证在排队期间被取消'))
+        continue
+      }
+      try {
+        if (item.job.beforeStart && !item.job.beforeStart()) {
+          item.resolve(cancelledBeforeStart(item.job, '执行前快照已失效，未启动命令'))
+          continue
+        }
+      } catch (error) {
+        item.reject(error)
         continue
       }
       this.active.set(item.job.executionId, {

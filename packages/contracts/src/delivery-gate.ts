@@ -634,6 +634,7 @@ export const DeliveryGateOverviewSchema = z
     }),
     currentSnapshotHash: HashStringSchema.nullable(),
     currentSnapshotAvailable: z.boolean(),
+    workspaceError: z.string().max(1000).optional(),
     snapshotMatches: z.boolean(),
     completionAllowed: z.boolean(),
     blockingCodes: z.array(z.string()),

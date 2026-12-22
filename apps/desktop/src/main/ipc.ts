@@ -226,7 +226,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'cognitive.decisions': (input) => core.cognitive.listDecisions(input),
     'cognitive.signals': (input) => core.cognitive.listSignals(input),
     'cognitive.checkpoints': (input) => core.cognitive.listCheckpoints(input),
-    'deliveryGate.overview': (input) => core.deliveryGate.getOverview(input.rootTaskId),
+    'deliveryGate.overview': (input) => core.deliveryGate.refreshOverview(input.rootTaskId),
     'deliveryGate.history': (input) => core.deliveryGate.listRuns(input),
     'deliveryGate.run': (input) => core.deliveryGate.getRunDetail(input.runId),
     'deliveryGate.request': (input) => core.deliveryGate.getRequest(input),

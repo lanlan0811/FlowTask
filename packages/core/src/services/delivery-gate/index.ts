@@ -652,6 +652,13 @@ export class DeliveryGateService implements DeliveryGatePortal {
     })
     this.ctx.emitEvent('delivery_gate.changed', 'delivery_gate.created', wc.source, id, [rootTaskId])
     this.createChecks(id, policy)
+    if (!snapshot.workspaceAvailable) {
+      return this.updateRunRow(
+        row,
+        { status: 'blocked', outcome: 'blocked', completedAt: now },
+        wc, 'blocked', snapshot.workspaceError ?? '工作区不可用'
+      )
+    }
     row = this.updateRunRow(row, { status: 'requested' }, wc, 'requested', '生成交付验证请求')
     return row
   }
@@ -700,6 +707,12 @@ export class DeliveryGateService implements DeliveryGatePortal {
         activeLatest.snapshotHash === currentHash &&
         activeLatest.policyVersion === policy.version
       ) {
+        if (!snapshot.workspaceAvailable && activeLatest.status !== 'blocked') {
+          this.runner.cancelRun(activeLatest.id)
+          this.updateRunRow(activeLatest, {
+            status: 'blocked', outcome: 'blocked', completedAt: this.ctx.nowIso()
+          }, wc, 'blocked', snapshot.workspaceError ?? '工作区不可用')
+        }
         return this.getRunDetail(activeLatest.id)
       }
       const created = this.createRunRow(rootTaskId, policy, snapshot, sessionId, wc)
@@ -715,6 +728,14 @@ export class DeliveryGateService implements DeliveryGatePortal {
   // ---------------------------------------------------------------------------
   // 概览、请求与完成守护摘要
   // ---------------------------------------------------------------------------
+
+  // 仅桌面刷新主动协调已变化的工作区，外部 GET 和 MCP 查询保持只读。
+  refreshOverview(rootTaskId: string): DeliveryGateOverview {
+    const view = this.getOverview(rootTaskId)
+    if (!view.policy || !view.readiness.ready || view.snapshotMatches) return view
+    this.syncForRoot(rootTaskId)
+    return this.getOverview(rootTaskId)
+  }
 
   getOverview(rootTaskId: string): DeliveryGateOverview {
     const root = getTaskById(this.ctx, rootTaskId)
@@ -780,6 +801,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
       readiness: { ready: facts.workReady, reasons: facts.workReasons },
       currentSnapshotHash: currentHash,
       currentSnapshotAvailable: Boolean(currentSnapshot?.workspaceAvailable),
+      ...(currentSnapshot?.workspaceError ? { workspaceError: currentSnapshot.workspaceError } : {}),
       snapshotMatches,
       completionAllowed,
       blockingCodes: [...blockingCodes],
@@ -1585,14 +1607,19 @@ export class DeliveryGateService implements DeliveryGatePortal {
   // ---------------------------------------------------------------------------
 
   async startValidation(runId: string, wc: WriteContext): Promise<DeliveryGateRunDetail> {
+    let effectiveRunId = runId
     this.ctx.runWrite(() => {
       const run = this.getRunRow(runId)
       const latest = this.latestRunRow(run.rootTaskId)
       if (!latest || latest.id !== run.id) throw new FlowTaskError('DELIVERY_GATE_STALE', '该门禁运行已被取代')
       if (run.status === 'stale') throw new FlowTaskError('DELIVERY_GATE_STALE', '该门禁运行已失效')
-      if (run.status === 'validating') return
-      if (run.status !== 'requested') {
+      if (run.status !== 'requested' && run.status !== 'validating') {
         throw new FlowTaskError('STATE_CONFLICT', '只有请求中的门禁运行可以开始验证')
+      }
+      const current = this.syncForRoot(run.rootTaskId, run.sessionId, wc)
+      if (!current || current.id !== run.id || current.status !== 'requested') {
+        effectiveRunId = current?.id ?? run.id
+        return
       }
       const now = this.ctx.nowIso()
       this.updateRunRow(
@@ -1603,8 +1630,8 @@ export class DeliveryGateService implements DeliveryGatePortal {
         '开始交付验证'
       )
     })
-    this.advanceValidation(runId, wc)
-    return this.getRunDetail(runId)
+    this.advanceValidation(effectiveRunId, wc)
+    return this.getRunDetail(effectiveRunId)
   }
 
   private advanceValidation(runId: string, wc: WriteContext): void {
@@ -1693,7 +1720,13 @@ export class DeliveryGateService implements DeliveryGatePortal {
           executionId: startedJob.executionId,
           runId: startedJob.runId,
           command: startedJob.command,
-          workspaceRoot: startedJob.workspaceRoot
+          workspaceRoot: startedJob.workspaceRoot,
+          beforeStart: () => {
+            const run = this.getRunRow(startedJob.runId)
+            if (run.status !== 'validating') return false
+            const current = this.syncForRoot(run.rootTaskId, run.sessionId, ENGINE_WC)
+            return current?.id === run.id && current.status === 'validating' && current.snapshot.workspaceAvailable
+          }
         })
         .then((outcome) => this.completeRunnerExecution(startedJob.executionId, outcome))
         .catch((error) => {
@@ -1765,7 +1798,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
           current = null
         }
         const config = this.getConfigRow(run.rootTaskId)
-        if (!current || snapshotHashOf(current) !== run.snapshotHash || config?.policyVersion !== run.policyVersion) {
+        if (!current?.workspaceAvailable || snapshotHashOf(current) !== run.snapshotHash || config?.policyVersion !== run.policyVersion) {
           this.invalidateRunInternal(run, current && snapshotHashOf(current) !== run.snapshotHash ? 'snapshot_changed' : 'policy_changed', ENGINE_WC)
           syncRootId = run.rootTaskId
           return

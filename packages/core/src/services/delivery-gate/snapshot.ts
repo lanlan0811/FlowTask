@@ -22,6 +22,7 @@ import {
 import { getSubtreeIds } from '../shared'
 import { hashJson, sha256Hex, stableStringify } from './hash'
 import { policyFingerprint } from './policy'
+import { isExcluded, MAX_FILES, SnapshotError, SnapshotReader } from './snapshot-reader'
 
 interface FileFingerprint {
   path: string
@@ -46,14 +47,9 @@ interface FileSnapshot {
 }
 
 const GIT_TIMEOUT_MS = 20_000
-const MAX_FILES = 100_000
 
 function byId<T extends { id: string }>(left: T, right: T): number {
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0
-}
-
-function isExcluded(relative: string, prefixes: string[]): boolean {
-  return prefixes.some((prefix) => prefix === '.' || relative === prefix || relative.startsWith(`${prefix}/`))
 }
 
 function normalizeForMatch(relative: string): string {
@@ -71,15 +67,16 @@ function findGitMarker(start: string): string | null {
   return null
 }
 
-function git(cwd: string, args: string[]): string {
+function git(cwd: string, args: string[], input?: string): string {
   const result = spawnSync('git', ['-C', cwd, ...args], {
     encoding: 'utf8',
+    input,
     timeout: GIT_TIMEOUT_MS,
     maxBuffer: 128 * 1024 * 1024,
     windowsHide: true
   })
   if (result.error) throw result.error
-  if (result.status !== 0) {
+  if (result.status !== 0 && !(input !== undefined && result.status === 1)) {
     throw new Error((result.stderr || `git ${args[0] ?? ''} 失败`).trim().slice(0, 500))
   }
   return result.stdout
@@ -88,7 +85,6 @@ function git(cwd: string, args: string[]): string {
 function gitList(cwd: string, args: string[]): string[] {
   return git(cwd, args)
     .split('\0')
-    .map((item) => item.trim())
     .filter(Boolean)
 }
 
@@ -127,44 +123,35 @@ function addIfInsideWorkspace(
   target.set(normalizeForMatch(relative), absolute)
 }
 
-function fingerprintPath(workspaceRoot: string, relative: string, absolute: string): FileFingerprint {
-  let stat: fs.Stats
-  try {
-    stat = fs.lstatSync(absolute)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return { path: relative, kind: 'missing', executable: false, size: null, sha256: null }
+// Windows Git 会展开 Junction，漏掉空/断开的链接。由文件系统枚举，
+// 按目录层批量询问 Git 忽略规则，不通过 Junction 遍历外部目录。
+function windowsUntracked(
+  root: string,
+  tracked: Map<string, string>,
+  excluded: string[],
+  untracked: Map<string, string>
+): void {
+  let directories = [root]
+  while (directories.length) {
+    const candidates: Array<{ relative: string; absolute: string; directory: boolean }> = []
+    for (const dir of directories) {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name.toLowerCase() === '.git') continue
+        const absolute = path.join(dir, entry.name)
+        const relative = normalizeForMatch(path.relative(root, absolute))
+        if (tracked.has(relative) || isExcluded(relative, excluded)) continue
+        candidates.push({ relative, absolute, directory: entry.isDirectory() })
+      }
     }
-    throw error
-  }
-  if (stat.isSymbolicLink()) {
-    return {
-      path: relative,
-      kind: 'symlink',
-      executable: false,
-      size: null,
-      sha256: null,
-      linkTarget: fs.readlinkSync(absolute)
+    if (!candidates.length) break
+    const input = candidates.map(({ relative }) => relative + '\0').join('')
+    const ignored = new Set(git(root, ['check-ignore', '--stdin', '-z'], input).split('\0'))
+    directories = []
+    for (const { relative, absolute, directory } of candidates) {
+      if (ignored.has(relative)) continue
+      if (directory && !fs.existsSync(path.join(absolute, '.git'))) directories.push(absolute)
+      else untracked.set(relative, absolute)
     }
-  }
-  if (!stat.isFile()) {
-    return { path: relative, kind: 'missing', executable: false, size: null, sha256: null }
-  }
-  // Realpath check prevents a symlinked directory or file from smuggling content from
-  // outside the bound workspace into the snapshot.
-  const realRoot = fs.realpathSync.native(workspaceRoot)
-  const realFile = fs.realpathSync.native(absolute)
-  const rel = path.relative(realRoot, realFile)
-  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    throw new Error('工作区包含指向外部的符号链接，拒绝计算交付快照')
-  }
-  const content = fs.readFileSync(realFile)
-  return {
-    path: relative,
-    kind: 'file',
-    executable: process.platform !== 'win32' && (stat.mode & 0o111) !== 0,
-    size: content.length,
-    sha256: sha256Hex(content)
   }
 }
 
@@ -174,12 +161,13 @@ function hashEntries(entries: FileFingerprint[]): string {
   )
 }
 
-function captureFiles(policy: DeliveryPolicy, submoduleDepth = 0): FileSnapshot {
+function captureFiles(policy: DeliveryPolicy, submoduleDepth = 0, counted = new Set<string>()): FileSnapshot {
   if (submoduleDepth > 8) throw new Error('交付快照的子模块嵌套层级超过上限')
   const workspaceRoot = fs.realpathSync.native(policy.workspaceRoot)
   if (!fs.statSync(workspaceRoot).isDirectory()) throw new Error('绑定工作区不是目录')
 
   const excluded = policy.snapshotExcludePaths
+  const reader = new SnapshotReader(workspaceRoot, excluded, counted)
   const gitMarker = findGitMarker(workspaceRoot)
   const selected = new Map<string, string>()
   const tracked = new Map<string, string>()
@@ -222,17 +210,30 @@ function captureFiles(policy: DeliveryPolicy, submoduleDepth = 0): FileSnapshot 
       gitlinks.set(normalizeForMatch(relative), objectId)
     }
     addFromGit(tracked, ['ls-files', '-z', '--cached'])
-    addFromGit(untracked, ['ls-files', '-z', '--others', '--exclude-standard'])
+    if (process.platform === 'win32') windowsUntracked(workspaceRoot, tracked, excluded, untracked)
+    else addFromGit(untracked, ['ls-files', '-z', '--others', '--exclude-standard'])
     for (const relative of policy.snapshotIncludePaths) {
       const start = path.resolve(workspaceRoot, relative)
+      if (isExcluded(relative, excluded)) continue
+      const link = reader.firstLink(start)
+      if (link) {
+        addIfInsideWorkspace(workspaceRoot, link, untracked)
+        continue
+      }
       if (!fs.existsSync(start)) continue
       walkFiles(workspaceRoot, relative, (absolute) => addIfInsideWorkspace(workspaceRoot, absolute, untracked))
     }
-    for (const [relative, absolute] of tracked) {
-      if (!isExcluded(relative, excluded)) selected.set(relative, absolute)
-    }
-    for (const [relative, absolute] of untracked) {
-      if (!isExcluded(relative, excluded)) selected.set(relative, absolute)
+    for (const group of [tracked, untracked]) {
+      for (const [relative, absolute] of group) {
+        if (isExcluded(relative, excluded)) continue
+        const link = reader.firstLink(absolute)
+        if (link && link !== absolute) {
+          group.delete(relative)
+          addIfInsideWorkspace(workspaceRoot, link, group)
+        } else {
+          selected.set(relative, absolute)
+        }
+      }
     }
   } else {
     walkFiles(workspaceRoot, '.', (absolute) => {
@@ -246,13 +247,13 @@ function captureFiles(policy: DeliveryPolicy, submoduleDepth = 0): FileSnapshot 
   }
 
   if (selected.size > MAX_FILES) {
-    throw new Error(`绑定工作区文件数超过上限 ${MAX_FILES}，请配置快照排除路径`)
+    throw new SnapshotError(`绑定工作区文件数超过上限 ${MAX_FILES}，请配置快照排除路径`)
   }
   const entries: FileFingerprint[] = []
   for (const [relative, absolute] of selected) {
     const indexedCommit = gitlinks.get(relative)
-    if (!indexedCommit) {
-      entries.push(fingerprintPath(workspaceRoot, relative, absolute))
+    if (!indexedCommit || fs.lstatSync(absolute, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      entries.push(reader.fingerprint(relative, absolute))
       continue
     }
     let initialized = false
@@ -275,9 +276,11 @@ function captureFiles(policy: DeliveryPolicy, submoduleDepth = 0): FileSnapshot 
             ...policy,
             workspaceRoot: absolute,
             snapshotIncludePaths: [],
-            snapshotExcludePaths: []
+            snapshotExcludePaths: excluded
+              .filter((prefix) => prefix.startsWith(relative + '/'))
+              .map((prefix) => prefix.slice(relative.length + 1))
           },
-          submoduleDepth + 1
+          submoduleDepth + 1, counted
         )
         initialized = true
         subHead = nested.gitHeadSha
@@ -302,7 +305,7 @@ function captureFiles(policy: DeliveryPolicy, submoduleDepth = 0): FileSnapshot 
   }
   const untrackedEntries = [...untracked.entries()]
     .filter(([relative]) => !isExcluded(relative, excluded))
-    .map(([relative, absolute]) => fingerprintPath(workspaceRoot, relative, absolute))
+    .map(([relative, absolute]) => reader.fingerprint(relative, absolute))
   return {
     workingTreeFingerprint: hashEntries(entries),
     untrackedFilesFingerprint: hashEntries(untrackedEntries),
@@ -496,7 +499,9 @@ export function captureDeliverySnapshot(
   } catch (error) {
     workspaceAvailable = false
     workspaceRoot = policy.workspaceRoot
-    workspaceError = error instanceof Error ? error.message.slice(0, 1000) : String(error).slice(0, 1000)
+    workspaceError = error instanceof SnapshotError
+      ? error.message.slice(0, 1000)
+      : '工作区快照不可读取，请检查工作区、Git 状态和访问权限'
   }
   const base = {
     schemaVersion: DELIVERY_SCHEMA_VERSION,

@@ -499,6 +499,8 @@ export function DeliveryGatePage() {
   )
   const canReview = Boolean(
     isCurrent &&
+      overview?.currentSnapshotAvailable &&
+      overview.snapshotMatches &&
       activeRun &&
       (activeRun.status === 'validating' || activeRun.status === 'blocked') &&
       manualPending
@@ -515,12 +517,14 @@ export function DeliveryGatePage() {
     : null
   const snapshotCurrent = Boolean(
     activeRun &&
+      overview?.currentSnapshotAvailable &&
       overview?.currentSnapshotHash &&
       activeRun.snapshotHash === overview.currentSnapshotHash &&
       activeRun.policyVersion === overview.policy?.version
   )
   const showRetry = Boolean(
     isCurrent &&
+      overview?.currentSnapshotAvailable &&
       activeRun &&
       ready &&
       !manualPending &&
@@ -681,7 +685,7 @@ export function DeliveryGatePage() {
                       <code className="text-xs">{activeRun ? shortId(activeRun.snapshotHash, 14) : '—'}</code>
                       {activeRun ? (
                         <Badge variant={snapshotCurrent ? 'success' : 'warning'}>
-                          {snapshotCurrent ? '当前一致' : '已变化/过期'}
+                          {overview.policy && !overview.currentSnapshotAvailable ? '不可用' : snapshotCurrent ? '当前一致' : '已变化/过期'}
                         </Badge>
                       ) : null}
                     </div>
@@ -706,6 +710,11 @@ export function DeliveryGatePage() {
                     </div>
                   </div>
                 </div>
+                {overview.workspaceError ? (
+                  <div role="alert" data-testid="delivery-gate-workspace-error" className="mt-3 break-words rounded-md bg-muted/50 px-3 py-2 text-sm text-warning">
+                    交付快照不可用：{overview.workspaceError}
+                  </div>
+                ) : null}
                 {!ready && overview.readiness.reasons.length > 0 ? (
                   <div className="mt-3 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
                     等待原因：{overview.readiness.reasons.join('；')}
