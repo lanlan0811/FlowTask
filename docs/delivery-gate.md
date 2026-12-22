@@ -1,6 +1,6 @@
 # FCVM Delivery Gate（简程交付门禁）
 
-**版本：** v2.4.6
+**版本：** v2.5.0
 
 **状态：** Implemented
 

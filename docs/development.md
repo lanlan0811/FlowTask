@@ -129,7 +129,8 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 ## 发布流程
 
-- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.4.6）。
+- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.5.0）。
+- 2.5.0 最终源码树验收：`npm run lint` 通过、`npm run typecheck` 全包通过、`npm audit --omit=dev --audit-level=high` 为 0 vulnerabilities、`npm test` 46 个测试文件通过/1 个既有 live 测试跳过（331 项通过/1 项跳过）、`npm run test:e2e` 18 passed（约 3.7 分钟）、`npm run package:win` 生成 `FlowTask-2.5.0-x64.exe`（132,428,555 字节，SHA-256 `D341ADD0…E28AE`）；win-unpacked 隔离数据目录 `/health` 返回 `version=2.5.0`，FileVersion=2.5.0、ProductVersion=2.5.0.0。
 - 发布前在 `release/release-<版本>.md` 写发布说明。
 - CI workflow 在 push 到 main 时运行 lint、typecheck、单元/契约测试、构建与 Electron E2E。
 - `.github/workflows/release.yml` 由 CI 成功事件触发：校验版本与发布说明、执行 `npm run package:win`、用 `scripts/release-checksum.mjs` 生成 `FlowTask-<版本>-x64.exe.sha256`、创建 `v<版本>` GitHub Release 并同时上传安装包与 SHA-256 文件；同版本 tag 已存在时跳过 GitHub 构建与发布。
