@@ -8,7 +8,7 @@ import {
   cognitiveDecisions,
   cognitiveSignals
 } from '../db/schema'
-import { createTestCore, errorCode, fcvm, ui, type TestCore } from './helpers'
+import { createTestCore, fcvm, ui, type TestCore } from './helpers'
 
 const cleanups: Array<() => void> = []
 
@@ -169,85 +169,5 @@ describe('FCVM 认知周期保留治理', () => {
           .get(session.id) as { count: number }
       ).count
     ).toBe(2)
-  })
-})
-
-describe('FCVM 未结束会话单主规则', () => {
-  it('同根、祖先、后代重叠被拒；兄弟子树允许；终止后可新建', () => {
-    const test = setup()
-    const core = test.core
-    const parent = core.tasks.create({ title: '父任务' }, ui())
-    const a = core.tasks.create({ title: 'A 子树', parentId: parent.id }, ui())
-    const aChild = core.tasks.create({ title: 'A 子任务', parentId: a.id }, ui())
-    const b = core.tasks.create({ title: 'B 子树', parentId: parent.id }, ui())
-    const first = core.cognitive.createSession({ rootTaskId: a.id }, fcvm())
-    expect(errorCode(() => core.cognitive.createSession({ rootTaskId: a.id }, fcvm()))).toBe(
-      'STATE_CONFLICT'
-    )
-    expect(errorCode(() => core.cognitive.createSession({ rootTaskId: aChild.id }, fcvm()))).toBe(
-      'STATE_CONFLICT'
-    )
-    expect(errorCode(() => core.cognitive.createSession({ rootTaskId: parent.id }, fcvm()))).toBe(
-      'STATE_CONFLICT'
-    )
-    // 兄弟子树没有祖先/后代重叠，允许
-    const sibling = core.cognitive.createSession({ rootTaskId: b.id }, fcvm())
-    expect(sibling.session.status).toBe('created')
-    expect(first.session.status).toBe('created')
-    expect(core.cognitive.listSessions().items).toHaveLength(2)
-
-    core.cognitive.halt(first.session.id, 'halt-first', fcvm())
-    const afterHalt = core.cognitive.createSession({ rootTaskId: a.id }, fcvm())
-    expect(afterHalt.session.status).toBe('created')
-  })
-
-  it('自动触发在没有更近会话但存在重叠未结束会话时跳过并写审计，不新建不启动', () => {
-    const test = setup()
-    const core = test.core
-    const parent = core.tasks.create({ title: '重叠父根' }, ui())
-    const child = core.tasks.create({ title: '手动会话子树', parentId: parent.id }, ui())
-    const manual = core.cognitive.createSession({ rootTaskId: child.id }, fcvm())
-    const result = core.cognitive.autoTriggerFromMcpWrite({
-      taskId: parent.id,
-      tool: 'manage_tasks',
-      client: 'agent-x'
-    })
-    expect(result).toMatchObject({
-      action: 'skipped',
-      reason: 'overlapping_session',
-      sessionId: manual.session.id,
-      rootTaskId: parent.id
-    })
-    expect(core.cognitive.listSessions().items).toHaveLength(1)
-    expect(core.cognitive.getSession(manual.session.id).session.status).toBe('created')
-    const audit = core.logs
-      .audit({ action: 'cognitive.auto_trigger.skipped', limit: 5 })
-      .items.find((item) => item.entityId === manual.session.id)
-    expect(audit).toBeTruthy()
-    expect(audit?.after).toMatchObject({
-      action: 'skipped',
-      reason: 'overlapping_session',
-      rootTaskId: parent.id,
-      sessionId: manual.session.id
-    })
-  })
-
-  it('历史因任务移动产生的重叠会话仍可 list/get；不再允许新建重叠会话', () => {
-    const test = setup()
-    const core = test.core
-    const parent = core.tasks.create({ title: '移动父' }, ui())
-    const a = core.tasks.create({ title: 'A', parentId: parent.id }, ui())
-    const b = core.tasks.create({ title: 'B', parentId: parent.id }, ui())
-    const sessionA = core.cognitive.createSession({ rootTaskId: a.id }, fcvm()).session
-    const sessionB = core.cognitive.createSession({ rootTaskId: b.id }, fcvm()).session
-    core.tasks.move({ taskId: a.id, parentId: b.id, position: 0 }, ui())
-    // 两个既有会话现在子树重叠，但历史数据仍可读取。
-    expect(core.cognitive.getSession(sessionA.id).session.id).toBe(sessionA.id)
-    expect(core.cognitive.getSession(sessionB.id).session.id).toBe(sessionB.id)
-    expect(core.cognitive.listSessions().items).toHaveLength(2)
-    expect(
-      errorCode(() => core.cognitive.createSession({ rootTaskId: b.id }, fcvm()))
-    ).toBe('STATE_CONFLICT')
-    expect(core.cognitive.findOverlappingUnfinishedSession(a.id)?.id).toBeTruthy()
   })
 })

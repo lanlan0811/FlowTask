@@ -27,6 +27,9 @@ export class CoreContext {
   private transactionDepth = 0
   private pendingEvents: DomainEvent[] = []
   private pendingAfterRollback: Array<() => void> = []
+  private currentBatchId: string | null = null
+  private afterCommitHook: ((events: DomainEvent[]) => void) | null = null
+  private afterCommitHookRunning = false
 
   constructor(options: CoreContextOptions) {
     this.sqlite = options.sqlite
@@ -46,6 +49,11 @@ export class CoreContext {
     return this.now().toISOString()
   }
 
+  /** Core 装配后注册提交后协调器；它只能做轻量注册，不能开始认知周期。 */
+  setAfterCommitHook(hook: ((events: DomainEvent[]) => void) | null): void {
+    this.afterCommitHook = hook
+  }
+
   /**
    * 所有写操作都在这里包一层：同一连接上的 SQLite 事务 + 提交后统一发领域事件。
    * better-sqlite3 是同步 API，服务层也全部保持同步，避免事务跨 await。
@@ -55,6 +63,7 @@ export class CoreContext {
     if (isTop) {
       this.pendingEvents = []
       this.pendingAfterRollback = []
+      this.currentBatchId = newId()
     }
     this.transactionDepth += 1
     let result: T
@@ -64,6 +73,7 @@ export class CoreContext {
       this.transactionDepth -= 1
       if (isTop) {
         this.pendingEvents = []
+        this.currentBatchId = null
         const callbacks = this.pendingAfterRollback
         this.pendingAfterRollback = []
         // 完成保护会在事务内发现快照变化并抛错；若该失效写入随事务回滚，
@@ -87,7 +97,21 @@ export class CoreContext {
       const events = this.pendingEvents
       this.pendingEvents = []
       this.pendingAfterRollback = []
+      this.currentBatchId = null
       for (const event of events) this.events.emit('domain-event', event)
+      if (this.afterCommitHook && !this.afterCommitHookRunning) {
+        this.afterCommitHookRunning = true
+        try {
+          this.afterCommitHook(events)
+        } catch (error) {
+          console.error(
+            '[flowtask] 提交后自动编排注册失败:',
+            error instanceof Error ? error.message : error
+          )
+        } finally {
+          this.afterCommitHookRunning = false
+        }
+      }
     }
     return result
   }
@@ -106,7 +130,8 @@ export class CoreContext {
     action: string,
     source: Source,
     entityId?: string,
-    scopeTaskIds?: string[]
+    scopeTaskIds?: string[],
+    actor?: string
   ): void {
     const event: DomainEvent = {
       id: newId(),
@@ -115,14 +140,57 @@ export class CoreContext {
       source,
       entityId,
       createdAt: this.nowIso(),
+      ...(actor ? { actor } : {}),
+      ...(this.currentBatchId ? { batchId: this.currentBatchId } : {}),
       ...(scopeTaskIds !== undefined ? { scopeTaskIds: [...scopeTaskIds] } : {})
     }
     if (this.transactionDepth > 0) {
       this.pendingEvents.push(event)
+      const cause = automationCauseForEvent(type, action)
+      if (source === 'mcp' && cause) {
+        const taskIds =
+          scopeTaskIds && scopeTaskIds.length > 0
+            ? [...new Set(scopeTaskIds)]
+            : entityId
+              ? [entityId]
+              : []
+        this.db
+          .insert(schema.cognitiveTriggerOutbox)
+          .values({
+            id: newId(),
+            batchId: this.currentBatchId ?? newId(),
+            eventId: event.id,
+            taskIds,
+            cause,
+            action,
+            actor: actor ?? null,
+            createdAt: event.createdAt,
+            status: 'pending',
+            consumedAt: null
+          })
+          .run()
+      }
     } else {
       this.events.emit('domain-event', event)
     }
   }
+}
+
+/** 只有任务实质事实进入自动触发；只读工具、认知/Delivery Gate/头脑风暴等不产生 outbox。 */
+function automationCauseForEvent(type: DomainEvent['type'], action: string): string | null {
+  if (type === 'tasks.changed') {
+    if (action === 'task.create') return 'task_created'
+    if (action === 'task.update') return 'task_updated'
+    if (action === 'task.progress') return 'progress_reported'
+    if (action === 'task.move') return 'task_scope_changed'
+    if (action === 'task.dependencies') return 'dependency_changed'
+    if (action.startsWith('task.acceptance')) return 'acceptance_changed'
+    if (action === 'task.delete') return 'task_deleted'
+    return 'task_changed'
+  }
+  if (type === 'issues.changed') return 'issue_changed'
+  if (type === 'evidence.changed') return 'evidence_changed'
+  return null
 }
 
 export function createContext(options: Omit<CoreContextOptions, 'db'> & { db?: CoreDb }): CoreContext {

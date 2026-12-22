@@ -71,14 +71,20 @@ import {
   type IssueSummary
 } from './issue'
 import {
+  CognitiveRootTaskInputSchema,
   CognitiveSessionActionInputSchema,
   CognitiveSessionIdInputSchema,
   CreateCognitiveSessionInputSchema,
+  ListCognitiveAutomationJobsInputSchema,
   ListCognitiveRecordsInputSchema,
   ListCognitiveSessionsInputSchema,
+  RearmCognitiveAutomationInputSchema,
+  SetCognitiveRootModeInputSchema,
+  type CognitiveAutomationJob,
   type CognitiveCheckpoint,
   type CognitiveCycle,
   type CognitiveDecisionRecord,
+  type CognitiveRootControl,
   type CognitiveSession,
   type CognitiveSessionDetail,
   type CognitiveSignal
@@ -240,6 +246,12 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'cognitive.decisions': ListCognitiveRecordsInputSchema,
   'cognitive.signals': ListCognitiveRecordsInputSchema,
   'cognitive.checkpoints': ListCognitiveRecordsInputSchema,
+  'cognitive.rootControl': CognitiveRootTaskInputSchema,
+  'cognitive.setRootMode': SetCognitiveRootModeInputSchema,
+  'cognitive.takeOver': CognitiveSessionActionInputSchema,
+  'cognitive.handBack': CognitiveSessionActionInputSchema,
+  'cognitive.rearm': RearmCognitiveAutomationInputSchema,
+  'cognitive.automationJobs': ListCognitiveAutomationJobsInputSchema,
   'deliveryGate.overview': DeliveryGateOverviewInputSchema,
   'deliveryGate.history': ListDeliveryGateRunsInputSchema,
   'deliveryGate.run': DeliveryGateRunIdInputSchema,
@@ -379,6 +391,14 @@ export interface FlowTaskApi {
     checkpoints(
       input: ListCognitiveRecordsInputSchemaInput
     ): Promise<{ items: CognitiveCheckpoint[]; nextCursor: string | null }>
+    rootControl(input: CognitiveRootTaskInputSchemaInput): Promise<CognitiveRootControl>
+    setRootMode(input: SetCognitiveRootModeInputSchemaInput): Promise<CognitiveRootControl>
+    takeOver(input: CognitiveSessionActionInputSchemaInput): Promise<CognitiveSessionDetail>
+    handBack(input: CognitiveSessionActionInputSchemaInput): Promise<CognitiveSessionDetail>
+    rearm(input: RearmCognitiveAutomationInputSchemaInput): Promise<CognitiveRootControl>
+    automationJobs(
+      input?: ListCognitiveAutomationJobsInputSchemaInput
+    ): Promise<{ items: CognitiveAutomationJob[]; nextCursor: string | null }>
   }
   deliveryGate: {
     overview(input: DeliveryGateOverviewInputSchemaInput): Promise<DeliveryGateOverview>
@@ -477,6 +497,10 @@ type CognitiveSessionIdInputSchemaInput = IpcInput<'cognitive.get'>
 type CreateCognitiveSessionInputSchemaInput = IpcInput<'cognitive.create'>
 type CognitiveSessionActionInputSchemaInput = IpcInput<'cognitive.start'>
 type ListCognitiveRecordsInputSchemaInput = IpcInput<'cognitive.cycles'>
+type CognitiveRootTaskInputSchemaInput = IpcInput<'cognitive.rootControl'>
+type SetCognitiveRootModeInputSchemaInput = IpcInput<'cognitive.setRootMode'>
+type RearmCognitiveAutomationInputSchemaInput = IpcInput<'cognitive.rearm'>
+type ListCognitiveAutomationJobsInputSchemaInput = IpcInput<'cognitive.automationJobs'>
 type UpdaterStatusInputSchemaInput = IpcInput<'updater.status'>
 type UpdaterCheckInputSchemaInput = IpcInput<'updater.check'>
 type UpdaterDownloadInputSchemaInput = IpcInput<'updater.download'>
@@ -551,7 +575,13 @@ export const IPC_DOMAINS = {
     'cycles',
     'decisions',
     'signals',
-    'checkpoints'
+    'checkpoints',
+    'rootControl',
+    'setRootMode',
+    'takeOver',
+    'handBack',
+    'rearm',
+    'automationJobs'
   ],
   deliveryGate: [
     'overview',

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
+  CognitiveAutomationJob,
   CognitiveCycle,
   CognitiveDecision,
   CognitiveDecisionRecord,
@@ -43,6 +44,10 @@ import { TaskSelect } from '@/components/common/TaskSelect'
 import { cn } from '@/lib/utils'
 import { errorMessage, formatDateTime, formatShortTime, shortId, truncateText } from '@/lib/format'
 import {
+  COGNITIVE_AUTOMATION_JOB_STATUS_LABEL,
+  COGNITIVE_AUTOMATION_MODE_LABEL,
+  COGNITIVE_AUTOMATION_OUTCOME_LABEL,
+  COGNITIVE_CONTROLLER_LABEL,
   COGNITIVE_DECISION_LABEL,
   COGNITIVE_DELIVERY_WAIT_REASON_LABEL,
   COGNITIVE_INNER_STATE_LABEL,
@@ -139,6 +144,55 @@ const ORIGIN_FILTERS: Array<{ value: 'all' | 'manual' | 'mcp-auto'; label: strin
   { value: 'mcp-auto', label: 'MCP 自动' }
 ]
 
+const JOB_STATUS_FILTERS: Array<{ value: 'all' | CognitiveAutomationJob['status']; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'start_pending', label: '等待首轮' },
+  { value: 'succeeded', label: '成功' },
+  { value: 'skipped', label: '跳过' },
+  { value: 'retrying', label: '重试中' },
+  { value: 'dead', label: '失败待处理' },
+  { value: 'cancelled', label: '已取消' }
+]
+
+const AUTOMATION_REASON_LABEL: Record<string, string> = {
+  switch_disabled: '全局自动触发开关已关闭',
+  tree_manual: '任务树处于人工模式',
+  task_missing: '受影响任务不存在',
+  root_goal_completed: '根目标已达成',
+  goal_inactive: '根目标不可用',
+  user_paused: '会话已暂停，等待用户恢复',
+  awaiting_human: '会话已升级，等待人工处理',
+  user_halted_rearm_required: '本周期已终止，需重新启用自动',
+  session_completed_epoch: '本周期会话已完成',
+  retry_backoff: '失败退避中',
+  retry_budget_exhausted: '本周期自动尝试预算耗尽，需人工重新启用',
+  user_controlled: '会话由人工接管，自动不推进',
+  manual_session: '手动会话，自动不抢占',
+  scope_occupied: '作用域已有未结束会话',
+  start_failed: '首轮启动失败，等待重试',
+  start_retry_exhausted: '首轮启动重试耗尽，需人工重新启用',
+  registration_failed: '自动注册失败',
+  goal_reopened: '目标重开，旧周期会话已归档',
+  replaced_failed_session: '替代失败的自动会话',
+  queue_limit: '待处理队列已达上限'
+}
+
+const AUTOMATION_CAUSE_LABEL: Record<string, string> = {
+  task_created: '任务创建',
+  task_updated: '任务更新',
+  task_changed: '任务变更',
+  progress_reported: '进度上报',
+  task_scope_changed: '任务范围变更',
+  dependency_changed: '依赖变更',
+  acceptance_changed: '验收结果变更',
+  issue_changed: '问题变更',
+  evidence_changed: '证据变更',
+  task_deleted: '任务删除',
+  recovery_start: '启动恢复'
+}
+
+const MAX_AUTO_ATTEMPTS_PER_EPOCH = 3
+
 function Kpi({
   label,
   value,
@@ -216,6 +270,9 @@ function SessionListItem({
       <span className="ft-session-meta">
         <ToneBadge tone={session.origin === 'mcp-auto' ? 'info' : 'neutral'}>
           {session.origin === 'mcp-auto' ? 'MCP 自动触发' : '手动'}
+        </ToneBadge>
+        <ToneBadge tone={session.controller === 'user' ? 'warning' : 'success'}>
+          {COGNITIVE_CONTROLLER_LABEL[session.controller] ?? session.controller}
         </ToneBadge>
         {session.origin === 'mcp-auto' ? (
           <span
@@ -406,6 +463,7 @@ export function CognitivePage() {
   const [busy, setBusy] = useState<string | null>(null)
   const [tab, setTab] = useState<'cycles' | 'decisions' | 'signals' | 'checkpoints'>('cycles')
   const [originFilter, setOriginFilter] = useState<'all' | 'manual' | 'mcp-auto'>('all')
+  const [jobStatusFilter, setJobStatusFilter] = useState<'all' | CognitiveAutomationJob['status']>('all')
   const tabListRef = useRef<HTMLDivElement>(null)
 
   const sessions = useQuery({
@@ -432,6 +490,22 @@ export function CognitivePage() {
     queryKey: ['cognitive', 'detail', selectedId],
     queryFn: () => window.flowtask.cognitive.get({ sessionId: selectedId! }),
     enabled: Boolean(selectedId)
+  })
+  const selectedRootId = detail.data?.session.rootTaskId ?? null
+  const rootControl = useQuery({
+    queryKey: ['cognitive', 'root-control', selectedRootId],
+    queryFn: () => window.flowtask.cognitive.rootControl({ rootTaskId: selectedRootId! }),
+    enabled: Boolean(selectedRootId)
+  })
+  const automationJobs = useQuery({
+    queryKey: ['cognitive', 'automation-jobs', selectedRootId, jobStatusFilter],
+    queryFn: () =>
+      window.flowtask.cognitive.automationJobs({
+        rootTaskId: selectedRootId!,
+        limit: 50,
+        ...(jobStatusFilter === 'all' ? {} : { status: jobStatusFilter })
+      }),
+    enabled: Boolean(selectedRootId)
   })
   const cycles = useQuery({
     queryKey: ['cognitive', 'cycles', selectedId],
@@ -529,6 +603,30 @@ export function CognitivePage() {
     if (!session) return
     void runAction(message, () => action(session.id, makeRequestId()))
   }
+
+  const setRootMode = (mode: 'auto' | 'manual') => {
+    if (!selectedRootId) return
+    void runAction(mode === 'manual' ? '已切换为人工模式' : '已恢复自动模式', () =>
+      window.flowtask.cognitive.setRootMode({
+        rootTaskId: selectedRootId,
+        mode,
+        requestId: makeRequestId()
+      })
+    )
+  }
+
+  const rearmAutomation = () => {
+    if (!selectedRootId) return
+    void runAction('已重新启用本任务树的自动触发', () =>
+      window.flowtask.cognitive.rearm({
+        rootTaskId: selectedRootId,
+        requestId: makeRequestId()
+      })
+    )
+  }
+
+  const automationJobItems = automationJobs.data?.items ?? []
+  const rootMode = rootControl.data?.mode ?? 'auto'
 
   const tabDefs: Array<{ value: 'cycles' | 'decisions' | 'signals' | 'checkpoints'; label: string }> =
     [
@@ -675,6 +773,84 @@ export function CognitivePage() {
               />
             ) : current && session ? (
               <>
+                {rootControl.data ? (
+                  <div className="ft-card" data-testid="cognitive-root-automation">
+                    <div className="ft-card-head">
+                      <h3>根任务自动化 · {shortId(rootControl.data.rootTaskId)}</h3>
+                      <div className="ft-btnrow">
+                        {rootControl.data.mode === 'auto' ? (
+                          <button
+                            type="button"
+                            className="ts-btn ts-btn--secondary ts-btn--sm"
+                            disabled={disabled}
+                            data-testid="cognitive-root-mode-manual"
+                            onClick={() => setRootMode('manual')}
+                          >
+                            <Pause className="ts-icon" />
+                            切换为人工模式
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ts-btn ts-btn--primary ts-btn--sm"
+                            disabled={disabled}
+                            data-testid="cognitive-root-mode-auto"
+                            onClick={() => setRootMode('auto')}
+                          >
+                            <Play className="ts-icon" />
+                            恢复自动模式
+                          </button>
+                        )}
+                        {rootControl.data.mode === 'auto' ? (
+                          <button
+                            type="button"
+                            className="ts-btn ts-btn--ghost ts-btn--sm"
+                            disabled={disabled}
+                            data-testid="cognitive-root-rearm"
+                            onClick={rearmAutomation}
+                          >
+                            <RotateCcw className="ts-icon" />
+                            重新启用自动
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div style={{ padding: '0 var(--ts-space-4) var(--ts-space-3)' }}>
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <ToneBadge
+                          tone={rootControl.data.mode === 'auto' ? 'success' : 'warning'}
+                          className="text-xs"
+                        >
+                          <span data-testid="cognitive-root-mode">
+                            {COGNITIVE_AUTOMATION_MODE_LABEL[rootControl.data.mode]}
+                          </span>
+                        </ToneBadge>
+                        <span className="text-muted-foreground">
+                          {rootControl.data.mode === 'auto'
+                            ? '本任务树允许自动创建、补启动或复用自动会话；人工接管/暂停/等待人工的会话仍受尊重。'
+                            : '本任务树处于人工控制：自动触发只记录跳过，事件/定时自动推进暂停；仍可在下方手动操作。'}
+                        </span>
+                      </div>
+                      <div className="ft-tiny ft-muted mt-2">
+                        目标周期 #{rootControl.data.goalEpoch} · 阶段{' '}
+                        {rootControl.data.goalPhase === 'active'
+                          ? '进行中'
+                          : rootControl.data.goalPhase === 'achieved'
+                            ? '已达成'
+                            : '不可用'}{' '}
+                        · 本周期自动尝试 {rootControl.data.autoAttempts}/
+                        {MAX_AUTO_ATTEMPTS_PER_EPOCH} · 连续失败{' '}
+                        {rootControl.data.failureCount}
+                        {rootControl.data.backoffUntil
+                          ? ` · 退避至 ${formatDateTime(rootControl.data.backoffUntil)}`
+                          : ''}
+                        {rootControl.data.updatedAt
+                          ? ` · 更新于 ${formatDateTime(rootControl.data.updatedAt)}`
+                          : ''}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
                 <div className="ft-card">
                   <div className="ft-summary-head">
                     <div className="min-w-0">
@@ -686,6 +862,9 @@ export function CognitivePage() {
                         <ToneBadge tone={session.origin === 'mcp-auto' ? 'info' : 'neutral'}>
                           {session.origin === 'mcp-auto' ? 'MCP 自动触发' : '手动'}
                         </ToneBadge>
+                        <ToneBadge tone={session.controller === 'user' ? 'warning' : 'success'}>
+                          控制权：{COGNITIVE_CONTROLLER_LABEL[session.controller] ?? session.controller}
+                        </ToneBadge>
                         {control?.requiresHuman ? (
                           <ToneBadge tone="warning">需要人工</ToneBadge>
                         ) : null}
@@ -695,7 +874,7 @@ export function CognitivePage() {
                       </p>
                       <div className="ft-meta-line">
                         根任务 {shortId(session.rootTaskId)} · 创建{' '}
-                        {formatDateTime(session.createdAt)} · 策略：重试上限{' '}
+                        {formatDateTime(session.createdAt)} · 目标周期 {session.goalEpoch} · 策略：重试上限{' '}
                         {session.policy.maxRetriesPerTask} · 退避基数{' '}
                         {session.policy.retryBaseDelayMs}ms · 停滞阈值{' '}
                         {session.policy.stallThresholdMs}ms · 周期上限{' '}
@@ -716,6 +895,40 @@ export function CognitivePage() {
                       </div>
                     </div>
                     <div className="ft-btnrow">
+                      {!['halted', 'completed', 'failed', 'superseded'].includes(session.status) ? (
+                        session.controller === 'auto' ? (
+                          <button
+                            type="button"
+                            className="ts-btn ts-btn--secondary ts-btn--sm"
+                            disabled={disabled}
+                            data-testid="cognitive-session-takeover"
+                            onClick={() =>
+                              act('会话已由人工接管', (id, requestId) =>
+                                window.flowtask.cognitive.takeOver({ sessionId: id, requestId })
+                              )
+                            }
+                          >
+                            <UserRound className="ts-icon" />
+                            人工接管
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ts-btn ts-btn--secondary ts-btn--sm"
+                            disabled={disabled || rootMode !== 'auto'}
+                            data-testid="cognitive-session-handback"
+                            title={rootMode === 'manual' ? '请先把根任务恢复为自动模式' : undefined}
+                            onClick={() =>
+                              act('会话已交还自动管理', (id, requestId) =>
+                                window.flowtask.cognitive.handBack({ sessionId: id, requestId })
+                              )
+                            }
+                          >
+                            <RotateCcw className="ts-icon" />
+                            交还自动
+                          </button>
+                        )
+                      ) : null}
                       {session.status === 'created' ? (
                         <button
                           type="button"
@@ -791,7 +1004,8 @@ export function CognitivePage() {
                       ) : null}
                       {session.status !== 'halted' &&
                       session.status !== 'completed' &&
-                      session.status !== 'failed' ? (
+                      session.status !== 'failed' &&
+                      session.status !== 'superseded' ? (
                         <button
                           type="button"
                           className="ts-btn ts-btn--ghost ts-btn--sm"
@@ -1016,6 +1230,113 @@ export function CognitivePage() {
                   />
                 </div>
 
+                <div className="ft-card" data-testid="cognitive-automation-jobs">
+                  <div className="ft-card-head">
+                    <h3>自动触发诊断</h3>
+                    <span className="ts-badge" data-testid="cognitive-automation-job-count">
+                      {automationJobs.data ? `${automationJobItems.length} 条` : '—'}
+                    </span>
+                  </div>
+                  <div
+                    style={{ padding: '0 var(--ts-space-4) var(--ts-space-4)' }}
+                    className="grid gap-3"
+                  >
+                    <p className="text-xs text-muted-foreground">
+                      展示本任务树最近 50 条自动触发记录：谁声明触发、为什么创建/复用/跳过，以及重试时间。客户端名为
+                      MCP 自报标识，不等于已认证身份。
+                    </p>
+                    <div
+                      className="ft-btnrow"
+                      role="group"
+                      aria-label="按自动触发作业状态筛选"
+                    >
+                      {JOB_STATUS_FILTERS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          className={cn(
+                            'ts-btn ts-btn--sm',
+                            jobStatusFilter === option.value
+                              ? 'ts-btn--primary'
+                              : 'ts-btn--secondary'
+                          )}
+                          aria-pressed={jobStatusFilter === option.value}
+                          data-testid={`cognitive-job-filter-${option.value}`}
+                          onClick={() => setJobStatusFilter(option.value)}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                    {automationJobs.isLoading ? (
+                      <LoadingState label="加载自动触发诊断…" />
+                    ) : automationJobs.isError ? (
+                      <ErrorState
+                        message={errorMessage(automationJobs.error)}
+                        onRetry={() => void automationJobs.refetch()}
+                      />
+                    ) : automationJobItems.length === 0 ? (
+                      <div className="ft-tiny ft-muted" data-testid="cognitive-automation-empty">
+                        该筛选下暂无自动触发记录。
+                      </div>
+                    ) : (
+                      <div className="grid gap-2">
+                        {automationJobItems.map((job) => {
+                          const tone: Tone =
+                            job.status === 'succeeded'
+                              ? 'success'
+                              : job.status === 'dead'
+                                ? 'danger'
+                                : job.status === 'skipped' || job.status === 'cancelled'
+                                  ? 'neutral'
+                                  : 'warning'
+                          return (
+                            <div
+                              key={job.id}
+                              className="ft-feed-row"
+                              data-testid="cognitive-automation-job"
+                              data-status={job.status}
+                              data-outcome={job.outcome ?? ''}
+                            >
+                              <ToneBadge tone={tone}>
+                                {COGNITIVE_AUTOMATION_JOB_STATUS_LABEL[job.status] ?? job.status}
+                              </ToneBadge>
+                              <div className="ft-feed-main">
+                                <strong>
+                                  {COGNITIVE_AUTOMATION_OUTCOME_LABEL[job.outcome ?? ''] ??
+                                    AUTOMATION_REASON_LABEL[job.reasonCode ?? ''] ??
+                                    '自动触发处理'}
+                                </strong>
+                                <p>
+                                  {AUTOMATION_CAUSE_LABEL[job.cause] ?? job.cause}
+                                  {` · 客户端 ${job.actorClient ?? '—'}`}
+                                  {` · 周期 #${job.goalEpoch ?? '—'}`}
+                                  {` · ${formatDateTime(job.createdAt)}`}
+                                </p>
+                                <div className="ft-tiny ft-muted mt-1">
+                                  {job.reasonCode
+                                    ? `原因：${
+                                        AUTOMATION_REASON_LABEL[job.reasonCode] ?? job.reasonCode
+                                      }`
+                                    : job.detail ?? '—'}
+                                  {` · 尝试 ${job.attempts}/${job.maxAttempts}`}
+                                  {job.nextAttemptAt
+                                    ? ` · 下次重试 ${formatDateTime(job.nextAttemptAt)}`
+                                    : ''}
+                                  {job.sessionId ? ` · 会话 ${shortId(job.sessionId)}` : ''}
+                                </div>
+                              </div>
+                              <time className="ft-feed-time">
+                                {job.finishedAt ? formatDateTime(job.finishedAt) : ''}
+                              </time>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
                 <div className="ft-card">
                   <div className="ft-card-head">
                     <h3>运行轨迹</h3>
@@ -1155,7 +1476,7 @@ export function CognitivePage() {
           <DialogHeader>
             <DialogTitle>新建认知会话</DialogTitle>
             <DialogDescription>
-              选择一个根任务作为目标边界。FCVM 默认使用确定性规则与保守策略；不会自动修改任务目标、验收标准或人工复核边界。
+              选择一个顶层根任务作为目标边界（子任务随根树共同纳入，不再单独建会话）。FCVM 默认使用确定性规则与保守策略；不会自动修改任务目标、验收标准或人工复核边界。
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
@@ -1166,7 +1487,7 @@ export function CognitivePage() {
               <ErrorState message={errorMessage(tree.error)} onRetry={() => void tree.refetch()} />
             ) : (
               <TaskSelect
-                tasks={tree.data ?? []}
+                tasks={(tree.data ?? []).map((node) => ({ ...node, children: [] }))}
                 value={rootTaskId}
                 onChange={setRootTaskId}
                 placeholder="选择根任务"

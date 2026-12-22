@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { DomainEvent } from '@flowtask/contracts'
 import { createCore } from '..'
-import { createTestCore, fcvm, ui, type TestCore } from './helpers'
+import { createTestCore, fcvm, mcp, ui, type TestCore } from './helpers'
 
 const cleanups: Array<() => void> = []
 
@@ -188,7 +188,7 @@ describe('FCVM 事件作用域与批处理', () => {
     expect(detail.state?.state.execution.currentTaskId).toBe(child2.id)
   })
 
-  it('任务移出子树与删除会话根都会唤醒对应会话', () => {
+  it('任务移出子树会唤醒旧树会话；删除会话根会把会话归档为 superseded', () => {
     const test = setup()
     const core = test.core
     const rootA = core.tasks.create({ title: 'A 根' }, ui())
@@ -206,28 +206,27 @@ describe('FCVM 事件作用域与批处理', () => {
     expect(core.cognitive.getSession(session.id).session.status).toBe('running')
 
     core.tasks.deleteTask({ taskId: rootA.id, cascade: true }, ui())
-    const deleteOutcomes = core.cognitive.handleDomainEvents(capture.take(), test.clock.now())
-    expect(deleteOutcomes).toHaveLength(1)
+    expect(core.cognitive.handleDomainEvents(capture.take(), test.clock.now())).toHaveLength(0)
     const detail = core.cognitive.getSession(session.id)
-    expect(detail.session.status).toBe('failed')
-    expect(detail.state?.state.control.lastDecision).toBe('halt')
-    expect(
-      core.cognitive.listCycles({ sessionId: session.id }).items[0]!.action?.reasonCode
-    ).toBe('root_task_missing')
+    expect(detail.session.status).toBe('superseded')
+    const supersededAudit = core.logs
+      .audit({ action: 'cognitive.session.superseded', limit: 10 })
+      .items.find((item) => item.entityId === session.id)
+    expect(supersededAudit?.after).toMatchObject({ reason: 'goal_removed' })
   })
 
   it('同事实事件不产生周期；自动触发 start 后的领域事件不再重复一轮', () => {
     const test = setup()
     const core = test.core
     const { root, child } = tree(core)
-    const trigger = core.cognitive.autoTriggerFromMcpWrite({
-      taskId: child.id,
-      tool: 'manage_tasks',
-      client: 'agent-x'
-    })
-    expect(trigger.action).toBe('created')
-    const sessionId = trigger.sessionId!
+    core.tasks.update({ taskId: child.id, status: 'in_progress' }, mcp('agent-x'))
+    const created = core.cognitive.listSessions({ rootTaskId: root.id }).items
+    expect(created).toHaveLength(1)
+    expect(created[0]).toMatchObject({ status: 'created', controller: 'auto', origin: 'mcp-auto' })
+    const sessionId = created[0]!.id
+    expect(core.cognitive.processAutomationJobs(test.clock.now())).toBeGreaterThan(0)
     const before = core.cognitive.getSession(sessionId)
+    expect(before.cycleCount).toBeGreaterThanOrEqual(1)
     const noop: DomainEvent = {
       id: 'noop-after-start',
       type: 'tasks.changed',

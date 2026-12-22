@@ -158,7 +158,7 @@ export class EvidenceService {
         after: dto,
         wc
       })
-      this.ctx.emitEvent('evidence.changed', 'evidence.create', wc.source, id, [input.taskId])
+      this.ctx.emitEvent('evidence.changed', 'evidence.create', wc.source, id, [input.taskId], wc.actor)
       return dto ?? this.mustGet(id)
     })
   }
@@ -231,7 +231,7 @@ export class EvidenceService {
           after: dto,
           wc
         })
-        this.ctx.emitEvent('evidence.changed', 'evidence.upload', wc.source, id, [input.taskId])
+        this.ctx.emitEvent('evidence.changed', 'evidence.upload', wc.source, id, [input.taskId], wc.actor)
         return dto ?? this.mustGet(id)
       })
     } catch (error) {
@@ -258,7 +258,7 @@ export class EvidenceService {
         after: null,
         wc
       })
-      this.ctx.emitEvent('evidence.changed', 'evidence.delete', wc.source, row.id, [row.taskId])
+      this.ctx.emitEvent('evidence.changed', 'evidence.delete', wc.source, row.id, [row.taskId], wc.actor)
     })
     cleanupUnreferencedArtifacts(this.ctx, artifactIds)
   }

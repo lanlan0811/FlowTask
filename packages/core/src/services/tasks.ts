@@ -283,7 +283,7 @@ export class TasksService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'task.create', wc.source, id, [id])
+      this.ctx.emitEvent('tasks.changed', 'task.create', wc.source, id, [id], wc.actor)
       return getTaskOrThrow(this.ctx, id)
     })
   }
@@ -379,7 +379,7 @@ export class TasksService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'task.update', wc.source, task.id, [task.id])
+      this.ctx.emitEvent('tasks.changed', 'task.update', wc.source, task.id, [task.id], wc.actor)
       return getTaskOrThrow(this.ctx, task.id)
     })
   }
@@ -423,7 +423,7 @@ export class TasksService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'task.progress', wc.source, task.id, [task.id])
+      this.ctx.emitEvent('tasks.changed', 'task.progress', wc.source, task.id, [task.id], wc.actor)
       return getTaskOrThrow(this.ctx, task.id)
     })
   }
@@ -522,7 +522,8 @@ export class TasksService {
         'task.move',
         wc.source,
         task.id,
-        [task.id, oldParentId, newParentId].filter((id): id is string => id !== null)
+        [task.id, oldParentId, newParentId].filter((id): id is string => id !== null),
+        wc.actor
       )
       return getTaskOrThrow(this.ctx, task.id)
     })
@@ -583,7 +584,8 @@ export class TasksService {
         'task.delete',
         wc.source,
         task.id,
-        [...new Set([...deletedIds, ...oldAncestorIds, ...dependentIds])]
+        [...new Set([...deletedIds, ...oldAncestorIds, ...dependentIds])],
+        wc.actor
       )
       return { deletedTaskIds: deletedIds }
     })
@@ -643,7 +645,7 @@ export class TasksService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'task.dependencies', wc.source, task.id, [task.id])
+      this.ctx.emitEvent('tasks.changed', 'task.dependencies', wc.source, task.id, [task.id], wc.actor)
       return this.detail(task.id)
     })
   }
@@ -697,7 +699,8 @@ export class TasksService {
         'task.outline_apply',
         wc.source,
         created.rootTaskIds[0],
-        created.createdTaskIds
+        created.createdTaskIds,
+        wc.actor
       )
       return created
     })

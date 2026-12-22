@@ -87,6 +87,7 @@ export class FlowTaskCore {
     this.notifications = new NotificationsService(this.context)
     this.deliveryGate = new DeliveryGateService(this.context)
     this.cognitive = new CognitiveService(this.context, this.configStore, this.deliveryGate)
+    this.context.setAfterCommitHook((events) => this.cognitive.onAfterCommit(events))
     this.deliveryGate.start()
   }
 
@@ -98,6 +99,7 @@ export class FlowTaskCore {
   close(): void {
     if (this.closed) return
     this.closed = true
+    this.context.setAfterCommitHook(null)
     this.deliveryGate.dispose()
     closeDatabase(this.sqlite)
   }
@@ -114,13 +116,17 @@ export { findNextTask } from './services/scheduler'
 export { parseOutline } from './services/outline'
 export { createBackup, listBackups } from './db/connection'
 export { CognitiveService } from './services/cognitive'
+export {
+  COGNITIVE_AUTOMATION_LIMITS,
+  AUTO_TRIGGER_REASON_TEXT,
+  automationReasonText,
+  automationRetryDelayMs,
+  decideAutoRegistration,
+  isTerminalCognitiveStatus,
+  isUnfinishedCognitiveStatus
+} from './services/cognitive/automation'
 export { DeliveryGateService } from './services/delivery-gate'
 export { MAX_RETAINED_CYCLES_PER_SESSION } from './services/cognitive'
-export type {
-  McpAutoTriggerAction,
-  McpAutoTriggerInput,
-  McpAutoTriggerResult
-} from './services/cognitive'
 export {
   DEFAULT_COGNITIVE_POLICY,
   resolveCognitivePolicy

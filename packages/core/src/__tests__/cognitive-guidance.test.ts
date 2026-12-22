@@ -39,7 +39,10 @@ describe('FCVM 只读 cognitiveGuidance', () => {
       decision: 'continue',
       reasonCode: 'task_ready',
       taskId: child.id,
-      requiresHuman: false
+      requiresHuman: false,
+      controller: 'user',
+      automationMode: 'auto',
+      goalEpoch: 1
     })
     expect(guidance?.reason).toContain('等待外部执行者领取')
     const after = core.cognitive.getSession(session.id)
@@ -89,13 +92,13 @@ describe('FCVM 只读 cognitiveGuidance', () => {
     expect(core.cognitive.guidanceForTask(root.id)).toBeNull()
   })
 
-  it('只返回祖先根匹配的活跃会话：子任务会话不向父任务推荐', () => {
+  it('只返回作用域祖先匹配的活跃会话：其他顶层根不向本树推荐', () => {
     const test = setup()
     const core = test.core
     const parent = core.tasks.create({ title: '父' }, ui())
-    const child = core.tasks.create({ title: '子', parentId: parent.id }, ui())
-    const session = startTreeSession(core, child.id)
+    const other = core.tasks.create({ title: '另一棵树' }, ui())
+    const session = startTreeSession(core, other.id)
     expect(core.cognitive.guidanceForTask(parent.id)).toBeNull()
-    expect(core.cognitive.guidanceForTask(child.id)?.sessionId).toBe(session.id)
+    expect(core.cognitive.guidanceForTask(other.id)?.sessionId).toBe(session.id)
   })
 })

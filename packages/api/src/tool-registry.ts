@@ -24,7 +24,7 @@ import {
   VerifyIssueInputSchema,
   type WriteContext
 } from '@flowtask/contracts'
-import type { FlowTaskCore, McpAutoTriggerResult } from '@flowtask/core'
+import type { FlowTaskCore } from '@flowtask/core'
 import { FlowTaskError, isFlowTaskError } from '@flowtask/core'
 
 export interface ToolDefinition {
@@ -515,9 +515,8 @@ export async function executeTool(
     const outcome = await Promise.race([
       (async () => {
         const value = await Promise.resolve(definition.handler(parsed.data, wc))
-        // 先完成 FCVM 自动编排（可能首次同步门禁），再生成回执，避免最后
-        // 一次验收已打开门禁却返回旧状态。
-        tryAutoTriggerFcvm(core, name, parsed.data, value, context, startedAt)
+        // FCVM V2：自动触发由 Core 事务 outbox + 提交后轻量注册完成；这里只保留
+        // Delivery Gate 的只读回执，不再按工具名同步启动认知周期。
         const deliveryGate = deliveryGateGuidanceForMcpWrite(core, name, parsed.data, value)
         const payload =
           deliveryGate && isPlainRecord(value) ? { ...value, deliveryGate } : value
@@ -674,80 +673,4 @@ function deliveryGateGuidanceForMcpWrite(
   if (name === 'manage_delivery_gate') return null
   const taskId = affectedTaskIdForMcpCall(name, args, result)
   return taskId ? deliveryGateGuidanceForTask(core, taskId) : null
-}
-
-function tryAutoTriggerFcvm(
-  core: FlowTaskCore,
-  name: string,
-  args: unknown,
-  result: unknown,
-  context: ToolExecuteContext,
-  startedAt: number
-): void {
-  try {
-    const taskId = affectedTaskIdForMcpCall(name, args, result)
-    if (!taskId) return
-    let trigger: McpAutoTriggerResult
-    try {
-      trigger = core.cognitive.autoTriggerFromMcpWrite({
-        taskId,
-        tool: name,
-        client: context.client
-      })
-    } catch (error) {
-      recordAutoTriggerIntegration(core, name, context, startedAt, {
-        taskId,
-        rootTaskId: null,
-        sessionId: null,
-        reason: 'exception',
-        detail: error instanceof Error ? error.message : String(error)
-      })
-      return
-    }
-    if (trigger.action === 'failed') {
-      recordAutoTriggerIntegration(core, name, context, startedAt, {
-        taskId,
-        rootTaskId: trigger.rootTaskId,
-        sessionId: trigger.sessionId,
-        reason: trigger.reason,
-        detail: trigger.detail
-      })
-    }
-  } catch (error) {
-    console.error(
-      '[flowtask] FCVM 自动触发处理失败:',
-      error instanceof Error ? error.message : error
-    )
-  }
-}
-
-function recordAutoTriggerIntegration(
-  core: FlowTaskCore,
-  name: string,
-  context: ToolExecuteContext,
-  startedAt: number,
-  payload: {
-    taskId: string
-    rootTaskId: string | null
-    sessionId: string | null
-    reason: string | null
-    detail: string | null
-  }
-): void {
-  try {
-    core.logs.recordIntegration({
-      kind: 'mcp',
-      toolOrRoute: name,
-      client: context.client,
-      durationMs: Math.round(performance.now() - startedAt),
-      ok: false,
-      errorCode: 'INTERNAL_ERROR',
-      requestSummary: JSON.stringify({ autoTrigger: true, ...payload }).slice(0, 1000)
-    })
-  } catch (error) {
-    console.error(
-      '[flowtask] 记录 FCVM 自动触发集成日志失败:',
-      error instanceof Error ? error.message : error
-    )
-  }
 }

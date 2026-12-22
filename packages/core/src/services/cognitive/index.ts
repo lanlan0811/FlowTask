@@ -4,6 +4,8 @@ import {
   COGNITIVE_SCHEMA_VERSION,
   decodeCursor,
   encodeCursor,
+  type CognitiveAutomationJob,
+  type CognitiveAutomationMode,
   type CognitiveActionResult,
   type CognitiveCheckpoint,
   type CognitiveControlState,
@@ -13,9 +15,12 @@ import {
   type CognitiveExecution,
   type CognitiveGuidance,
   type CognitiveGoalSnapshot,
+  type CognitiveGoalPhase,
   type CognitiveInnerLoop,
   type CognitivePerception,
+  type CognitiveRootControl,
   type CognitiveSession,
+  type CognitiveSessionController,
   type CognitiveSessionDetail,
   type CognitiveSessionOrigin,
   type CognitiveSessionStatus,
@@ -31,8 +36,11 @@ import {
   type CreateCognitiveSessionInput,
   type DomainEvent,
   type ListCognitiveRecordsInput,
+  type ListCognitiveAutomationJobsInput,
   type ListCognitiveSessionsInput,
   type PageResult,
+  type RearmCognitiveAutomationInput,
+  type SetCognitiveRootModeInput,
   type WriteContext
 } from '@flowtask/contracts'
 import type { ConfigStore } from '../../config-store'
@@ -41,12 +49,15 @@ import { FlowTaskError } from '../../errors'
 import {
   acceptanceCriteria,
   acceptanceSubmissions,
+  cognitiveAutomationJobs,
   cognitiveCheckpoints,
   cognitiveCycles,
   cognitiveDecisions,
+  cognitiveRootControls,
   cognitiveSessions,
   cognitiveSignals,
   cognitiveStates,
+  cognitiveTriggerOutbox,
   evidence,
   issues,
   taskDependencies,
@@ -60,6 +71,14 @@ import { evaluatePerception, perceptionFingerprint } from './evaluate'
 import { decideCognitive, type CognitiveDecisionOutcome } from './decide'
 import { resolveCognitivePolicy } from './policy'
 import { emptyRetryEntry, retryLedgerForState } from './retry'
+import {
+  COGNITIVE_AUTOMATION_LIMITS,
+  automationReasonText,
+  automationRetryDelayMs,
+  decideAutoRegistration,
+  isTerminalCognitiveStatus,
+  type AutomationSessionFact
+} from './automation'
 import type { DeliveryGatePortal } from '../delivery-gate'
 
 const MAX_CHECKPOINTS = 100
@@ -76,11 +95,6 @@ const RELEVANT_DOMAIN_EVENTS = new Set<string>([
 type SessionRow = typeof cognitiveSessions.$inferSelect
 type StateRow = typeof cognitiveStates.$inferSelect
 type CycleRow = typeof cognitiveCycles.$inferSelect
-type AutoTriggerDecision =
-  | { kind: 'skip'; reason: string; session: SessionRow | null }
-  | { kind: 'reuse'; session: SessionRow }
-  | { kind: 'create'; session: CognitiveSessionDetail }
-  | { kind: 'start-existing'; session: SessionRow }
 
 export interface CognitiveTrigger {
   kind: CognitiveTriggerKind
@@ -95,40 +109,8 @@ export interface CognitiveCycleOutcome {
   decision: CognitiveDecisionRecord
 }
 
-export interface McpAutoTriggerInput {
-  taskId: string
-  tool: string
-  client: string
-}
-
-export type McpAutoTriggerAction = 'created' | 'started' | 'reused' | 'skipped' | 'failed'
-
-export interface McpAutoTriggerResult {
-  action: McpAutoTriggerAction
-  taskId: string
-  rootTaskId: string | null
-  sessionId: string | null
-  reason: string | null
-  detail: string | null
-  tool: string
-  client: string
-}
-
 const ENGINE_WC: WriteContext = { source: 'fcvm', actor: 'cognitive-engine' }
 const MCP_AUTO_WC: WriteContext = { source: 'fcvm', actor: 'mcp-auto' }
-const AUTO_TRIGGER_REASON_TEXT: Record<string, string> = {
-  switch_disabled: '自动触发开关已关闭',
-  task_missing: '受影响任务不存在',
-  parent_cycle: '任务父链存在环',
-  user_paused: '用户已暂停最近会话',
-  user_halted: '用户已终止最近会话',
-  session_failed: '最近会话已失败',
-  session_escalated: '最近会话已升级待人工处理',
-  session_completed: '最近会话已完成',
-  manual_session: '已存在手动会话',
-  root_goal_completed: '根目标已达成',
-  overlapping_session: '任务树存在重叠的未结束认知会话'
-}
 
 function assertFcvmContext(wc: WriteContext): void {
   if (wc.source !== 'fcvm') {
@@ -264,7 +246,7 @@ function statusAfterDecision(outcome: CognitiveDecisionOutcome): CognitiveSessio
 }
 
 function isTerminalStatus(status: CognitiveSessionStatus): boolean {
-  return status === 'halted' || status === 'completed' || status === 'failed'
+  return isTerminalCognitiveStatus(status)
 }
 
 export class CognitiveService {
@@ -283,6 +265,7 @@ export class CognitiveService {
     if (input.status) conditions.push(eq(cognitiveSessions.status, input.status))
     if (input.rootTaskId) conditions.push(eq(cognitiveSessions.rootTaskId, input.rootTaskId))
     if (input.origin) conditions.push(eq(cognitiveSessions.origin, input.origin))
+    if (input.controller) conditions.push(eq(cognitiveSessions.controller, input.controller))
     const cursor = decodeListCursor(input.cursor)
     if (cursor) {
       const condition = or(
@@ -358,6 +341,11 @@ export class CognitiveService {
       .where(eq(cognitiveDecisions.id, cycle.decisionId))
       .get()
     if (!decision) return null
+    const rootControl = this.ctx.db
+      .select({ mode: cognitiveRootControls.mode })
+      .from(cognitiveRootControls)
+      .where(eq(cognitiveRootControls.rootTaskId, session.rootTaskId))
+      .get()
     return {
       schemaVersion: COGNITIVE_SCHEMA_VERSION,
       sessionId: session.id,
@@ -369,7 +357,10 @@ export class CognitiveService {
       waitReason: control.waitReason,
       waitReasonText: control.waitReasonText,
       wakeAt: control.wakeAt,
-      requiresHuman: control.requiresHuman
+      requiresHuman: control.requiresHuman,
+      controller: session.controller,
+      automationMode: rootControl?.mode ?? 'auto',
+      goalEpoch: session.goalEpoch
     }
   }
 
@@ -437,18 +428,404 @@ export class CognitiveService {
 
   nextWakeAt(): string | null {
     const rows = this.ctx.db
-      .select({ state: cognitiveStates.state })
+      .select({ state: cognitiveStates.state, session: cognitiveSessions })
       .from(cognitiveStates)
       .innerJoin(cognitiveSessions, eq(cognitiveSessions.id, cognitiveStates.sessionId))
       .where(inArray(cognitiveSessions.status, ['running', 'waiting']))
       .all()
     let next: string | null = null
     for (const row of rows) {
+      if (!this.isAutonomousSession(row.session)) continue
       const { wakeKind, wakeAt } = row.state.control
       if (wakeKind === 'none' || !wakeAt) continue
       if (next === null || Date.parse(wakeAt) < Date.parse(next)) next = wakeAt
     }
     return next
+  }
+
+  // ---------------------------------------------------------------------------
+  // V2 根级授权、目标周期与作业查询
+  // ---------------------------------------------------------------------------
+
+  private computeGoalPhase(rootTaskId: string): CognitiveGoalPhase {
+    const exists = this.ctx.db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(eq(tasks.id, rootTaskId))
+      .get()
+    if (!exists) return 'inactive'
+    return this.isRootGoalAchieved(rootTaskId) ? 'achieved' : 'active'
+  }
+
+  private mapRootControl(row: typeof cognitiveRootControls.$inferSelect): CognitiveRootControl {
+    return {
+      rootTaskId: row.rootTaskId,
+      mode: row.mode,
+      goalEpoch: row.goalEpoch,
+      goalPhase: row.goalPhase,
+      autoAttempts: row.autoAttempts,
+      failureCount: row.failureCount,
+      backoffUntil: row.backoffUntil,
+      rearmedAt: row.rearmedAt,
+      updatedAt: row.updatedAt,
+      updatedBySource: row.updatedBySource,
+      updatedByActor: row.updatedByActor
+    }
+  }
+
+  /**
+   * 在写事务内确保根控制存在，并观察目标阶段变化。目标从 achieved/inactive
+   * 重新变为 active 时推进 goalEpoch、清零自动预算，并归档旧周期未结束会话。
+   */
+  private ensureRootControlRow(rootTaskId: string, wc: WriteContext): typeof cognitiveRootControls.$inferSelect {
+    const nowIso = this.ctx.nowIso()
+    const phase = this.computeGoalPhase(rootTaskId)
+    const existing = this.ctx.db
+      .select()
+      .from(cognitiveRootControls)
+      .where(eq(cognitiveRootControls.rootTaskId, rootTaskId))
+      .get()
+    if (!existing) {
+      const inserted = {
+        rootTaskId,
+        mode: 'auto' as CognitiveAutomationMode,
+        goalEpoch: 1,
+        goalPhase: phase,
+        autoAttempts: 0,
+        failureCount: 0,
+        backoffUntil: null,
+        rearmedAt: null,
+        updatedAt: nowIso,
+        updatedBySource: wc.source,
+        updatedByActor: wc.actor ?? null
+      }
+      this.ctx.db.insert(cognitiveRootControls).values(inserted).run()
+      return inserted
+    }
+    if (existing.goalPhase !== phase) {
+      const reopened = existing.goalPhase !== 'active' && phase === 'active'
+      const next = {
+        ...existing,
+        goalPhase: phase,
+        goalEpoch: reopened ? existing.goalEpoch + 1 : existing.goalEpoch,
+        autoAttempts: reopened ? 0 : existing.autoAttempts,
+        failureCount: reopened ? 0 : existing.failureCount,
+        backoffUntil: reopened ? null : existing.backoffUntil,
+        rearmedAt: reopened ? null : existing.rearmedAt,
+        updatedAt: nowIso
+      }
+      this.ctx.db
+        .update(cognitiveRootControls)
+        .set({
+          goalPhase: phase,
+          goalEpoch: next.goalEpoch,
+          autoAttempts: next.autoAttempts,
+          failureCount: next.failureCount,
+          backoffUntil: next.backoffUntil,
+          rearmedAt: next.rearmedAt,
+          updatedAt: nowIso,
+          updatedBySource: wc.source,
+          updatedByActor: wc.actor ?? null
+        })
+        .where(eq(cognitiveRootControls.rootTaskId, rootTaskId))
+        .run()
+      if (reopened) {
+        const oldSessions = this.ctx.db
+          .select()
+          .from(cognitiveSessions)
+          .where(
+            and(
+              eq(cognitiveSessions.rootTaskId, rootTaskId),
+              lt(cognitiveSessions.goalEpoch, next.goalEpoch),
+              inArray(cognitiveSessions.status, ['created', 'running', 'waiting', 'paused', 'escalated'])
+            )
+          )
+          .all()
+        for (const old of oldSessions) this.markSuperseded(old, 'goal_reopened', nowIso, wc)
+        this.cancelPendingJobs(rootTaskId, 'goal_reopened', nowIso)
+      }
+      return next
+    }
+    return existing
+  }
+
+  private markSuperseded(
+    session: SessionRow,
+    reason: string,
+    nowIso: string,
+    wc: WriteContext
+  ): void {
+    this.ctx.db
+      .update(cognitiveSessions)
+      .set({ status: 'superseded', endedAt: nowIso, updatedAt: nowIso, revision: session.revision + 1 })
+      .where(eq(cognitiveSessions.id, session.id))
+      .run()
+    writeAudit(this.ctx, {
+      entityType: 'cognitive_session',
+      entityId: session.id,
+      action: 'cognitive.session.superseded',
+      summary: `认知会话归档（${automationReasonText(reason)}）`,
+      before: null,
+      after: {
+        schemaVersion: COGNITIVE_SCHEMA_VERSION,
+        status: 'superseded',
+        reason,
+        rootTaskId: session.rootTaskId,
+        goalEpoch: session.goalEpoch
+      },
+      wc
+    })
+    this.ctx.emitEvent('cognitive.changed', 'cognitive.session.superseded', wc.source, session.id)
+  }
+
+  rootControl(rootTaskId: string): CognitiveRootControl {
+    return this.ctx.runWrite(() => {
+      const resolved = this.resolveRootTask(rootTaskId)
+      if (!resolved.rootTaskId) {
+        throw new FlowTaskError('NOT_FOUND', automationReasonText(resolved.reason))
+      }
+      const row = this.ensureRootControlRow(resolved.rootTaskId, ENGINE_WC)
+      return this.mapRootControl(row)
+    })
+  }
+
+  private cancelPendingJobs(rootTaskId: string, reason: string, nowIso: string): void {
+    this.ctx.db
+      .update(cognitiveAutomationJobs)
+      .set({
+        status: 'cancelled',
+        reasonCode: reason,
+        detail: automationReasonText(reason),
+        finishedAt: nowIso,
+        updatedAt: nowIso
+      })
+      .where(
+        and(
+          eq(cognitiveAutomationJobs.rootTaskId, rootTaskId),
+          inArray(cognitiveAutomationJobs.status, ['queued', 'start_pending', 'retrying'])
+        )
+      )
+      .run()
+  }
+
+  setRootMode(input: SetCognitiveRootModeInput, wc: WriteContext): CognitiveRootControl {
+    assertFcvmContext(wc)
+    return this.ctx.runWrite(() => {
+      const resolved = this.resolveRootTask(input.rootTaskId)
+      if (!resolved.rootTaskId) throw new FlowTaskError('NOT_FOUND', automationReasonText(resolved.reason))
+      const rootTaskId = resolved.rootTaskId
+      const row = this.ensureRootControlRow(rootTaskId, wc)
+      const nowIso = this.ctx.nowIso()
+      if (row.mode === input.mode) return this.mapRootControl(row)
+      this.ctx.db
+        .update(cognitiveRootControls)
+        .set({
+          mode: input.mode,
+          updatedAt: nowIso,
+          updatedBySource: wc.source,
+          updatedByActor: wc.actor ?? null
+        })
+        .where(eq(cognitiveRootControls.rootTaskId, rootTaskId))
+        .run()
+      if (input.mode === 'manual') this.cancelPendingJobs(rootTaskId, 'cancelled_by_manual', nowIso)
+      writeAudit(this.ctx, {
+        entityType: 'cognitive_root',
+        entityId: rootTaskId,
+        action: 'cognitive.automation.mode',
+        summary: input.mode === 'manual' ? '任务树切换为人工控制（关闭自动触发）' : '任务树恢复自动模式',
+        before: { mode: row.mode },
+        after: { mode: input.mode, rootTaskId },
+        wc
+      })
+      this.ctx.emitEvent('cognitive.changed', 'cognitive.automation.mode', wc.source, rootTaskId)
+      if (input.mode === 'auto') this.enqueueRecoveryStartJobs(this.ctx.nowDate())
+      return this.mapRootControl({ ...row, mode: input.mode, updatedAt: nowIso })
+    })
+  }
+
+  rearmAutomation(input: RearmCognitiveAutomationInput, wc: WriteContext): CognitiveRootControl {
+    assertFcvmContext(wc)
+    return this.ctx.runWrite(() => {
+      const resolved = this.resolveRootTask(input.rootTaskId)
+      if (!resolved.rootTaskId) throw new FlowTaskError('NOT_FOUND', automationReasonText(resolved.reason))
+      const rootTaskId = resolved.rootTaskId
+      const row = this.ensureRootControlRow(rootTaskId, wc)
+      const nowIso = this.ctx.nowIso()
+      this.cancelPendingJobs(rootTaskId, 'cancelled_by_manual', nowIso)
+      this.ctx.db
+        .update(cognitiveRootControls)
+        .set({
+          autoAttempts: 0,
+          failureCount: 0,
+          backoffUntil: null,
+          rearmedAt: nowIso,
+          updatedAt: nowIso,
+          updatedBySource: wc.source,
+          updatedByActor: wc.actor ?? null
+        })
+        .where(eq(cognitiveRootControls.rootTaskId, rootTaskId))
+        .run()
+      writeAudit(this.ctx, {
+        entityType: 'cognitive_root',
+        entityId: rootTaskId,
+        action: 'cognitive.automation.rearm',
+        summary: '显式重新启用本任务树的自动触发（重置本周期尝试预算）',
+        before: { autoAttempts: row.autoAttempts, failureCount: row.failureCount, backoffUntil: row.backoffUntil },
+        after: { autoAttempts: 0, failureCount: 0, backoffUntil: null, rearmedAt: nowIso },
+        wc
+      })
+      this.ctx.emitEvent('cognitive.changed', 'cognitive.automation.rearm', wc.source, rootTaskId)
+      this.enqueueRecoveryStartJobs(this.ctx.nowDate())
+      return this.mapRootControl({
+        ...row,
+        autoAttempts: 0,
+        failureCount: 0,
+        backoffUntil: null,
+        rearmedAt: nowIso,
+        updatedAt: nowIso
+      })
+    })
+  }
+
+  takeOver(sessionId: string, _requestId: string | undefined, wc: WriteContext): CognitiveSessionDetail {
+    assertFcvmContext(wc)
+    return this.ctx.runWrite(() => {
+      const session = this.getSessionRow(sessionId)
+      if (isTerminalStatus(session.status)) {
+        throw new FlowTaskError('STATE_CONFLICT', '已结束的认知会话不能被接管')
+      }
+      if (session.controller === 'user') return this.getSessionInternal(sessionId)
+      const nowIso = this.ctx.nowIso()
+      this.ctx.db
+        .update(cognitiveSessions)
+        .set({ controller: 'user', updatedAt: nowIso })
+        .where(eq(cognitiveSessions.id, sessionId))
+        .run()
+      writeAudit(this.ctx, {
+        entityType: 'cognitive_session',
+        entityId: sessionId,
+        action: 'cognitive.session.takeover',
+        summary: '人工接管认知会话，停止自动推进',
+        before: { controller: session.controller },
+        after: { controller: 'user' },
+        wc
+      })
+      this.ctx.emitEvent('cognitive.changed', 'cognitive.session.takeover', wc.source, sessionId)
+      return this.getSessionInternal(sessionId)
+    })
+  }
+
+  handBack(sessionId: string, _requestId: string | undefined, wc: WriteContext): CognitiveSessionDetail {
+    assertFcvmContext(wc)
+    return this.ctx.runWrite(() => {
+      const session = this.getSessionRow(sessionId)
+      if (isTerminalStatus(session.status)) {
+        throw new FlowTaskError('STATE_CONFLICT', '已结束的认知会话不能交还自动')
+      }
+      const resolved = this.resolveRootTask(session.rootTaskId)
+      if (!resolved.rootTaskId) throw new FlowTaskError('STATE_CONFLICT', automationReasonText(resolved.reason))
+      const control = this.ensureRootControlRow(resolved.rootTaskId, wc)
+      if (control.mode !== 'auto') {
+        throw new FlowTaskError('STATE_CONFLICT', '根任务树处于人工控制模式，请先恢复自动模式')
+      }
+      if (session.controller === 'auto') return this.getSessionInternal(sessionId)
+      const nowIso = this.ctx.nowIso()
+      this.ctx.db
+        .update(cognitiveSessions)
+        .set({ controller: 'auto', updatedAt: nowIso })
+        .where(eq(cognitiveSessions.id, sessionId))
+        .run()
+      writeAudit(this.ctx, {
+        entityType: 'cognitive_session',
+        entityId: sessionId,
+        action: 'cognitive.session.handback',
+        summary: '将会话交还自动管理',
+        before: { controller: session.controller },
+        after: { controller: 'auto' },
+        wc
+      })
+      this.ctx.emitEvent('cognitive.changed', 'cognitive.session.handback', wc.source, sessionId)
+      this.enqueueRecoveryStartJobs(this.ctx.nowDate())
+      return this.getSessionInternal(sessionId)
+    })
+  }
+
+  listAutomationJobs(
+    input: ListCognitiveAutomationJobsInput = {}
+  ): PageResult<CognitiveAutomationJob> {
+    const conditions: SQL[] = []
+    if (input.rootTaskId) conditions.push(eq(cognitiveAutomationJobs.rootTaskId, input.rootTaskId))
+    if (input.status) conditions.push(eq(cognitiveAutomationJobs.status, input.status))
+    const cursor = decodeListCursor(input.cursor)
+    if (cursor) {
+      conditions.push(
+        or(
+          lt(cognitiveAutomationJobs.createdAt, cursor.createdAt),
+          and(
+            eq(cognitiveAutomationJobs.createdAt, cursor.createdAt),
+            lt(cognitiveAutomationJobs.id, cursor.id)
+          )
+        )!
+      )
+    }
+    const limit = Math.min(Math.max(input.limit ?? 50, 1), 100)
+    const rows = this.ctx.db
+      .select()
+      .from(cognitiveAutomationJobs)
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(cognitiveAutomationJobs.createdAt), desc(cognitiveAutomationJobs.id))
+      .limit(limit + 1)
+      .all()
+    const hasMore = rows.length > limit
+    const page = rows.slice(0, limit)
+    const last = page[page.length - 1]
+    return {
+      items: page as CognitiveAutomationJob[],
+      nextCursor:
+        hasMore && last
+          ? encodeListCursor({ createdAt: last.createdAt, id: last.id })
+          : null
+    }
+  }
+
+  /**
+   * 只读判断自动运行时是否可以推进一个会话（不包含暂停/升级等运行状态判断）。
+   * 人工创建的会话默认 controller=user（自动触发不抢占/不补启动），但用户已主动
+   * 启动后其事件/定时周期语义保持 v1；只有被人工接管的自动会话才冻结自动推进。
+   */
+  private isAutonomousSession(
+    session: Pick<SessionRow, 'controller' | 'origin' | 'rootTaskId' | 'goalEpoch'>
+  ): boolean {
+    if (session.controller !== 'auto' && session.origin !== 'manual') return false
+    const control = this.ctx.db
+      .select()
+      .from(cognitiveRootControls)
+      .where(eq(cognitiveRootControls.rootTaskId, session.rootTaskId))
+      .get()
+    if (control && (control.mode !== 'auto' || control.goalEpoch !== session.goalEpoch)) return false
+    const resolved = this.resolveRootTask(session.rootTaskId)
+    return resolved.rootTaskId === session.rootTaskId
+  }
+
+  nextAutomationAt(): string | null {
+    const nowMs = this.ctx.nowDate().getTime()
+    const rows = this.ctx.db
+      .select()
+      .from(cognitiveAutomationJobs)
+      .where(inArray(cognitiveAutomationJobs.status, ['queued', 'start_pending', 'running', 'retrying']))
+      .all()
+    let nextMs: number | null = null
+    for (const row of rows) {
+      let at: number
+      if (row.status === 'running') {
+        at = row.leaseUntil ? Date.parse(row.leaseUntil) : nowMs
+      } else {
+        at = row.nextAttemptAt ? Date.parse(row.nextAttemptAt) : nowMs
+      }
+      if (Number.isNaN(at) || at <= nowMs) return new Date(nowMs).toISOString()
+      if (nextMs === null || at < nextMs) nextMs = at
+    }
+    return nextMs === null ? null : new Date(nextMs).toISOString()
   }
 
   // ---------------------------------------------------------------------------
@@ -458,6 +835,11 @@ export class CognitiveService {
   createSession(input: CreateCognitiveSessionInput, wc: WriteContext): CognitiveSessionDetail {
     assertFcvmContext(wc)
     return this.ctx.runWrite(() => {
+      const task = getTaskOrThrow(this.ctx, input.rootTaskId)
+      if (task.parentId) {
+        throw new FlowTaskError('VALIDATION_FAILED', '认知会话只能以当前顶层根任务为根')
+      }
+      const control = this.ensureRootControlRow(task.id, wc)
       const overlap = this.findOverlappingUnfinishedSession(input.rootTaskId)
       if (overlap) {
         throw new FlowTaskError(
@@ -467,6 +849,8 @@ export class CognitiveService {
       }
       return this.insertSession(input, wc, {
         origin: 'manual',
+        controller: 'user',
+        goalEpoch: control.goalEpoch,
         triggerTool: null,
         triggerClient: null,
         triggeredAt: null
@@ -479,6 +863,8 @@ export class CognitiveService {
     wc: WriteContext,
     meta: {
       origin: CognitiveSessionOrigin
+      controller: CognitiveSessionController
+      goalEpoch: number
       triggerTool: string | null
       triggerClient: string | null
       triggeredAt: string | null
@@ -503,6 +889,8 @@ export class CognitiveService {
         rootTaskId: task.id,
         status: 'created',
         origin: meta.origin,
+        controller: meta.controller,
+        goalEpoch: meta.goalEpoch,
         triggerTool: meta.triggerTool,
         triggerClient: meta.triggerClient,
         triggeredAt: meta.triggeredAt,
@@ -718,7 +1106,11 @@ export class CognitiveService {
     this.ctx.runWrite(() => {
       const session = this.getSessionRow(sessionId)
       if (session.status === 'halted') return
-      if (session.status === 'completed' || session.status === 'failed') {
+      if (
+        session.status === 'completed' ||
+        session.status === 'failed' ||
+        session.status === 'superseded'
+      ) {
         throw new FlowTaskError('STATE_CONFLICT', '已结束的认知会话不能终止')
       }
       const stateRow = this.getStateRow(sessionId)
@@ -811,194 +1203,721 @@ export class CognitiveService {
   }
 
   // ---------------------------------------------------------------------------
-  // MCP 自动触发：仅供 API 内部调用，不通过 MCP/UI 暴露
+  // V2 事务 outbox 注册与可恢复自动编排（仅供内部/桌面运行时调用）
   // ---------------------------------------------------------------------------
 
-  autoTriggerFromMcpWrite(input: McpAutoTriggerInput): McpAutoTriggerResult {
-    const tool = input.tool.trim().slice(0, 200)
-    const client = input.client.trim().slice(0, 200) || 'unknown'
-    const base = {
-      taskId: input.taskId,
-      rootTaskId: null,
-      sessionId: null,
-      reason: null,
-      detail: null,
-      tool,
-      client
-    }
+  /** CoreContext 提交后钩子：只做持久化 outbox 的轻量注册，绝不跑认知周期。 */
+  onAfterCommit(events: DomainEvent[] = []): void {
     try {
-      if (!this.configStore.get().preferences.fcvmAutoTriggerOnMcp) {
-        return this.finishAutoTrigger({ ...base, action: 'skipped', reason: 'switch_disabled' })
-      }
-      const resolved = this.resolveRootTask(input.taskId)
-      if (!resolved.rootTaskId) {
-        return this.finishAutoTrigger({
-          ...base,
-          action: 'skipped',
-          reason: resolved.reason ?? 'task_missing'
-        })
-      }
-      const rootTaskId = resolved.rootTaskId
-      const now = this.ctx.nowDate()
-      const nowIso = now.toISOString()
-      const decision = this.ctx.runWrite<AutoTriggerDecision>(() => {
-        const latest = this.latestSessionForRoot(rootTaskId)
-        if (!latest) {
-          if (this.isRootGoalAchieved(rootTaskId)) {
-            return { kind: 'skip', reason: 'root_goal_completed', session: null }
-          }
-          const overlap = this.findOverlappingUnfinishedSession(rootTaskId)
-          if (overlap) {
-            return { kind: 'skip', reason: 'overlapping_session', session: overlap }
-          }
-          const created = this.insertSession(
-            { rootTaskId },
-            MCP_AUTO_WC,
-            {
-              origin: 'mcp-auto',
-              triggerTool: tool,
-              triggerClient: client,
-              triggeredAt: nowIso
-            }
-          )
-          return { kind: 'create', session: created }
-        }
-        const status = latest.status
-        if (status === 'paused') {
-          return { kind: 'skip', reason: 'user_paused', session: latest }
-        }
-        if (status === 'halted') {
-          return { kind: 'skip', reason: 'user_halted', session: latest }
-        }
-        if (status === 'failed') {
-          return { kind: 'skip', reason: 'session_failed', session: latest }
-        }
-        if (status === 'escalated') {
-          return { kind: 'skip', reason: 'session_escalated', session: latest }
-        }
-        if (status === 'completed') {
-          return { kind: 'skip', reason: 'session_completed', session: latest }
-        }
-        if (latest.origin === 'manual') {
-          return { kind: 'skip', reason: 'manual_session', session: latest }
-        }
-        if (status === 'created') return { kind: 'start-existing', session: latest }
-        return { kind: 'reuse', session: latest }
-      })
-      if (decision.kind === 'skip') {
-        const latest = decision.session
-        return this.finishAutoTrigger({
-          ...base,
-          action: 'skipped',
-          rootTaskId,
-          sessionId: latest?.id ?? null,
-          reason: decision.reason,
-          detail: latest ? `sessionStatus=${latest.status};sessionOrigin=${latest.origin}` : null
-        })
-      }
-      if (decision.kind === 'reuse') {
-        return this.finishAutoTrigger({
-          ...base,
-          action: 'reused',
-          rootTaskId,
-          sessionId: decision.session.id,
-          detail: `sessionStatus=${decision.session.status}`
-        })
-      }
-      const targetId =
-        decision.kind === 'create' ? decision.session.session.id : decision.session.id
-      return this.startAutoSession(
-        { taskId: input.taskId, rootTaskId, sessionId: targetId, tool, client },
-        decision.kind === 'create' ? 'created' : 'started'
-      )
+      this.reconcileStructureAfterCommit(events)
+      this.registerPendingOutbox()
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
-      return this.finishAutoTrigger({ ...base, action: 'failed', reason: 'error', detail })
+      console.error(
+        '[flowtask] 注册自动触发失败（outbox 保留待工作器恢复）:',
+        error instanceof Error ? error.message : error
+      )
     }
   }
 
-  private startAutoSession(
-    input: {
-      taskId: string
-      rootTaskId: string
-      sessionId: string
-      tool: string
-      client: string
-    },
-    action: 'created' | 'started'
-  ): McpAutoTriggerResult {
-    try {
-      // 启动失败时事务回滚，会话保持 created；下次触发或恢复只重试 start。
-      this.start(input.sessionId, `mcp-auto:${input.sessionId}`, MCP_AUTO_WC)
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
-      return this.finishAutoTrigger({
-        action: 'failed',
-        taskId: input.taskId,
-        rootTaskId: input.rootTaskId,
-        sessionId: input.sessionId,
-        reason: 'start_failed',
-        detail,
-        tool: input.tool,
-        client: input.client
-      })
-    }
-    const session = this.getSessionRow(input.sessionId)
-    return this.finishAutoTrigger({
-      action,
-      taskId: input.taskId,
-      rootTaskId: input.rootTaskId,
-      sessionId: input.sessionId,
-      reason: null,
-      detail: `sessionStatus=${session.status}`,
-      tool: input.tool,
-      client: input.client
+  /** 任务树结构变化后（on commit）归档不再有效的未结束会话；不改变任务本身。 */
+  private reconcileStructureAfterCommit(events: DomainEvent[]): void {
+    const structural = events.some(
+      (event) =>
+        event.type === 'tasks.changed' &&
+        (event.action === 'task.move' ||
+          event.action === 'task.delete' ||
+          event.action === 'task.delete_cascade')
+    )
+    if (!structural) return
+    this.ctx.runWrite(() => {
+      const nowIso = this.ctx.nowIso()
+      const sessions = this.ctx.db
+        .select()
+        .from(cognitiveSessions)
+        .where(inArray(cognitiveSessions.status, ['created', 'running', 'waiting', 'paused', 'escalated']))
+        .all()
+      for (const session of sessions) {
+        const resolved = this.resolveRootTask(session.rootTaskId)
+        if (!resolved.rootTaskId) {
+          this.markSuperseded(session, 'goal_removed', nowIso, MCP_AUTO_WC)
+          this.cancelPendingJobs(session.rootTaskId, 'goal_removed', nowIso)
+        } else if (resolved.rootTaskId !== session.rootTaskId) {
+          this.markSuperseded(session, 'goal_scope_changed', nowIso, MCP_AUTO_WC)
+          this.cancelPendingJobs(session.rootTaskId, 'goal_scope_changed', nowIso)
+        }
+      }
     })
   }
 
-  private finishAutoTrigger(result: McpAutoTriggerResult): McpAutoTriggerResult {
-    let action: string
-    let summary: string
-    switch (result.action) {
-      case 'created':
-        action = 'cognitive.auto_trigger.created'
-        summary = `MCP 自动触发：创建并启动认知会话「${this.taskTitle(result.rootTaskId)}」`
-        break
-      case 'started':
-        action = 'cognitive.auto_trigger.started'
-        summary = `MCP 自动触发：补启动已创建的自动会话「${this.taskTitle(result.rootTaskId)}」`
-        break
-      case 'reused':
-        action = 'cognitive.auto_trigger.reused'
-        summary = `MCP 自动触发：复用自动会话「${this.taskTitle(result.rootTaskId)}」`
-        break
-      case 'skipped':
-        action = 'cognitive.auto_trigger.skipped'
-        summary = `MCP 自动触发跳过：${AUTO_TRIGGER_REASON_TEXT[result.reason ?? ''] ?? result.reason ?? '未知原因'}（工具 ${result.tool}）`
-        break
-      case 'failed':
-      default:
-        action = 'cognitive.auto_trigger.failed'
-        summary = `MCP 自动触发失败：${result.detail ?? '未知错误'}（工具 ${result.tool}）`
-        break
+  private sessionFact(row: SessionRow): AutomationSessionFact {
+    return {
+      id: row.id,
+      rootTaskId: row.rootTaskId,
+      status: row.status,
+      origin: row.origin,
+      controller: row.controller,
+      goalEpoch: row.goalEpoch,
+      createdAt: row.createdAt
+    }
+  }
+
+  private registerPendingOutbox(): void {
+    const rows = this.ctx.db
+      .select()
+      .from(cognitiveTriggerOutbox)
+      .where(eq(cognitiveTriggerOutbox.status, 'pending'))
+      .orderBy(asc(cognitiveTriggerOutbox.createdAt), asc(cognitiveTriggerOutbox.id))
+      .all()
+    if (rows.length === 0) return
+    const batches = new Map<string, typeof rows>()
+    for (const row of rows) {
+      const list = batches.get(row.batchId) ?? []
+      list.push(row)
+      batches.set(row.batchId, list)
+    }
+    for (const [batchId, batchRows] of batches) {
+      try {
+        this.ctx.runWrite(() => this.registerOutboxBatch(batchId, batchRows))
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error)
+        console.error(`[flowtask] 自动触发注册失败 batch=${batchId}:`, detail)
+        try {
+          this.ctx.runWrite(() => this.recordRegistrationFailure(batchId, batchRows, detail))
+        } catch {
+          // outbox 保持 pending；工作器恢复 / 下次提交后会再次尝试。
+        }
+      }
+    }
+  }
+
+  private recordRegistrationFailure(
+    batchId: string,
+    rows: Array<typeof cognitiveTriggerOutbox.$inferSelect>,
+    detail: string
+  ): void {
+    const nowIso = this.ctx.nowIso()
+    const first = rows[0]
+    if (!first) return
+    const intentKey = `batch:${batchId}`
+    const existing = this.ctx.db
+      .select({ id: cognitiveAutomationJobs.id })
+      .from(cognitiveAutomationJobs)
+      .where(eq(cognitiveAutomationJobs.intentKey, intentKey))
+      .get()
+    if (!existing) {
+      this.ctx.db
+        .insert(cognitiveAutomationJobs)
+        .values({
+          id: newId(),
+          rootTaskId: null,
+          taskId: null,
+          batchId,
+          intentKey,
+          cause: first.cause,
+          action: first.action,
+          actorSource: 'mcp',
+          actorClient: first.actor,
+          status: 'dead',
+          outcome: 'failed',
+          reasonCode: 'registration_failed',
+          detail: detail.slice(0, 1000),
+          sessionId: null,
+          goalEpoch: null,
+          attempts: 0,
+          maxAttempts: COGNITIVE_AUTOMATION_LIMITS.maxStartAttempts,
+          nextAttemptAt: null,
+          leaseUntil: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          finishedAt: nowIso
+        })
+        .run()
+    }
+    this.consumeOutbox(rows, nowIso)
+  }
+
+  private consumeOutbox(
+    rows: Array<typeof cognitiveTriggerOutbox.$inferSelect>,
+    nowIso: string
+  ): void {
+    for (const row of rows) {
+      this.ctx.db
+        .update(cognitiveTriggerOutbox)
+        .set({ status: 'consumed', consumedAt: nowIso })
+        .where(and(eq(cognitiveTriggerOutbox.id, row.id), eq(cognitiveTriggerOutbox.status, 'pending')))
+        .run()
+    }
+  }
+
+  private registerOutboxBatch(
+    batchId: string,
+    rows: Array<typeof cognitiveTriggerOutbox.$inferSelect>
+  ): void {
+    const now = this.ctx.nowDate()
+    const nowIso = now.toISOString()
+    const pending = rows.filter((row) => row.status === 'pending')
+    if (pending.length === 0) return
+    const first = pending[0]!
+    let taskId: string | null = null
+    let resolved: ReturnType<CognitiveService['resolveRootTask']> | null = null
+    for (const row of pending) {
+      for (const id of row.taskIds) {
+        const candidate = this.resolveRootTask(id)
+        if (candidate.rootTaskId) {
+          taskId = id
+          resolved = candidate
+          break
+        }
+      }
+      if (resolved) break
+    }
+    const rootTaskId = resolved?.rootTaskId ?? null
+    const baseIntentKey = `batch:${batchId}`
+    const intentKey = rootTaskId ? `${baseIntentKey}:${rootTaskId}` : baseIntentKey
+    const existing = this.ctx.db
+      .select({ id: cognitiveAutomationJobs.id })
+      .from(cognitiveAutomationJobs)
+      .where(eq(cognitiveAutomationJobs.intentKey, intentKey))
+      .get()
+    if (existing) {
+      this.consumeOutbox(pending, nowIso)
+      return
+    }
+    const pendingCount =
+      this.ctx.db
+        .select({ count: sql<number>`count(*)` })
+        .from(cognitiveAutomationJobs)
+        .where(
+          inArray(cognitiveAutomationJobs.status, ['queued', 'start_pending', 'running', 'retrying'])
+        )
+        .get()?.count ?? 0
+    if (pendingCount >= COGNITIVE_AUTOMATION_LIMITS.maxPendingJobs) {
+      this.ctx.db
+        .insert(cognitiveAutomationJobs)
+        .values({
+          id: newId(),
+          rootTaskId,
+          taskId,
+          batchId,
+          intentKey,
+          cause: first.cause,
+          action: first.action,
+          actorSource: 'mcp',
+          actorClient: first.actor,
+          status: 'skipped',
+          outcome: 'skipped',
+          reasonCode: 'queue_limit',
+          detail: automationReasonText('queue_limit'),
+          sessionId: null,
+          goalEpoch: null,
+          attempts: 0,
+          maxAttempts: COGNITIVE_AUTOMATION_LIMITS.maxStartAttempts,
+          nextAttemptAt: null,
+          leaseUntil: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          finishedAt: nowIso
+        })
+        .run()
+      this.consumeOutbox(pending, nowIso)
+      return
+    }
+    const jobId = newId()
+    this.ctx.db
+      .insert(cognitiveAutomationJobs)
+      .values({
+        id: jobId,
+        rootTaskId,
+        taskId,
+        batchId,
+        intentKey,
+        cause: first.cause,
+        action: first.action,
+        actorSource: 'mcp',
+        actorClient: first.actor,
+        status: 'queued',
+        outcome: null,
+        reasonCode: null,
+        detail: null,
+        sessionId: null,
+        goalEpoch: null,
+        attempts: 0,
+        maxAttempts: COGNITIVE_AUTOMATION_LIMITS.maxStartAttempts,
+        nextAttemptAt: null,
+        leaseUntil: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        finishedAt: null
+      })
+      .run()
+    if (!rootTaskId) {
+      this.updateJob(jobId, {
+        status: 'skipped',
+        outcome: 'skipped',
+        reasonCode: resolved?.reason ?? 'task_missing',
+        detail: automationReasonText(resolved?.reason ?? 'task_missing'),
+        finishedAt: nowIso,
+        updatedAt: nowIso
+      })
+      this.consumeOutbox(pending, nowIso)
+      return
+    }
+    this.applyRegistration(jobId, rootTaskId, taskId, first, now, nowIso)
+    this.consumeOutbox(pending, nowIso)
+  }
+
+  private updateJob(
+    jobId: string,
+    patch: Partial<typeof cognitiveAutomationJobs.$inferInsert>
+  ): void {
+    this.ctx.db
+      .update(cognitiveAutomationJobs)
+      .set(patch)
+      .where(eq(cognitiveAutomationJobs.id, jobId))
+      .run()
+  }
+
+  private auditAutoTrigger(
+    action: 'created' | 'reused' | 'skipped' | 'failed' | 'started',
+    job: Pick<
+      typeof cognitiveAutomationJobs.$inferSelect,
+      'id' | 'rootTaskId' | 'taskId' | 'cause' | 'actorClient' | 'sessionId' | 'goalEpoch'
+    >,
+    reason: string | null,
+    detail: string | null
+  ): void {
+    const titles: Record<typeof action, string> = {
+      created: 'MCP 自动触发：创建自动认知会话（等待首轮）',
+      reused: 'MCP 自动触发：复用自动认知会话',
+      skipped: `MCP 自动触发跳过：${automationReasonText(reason)}`,
+      failed: `MCP 自动触发失败：${detail ?? automationReasonText(reason)}`,
+      started: 'MCP 自动触发：异步启动首轮成功'
     }
     try {
       writeAudit(this.ctx, {
         entityType: 'cognitive_session',
-        entityId: result.sessionId ?? result.rootTaskId ?? result.taskId,
-        action,
-        summary,
+        entityId: job.sessionId ?? job.rootTaskId ?? job.taskId ?? job.id,
+        action: `cognitive.auto_trigger.${action}`,
+        summary: `${titles[action]}「${this.taskTitle(job.rootTaskId)}」`,
         before: null,
-        after: { schemaVersion: COGNITIVE_SCHEMA_VERSION, ...result },
+        after: {
+          schemaVersion: COGNITIVE_SCHEMA_VERSION,
+          jobId: job.id,
+          rootTaskId: job.rootTaskId,
+          taskId: job.taskId,
+          sessionId: job.sessionId,
+          goalEpoch: job.goalEpoch,
+          cause: job.cause,
+          client: job.actorClient,
+          reason,
+          detail
+        },
         wc: MCP_AUTO_WC
       })
     } catch (error) {
+      console.error('[flowtask] 写入认知自动触发审计失败:', error instanceof Error ? error.message : error)
+    }
+  }
+
+  private applyRegistration(
+    jobId: string,
+    rootTaskId: string,
+    taskId: string | null,
+    outbox: Pick<typeof cognitiveTriggerOutbox.$inferSelect, 'cause' | 'action' | 'actor'>,
+    now: Date,
+    nowIso: string
+  ): void {
+    let control = this.ensureRootControlRow(rootTaskId, MCP_AUTO_WC)
+    const latest = this.latestSessionForRoot(rootTaskId)
+    const active = this.findOverlappingUnfinishedSession(rootTaskId)
+    const nowMs = now.getTime()
+    const latestIsCurrent = latest && latest.goalEpoch === control.goalEpoch
+
+    // 技术失败会消耗自动尝试预算；首次观察到 failed 时设置退避，下一次事实到来前不忙等。
+    const rearmedCoversLatest =
+      control.rearmedAt !== null &&
+      latest !== null &&
+      Date.parse(control.rearmedAt) >= Date.parse(latest.createdAt)
+    if (
+      latestIsCurrent &&
+      latest.controller === 'auto' &&
+      latest.status === 'failed' &&
+      !rearmedCoversLatest &&
+      control.failureCount < control.autoAttempts &&
+      control.autoAttempts < COGNITIVE_AUTOMATION_LIMITS.maxAutoAttemptsPerEpoch
+    ) {
+      const delay = automationRetryDelayMs(control.failureCount + 1)
+      const nextFailureCount = control.failureCount + 1
+      const backoffUntil = new Date(nowMs + delay).toISOString()
+      this.ctx.db
+        .update(cognitiveRootControls)
+        .set({ failureCount: nextFailureCount, backoffUntil, updatedAt: nowIso })
+        .where(eq(cognitiveRootControls.rootTaskId, rootTaskId))
+        .run()
+      control = { ...control, failureCount: nextFailureCount, backoffUntil }
+    }
+
+    const decision = decideAutoRegistration({
+      globalEnabled: this.configStore.get().preferences.fcvmAutoTriggerOnMcp,
+      rootMode: control.mode,
+      rootMissing: false,
+      goalPhase: control.goalPhase,
+      goalEpoch: control.goalEpoch,
+      autoAttempts: control.autoAttempts,
+      backoffUntil: control.backoffUntil,
+      rearmedAt: control.rearmedAt,
+      nowMs,
+      activeSession: active ? this.sessionFact(active) : null,
+      latestSession: latest ? this.sessionFact(latest) : null
+    })
+    const jobBase = {
+      id: jobId,
+      rootTaskId,
+      taskId,
+      cause: outbox.cause,
+      actorClient: outbox.actor,
+      goalEpoch: control.goalEpoch
+    }
+    if (decision.kind === 'skip') {
+      const sessionId = decision.sessionId ?? null
+      this.updateJob(jobId, {
+        status: 'skipped',
+        outcome: 'skipped',
+        reasonCode: decision.reason,
+        detail: automationReasonText(decision.reason),
+        sessionId,
+        goalEpoch: control.goalEpoch,
+        finishedAt: nowIso,
+        updatedAt: nowIso
+      })
+      this.auditAutoTrigger('skipped', { ...jobBase, sessionId }, decision.reason, null)
+      return
+    }
+    if (decision.kind === 'reuse') {
+      const startPending = decision.start
+      this.updateJob(jobId, {
+        status: startPending ? 'start_pending' : 'succeeded',
+        outcome: 'reused',
+        reasonCode: null,
+        detail: startPending ? '复用已创建的自动会话并排队首轮' : '复用现有自动会话',
+        sessionId: decision.sessionId,
+        goalEpoch: control.goalEpoch,
+        finishedAt: startPending ? null : nowIso,
+        updatedAt: nowIso
+      })
+      this.auditAutoTrigger(
+        'reused',
+        { ...jobBase, sessionId: decision.sessionId },
+        null,
+        startPending ? 'queued_start' : null
+      )
+      return
+    }
+    const created = this.insertSession(
+      { rootTaskId },
+      MCP_AUTO_WC,
+      {
+        origin: 'mcp-auto',
+        controller: 'auto',
+        goalEpoch: control.goalEpoch,
+        triggerTool: outbox.cause,
+        triggerClient: outbox.actor,
+        triggeredAt: nowIso
+      }
+    )
+    this.ctx.db
+      .update(cognitiveRootControls)
+      .set({
+        autoAttempts: control.autoAttempts + 1,
+        backoffUntil: null,
+        updatedAt: nowIso
+      })
+      .where(eq(cognitiveRootControls.rootTaskId, rootTaskId))
+      .run()
+    this.updateJob(jobId, {
+      status: 'start_pending',
+      outcome: 'created',
+      reasonCode: decision.replaceSessionId ? 'replaced_failed_session' : null,
+      detail: decision.replaceSessionId ? `替代失败会话 ${decision.replaceSessionId}` : '已创建，等待异步首轮',
+      sessionId: created.session.id,
+      goalEpoch: control.goalEpoch,
+      finishedAt: null,
+      updatedAt: nowIso
+    })
+    this.auditAutoTrigger(
+      'created',
+      { ...jobBase, sessionId: created.session.id },
+      null,
+      decision.replaceSessionId ? `replaces:${decision.replaceSessionId}` : null
+    )
+  }
+
+  /**
+   * 工作器：处理到期的 start_pending / retrying / 过期租约任务，以及自动恢复
+   * 因崩溃遗留的 created 自动会话。由桌面 CognitiveRuntime 在启动、事件提示和
+   * 定时器驱动；测试可直接调用。永远不抛出到调用者。
+   */
+  processAutomationJobs(now: Date = this.ctx.nowDate()): number {
+    let processed = 0
+    try {
+      this.enqueueRecoveryStartJobs(now)
+      const nowMs = now.getTime()
+      const rows = this.ctx.db
+        .select()
+        .from(cognitiveAutomationJobs)
+        .where(
+          inArray(cognitiveAutomationJobs.status, ['start_pending', 'retrying', 'running'])
+        )
+        .orderBy(asc(cognitiveAutomationJobs.createdAt), asc(cognitiveAutomationJobs.id))
+        .all()
+      for (const row of rows) {
+        if (row.status === 'running') {
+          if (!row.leaseUntil || Date.parse(row.leaseUntil) > nowMs) continue
+        } else if (row.nextAttemptAt && Date.parse(row.nextAttemptAt) > nowMs) {
+          continue
+        }
+        this.processOneAutomationJob(row.id, now)
+        processed += 1
+        if (processed >= 25) break
+      }
+    } catch (error) {
       console.error(
-        '[flowtask] 写入认知自动触发审计失败:',
+        '[flowtask] 自动编排工作器运行失败:',
         error instanceof Error ? error.message : error
       )
     }
-    return result
+    return processed
+  }
+
+  private enqueueRecoveryStartJobs(now: Date): void {
+    const active = this.ctx.db
+      .select()
+      .from(cognitiveAutomationJobs)
+      .where(
+        inArray(cognitiveAutomationJobs.status, ['queued', 'start_pending', 'running', 'retrying'])
+      )
+      .all()
+    const activeSessions = new Set(
+      active.map((job) => job.sessionId).filter((id): id is string => Boolean(id))
+    )
+    const sessions = this.ctx.db
+      .select()
+      .from(cognitiveSessions)
+      .where(
+        and(
+          eq(cognitiveSessions.status, 'created'),
+          eq(cognitiveSessions.controller, 'auto')
+        )
+      )
+      .all()
+    for (const session of sessions) {
+      if (activeSessions.has(session.id)) continue
+      if (!this.isAutonomousSession(session)) continue
+      const control = this.ctx.db
+        .select()
+        .from(cognitiveRootControls)
+        .where(eq(cognitiveRootControls.rootTaskId, session.rootTaskId))
+        .get()
+      if (!control || control.mode !== 'auto' || control.goalEpoch !== session.goalEpoch) continue
+      const existingCount = this.ctx.db
+        .select({ id: cognitiveAutomationJobs.id })
+        .from(cognitiveAutomationJobs)
+        .where(eq(cognitiveAutomationJobs.sessionId, session.id))
+        .all().length
+      this.ctx.db
+        .insert(cognitiveAutomationJobs)
+        .values({
+          id: newId(),
+          rootTaskId: session.rootTaskId,
+          taskId: session.rootTaskId,
+          batchId: null,
+          intentKey: `recovery:${session.id}:${existingCount}`,
+          cause: 'recovery_start',
+          action: 'recovery',
+          actorSource: 'fcvm',
+          actorClient: null,
+          status: 'start_pending',
+          outcome: 'reused',
+          reasonCode: null,
+          detail: '自动会话处于 created 且无活动启动作业，恢复补启动',
+          sessionId: session.id,
+          goalEpoch: session.goalEpoch,
+          attempts: 0,
+          maxAttempts: COGNITIVE_AUTOMATION_LIMITS.maxStartAttempts,
+          nextAttemptAt: null,
+          leaseUntil: null,
+          createdAt: now.toISOString(),
+          updatedAt: now.toISOString(),
+          finishedAt: null
+        })
+        .run()
+    }
+  }
+
+  private processOneAutomationJob(jobId: string, now: Date): void {
+    const nowIso = now.toISOString()
+    interface ClaimedJob {
+      job: typeof cognitiveAutomationJobs.$inferSelect
+      attempt: number
+    }
+    let claimed: ClaimedJob | null
+    try {
+      claimed = this.ctx.runWrite<ClaimedJob | null>(() => {
+        const job = this.ctx.db
+          .select()
+          .from(cognitiveAutomationJobs)
+          .where(eq(cognitiveAutomationJobs.id, jobId))
+          .get()
+        if (!job) return null
+        if (!['start_pending', 'retrying', 'running'].includes(job.status)) return null
+        if (job.status === 'running' && job.leaseUntil && Date.parse(job.leaseUntil) > now.getTime()) {
+          return null
+        }
+        if (job.status === 'retrying' && job.nextAttemptAt && Date.parse(job.nextAttemptAt) > now.getTime()) {
+          return null
+        }
+        const session = job.sessionId ? this.getSessionRow(job.sessionId) : null
+        const cancel = (reason: string): ClaimedJob | null => {
+          this.updateJob(jobId, {
+            status: 'cancelled',
+            outcome: 'skipped',
+            reasonCode: reason,
+            detail: automationReasonText(reason),
+            leaseUntil: null,
+            finishedAt: nowIso,
+            updatedAt: nowIso
+          })
+          return null
+        }
+        if (!session) return cancel('task_missing')
+        if (!this.configStore.get().preferences.fcvmAutoTriggerOnMcp) return cancel('switch_disabled')
+        const control = this.ctx.db
+          .select()
+          .from(cognitiveRootControls)
+          .where(eq(cognitiveRootControls.rootTaskId, session.rootTaskId))
+          .get()
+        if (control && control.mode !== 'auto') return cancel('tree_manual')
+        if (session.controller !== 'auto') return cancel('user_controlled')
+        if (control && control.goalEpoch !== session.goalEpoch) return cancel('goal_reopened')
+        if (session.status !== 'created') {
+          if (session.status === 'running' || session.status === 'waiting') {
+            this.updateJob(jobId, {
+              status: 'succeeded',
+              outcome: 'started',
+              reasonCode: null,
+              detail: `会话已是 ${session.status}，补启动幂等跳过`,
+              leaseUntil: null,
+              finishedAt: nowIso,
+              updatedAt: nowIso
+            })
+          } else {
+            this.updateJob(jobId, {
+              status: 'cancelled',
+              outcome: 'skipped',
+              reasonCode: `session_${session.status}`,
+              detail: `会话状态为 ${session.status}，不再启动`,
+              leaseUntil: null,
+              finishedAt: nowIso,
+              updatedAt: nowIso
+            })
+          }
+          return null
+        }
+        const attempt = job.attempts + 1
+        this.updateJob(jobId, {
+          status: 'running',
+          attempts: attempt,
+          leaseUntil: new Date(now.getTime() + 30_000).toISOString(),
+          nextAttemptAt: null,
+          updatedAt: nowIso
+        })
+        return { job: { ...job, attempts: attempt, status: 'running' }, attempt }
+      })
+    } catch (error) {
+      console.error(
+        `[flowtask] 认领自动触发作业 ${jobId} 失败:`,
+        error instanceof Error ? error.message : error
+      )
+      return
+    }
+    if (!claimed) return
+    const { job, attempt } = claimed
+    try {
+      this.start(job.sessionId!, `auto:${job.sessionId}:${job.id}:${attempt}`, MCP_AUTO_WC)
+      this.ctx.runWrite(() => {
+        const fresh = this.ctx.db
+          .select()
+          .from(cognitiveAutomationJobs)
+          .where(eq(cognitiveAutomationJobs.id, jobId))
+          .get()
+        if (!fresh) return
+        const finishIso = this.ctx.nowIso()
+        this.updateJob(jobId, {
+          status: 'succeeded',
+          outcome: 'started',
+          reasonCode: null,
+          detail: `首轮已启动（attempt ${attempt}）`,
+          leaseUntil: null,
+          nextAttemptAt: null,
+          finishedAt: finishIso,
+          updatedAt: finishIso
+        })
+        this.auditAutoTrigger(
+          'started',
+          {
+            id: fresh.id,
+            rootTaskId: fresh.rootTaskId,
+            taskId: fresh.taskId,
+            cause: fresh.cause,
+            actorClient: fresh.actorClient,
+            sessionId: fresh.sessionId,
+            goalEpoch: fresh.goalEpoch
+          },
+          null,
+          `attempt ${attempt}`
+        )
+      })
+    } catch (error) {
+      const detail = (error instanceof Error ? error.message : String(error)).slice(0, 1000)
+      this.ctx.runWrite(() => {
+        const fresh = this.ctx.db
+          .select()
+          .from(cognitiveAutomationJobs)
+          .where(eq(cognitiveAutomationJobs.id, jobId))
+          .get()
+        if (!fresh) return
+        const attemptNow = fresh.attempts
+        const exhausted = attemptNow >= fresh.maxAttempts
+        const finishIso = this.ctx.nowIso()
+        const nextIso = exhausted
+          ? null
+          : new Date(this.ctx.nowDate().getTime() + automationRetryDelayMs(attemptNow)).toISOString()
+        this.updateJob(jobId, {
+          status: exhausted ? 'dead' : 'retrying',
+          outcome: 'failed',
+          reasonCode: exhausted ? 'start_retry_exhausted' : 'start_failed',
+          detail: `${detail}（attempt ${attemptNow}/${fresh.maxAttempts}）`,
+          nextAttemptAt: nextIso,
+          leaseUntil: null,
+          finishedAt: exhausted ? finishIso : null,
+          updatedAt: finishIso
+        })
+        this.auditAutoTrigger(
+          'failed',
+          {
+            id: fresh.id,
+            rootTaskId: fresh.rootTaskId,
+            taskId: fresh.taskId,
+            cause: fresh.cause,
+            actorClient: fresh.actorClient,
+            sessionId: fresh.sessionId,
+            goalEpoch: fresh.goalEpoch
+          },
+          exhausted ? 'start_retry_exhausted' : 'start_failed',
+          detail
+        )
+      })
+    }
   }
 
   private resolveRootTask(taskId: string): {
@@ -1202,6 +2121,7 @@ export class CognitiveService {
 
     const outcomes: CognitiveCycleOutcome[] = []
     for (const session of sessions) {
+      if (!this.isAutonomousSession(session)) continue
       const subtree = subtreeFor(session.rootTaskId)
       const relevant: DomainEvent[] = []
       for (const event of batch) {
@@ -1290,6 +2210,7 @@ export class CognitiveService {
       .all()
     const outcomes: CognitiveCycleOutcome[] = []
     for (const row of rows) {
+      if (!this.isAutonomousSession(row.session)) continue
       const control = row.state.state.control
       if (!control.wakeAt) continue
       if (Date.parse(control.wakeAt) > now.getTime()) continue
@@ -1358,6 +2279,7 @@ export class CognitiveService {
       .all()
     const outcomes: CognitiveCycleOutcome[] = []
     for (const session of sessions) {
+      if (!this.isAutonomousSession(session)) continue
       try {
         const stateRow = this.getStateRow(session.id)
         if (!stateRow) {
@@ -1389,36 +2311,6 @@ export class CognitiveService {
           `[flowtask] 认知会话 ${session.id} 重启恢复失败:`,
           error instanceof Error ? error.message : error
         )
-      }
-    }
-    // 自动触发失败留下的 auto created 会话只补启动，不影响其他会话的恢复语义。
-    const autoCreated = this.ctx.db
-      .select()
-      .from(cognitiveSessions)
-      .where(
-        and(
-          eq(cognitiveSessions.status, 'created'),
-          eq(cognitiveSessions.origin, 'mcp-auto')
-        )
-      )
-      .orderBy(asc(cognitiveSessions.createdAt), asc(cognitiveSessions.id))
-      .all()
-    for (const session of autoCreated) {
-      try {
-        this.start(session.id, `mcp-auto-recovery:${session.id}`, MCP_AUTO_WC)
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error)
-        console.error(`[flowtask] 自动会话 ${session.id} 启动恢复失败:`, detail)
-        this.finishAutoTrigger({
-          action: 'failed',
-          taskId: session.rootTaskId,
-          rootTaskId: session.rootTaskId,
-          sessionId: session.id,
-          reason: 'recovery_start_failed',
-          detail,
-          tool: 'recovery',
-          client: 'system'
-        })
       }
     }
     return outcomes

@@ -140,14 +140,14 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 
 ## FCVM 自动触发（内部行为，不新增工具）
 
-AI 正常使用 8 个工具即可；交付门禁默认自动强制，由 Core 自动安装策略、创建并开始验证，不能用 `manage_delivery_gate` 开启、修改或豁免门禁。MCP 全局开关「AI 通过 MCP 操作任务时自动触发 FCVM」（`preferences.fcvmAutoTriggerOnMcp`，默认开启）只控制是否自动创建/启动或复用 FCVM 认知会话，**不控制系统级交付门禁**：
+AI 正常使用 8 个工具即可；交付门禁默认自动强制，由 Core 自动安装策略、创建并开始验证，不能用 `manage_delivery_gate` 开启、修改或豁免门禁。MCP 全局开关「AI 通过 MCP 操作任务时自动触发 FCVM」（`preferences.fcvmAutoTriggerOnMcp`，默认开启）与根级自动化模式共同决定是否自动编排，**不控制系统级交付门禁**：
 
-- 触发：`manage_tasks` 的 `create / update / move / set_dependencies / update_criteria / report_progress`、`submit_acceptance`、`record_evidence`、能定位到任务的 `manage_issues(create/verify)`；
-- 不自动创建 FCVM 认知会话：只读工具、`manage_brainstorms`、参数校验失败/业务失败调用与普通 UI/REST 写入。注意这与门禁无关：Delivery Gate watcher 独立覆盖 MCP/UI/REST/内部写入，开关关闭照常自动强制；
-- 根任务取受影响任务操作后的最顶层祖先；子任务操作归到同一任务树与同一会话；
-- 每个根任务最多一个活跃自动会话：无会话创建并启动，auto `created` 补启动，auto `running/waiting` 复用；已有手动会话不抢占、不自动启动；最近会话为 `paused/halted/failed/escalated/completed`、根目标已达成或存在祖先/后代重叠的未结束会话（`overlapping_session`）时跳过；手动新建与既有未结束会话重叠时返回 `STATE_CONFLICT`；
-- 自动编排失败只写审计与集成日志，不回滚任务写入，也不改变已成功的 MCP 返回；认知写入/审计来源为 `fcvm`；
-- 认知页显示来源（手动 / MCP 自动触发）、触发工具与客户端，并可按来源筛选。
+- 触发：仅 `source=mcp` 的任务事实在 Core 事务内写 outbox，不再按工具名单在 API 同步触发。覆盖 `manage_tasks` 创建/更新/进度/移动/依赖/标准、`submit_acceptance`、`record_evidence`、能定位任务的 `manage_issues` create/verify 等；同一事务多事件合并，提交后同步只注册 `created` 会话（或复用/跳过），首轮认知周期由桌面工作器异步启动与重试。只读、`manage_brainstorms`、失败/参数校验失败/回滚与普通 UI/REST 写入不产生 outbox。Delivery Gate watcher 独立覆盖所有来源，开关关闭仍自动强制；
+- 根任务取受影响任务操作后的最顶层祖先；新会话（手动/自动）只以当前顶层根为锚点；跨树 move/改父级归档旧锚点会话 `superseded`，同根重排不影响；删除根/子树归档并取消排队任务；
+- 授权/控制：根 `mode=auto|manual`、会话 `controller=auto|user` 与 `origin(manual|mcp-auto)` 分离。`manual` 树不自动创建/补启动/复用并暂停自动事件/定时推进；人工接管自动会话后自动触发跳过，交还自动需根 auto。`paused` 等待恢复、`escalated` 等待人工、`halted` 需显式 rearm、`failed` 在预算/退避内替代、`completed` 本周期不新开；目标重新打开推进 `goalEpoch` 并允许新周期。每个周期最多 3 个自动会话，启动重试 5 次指数退避，待处理队列上限 1000；
+- 同一祖先/后代作用域未结束会话（含手动/paused/escalated）至多一个；自动冲突跳过，手动新建 `STATE_CONFLICT`；历史重叠只读不自动执行；
+- 自动注册/执行故障只写作业、审计与日志，不回滚任务写入，不改变已成功的 MCP 返回；认知写入/审计来源为 `fcvm`；
+- 认知页显示来源（手动 / MCP 自动触发）、控制者、根模式与自动触发诊断（原因、结果、原因码、重试时间），可按来源/作业状态筛选；`get_next_task` 的只读 `cognitiveGuidance` 增加控制者/根模式/目标周期，`requiresHuman` 或人工控制时 AI 不绕过；新会话只选顶层根。
 
 完整规则见 [FCVM 架构设计](fcvm-architecture.md) 第 12 节。
 

@@ -162,7 +162,7 @@ describe('交付门禁加固回归', () => {
     expect(core.tasks.detail(gated.rootId).task.parentId).toBe(parent.id)
   })
 
-  it('子任务会话解析到实际根任务的强制门禁；根门禁通过前不 COMPLETE', async () => {
+  it('顶层根会话受对应根任务的强制门禁约束；门禁通过前不 COMPLETE', async () => {
     const test = createTestCore()
     cleanups.push(test.cleanup)
     const ws = makeTempDir('flowtask-hardening-child-session-', { 'src/a.txt': 'v1' })
@@ -178,7 +178,7 @@ describe('交付门禁加固回归', () => {
     saveManualPolicy(core, rootId, ws.path, ['manual_review'])
     const gateRun = currentRun(core, rootId)
 
-    const childSession = core.cognitive.createSession({ rootTaskId: child.id }, fcvm())
+    const childSession = core.cognitive.createSession({ rootTaskId: rootId }, fcvm())
     const waiting = core.cognitive.start(childSession.session.id, undefined, fcvm())
     expect(waiting.session.status).toBe('waiting')
     expect(waiting.state?.state.control.waitReason).toBe('delivery_gate_requested')

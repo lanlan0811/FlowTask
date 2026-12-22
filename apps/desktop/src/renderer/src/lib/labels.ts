@@ -93,7 +93,37 @@ export const COGNITIVE_SESSION_STATUS_LABEL: Record<CognitiveSessionStatus, stri
   escalated: '待人工介入',
   halted: '已终止',
   completed: '已完成',
-  failed: '已失败'
+  failed: '已失败',
+  superseded: '归档（范围已变更）'
+}
+
+export const COGNITIVE_CONTROLLER_LABEL: Record<string, string> = {
+  auto: '自动管理',
+  user: '人工控制'
+}
+
+export const COGNITIVE_AUTOMATION_MODE_LABEL: Record<string, string> = {
+  auto: '自动模式',
+  manual: '人工模式'
+}
+
+export const COGNITIVE_AUTOMATION_JOB_STATUS_LABEL: Record<string, string> = {
+  queued: '排队中',
+  start_pending: '等待首轮',
+  running: '执行中',
+  retrying: '重试中',
+  succeeded: '已完成',
+  skipped: '已跳过',
+  dead: '失败待处理',
+  cancelled: '已取消'
+}
+
+export const COGNITIVE_AUTOMATION_OUTCOME_LABEL: Record<string, string> = {
+  created: '已创建会话',
+  started: '已启动首轮',
+  reused: '已复用会话',
+  skipped: '已跳过',
+  failed: '失败'
 }
 
 export const COGNITIVE_DECISION_LABEL: Record<CognitiveDecision, string> = {

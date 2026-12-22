@@ -21,7 +21,8 @@ export const COGNITIVE_SESSION_STATUSES = [
   'escalated',
   'halted',
   'completed',
-  'failed'
+  'failed',
+  'superseded'
 ] as const
 export const CognitiveSessionStatusSchema = z.enum(COGNITIVE_SESSION_STATUSES)
 export type CognitiveSessionStatus = z.infer<typeof CognitiveSessionStatusSchema>
@@ -29,6 +30,36 @@ export type CognitiveSessionStatus = z.infer<typeof CognitiveSessionStatusSchema
 export const COGNITIVE_SESSION_ORIGINS = ['manual', 'mcp-auto'] as const
 export const CognitiveSessionOriginSchema = z.enum(COGNITIVE_SESSION_ORIGINS)
 export type CognitiveSessionOrigin = z.infer<typeof CognitiveSessionOriginSchema>
+
+/** 谁可以推进会话。origin 只表示创建来源，不再承担授权语义。 */
+export const COGNITIVE_SESSION_CONTROLLERS = ['auto', 'user'] as const
+export const CognitiveSessionControllerSchema = z.enum(COGNITIVE_SESSION_CONTROLLERS)
+export type CognitiveSessionController = z.infer<typeof CognitiveSessionControllerSchema>
+
+export const COGNITIVE_AUTOMATION_MODES = ['auto', 'manual'] as const
+export const CognitiveAutomationModeSchema = z.enum(COGNITIVE_AUTOMATION_MODES)
+export type CognitiveAutomationMode = z.infer<typeof CognitiveAutomationModeSchema>
+
+export const COGNITIVE_GOAL_PHASES = ['active', 'achieved', 'inactive'] as const
+export const CognitiveGoalPhaseSchema = z.enum(COGNITIVE_GOAL_PHASES)
+export type CognitiveGoalPhase = z.infer<typeof CognitiveGoalPhaseSchema>
+
+export const COGNITIVE_AUTOMATION_JOB_STATUSES = [
+  'queued',
+  'start_pending',
+  'running',
+  'retrying',
+  'succeeded',
+  'skipped',
+  'dead',
+  'cancelled'
+] as const
+export const CognitiveAutomationJobStatusSchema = z.enum(COGNITIVE_AUTOMATION_JOB_STATUSES)
+export type CognitiveAutomationJobStatus = z.infer<typeof CognitiveAutomationJobStatusSchema>
+
+export const COGNITIVE_AUTOMATION_OUTCOMES = ['created', 'started', 'reused', 'skipped', 'failed'] as const
+export const CognitiveAutomationOutcomeSchema = z.enum(COGNITIVE_AUTOMATION_OUTCOMES)
+export type CognitiveAutomationOutcome = z.infer<typeof CognitiveAutomationOutcomeSchema>
 
 export const COGNITIVE_DECISIONS = [
   'continue',
@@ -405,6 +436,10 @@ export const CognitiveSessionSchema = z.object({
   rootTaskId: UUIDSchema,
   status: CognitiveSessionStatusSchema,
   origin: CognitiveSessionOriginSchema,
+  /** 自动调度/人工控制；旧会话迁移时由 origin 推得。 */
+  controller: CognitiveSessionControllerSchema,
+  /** 目标周期；根目标从非活跃重新打开时递增，旧周期历史只读保留。 */
+  goalEpoch: z.number().int().min(1),
   triggerTool: z.string().max(200).nullable(),
   triggerClient: z.string().max(200).nullable(),
   triggeredAt: ISODateTimeSchema.nullable(),
@@ -447,9 +482,54 @@ export const CognitiveGuidanceSchema = z.object({
   waitReason: z.string().nullable(),
   waitReasonText: z.string().nullable(),
   wakeAt: ISODateTimeSchema.nullable(),
-  requiresHuman: z.boolean()
+  requiresHuman: z.boolean(),
+  controller: CognitiveSessionControllerSchema.optional(),
+  automationMode: CognitiveAutomationModeSchema.optional(),
+  goalEpoch: z.number().int().min(1).optional()
 })
 export type CognitiveGuidance = z.infer<typeof CognitiveGuidanceSchema>
+
+/** 根任务自动化治理记录。缺省视为 auto、周期 1，按目标当前事实计算阶段。 */
+export const CognitiveRootControlSchema = z.object({
+  rootTaskId: UUIDSchema,
+  mode: CognitiveAutomationModeSchema,
+  goalEpoch: z.number().int().min(1),
+  goalPhase: CognitiveGoalPhaseSchema,
+  autoAttempts: z.number().int().min(0),
+  failureCount: z.number().int().min(0),
+  backoffUntil: ISODateTimeSchema.nullable(),
+  rearmedAt: ISODateTimeSchema.nullable(),
+  updatedAt: ISODateTimeSchema.nullable(),
+  updatedBySource: z.string().nullable(),
+  updatedByActor: z.string().nullable()
+})
+export type CognitiveRootControl = z.infer<typeof CognitiveRootControlSchema>
+
+/** 持久化自动触发作业：既是可恢复队列，也是桌面诊断记录。 */
+export const CognitiveAutomationJobSchema = z.object({
+  id: UUIDSchema,
+  rootTaskId: UUIDSchema.nullable(),
+  taskId: UUIDSchema.nullable(),
+  batchId: z.string().nullable(),
+  cause: z.string(),
+  action: z.string().nullable(),
+  actorSource: z.string().nullable(),
+  actorClient: z.string().nullable(),
+  status: CognitiveAutomationJobStatusSchema,
+  outcome: CognitiveAutomationOutcomeSchema.nullable(),
+  reasonCode: z.string().nullable(),
+  detail: z.string().nullable(),
+  sessionId: UUIDSchema.nullable(),
+  goalEpoch: z.number().int().min(1).nullable(),
+  attempts: z.number().int().min(0),
+  maxAttempts: z.number().int().min(1),
+  nextAttemptAt: ISODateTimeSchema.nullable(),
+  leaseUntil: ISODateTimeSchema.nullable(),
+  createdAt: ISODateTimeSchema,
+  updatedAt: ISODateTimeSchema,
+  finishedAt: ISODateTimeSchema.nullable()
+})
+export type CognitiveAutomationJob = z.infer<typeof CognitiveAutomationJobSchema>
 
 export const CognitiveCycleSchema = z.object({
   id: UUIDSchema,
@@ -523,6 +603,7 @@ export const ListCognitiveSessionsInputSchema = z.object({
   status: CognitiveSessionStatusSchema.optional(),
   rootTaskId: UUIDSchema.optional(),
   origin: CognitiveSessionOriginSchema.optional(),
+  controller: CognitiveSessionControllerSchema.optional(),
   cursor: CursorSchema.optional(),
   limit: LimitSchema.optional()
 })
@@ -543,3 +624,29 @@ export const CognitiveSessionActionInputSchema = z.object({
   requestId: z.string().trim().min(1).max(200).optional()
 })
 export type CognitiveSessionActionInput = z.infer<typeof CognitiveSessionActionInputSchema>
+
+export const CognitiveRootTaskInputSchema = z.object({ rootTaskId: UUIDSchema })
+export type CognitiveRootTaskInput = z.infer<typeof CognitiveRootTaskInputSchema>
+
+export const SetCognitiveRootModeInputSchema = z.object({
+  rootTaskId: UUIDSchema,
+  mode: CognitiveAutomationModeSchema,
+  requestId: z.string().trim().min(1).max(200).optional()
+})
+export type SetCognitiveRootModeInput = z.infer<typeof SetCognitiveRootModeInputSchema>
+
+export const RearmCognitiveAutomationInputSchema = z.object({
+  rootTaskId: UUIDSchema,
+  requestId: z.string().trim().min(1).max(200).optional()
+})
+export type RearmCognitiveAutomationInput = z.infer<typeof RearmCognitiveAutomationInputSchema>
+
+export const ListCognitiveAutomationJobsInputSchema = z.object({
+  rootTaskId: UUIDSchema.optional(),
+  status: CognitiveAutomationJobStatusSchema.optional(),
+  cursor: CursorSchema.optional(),
+  limit: LimitSchema.optional()
+})
+export type ListCognitiveAutomationJobsInput = z.infer<
+  typeof ListCognitiveAutomationJobsInputSchema
+>

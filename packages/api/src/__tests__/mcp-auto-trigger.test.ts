@@ -16,9 +16,6 @@ afterEach(async () => {
 
 const ui = (): WriteContext => ({ source: 'ui', actor: 'test-user' })
 const rest = (): WriteContext => ({ source: 'rest', actor: 'test-rest' })
-const AUTO_ACTIONS = ['created', 'started', 'reused', 'skipped', 'failed'].map(
-  (action) => `cognitive.auto_trigger.${action}`
-)
 const MISSING_TASK_ID = '00000000-0000-4000-8000-000000000099'
 
 function setupCore() {
@@ -43,18 +40,12 @@ async function callTool(
   return { result, value: JSON.parse(text) }
 }
 
-function autoAudits(core: FlowTaskCore) {
-  return AUTO_ACTIONS.flatMap(
-    (action) => core.logs.audit({ action, limit: 100 }).items
-  )
+function rows<T = Record<string, unknown>>(core: FlowTaskCore, table: string): T[] {
+  return core.sqlite.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all() as T[]
 }
 
-function addedAutoAudits(core: FlowTaskCore, beforeIds: Set<string>) {
-  return autoAudits(core).filter((item) => !beforeIds.has(item.id))
-}
-
-function auditIds(core: FlowTaskCore): Set<string> {
-  return new Set(autoAudits(core).map((item) => item.id))
+function latestJob(core: FlowTaskCore): Record<string, unknown> {
+  return rows(core, 'cognitive_automation_jobs').at(-1)!
 }
 
 async function startHttpServer() {
@@ -77,13 +68,13 @@ function textResult(result: unknown): unknown {
   return JSON.parse(text)
 }
 
-describe('MCP 成功写操作自动触发 FCVM', () => {
-  it('范围 A 的每个写操作路径都触发一次并复用同一自动会话', async () => {
+describe('MCP 成功写操作自动触发 FCVM V2', () => {
+  it('写后同步只注册 created 会话；工作器异步首轮；范围 A 的后续写操作复用同一会话', async () => {
     const test = setupCore()
     const { core } = test
     const dependency = core.tasks.create({ title: '依赖任务（UI 创建）' }, ui())
 
-    let ids = auditIds(core)
+    const startSpy = vi.spyOn(core.cognitive, 'start')
     const created = await callTool(
       test,
       'manage_tasks',
@@ -91,105 +82,103 @@ describe('MCP 成功写操作自动触发 FCVM', () => {
       'agent-scope'
     )
     expect(created.result.isError).not.toBe(true)
+    expect(startSpy).not.toHaveBeenCalled()
     const root = created.value as { id: string }
-    const added = addedAutoAudits(core, ids)
-    expect(added).toHaveLength(1)
-    expect(added[0]!.action).toBe('cognitive.auto_trigger.created')
-    expect(added[0]!.source).toBe('fcvm')
-    expect(added[0]!.after).toMatchObject({
-      action: 'created',
-      tool: 'manage_tasks',
-      client: 'agent-scope',
-      rootTaskId: root.id
-    })
-    const sessionId = (added[0]!.after as { sessionId: string }).sessionId
-    expect(sessionId).toBeTruthy()
     expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
-    expect(core.cognitive.getSession(sessionId).session).toMatchObject({
+    const session = core.cognitive.listSessions({ rootTaskId: root.id }).items[0]!
+    expect(session).toMatchObject({
+      status: 'created',
       origin: 'mcp-auto',
-      triggerTool: 'manage_tasks',
+      controller: 'auto',
+      goalEpoch: 1,
+      triggerTool: 'task_created',
       triggerClient: 'agent-scope'
     })
+    expect(core.cognitive.getSession(session.id).cycleCount).toBe(0)
+    expect(latestJob(core)).toMatchObject({
+      status: 'start_pending',
+      outcome: 'created',
+      root_task_id: root.id,
+      session_id: session.id,
+      cause: 'task_created',
+      actor_client: 'agent-scope'
+    })
 
-    const expectReusedTrigger = async (
-      name: string,
-      args: unknown,
-      expectedValue?: object
-    ) => {
-      ids = auditIds(core)
+    expect(core.cognitive.processAutomationJobs(new Date())).toBe(1)
+    expect(startSpy).toHaveBeenCalledTimes(1)
+    startSpy.mockRestore()
+    expect(core.cognitive.getSession(session.id).session.status).not.toBe('created')
+    expect(latestJob(core)).toMatchObject({ status: 'succeeded', outcome: 'started', attempts: 1 })
+
+    const expectReused = async (name: string, args: unknown, expectedValue?: object) => {
       const response = await callTool(test, name, args, 'agent-scope')
       expect(response.result.isError).not.toBe(true)
-      if (expectedValue !== undefined) expect(response.value).toMatchObject(expectedValue)
-      const newAudits = addedAutoAudits(core, ids)
-      expect(newAudits).toHaveLength(1)
-      expect(newAudits[0]!.action).toBe('cognitive.auto_trigger.reused')
-      expect(newAudits[0]!.source).toBe('fcvm')
-      expect(newAudits[0]!.after).toMatchObject({
-        action: 'reused',
-        tool: name,
-        client: 'agent-scope',
-        rootTaskId: root.id,
-        sessionId
+      if (expectedValue) expect(response.value).toMatchObject(expectedValue)
+      expect(latestJob(core)).toMatchObject({
+        status: 'succeeded',
+        outcome: 'reused',
+        session_id: session.id,
+        goal_epoch: 1
       })
       expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
       return response
     }
 
-    await expectReusedTrigger(
+    await expectReused(
       'manage_tasks',
       { action: 'update', taskId: root.id, status: 'in_progress' },
       { id: root.id, status: 'in_progress' }
     )
-    await expectReusedTrigger(
+    await expectReused(
       'manage_tasks',
       { action: 'report_progress', taskId: root.id, percent: 20, note: '范围验证' },
       { id: root.id, progressPercent: 20 }
     )
-    const criteriaResponse = await expectReusedTrigger('manage_tasks', {
+    const criteriaResponse = await expectReused('manage_tasks', {
       action: 'update_criteria',
       taskId: root.id,
       operations: [{ op: 'add', content: '范围验收标准' }]
     })
     const criterionId = (criteriaResponse.value as { criteria: Array<{ id: string }> }).criteria[0]!
       .id
-    await expectReusedTrigger('manage_tasks', {
+    await expectReused('manage_tasks', {
       action: 'move',
       taskId: root.id,
       parentId: null,
       position: 0
     })
-    await expectReusedTrigger('manage_tasks', {
+    await expectReused('manage_tasks', {
       action: 'set_dependencies',
       taskId: root.id,
       dependsOnTaskIds: [dependency.id]
     })
-    await expectReusedTrigger('manage_tasks', {
+    await expectReused('manage_tasks', {
       action: 'set_dependencies',
       taskId: root.id,
       dependsOnTaskIds: []
     })
-    await expectReusedTrigger(
+    await expectReused(
       'record_evidence',
       { kind: 'note', taskId: root.id, title: '证据', content: '验证记录' },
       { taskId: root.id }
     )
-    await expectReusedTrigger(
+    await expectReused(
       'record_evidence',
       { kind: 'link', taskId: root.id, title: '链接', content: 'https://example.com/a' },
       { taskId: root.id }
     )
-    const issueResponse = await expectReusedTrigger(
+    const issueResponse = await expectReused(
       'manage_issues',
       { action: 'create', taskId: root.id, title: '自动触发问题', severity: 'normal' },
       { taskId: root.id }
     )
     const issueId = (issueResponse.value as { id: string }).id
-    await expectReusedTrigger(
+    await expectReused(
       'manage_issues',
       { action: 'verify', issueId, passed: true, mode: 'ai_self', results: [] },
       { id: issueId, taskId: root.id, status: 'resolved' }
     )
-    await expectReusedTrigger(
+    await expectReused(
       'submit_acceptance',
       {
         taskId: root.id,
@@ -200,31 +189,21 @@ describe('MCP 成功写操作自动触发 FCVM', () => {
       { task: { id: root.id, status: 'completed' } }
     )
     expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
-    const triggeredTools = new Set(
-      autoAudits(core).map((item) => (item.after as { tool?: string }).tool)
-    )
-    expect([...triggeredTools].sort()).toEqual([
-      'manage_issues',
-      'manage_tasks',
-      'record_evidence',
-      'submit_acceptance'
-    ])
   }, 60_000)
 
-  it('只读、manage_brainstorms、失败/校验失败调用与 UI/REST 写入不触发', async () => {
+  it('只读、头脑风暴、失败/校验失败、UI/REST 写入不产生 outbox 或自动会话', async () => {
     const test = setupCore()
     const { core } = test
     const uiRoot = core.tasks.create({ title: 'UI 根任务' }, ui())
     const restRoot = core.tasks.create({ title: 'REST 根任务' }, rest())
-    core.tasks.update({ taskId: uiRoot.id, status: 'in_progress' }, ui())
-    core.tasks.update({ taskId: restRoot.id, status: 'in_progress' }, rest())
     const uiIssue = core.issues.create({ taskId: uiRoot.id, title: 'UI 问题' }, ui())
     const storm = core.brainstorms.create(
       { title: '不触发风暴', seedIdea: '种子想法' },
       ui()
     )
-    const idsBefore = auditIds(core)
-    const sessionCountBefore = core.cognitive.listSessions().items.length
+    const outboxBefore = rows(core, 'cognitive_trigger_outbox').length
+    const jobsBefore = rows(core, 'cognitive_automation_jobs').length
+    const sessionsBefore = core.cognitive.listSessions().items.length
 
     const calls: Array<[string, unknown]> = [
       ['get_next_task', {}],
@@ -265,76 +244,44 @@ describe('MCP 成功写操作自动触发 FCVM', () => {
     for (const [name, args] of calls) {
       await callTool(test, name, args, 'agent-no-trigger')
     }
-    expect(addedAutoAudits(core, idsBefore)).toHaveLength(0)
-    expect(core.cognitive.listSessions().items).toHaveLength(sessionCountBefore)
+    expect(rows(core, 'cognitive_trigger_outbox')).toHaveLength(outboxBefore)
+    expect(rows(core, 'cognitive_automation_jobs')).toHaveLength(jobsBefore)
+    expect(core.cognitive.listSessions().items).toHaveLength(sessionsBefore)
+    expect(uiRoot.id && restRoot.id).toBeTruthy()
   }, 60_000)
 
-  it('自动编排抛错或返回失败时保持 MCP 成功结果与任务写入，并留下集成日志', async () => {
+  it('提交后注册抛错不影响 MCP 成功结果和任务写入；outbox 保留并可重放注册', async () => {
     const test = setupCore()
     const { core } = test
     const root = core.tasks.create({ title: '抛错隔离根任务' }, ui())
-    const throwSpy = vi
-      .spyOn(core.cognitive, 'autoTriggerFromMcpWrite')
-      .mockImplementationOnce(() => {
-        throw new Error('auto boom')
-      })
+    const hookSpy = vi.spyOn(core.cognitive, 'onAfterCommit').mockImplementation(() => {
+      throw new Error('registration boom')
+    })
     const thrown = await callTool(
       test,
       'manage_tasks',
       { action: 'update', taskId: root.id, status: 'in_progress' },
       'agent-iso-throw'
     )
-    throwSpy.mockRestore()
+    hookSpy.mockRestore()
     expect(thrown.result.isError).not.toBe(true)
     expect(thrown.value).toMatchObject({ id: root.id, status: 'in_progress' })
     expect(core.tasks.detail(root.id).task.status).toBe('in_progress')
     expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(0)
-    let integration = core.logs
-      .integrations({ kind: 'mcp', toolOrRoute: 'manage_tasks', limit: 50 })
-      .items.find(
-        (log) =>
-          log.client === 'agent-iso-throw' &&
-          !log.ok &&
-          log.requestSummary.includes('"autoTrigger":true')
-      )
-    expect(integration).toBeTruthy()
-    expect(integration!.requestSummary).toContain('auto boom')
-
-    const secondRoot = core.tasks.create({ title: '启动失败隔离根任务' }, ui())
-    const startSpy = vi.spyOn(core.cognitive, 'start').mockImplementationOnce(() => {
-      throw new Error('start boom')
-    })
-    const startFailed = await callTool(
-      test,
-      'manage_tasks',
-      { action: 'update', taskId: secondRoot.id, status: 'in_progress' },
-      'agent-iso-start'
+    const pending = rows<{ status: string }>(core, 'cognitive_trigger_outbox').filter(
+      (row) => row.status === 'pending'
     )
-    startSpy.mockRestore()
-    expect(startFailed.result.isError).not.toBe(true)
-    expect(startFailed.value).toMatchObject({ id: secondRoot.id, status: 'in_progress' })
-    expect(core.tasks.detail(secondRoot.id).task.status).toBe('in_progress')
-    expect(core.cognitive.listSessions({ rootTaskId: secondRoot.id }).items).toMatchObject([
-      { status: 'created', origin: 'mcp-auto' }
-    ])
-    const failedAudit = core.logs
-      .audit({ action: 'cognitive.auto_trigger.failed', limit: 10 })
-      .items.find((item) => (item.after as { client?: string }).client === 'agent-iso-start')
-    expect(failedAudit).toBeTruthy()
-    expect(failedAudit!.after).toMatchObject({ reason: 'start_failed' })
-    integration = core.logs
-      .integrations({ kind: 'mcp', toolOrRoute: 'manage_tasks', limit: 50 })
-      .items.find(
-        (log) =>
-          log.client === 'agent-iso-start' &&
-          !log.ok &&
-          log.requestSummary.includes('"autoTrigger":true')
-      )
-    expect(integration).toBeTruthy()
-    expect(integration!.requestSummary).toContain('start_failed')
+    expect(pending).toHaveLength(1)
+
+    core.cognitive.onAfterCommit()
+    const session = core.cognitive.listSessions({ rootTaskId: root.id }).items[0]!
+    expect(session).toMatchObject({ status: 'created', controller: 'auto', origin: 'mcp-auto' })
+    expect(rows<{ status: string }>(core, 'cognitive_trigger_outbox').every((row) => row.status === 'consumed')).toBe(true)
+    expect(core.cognitive.processAutomationJobs(new Date())).toBe(1)
+    expect(core.cognitive.getSession(session.id).session.status).not.toBe('created')
   }, 60_000)
 
-  it('Streamable HTTP 入口按 MCP 客户端触发，只读调用不重复触发，返回结构不变', async () => {
+  it('Streamable HTTP 入口行为一致：首次写异步注册，只读不重复触发，更新复用同一会话', async () => {
     const test = await startHttpServer()
     const client = new Client({ name: 'auto-http-client', version: '1.0.0' })
     const transport = new StreamableHTTPClientTransport(
@@ -360,36 +307,34 @@ describe('MCP 成功写操作自动触发 FCVM', () => {
       const sessions = test.core.cognitive.listSessions({ rootTaskId: created.id }).items
       expect(sessions).toHaveLength(1)
       expect(sessions[0]).toMatchObject({
+        status: 'created',
         origin: 'mcp-auto',
-        triggerTool: 'manage_tasks',
+        controller: 'auto',
+        triggerTool: 'task_created',
         triggerClient: 'auto-http-client'
       })
+      test.core.cognitive.processAutomationJobs(new Date())
 
-      const idsBeforeReads = auditIds(test.core)
+      const jobsBefore = rows(test.core, 'cognitive_automation_jobs').length
       const detail = await client.callTool({
         name: 'query_tasks',
         arguments: { mode: 'detail', taskId: created.id }
       })
       expect(detail.isError).not.toBe(true)
-      expect(addedAutoAudits(test.core, idsBeforeReads)).toHaveLength(0)
-      expect(test.core.cognitive.listSessions({ rootTaskId: created.id }).items).toHaveLength(1)
+      expect(rows(test.core, 'cognitive_automation_jobs')).toHaveLength(jobsBefore)
 
-      const idsBeforeUpdate = auditIds(test.core)
       const updated = await client.callTool({
         name: 'manage_tasks',
         arguments: { action: 'update', taskId: created.id, status: 'in_progress' }
       })
       expect(updated.isError).not.toBe(true)
       expect(textResult(updated)).toMatchObject({ id: created.id, status: 'in_progress' })
-      const added = addedAutoAudits(test.core, idsBeforeUpdate)
-      expect(added).toHaveLength(1)
-      expect(added[0]!.action).toBe('cognitive.auto_trigger.reused')
-      expect(added[0]!.after).toMatchObject({
-        tool: 'manage_tasks',
-        client: 'auto-http-client',
-        sessionId: sessions[0]!.id
+      expect(latestJob(test.core)).toMatchObject({
+        status: 'succeeded',
+        outcome: 'reused',
+        session_id: sessions[0]!.id,
+        actor_client: 'auto-http-client'
       })
-      expect(test.core.cognitive.listSessions({ rootTaskId: created.id }).items).toHaveLength(1)
     } finally {
       await client.close()
     }

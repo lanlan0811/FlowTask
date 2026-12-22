@@ -17,6 +17,9 @@ import type {
   BrainstormSnapshot,
   BrainstormStage,
   BrainstormStatus,
+  CognitiveAutomationJobStatus,
+  CognitiveAutomationMode,
+  CognitiveAutomationOutcome,
   CognitiveActionResult,
   CognitiveDecision,
   CognitiveEvaluation,
@@ -24,6 +27,8 @@ import type {
   CognitiveInnerLoop,
   CognitivePerception,
   CognitivePolicy,
+  CognitiveGoalPhase,
+  CognitiveSessionController,
   CognitiveSessionOrigin,
   CognitiveSessionStatus,
   CognitiveSignalKind,
@@ -494,6 +499,11 @@ export const cognitiveSessions = sqliteTable(
       .$type<CognitiveSessionOrigin>()
       .notNull()
       .default('manual'),
+    controller: text('controller', { enum: ['auto', 'user'] })
+      .$type<CognitiveSessionController>()
+      .notNull()
+      .default('user'),
+    goalEpoch: integer('goal_epoch').notNull().default(1),
     triggerTool: text('trigger_tool'),
     triggerClient: text('trigger_client'),
     triggeredAt: text('triggered_at'),
@@ -513,6 +523,88 @@ export const cognitiveSessions = sqliteTable(
     uniqueIndex('cognitive_sessions_active_auto_unique')
       .on(table.rootTaskId)
       .where(sql`origin = 'mcp-auto' AND status IN ('created', 'running', 'waiting')`)
+  ]
+)
+
+export const cognitiveRootControls = sqliteTable('cognitive_root_controls', {
+  rootTaskId: text('root_task_id').primaryKey(),
+  mode: text('mode', { enum: ['auto', 'manual'] })
+    .$type<CognitiveAutomationMode>()
+    .notNull()
+    .default('auto'),
+  goalEpoch: integer('goal_epoch').notNull().default(1),
+  goalPhase: text('goal_phase', { enum: ['active', 'achieved', 'inactive'] })
+    .$type<CognitiveGoalPhase>()
+    .notNull()
+    .default('active'),
+  autoAttempts: integer('auto_attempts').notNull().default(0),
+  failureCount: integer('failure_count').notNull().default(0),
+  backoffUntil: text('backoff_until'),
+  rearmedAt: text('rearmed_at'),
+  updatedAt: text('updated_at').notNull(),
+  updatedBySource: text('updated_by_source'),
+  updatedByActor: text('updated_by_actor')
+})
+
+export const cognitiveTriggerOutbox = sqliteTable(
+  'cognitive_trigger_outbox',
+  {
+    id: text('id').primaryKey(),
+    batchId: text('batch_id').notNull(),
+    eventId: text('event_id').notNull(),
+    taskIds: text('task_ids', { mode: 'json' }).$type<string[]>().notNull(),
+    cause: text('cause').notNull(),
+    action: text('action').notNull(),
+    actor: text('actor'),
+    createdAt: text('created_at').notNull(),
+    status: text('status', { enum: ['pending', 'consumed', 'discarded'] })
+      .notNull()
+      .default('pending'),
+    consumedAt: text('consumed_at')
+  },
+  (table) => [
+    uniqueIndex('cognitive_trigger_outbox_event_unique').on(table.eventId),
+    index('cognitive_trigger_outbox_status_created_idx').on(table.status, table.createdAt),
+    index('cognitive_trigger_outbox_batch_idx').on(table.batchId)
+  ]
+)
+
+export const cognitiveAutomationJobs = sqliteTable(
+  'cognitive_automation_jobs',
+  {
+    id: text('id').primaryKey(),
+    rootTaskId: text('root_task_id'),
+    taskId: text('task_id'),
+    batchId: text('batch_id'),
+    intentKey: text('intent_key').notNull(),
+    cause: text('cause').notNull(),
+    action: text('action'),
+    actorSource: text('actor_source'),
+    actorClient: text('actor_client'),
+    status: text('status', {
+      enum: ['queued', 'start_pending', 'running', 'retrying', 'succeeded', 'skipped', 'dead', 'cancelled']
+    })
+      .$type<CognitiveAutomationJobStatus>()
+      .notNull()
+      .default('queued'),
+    outcome: text('outcome', { enum: ['created', 'started', 'reused', 'skipped', 'failed'] })
+      .$type<CognitiveAutomationOutcome>(),
+    reasonCode: text('reason_code'),
+    detail: text('detail'),
+    sessionId: text('session_id'),
+    goalEpoch: integer('goal_epoch'),
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(5),
+    nextAttemptAt: text('next_attempt_at'),
+    leaseUntil: text('lease_until'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    finishedAt: text('finished_at')
+  },
+  (table) => [
+    uniqueIndex('cognitive_automation_jobs_intent_unique').on(table.intentKey),
+    index('cognitive_automation_jobs_root_created_idx').on(table.rootTaskId, table.createdAt),
+    index('cognitive_automation_jobs_status_next_idx').on(table.status, table.nextAttemptAt)
   ]
 )
 

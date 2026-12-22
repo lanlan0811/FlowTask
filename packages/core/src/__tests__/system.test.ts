@@ -126,7 +126,8 @@ describe('迁移、备份与配置', () => {
       '0002_task_progress',
       '0003_cognitive_auto_trigger',
       '0004_delivery_gate',
-      '0005_delivery_gate_auto_enforcement'
+      '0005_delivery_gate_auto_enforcement',
+      '0006_cognitive_automation_v2'
     ])
     expect(second.migrationBackupPath).toBeNull()
   })
@@ -164,7 +165,7 @@ describe('迁移、备份与配置', () => {
     const tables = migrated.sqlite
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'cognitive_%'")
       .all() as Array<{ name: string }>
-    expect(tables).toHaveLength(6)
+    expect(tables).toHaveLength(9)
     const migrations = migrated.sqlite
       .prepare('SELECT id FROM __flowtask_migrations ORDER BY id')
       .all() as Array<{ id: string }>
@@ -174,7 +175,8 @@ describe('迁移、备份与配置', () => {
       '0002_task_progress',
       '0003_cognitive_auto_trigger',
       '0004_delivery_gate',
-      '0005_delivery_gate_auto_enforcement'
+      '0005_delivery_gate_auto_enforcement',
+      '0006_cognitive_automation_v2'
     ])
     expect(migrated.tasks.list().items.find((task) => task.title === '旧任务')).toMatchObject({
       progressPercent: null,
@@ -296,7 +298,8 @@ describe('迁移、备份与配置', () => {
       '0002_task_progress',
       '0003_cognitive_auto_trigger',
       '0004_delivery_gate',
-      '0005_delivery_gate_auto_enforcement'
+      '0005_delivery_gate_auto_enforcement',
+      '0006_cognitive_automation_v2'
     ])
     migrated.close()
 
@@ -421,7 +424,8 @@ describe('迁移、备份与配置', () => {
       '0002_task_progress',
       '0003_cognitive_auto_trigger',
       '0004_delivery_gate',
-      '0005_delivery_gate_auto_enforcement'
+      '0005_delivery_gate_auto_enforcement',
+      '0006_cognitive_automation_v2'
     ])
     migrated.close()
 

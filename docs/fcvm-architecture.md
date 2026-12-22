@@ -282,28 +282,18 @@ Decide 产生决策，Control 执行动作，Verify 验证结果。
 - 认知写入使用 `source: 'fcvm'`。人工复核仍只接受 `ui` 来源；FCVM 不能把 `requireManualReview` 标准或 `fatal/serious` 问题伪装成人工通过。
 - 桌面端新增「认知」页面展示会话、进度、内环状态、周期、决策理由、等待原因、信号与检查点，并提供开始/暂停/恢复/推进一轮/重新评估/终止操作。
 
-## 12. MCP 自动触发（实现说明）
+## 12. MCP 自动触发（V2 实现说明）
 
-- **触发入口**：`packages/api/src/tool-registry.ts` 的 `executeTool`。MCP 工具成功执行且结果大小校验通过后、返回结果前，调用 `core.cognitive.autoTriggerFromMcpWrite({ taskId, tool, client })`。只读工具、`manage_brainstorms`、参数校验失败、业务失败与普通 UI/REST 写入都不触发。自动编排位于现有工具调用超时作用域内，不新增超时预算。
-- **覆盖入口**：stdio 桥使用的 `POST /api/mcp/call` 与 Streamable HTTP `/mcp` 共享同一工具注册表，因此触发行为一致。
-- **触发范围（范围 A）**：`manage_tasks` 的 `create / update / move / set_dependencies / update_criteria / report_progress`、`submit_acceptance`、`record_evidence`、能定位到任务的 `manage_issues(create/verify)`；`get_next_task`、`query_tasks`、`manage_issues(list/get)`、`manage_brainstorms` 不触发。
-- **受影响任务解析**：`manage_tasks` 取入参 `taskId` 或 `create` 成功结果的 `id`；`submit_acceptance`、`record_evidence` 取入参 `taskId`；`manage_issues create` 取入参 `taskId`，`verify` 取成功结果的 `taskId`。无法定位任务时不进入自动编排。
-- **根任务归属**：从受影响任务沿 `parentId` 向上解析操作后的最顶层祖先；操作子任务归入同一根任务树与同一会话；父链成环或任务缺失时跳过并在审计中记录原因。`manage_tasks(move)` 按移动后的根归属触发，旧树不因这次移动新建自动会话。
-- **全局开关**：`config.json` 的 `preferences.fcvmAutoTriggerOnMcp`（默认 `true`）。设置页「FCVM 自动触发」分区可切换并即时持久化；关闭时不创建、不启动，也不影响手动 FCVM。旧配置缺少该字段时按默认值补齐。
-- **会话策略（以根任务最近会话为准）**：
-  - 无会话：创建 `origin=mcp-auto` 的会话并立即 `start`（首轮认知周期）；
-  - 最近会话为自动来源且 `created`：只补 `start`；
-  - 自动来源且 `running/waiting`：复用，不新建、不额外推进周期；
-  - 最近会话为 `paused / halted / failed / escalated / completed`：跳过，不自动恢复也不新建，直到用户手动恢复或显式新建；
-  - 已有手动会话（`origin=manual`）：不抢占、不自动启动、不另建；
-  - 根目标已达成且无会话：不自动新开；
-  - 无最近会话但存在祖先/后代重叠的未结束会话（`created/running/waiting/paused/escalated`）：跳过并写 `overlapping_session` 原因，不新建不启动。
-- **幂等与恢复**：查重与创建在同一写事务内完成，并由 `cognitive_sessions_active_auto_unique` 部分唯一索引保证同一根任务至多一个处于 `created/running/waiting` 的自动会话。`start` 失败的事务回滚后会话保持 `created`，下次触发或启动恢复只重试 `start`；`recover` 只为自动来源的 `created` 会话补启动，不改变其他会话恢复语义，也不会被领域事件误启动。
-- **来源元数据与审计**：`cognitive_sessions` 新增 `origin(manual/mcp-auto)`、`trigger_tool`、`trigger_client`、`triggered_at`（迁移 `0003_cognitive_auto_trigger` 内嵌于 `migrations.ts`；仓库此前已有 `0002_task_progress`）。旧会话回填 `manual`。认知页会话列表与详情显示来源、触发工具与客户端，可按来源（全部/手动/MCP 自动）筛选。每次自动触发写 `cognitive.auto_trigger.created/started/reused/skipped/failed` 审计，包含工具、客户端、根任务、会话与跳过/失败原因；认知写入与审计来源均为 `fcvm`。
-- **失败隔离**：`autoTriggerFromMcpWrite` 捕获自身异常并返回结构化结果；API 层任何异常都不会回滚已提交的任务写入，也不会把已成功的 MCP 调用变成 `isError`。自动编排失败写审计，并由 API 写 `integration_logs`（`requestSummary` 含 `autoTrigger: true`、`reason`、`detail`）。
-- **与领域事件的关系**：一次 MCP 写操作会先同步执行 `start` 的首轮周期，其领域事件随后由桌面 `CognitiveRuntime` 去抖并批量处理。`start` 已写入包含该次写入事实的 `factsHash`，因此同一批事件若不再改变事实会被事实指纹抑制（不写周期、不耗预算）；若期间事实再次变化，才会产生新的 `event` 周期。批处理按事件 id 排序哈希生成幂等键，与 `start` 的键不同。
-- **会话互斥**：除自动会话的 `cognitive_sessions_active_auto_unique` 部分唯一索引外，`createSession` 与自动触发都用 `findOverlappingUnfinishedSession` 检查祖先/后代子树重叠；手动新建冲突抛 `STATE_CONFLICT`（提示先继续/终止/恢复既有会话），自动触发跳过并审计。历史已重叠会话仍可读，不强制清理。
-- **边界不变**：不因自动触发新增 MCP 工具、不提供 REST 认知控制端点、不改变任务状态机、不代替 `submitAcceptance`、不越过 `requireManualReview` 与 `fatal/serious` 问题人工验收边界。AI 正常使用 8 个工具；`manage_delivery_gate` 只提交交付验证候选证据/读状态，不能显式开启、修改或豁免 FCVM 门禁。
+完整设计、决策表、状态机、限制与升级映射见 [FCVM 自动触发 V2](fcvm-auto-trigger-v2.md)。本节是架构摘要，并取代 v1 的“最近会话状态即授权/永久跳过”规则。
+
+- **触发入口在 Core 事实层**：任务相关写事务提交时，`source=mcp` 的规范化任务事实在事务内写入 `cognitive_trigger_outbox`（`batchId` 关联同一写事务，多个事件合并一次注册）；只读、`manage_brainstorms`、失败/回滚、Delivery Gate 更新、普通 UI/REST 写入不进入。原先 API 按工具名/action 反查 taskId 的 `tryAutoTriggerFcvm` 已移除；`executeTool` 只保留 Delivery Gate 只读回执。
+- **同步轻量注册、异步首轮**：提交后 Core 协调器只做授权/根解析/目标观察/查重/创建 `created`、复用或跳过；不在 MCP 写请求内执行认知周期。`cognitive_automation_jobs` 持久化注册结果与 `start_pending`，桌面 `CognitiveRuntime` 在启动、去抖与定时器到点时调用 `processAutomationJobs`。`start` 幂等键包含会话/作业/尝试，失败保留 `created`，最多重试 5 次（2s 指数退避上限 60s）；恢复只为缺失活动作业的自动 `created` 会话补启动，不启动手动 `created`。
+- **显式控制**：全局开关 `preferences.fcvmAutoTriggerOnMcp` 是总闸；每个顶层根有 `cognitive_root_controls.mode(auto|manual)`、`goalEpoch/goalPhase`、自动尝试/失败计数和退避。会话有 `controller(auto|user)`，`origin` 只表示创建来源。桌面 IPC `cognitive.rootControl/setRootMode/takeOver/handBack/rearm/automationJobs` 执行并审计接管、交还、人工模式与显式重新启用；没有新增 MCP 工具或 REST 认知控制入口。
+- **会话决策**：`auto` 模式且全局开启时，无未结束会话且目标 active → 创建自动会话；自动 `created` 补启动；自动 `running/waiting` 复用；`paused` 等用户恢复、`escalated` 等人工处理、`halted` 需 rearm、`failed` 在预算/退避内替代、`completed` 本周期不再新建；无最近会话但存在祖先/后代重叠未结束会话，或任一未结束会话由人工控制，均跳过不抢占。根目标从 achieved/inactive 重新 active 时推进 `goalEpoch`、归档旧周期未结束会话（`superseded`）并重置尝试预算。
+- **动态树与单主约束**：新建会话只能以当前顶层根为锚点；跨树 move/改父级使未结束会话锚点不再是顶层时在提交后归档为 `superseded(goal_scope_changed)`，不改 `rootTaskId`；删除根/子树归档 `goal_removed` 并取消排队作业；同根普通重排不归档。任意祖先/后代关系的未结束会话（含手动/paused/escalated）至多一个，自动冲突跳过，手动冲突 `STATE_CONFLICT`，历史重叠可读但不自动推进。
+- **来源与审计**：`cognitive_sessions` 的 `origin/triggerTool/triggerClient/triggeredAt/controller/goal_epoch` 由迁移 `0006_cognitive_automation_v2` 新增/回填；`triggerTool` 存规范化事实 cause。每次自动注册/复用/跳过/失败写 `cognitive.auto_trigger.*` 审计；作业记录保留 cause/action/声明的 MCP 客户端/结果/原因码/重试时间，认知页可过滤查看。注册/工作器异常只写作业、审计与日志，不回滚任务、不改变 MCP 成功返回。
+- **AI 消费闭环**：`get_next_task` 可选只读 `cognitiveGuidance` 增加 `controller/automationMode/goalEpoch`；`requiresHuman=true` 或人工控制时等待用户，AI 不能绕过。读取 guidance 不写库、不推进周期。
+- **限制与边界**：每周期最多 3 个自动会话、全局待处理作业上限 1000（超限写 `queue_limit` 跳过）、单调度器串行。自动触发仍不改变任务状态机、不代替验收、不越过人工复核；Delivery Gate 默认强制独立于该开关（`manage_delivery_gate` 不属于自动触发事实）。
 
 ## 13. FCVM Delivery Gate（v2.4.0 实现，v2.4.1/2.4.2 加固，v2.4.4 默认自动强制）
 

@@ -226,6 +226,14 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'cognitive.decisions': (input) => core.cognitive.listDecisions(input),
     'cognitive.signals': (input) => core.cognitive.listSignals(input),
     'cognitive.checkpoints': (input) => core.cognitive.listCheckpoints(input),
+    'cognitive.rootControl': (input) => core.cognitive.rootControl(input.rootTaskId),
+    'cognitive.setRootMode': (input) => core.cognitive.setRootMode(input, fcvmWc),
+    'cognitive.takeOver': (input) =>
+      core.cognitive.takeOver(input.sessionId, input.requestId, fcvmWc),
+    'cognitive.handBack': (input) =>
+      core.cognitive.handBack(input.sessionId, input.requestId, fcvmWc),
+    'cognitive.rearm': (input) => core.cognitive.rearmAutomation(input, fcvmWc),
+    'cognitive.automationJobs': (input) => core.cognitive.listAutomationJobs(input),
     'deliveryGate.overview': (input) => core.deliveryGate.refreshOverview(input.rootTaskId),
     'deliveryGate.history': (input) => core.deliveryGate.listRuns(input),
     'deliveryGate.run': (input) => core.deliveryGate.getRunDetail(input.runId),

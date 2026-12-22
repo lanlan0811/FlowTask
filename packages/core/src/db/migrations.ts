@@ -180,11 +180,97 @@ export const DELIVERY_GATE_AUTO_ENFORCEMENT_MIGRATION_SQL: readonly string[] = [
   ].join('\n')
 ]
 
+// FCVM 自动触发 V2：显式授权/控制权/目标周期与持久化触发作业。
+// 旧会话的 controller 由创建来源回填；v1 下会被隐式永久跳过的根显式标为
+// manual，升级后不静默恢复自动化，用户可在桌面端主动恢复。
+export const COGNITIVE_AUTOMATION_V2_MIGRATION_SQL: readonly string[] = [
+  "ALTER TABLE `cognitive_sessions` ADD `controller` text DEFAULT 'user' NOT NULL;",
+  'ALTER TABLE `cognitive_sessions` ADD `goal_epoch` integer DEFAULT 1 NOT NULL;',
+  "UPDATE `cognitive_sessions` SET `controller` = 'auto' WHERE `origin` = 'mcp-auto';",
+  [
+    'CREATE TABLE `cognitive_root_controls` (',
+    '  `root_task_id` text PRIMARY KEY NOT NULL,',
+    "  `mode` text DEFAULT 'auto' NOT NULL,",
+    '  `goal_epoch` integer DEFAULT 1 NOT NULL,',
+    "  `goal_phase` text DEFAULT 'active' NOT NULL,",
+    '  `auto_attempts` integer DEFAULT 0 NOT NULL,',
+    '  `failure_count` integer DEFAULT 0 NOT NULL,',
+    '  `backoff_until` text,',
+    '  `rearmed_at` text,',
+    '  `updated_at` text NOT NULL,',
+    '  `updated_by_source` text,',
+    '  `updated_by_actor` text',
+    ');'
+  ].join('\n'),
+  [
+    'CREATE TABLE `cognitive_trigger_outbox` (',
+    '  `id` text PRIMARY KEY NOT NULL,',
+    '  `batch_id` text NOT NULL,',
+    '  `event_id` text NOT NULL,',
+    '  `task_ids` text NOT NULL,',
+    '  `cause` text NOT NULL,',
+    '  `action` text NOT NULL,',
+    '  `actor` text,',
+    '  `created_at` text NOT NULL,',
+    "  `status` text DEFAULT 'pending' NOT NULL,",
+    '  `consumed_at` text',
+    ');'
+  ].join('\n'),
+  'CREATE UNIQUE INDEX `cognitive_trigger_outbox_event_unique` ON `cognitive_trigger_outbox` (`event_id`);',
+  'CREATE INDEX `cognitive_trigger_outbox_status_created_idx` ON `cognitive_trigger_outbox` (`status`,`created_at`);',
+  'CREATE INDEX `cognitive_trigger_outbox_batch_idx` ON `cognitive_trigger_outbox` (`batch_id`);',
+  [
+    'CREATE TABLE `cognitive_automation_jobs` (',
+    '  `id` text PRIMARY KEY NOT NULL,',
+    '  `root_task_id` text,',
+    '  `task_id` text,',
+    '  `batch_id` text,',
+    '  `intent_key` text NOT NULL,',
+    '  `cause` text NOT NULL,',
+    '  `action` text,',
+    '  `actor_source` text,',
+    '  `actor_client` text,',
+    "  `status` text DEFAULT 'queued' NOT NULL,",
+    '  `outcome` text,',
+    '  `reason_code` text,',
+    '  `detail` text,',
+    '  `session_id` text,',
+    '  `goal_epoch` integer,',
+    '  `attempts` integer DEFAULT 0 NOT NULL,',
+    '  `max_attempts` integer DEFAULT 5 NOT NULL,',
+    '  `next_attempt_at` text,',
+    '  `lease_until` text,',
+    '  `created_at` text NOT NULL,',
+    '  `updated_at` text NOT NULL,',
+    '  `finished_at` text',
+    ');'
+  ].join('\n'),
+  'CREATE UNIQUE INDEX `cognitive_automation_jobs_intent_unique` ON `cognitive_automation_jobs` (`intent_key`);',
+  'CREATE INDEX `cognitive_automation_jobs_root_created_idx` ON `cognitive_automation_jobs` (`root_task_id`,`created_at`);',
+  'CREATE INDEX `cognitive_automation_jobs_status_next_idx` ON `cognitive_automation_jobs` (`status`,`next_attempt_at`);',
+  [
+    'INSERT INTO `cognitive_root_controls`',
+    '  (`root_task_id`, `mode`, `goal_epoch`, `goal_phase`, `auto_attempts`, `failure_count`, `backoff_until`, `rearmed_at`, `updated_at`, `updated_by_source`, `updated_by_actor`)',
+    'SELECT r.`root_task_id`,',
+    "  CASE WHEN r.`origin` = 'mcp-auto' AND r.`status` IN ('created','running','waiting') THEN 'auto' ELSE 'manual' END,",
+    '  1,',
+    "  CASE WHEN NOT EXISTS (SELECT 1 FROM `tasks` t WHERE t.`id` = r.`root_task_id`) THEN 'inactive' ELSE 'active' END,",
+    '  0, 0, NULL, NULL,',
+    "  strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'migration', 'cognition-v2'",
+    'FROM (',
+    '  SELECT `root_task_id`, `origin`, `status`,',
+    '    ROW_NUMBER() OVER (PARTITION BY `root_task_id` ORDER BY `created_at` DESC, `id` DESC) AS rn',
+    '  FROM `cognitive_sessions`',
+    ') r WHERE r.rn = 1;'
+  ].join('\n')
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
   { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
   { id: '0002_task_progress', statements: TASK_PROGRESS_MIGRATION_SQL },
   { id: '0003_cognitive_auto_trigger', statements: COGNITIVE_AUTO_TRIGGER_MIGRATION_SQL },
   { id: '0004_delivery_gate', statements: DELIVERY_GATE_MIGRATION_SQL },
-  { id: '0005_delivery_gate_auto_enforcement', statements: DELIVERY_GATE_AUTO_ENFORCEMENT_MIGRATION_SQL }
+  { id: '0005_delivery_gate_auto_enforcement', statements: DELIVERY_GATE_AUTO_ENFORCEMENT_MIGRATION_SQL },
+  { id: '0006_cognitive_automation_v2', statements: COGNITIVE_AUTOMATION_V2_MIGRATION_SQL }
 ] as const

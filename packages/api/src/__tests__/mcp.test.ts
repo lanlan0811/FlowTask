@@ -490,7 +490,7 @@ describe('stdio 桥（子进程 → REST → 主服务）', () => {
       expect(sessions).toHaveLength(1)
       expect(sessions[0]).toMatchObject({
         origin: 'mcp-auto',
-        triggerTool: 'manage_tasks',
+        triggerTool: 'task_created',
         triggerClient: 'stdio-bridge-test'
       })
       const invalid = await client.callTool({

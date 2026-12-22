@@ -98,6 +98,10 @@ export interface DomainEvent {
   entityId?: string
   source: Source
   createdAt: string
+  /** Declared actor for provenance (for MCP writes this is the MCP client label). */
+  actor?: string
+  /** Top-level write batch id, shared by events emitted in the same transaction. */
+  batchId?: string
   /**
    * Task ids whose facts are affected by this event. Consumers such as FCVM use
    * it to filter sessions by root subtree. `undefined` means legacy/unscoped,

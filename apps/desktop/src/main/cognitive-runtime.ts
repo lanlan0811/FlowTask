@@ -33,6 +33,11 @@ export class CognitiveRuntime {
     } catch (error) {
       this.logError('启动恢复失败', error)
     }
+    try {
+      this.core.cognitive.processAutomationJobs(now)
+    } catch (error) {
+      this.logError('启动自动编排工作器失败', error)
+    }
     this.scheduleNextWake()
   }
 
@@ -81,6 +86,12 @@ export class CognitiveRuntime {
         this.logError(`批量处理 ${events.length} 个领域事件失败`, error)
       }
     }
+    try {
+      // 自动触发只是入队一条轻量注册；真正的首轮周期在去抖后的工作器里执行。
+      this.core.cognitive.processAutomationJobs(new Date())
+    } catch (error) {
+      this.logError('处理自动编排任务失败', error)
+    }
     this.scheduleNextWake()
   }
 
@@ -91,11 +102,16 @@ export class CognitiveRuntime {
       this.wakeTimer = null
     }
     let next: string | null
+    let nextAutomation: string | null
     try {
       next = this.core.cognitive.nextWakeAt()
+      nextAutomation = this.core.cognitive.nextAutomationAt()
     } catch (error) {
       this.logError('计算下一个唤醒时间失败', error)
       return
+    }
+    if (nextAutomation && (!next || Date.parse(nextAutomation) < Date.parse(next))) {
+      next = nextAutomation
     }
     if (!next) return
     const delay = Math.min(
@@ -114,6 +130,11 @@ export class CognitiveRuntime {
       this.core.cognitive.handleDueTimers(new Date())
     } catch (error) {
       this.logError('处理定时唤醒失败', error)
+    }
+    try {
+      this.core.cognitive.processAutomationJobs(new Date())
+    } catch (error) {
+      this.logError('处理自动编排任务失败', error)
     }
     this.scheduleNextWake()
   }

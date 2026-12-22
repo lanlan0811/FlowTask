@@ -6,11 +6,13 @@ import { CognitiveRuntime } from '../cognitive-runtime'
 function fakeCore() {
   let listener: ((event: DomainEvent) => void) | null = null
   let wakeAt: string | null = null
+  let nextAutomationAt: string | null = null
   let unsubscribed = false
   const calls = {
     recover: [] as Date[],
     handleDomainEvents: [] as DomainEvent[][],
     handleDueTimers: [] as Date[],
+    processAutomationJobs: [] as Date[],
     nextWakeAt: 0
   }
   const cognitive = {
@@ -26,9 +28,16 @@ function fakeCore() {
       wakeAt = null
       return []
     },
+    processAutomationJobs(now: Date) {
+      calls.processAutomationJobs.push(now)
+      return 0
+    },
     nextWakeAt() {
       calls.nextWakeAt += 1
       return wakeAt
+    },
+    nextAutomationAt() {
+      return nextAutomationAt
     }
   }
   const core = {
@@ -49,6 +58,9 @@ function fakeCore() {
     },
     setWakeAt(value: string | null) {
       wakeAt = value
+    },
+    setNextAutomationAt(value: string | null) {
+      nextAutomationAt = value
     },
     isUnsubscribed: () => unsubscribed
   }
@@ -146,6 +158,24 @@ describe('CognitiveRuntime', () => {
     expect(fake.calls.handleDueTimers).toHaveLength(0)
     vi.advanceTimersByTime(1)
     expect(fake.calls.handleDueTimers).toHaveLength(1)
+    runtime.stop()
+  })
+
+  it('启动、去抖后与定时到点都会驱动自动编排工作器', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
+    const fake = fakeCore()
+    fake.setNextAutomationAt('2026-01-01T00:00:00.500Z')
+    const runtime = new CognitiveRuntime(fake.core)
+    runtime.start(new Date('2026-01-01T00:00:00.000Z'))
+    expect(fake.calls.processAutomationJobs).toHaveLength(1)
+
+    fake.emit(taskEvent)
+    vi.advanceTimersByTime(40)
+    expect(fake.calls.processAutomationJobs.length).toBeGreaterThanOrEqual(2)
+
+    vi.advanceTimersByTime(500)
+    expect(fake.calls.processAutomationJobs.length).toBeGreaterThanOrEqual(3)
     runtime.stop()
   })
 })

@@ -284,11 +284,11 @@ export class AcceptanceService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', 'task.acceptance.submit', wc.source, task.id, [task.id])
+      this.ctx.emitEvent('tasks.changed', 'task.acceptance.submit', wc.source, task.id, [task.id], wc.actor)
       if (createdIssueIds.length > 0) {
         this.ctx.emitEvent('issues.changed', 'task.acceptance.issues_created', wc.source, task.id, [
           task.id
-        ])
+        ], wc.actor)
       }
       const submission = this.ctx.db
         .select()
@@ -441,7 +441,7 @@ export class AcceptanceService {
         after,
         wc
       })
-      this.ctx.emitEvent('tasks.changed', action, wc.source, task.id, [task.id])
+      this.ctx.emitEvent('tasks.changed', action, wc.source, task.id, [task.id], wc.actor)
       return getCriteriaForTask(this.ctx, task.id)
     })
   }
