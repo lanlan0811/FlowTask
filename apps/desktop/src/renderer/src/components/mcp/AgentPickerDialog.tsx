@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Bot,
   CheckCircle2,
   CircleAlert,
   Code2,
@@ -35,7 +36,8 @@ type AgentSetupMode = 'mcp' | 'skill'
 
 const AGENT_ICONS: Record<McpAgentId, LucideIcon> = {
   'trae-cn': Code2,
-  dsh: Terminal
+  dsh: Terminal,
+  codex: Bot
 }
 
 const MCP_STATUS_META: Record<

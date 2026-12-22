@@ -98,7 +98,7 @@ export const McpConfigViewSchema = z.object({
 })
 export type McpConfigView = z.infer<typeof McpConfigViewSchema>
 
-export const McpAgentIdSchema = z.enum(['trae-cn', 'dsh'])
+export const McpAgentIdSchema = z.enum(['trae-cn', 'dsh', 'codex'])
 export type McpAgentId = z.infer<typeof McpAgentIdSchema>
 
 export const McpAgentStatusSchema = z.enum([

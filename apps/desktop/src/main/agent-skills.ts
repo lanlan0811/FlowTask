@@ -17,7 +17,12 @@ import {
   toFlowTaskError,
   writeTextFileAtomic
 } from './agent-files'
-import { AGENT_NAMES, AGENT_ORDER, resolveUserProfile } from './agent-registry'
+import {
+  AGENT_NAMES,
+  AGENT_ORDER,
+  resolveCodexHome,
+  resolveUserProfile
+} from './agent-registry'
 
 const SKILL_NAME = 'flowtask'
 const SKILL_MARKER = '<!-- managed-by: flowtask-skill -->'
@@ -26,7 +31,10 @@ const MAX_SKILL_BYTES = 1024 * 1024
 
 const AGENT_SKILL_INFO: Record<McpAgentId, { description: string }> = {
   'trae-cn': { description: '安装到 Trae CN 的全局 skills 目录' },
-  dsh: { description: '安装到用户目录 .dsh/skills 的 DSH 全局 Skill' }
+  dsh: { description: '安装到用户目录 .dsh/skills 的 DSH 全局 Skill' },
+  codex: {
+    description: '安装到 Codex（ChatGPT）用户目录（CODEX_HOME 或 .codex）的 skills 目录'
+  }
 }
 
 interface SkillTarget {
@@ -84,17 +92,19 @@ function skillTarget(agent: McpAgentId, env: NodeJS.ProcessEnv): {
   const profile = resolveUserProfile(env)
   const info = AGENT_SKILL_INFO[agent]
   const name = AGENT_NAMES[agent]
-  if (!profile) {
+  const agentRoot =
+    agent === 'codex'
+      ? resolveCodexHome(env)
+      : profile
+        ? path.join(path.resolve(profile), agent === 'trae-cn' ? '.trae-cn' : '.dsh')
+        : null
+  if (!agentRoot) {
     return {
       target: { agentRoot: null, skillPath: null, skillsDir: null, skillDir: null },
       name,
       description: info.description
     }
   }
-  const agentRoot = path.join(
-    path.resolve(profile),
-    agent === 'trae-cn' ? '.trae-cn' : '.dsh'
-  )
   const skillsDir = path.join(agentRoot, 'skills')
   const skillDir = path.join(skillsDir, SKILL_NAME)
   return {
@@ -119,9 +129,9 @@ async function lstatIfExists(filePath: string, label: string): Promise<Stats | n
 }
 
 function unavailableMessage(agent: McpAgentId): string {
-  return agent === 'trae-cn'
-    ? '未检测到 Trae CN 的用户目录（.trae-cn）'
-    : '未检测到 DSH 的用户目录（.dsh）'
+  if (agent === 'trae-cn') return '未检测到 Trae CN 的用户目录（.trae-cn）'
+  if (agent === 'dsh') return '未检测到 DSH 的用户目录（.dsh）'
+  return '未检测到 Codex 的用户目录（CODEX_HOME 或用户目录下的 .codex）'
 }
 
 async function analyzeSkill(
@@ -315,7 +325,9 @@ export async function installAgentSkill(
     const notice =
       agent === 'trae-cn'
         ? '已安装 FlowTask Skill 到 Trae CN。请新开一个 Trae CN 对话；若 Skill 列表未出现，请完全退出并重启 Trae CN'
-        : '已安装 FlowTask Skill 到 DSH 用户目录的 .dsh/skills。DSH 会自动发现新 Skill；若当前对话未出现，请新开对话或重启 DSH'
+        : agent === 'dsh'
+          ? '已安装 FlowTask Skill 到 DSH 用户目录的 .dsh/skills。DSH 会自动发现新 Skill；若当前对话未出现，请新开对话或重启 DSH'
+          : '已安装 FlowTask Skill 到 Codex（ChatGPT）用户目录的 skills/flowtask/SKILL.md。请新开一个 Codex 对话；若 Skill 列表未出现，请完全退出并重启 Codex'
     return { agent, skillPath: target.skillPath, notice }
   } catch (error) {
     throw toFlowTaskError(error)

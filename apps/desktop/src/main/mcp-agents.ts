@@ -35,7 +35,13 @@ import {
   toFlowTaskError,
   writeTextFileAtomic as writeConfigAtomic
 } from './agent-files'
-import { AGENT_NAMES, AGENT_ORDER, resolveUserProfile } from './agent-registry'
+import {
+  AGENT_NAMES,
+  AGENT_ORDER,
+  resolveCodexHome,
+  resolveUserProfile
+} from './agent-registry'
+import { analyzeCodexConfig } from './codex-config'
 import {
   buildMcpServerConnection,
   type McpConfigOptions,
@@ -67,6 +73,10 @@ const AGENT_INFO: Record<McpAgentId, AgentInfo> = {
   dsh: {
     name: AGENT_NAMES.dsh,
     description: '将当前 MCP 写入 DSH 桌面端的全局配置，并显示在 Connectors 中'
+  },
+  codex: {
+    name: AGENT_NAMES.codex,
+    description: '将当前 MCP 写入 Codex（ChatGPT）用户目录的 config.toml'
   }
 }
 
@@ -76,6 +86,10 @@ interface AgentPaths {
     parentDir: string
   } | null
   dsh: {
+    path: string
+    parentDir: string
+  } | null
+  codex: {
     path: string
     parentDir: string
   } | null
@@ -117,12 +131,16 @@ function resolveAgentPaths(env: NodeJS.ProcessEnv): AgentPaths {
       : null
   const traeParent = appData ? path.join(path.resolve(appData), TRAE_USER_DIR) : null
   const dshParent = dshHome ? path.join(dshHome, DSH_PROFILE_DIR) : null
+  const codexHome = resolveCodexHome(env)
   return {
     trae: traeParent
       ? { path: path.join(traeParent, TRAE_CONFIG_FILE), parentDir: traeParent }
       : null,
     dsh: dshParent
       ? { path: path.join(dshParent, DSH_CONFIG_FILE), parentDir: dshParent }
+      : null,
+    codex: codexHome
+      ? { path: path.join(codexHome, 'config.toml'), parentDir: codexHome }
       : null
   }
 }
@@ -520,6 +538,9 @@ async function buildAnalysis(
   if (agent === 'trae-cn') {
     return analyzeTraeConfig(loaded, traeEntry(connection))
   }
+  if (agent === 'codex') {
+    return analyzeCodexConfig(loaded.text, connection)
+  }
   return buildDshAnalysis(loaded, connection)
 }
 
@@ -528,7 +549,7 @@ async function preflightAgent(
   env: NodeJS.ProcessEnv
 ): Promise<AgentPreparation> {
   const paths = resolveAgentPaths(env)
-  const target = agent === 'trae-cn' ? paths.trae : paths.dsh
+  const target = agent === 'trae-cn' ? paths.trae : agent === 'dsh' ? paths.dsh : paths.codex
   const info = AGENT_INFO[agent]
   if (!target) {
     return { configPath: null, parentDir: null, available: false, info }
@@ -546,9 +567,13 @@ async function readAgentConfig(agent: McpAgentId, configPath: string): Promise<L
 }
 
 function unavailableMessage(agent: McpAgentId): string {
-  return agent === 'trae-cn'
-    ? '未检测到 Trae CN 的用户配置目录，请先安装并启动一次 Trae CN'
-    : '未检测到 DSH Desktop 的用户 profile，请先安装并启动一次 DSH'
+  if (agent === 'trae-cn') {
+    return '未检测到 Trae CN 的用户配置目录，请先安装并启动一次 Trae CN'
+  }
+  if (agent === 'dsh') {
+    return '未检测到 DSH Desktop 的用户 profile，请先安装并启动一次 DSH'
+  }
+  return '未检测到 Codex 的用户目录（CODEX_HOME 或用户目录下的 .codex），请先安装并启动一次 Codex（ChatGPT）'
 }
 
 function withUnsupportedTraeMessage(
@@ -642,7 +667,9 @@ export async function configureMcpAgent(
         ? `${preparation.info.name} 配置已是最新，无需修改`
         : agent === 'trae-cn'
           ? `已写入 Trae CN 配置。请完全退出并重启 Trae CN 后生效`
-          : `已写入 DSH 配置。DSH 会监听 profile 配置；若 MCP 工具未出现，请重启 DSH`
+          : agent === 'codex'
+            ? `已写入 Codex（ChatGPT）配置。请完全退出并重启 ChatGPT/Codex 后生效`
+            : `已写入 DSH 配置。DSH 会监听 profile 配置；若 MCP 工具未出现，请重启 DSH`
     return {
       agent,
       transport: options.transport,

@@ -8,6 +8,7 @@ import {
   InstallAgentSkillInputSchema
 } from '@flowtask/contracts'
 import { installAgentSkill, listAgentSkills, validateSkillTemplate } from '../agent-skills'
+import { configureMcpAgent } from '../mcp-agents'
 
 const TEMPLATE_PATH = fileURLToPath(
   new URL('../../../resources/skills/flowtask/SKILL.md', import.meta.url)
@@ -36,26 +37,32 @@ interface SkillFixture {
   home: string
   traeRoot: string
   dshRoot: string
+  codexRoot: string
   dshHomeOverride: string
   env: NodeJS.ProcessEnv
 }
 
-async function createFixture(options: { withTrae?: boolean; withDsh?: boolean } = {}): Promise<SkillFixture> {
+async function createFixture(
+  options: { withTrae?: boolean; withDsh?: boolean; withCodex?: boolean } = {}
+): Promise<SkillFixture> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flowtask-agent-skill-'))
   temporaryRoots.push(root)
   const home = path.join(root, 'Home')
   const traeRoot = path.join(home, '.trae-cn')
   const dshRoot = path.join(home, '.dsh')
+  const codexRoot = path.join(home, '.codex')
   const dshHomeOverride = path.join(root, 'wrong-dsh-home')
   await fs.mkdir(home, { recursive: true })
   if (options.withTrae !== false) await fs.mkdir(traeRoot, { recursive: true })
   if (options.withDsh !== false) await fs.mkdir(dshRoot, { recursive: true })
+  if (options.withCodex !== false) await fs.mkdir(codexRoot, { recursive: true })
   await fs.mkdir(dshHomeOverride, { recursive: true })
   return {
     root,
     home,
     traeRoot,
     dshRoot,
+    codexRoot,
     dshHomeOverride,
     env: { USERPROFILE: home, DSH_HOME: dshHomeOverride }
   }
@@ -68,7 +75,8 @@ async function template(): Promise<string> {
 function paths(fixture: SkillFixture) {
   return {
     trae: path.join(fixture.traeRoot, 'skills', 'flowtask', 'SKILL.md'),
-    dsh: path.join(fixture.dshRoot, 'skills', 'flowtask', 'SKILL.md')
+    dsh: path.join(fixture.dshRoot, 'skills', 'flowtask', 'SKILL.md'),
+    codex: path.join(fixture.codexRoot, 'skills', 'flowtask', 'SKILL.md')
   }
 }
 
@@ -106,7 +114,7 @@ describe('Agent Skill 安装', () => {
     const fixture = await createFixture()
     const content = await template()
     const before = await listAgentSkills(content, fixture.env)
-    expect(before.agents).toHaveLength(2)
+    expect(before.agents).toHaveLength(3)
     expect(before.agents[0]).toMatchObject({
       id: 'trae-cn',
       name: 'Trae CN',
@@ -120,6 +128,13 @@ describe('Agent Skill 安装', () => {
       available: true,
       status: 'not_installed',
       skillPath: paths(fixture).dsh
+    })
+    expect(before.agents[2]).toMatchObject({
+      id: 'codex',
+      name: 'Codex（ChatGPT）',
+      available: true,
+      status: 'not_installed',
+      skillPath: paths(fixture).codex
     })
     await expect(fs.stat(path.join(fixture.traeRoot, 'skills'))).rejects.toMatchObject({
       code: 'ENOENT'
@@ -145,22 +160,33 @@ describe('Agent Skill 安装', () => {
     ).rejects.toMatchObject({ code: 'ENOENT' })
 
     const after = await listAgentSkills(content, fixture.env)
-    expect(after.agents.map((agent) => agent.status)).toEqual(['installed', 'installed'])
+    expect(after.agents.map((agent) => agent.status)).toEqual([
+      'installed',
+      'installed',
+      'not_installed'
+    ])
   })
 
   it('用户目录缺失时不可用，且 DSH_HOME 不能替代用户 .dsh', async () => {
-    const fixture = await createFixture({ withTrae: false, withDsh: false })
+    const fixture = await createFixture({ withTrae: false, withDsh: false, withCodex: false })
     const content = await template()
     const listed = await listAgentSkills(content, fixture.env)
     expect(listed.agents[0]).toMatchObject({ available: false, status: 'unavailable' })
     expect(listed.agents[1]).toMatchObject({ available: false, status: 'unavailable' })
+    expect(listed.agents[2]).toMatchObject({ available: false, status: 'unavailable' })
     await expect(installAgentSkill('trae-cn', content, fixture.env)).rejects.toMatchObject({
       code: 'NOT_FOUND'
     })
     await expect(installAgentSkill('dsh', content, fixture.env)).rejects.toMatchObject({
       code: 'NOT_FOUND'
     })
+    await expect(installAgentSkill('codex', content, fixture.env)).rejects.toMatchObject({
+      code: 'NOT_FOUND'
+    })
     await expect(fs.stat(path.join(fixture.home, '.trae-cn'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
+    await expect(fs.stat(path.join(fixture.home, '.codex'))).rejects.toMatchObject({
       code: 'ENOENT'
     })
   })
@@ -280,9 +306,227 @@ describe('Agent Skill 安装', () => {
     }
   })
 
+  it('Codex 是第三项，安装到 <codexHome>/skills/flowtask/SKILL.md，按需创建 skills 并保留 .system', async () => {
+    const fixture = await createFixture()
+    const content = await template()
+    await expect(fs.stat(path.join(fixture.codexRoot, 'skills'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
+    const before = await listAgentSkills(content, fixture.env)
+    expect(before.agents).toHaveLength(3)
+    expect(before.agents[2]).toMatchObject({
+      id: 'codex',
+      name: 'Codex（ChatGPT）',
+      available: true,
+      status: 'not_installed',
+      skillPath: paths(fixture).codex
+    })
+
+    const installed = await installAgentSkill('codex', content, fixture.env)
+    expect(installed).toMatchObject({ agent: 'codex', skillPath: paths(fixture).codex })
+    expect(installed.notice).toContain('Codex（ChatGPT）')
+    expect(installed.notice).toContain('skills/flowtask/SKILL.md')
+    expect(installed.notice).toContain('新开')
+    expect(installed.notice).toContain('重启 Codex')
+    expect(await fs.readFile(paths(fixture).codex, 'utf8')).toBe(content)
+    expect((await listAgentSkills(content, fixture.env)).agents[2]?.status).toBe('installed')
+    await expect(fs.stat(path.join(fixture.home, '.agents'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
+
+    const skillDir = path.dirname(paths(fixture).codex)
+    await fs.writeFile(path.join(skillDir, 'notes.txt'), 'keep', 'utf8')
+    const systemDir = path.join(fixture.codexRoot, 'skills', '.system')
+    await fs.mkdir(systemDir, { recursive: true })
+    await fs.writeFile(path.join(systemDir, 'builtin.md'), 'builtin stays', 'utf8')
+    const repeated = await installAgentSkill('codex', content, fixture.env)
+    expect(repeated.notice).toContain('无需修改')
+    expect(await fs.readFile(paths(fixture).codex, 'utf8')).toBe(content)
+    expect(await fs.readFile(path.join(skillDir, 'notes.txt'), 'utf8')).toBe('keep')
+    expect(await fs.readFile(path.join(systemDir, 'builtin.md'), 'utf8')).toBe('builtin stays')
+    expect(await fs.readdir(systemDir)).toEqual(['builtin.md'])
+  })
+
+  it('Codex Skill 重复安装幂等、旧版更新保留其他资源、未托管同名冲突不覆盖', async () => {
+    const fixture = await createFixture()
+    const content = await template()
+    await installAgentSkill('codex', content, fixture.env)
+    const repeated = await installAgentSkill('codex', content, fixture.env)
+    expect(repeated.notice).toContain('无需修改')
+
+    const skillDir = path.dirname(paths(fixture).codex)
+    const preserved = path.join(skillDir, 'extra.txt')
+    await fs.writeFile(preserved, 'keep me', 'utf8')
+    await fs.writeFile(paths(fixture).codex, `${content}\n旧版内容\n`, 'utf8')
+    const pending = await listAgentSkills(content, fixture.env)
+    expect(pending.agents[2]?.status).toBe('outdated')
+    await installAgentSkill('codex', content, fixture.env)
+    expect(await fs.readFile(paths(fixture).codex, 'utf8')).toBe(content)
+    expect(await fs.readFile(preserved, 'utf8')).toBe('keep me')
+
+    const unmanaged = '---\nname: flowtask\ndescription: 用户自己的 Skill\n---\n\n自定义内容\n'
+    await fs.writeFile(paths(fixture).codex, unmanaged, 'utf8')
+    expect((await listAgentSkills(content, fixture.env)).agents[2]?.status).toBe('conflict')
+    await expect(installAgentSkill('codex', content, fixture.env)).rejects.toMatchObject({
+      code: 'STATE_CONFLICT'
+    })
+    expect(await fs.readFile(paths(fixture).codex, 'utf8')).toBe(unmanaged)
+
+    const occupied = await createFixture()
+    const occupiedDir = path.dirname(paths(occupied).codex)
+    await fs.mkdir(occupiedDir, { recursive: true })
+    await fs.writeFile(path.join(occupiedDir, 'other.txt'), 'keep', 'utf8')
+    expect((await listAgentSkills(content, occupied.env)).agents[2]?.status).toBe('conflict')
+    await expect(installAgentSkill('codex', content, occupied.env)).rejects.toMatchObject({
+      code: 'STATE_CONFLICT'
+    })
+    await expect(fs.stat(paths(occupied).codex)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('Codex Skill 在 skills、flowtask、SKILL.md 各级为链接或文件时拒绝写入', async () => {
+    const content = await template()
+    const tryLink = async (
+      target: string,
+      linkPath: string,
+      type: 'dir' | 'file'
+    ): Promise<boolean> => {
+      try {
+        await fs.symlink(
+          target,
+          linkPath,
+          process.platform === 'win32' && type === 'dir' ? 'junction' : type
+        )
+        return true
+      } catch (error) {
+        const code = (error as { code?: string }).code
+        if (code === 'EPERM' || code === 'EACCES') return false
+        throw error
+      }
+    }
+
+    const skillsLinked = await createFixture()
+    const outsideSkills = path.join(skillsLinked.root, 'outside-skills')
+    await fs.mkdir(outsideSkills)
+    if (
+      await tryLink(
+        outsideSkills,
+        path.join(skillsLinked.codexRoot, 'skills'),
+        'dir'
+      )
+    ) {
+      expect((await listAgentSkills(content, skillsLinked.env)).agents[2]?.status).toBe('invalid')
+      await expect(installAgentSkill('codex', content, skillsLinked.env)).rejects.toMatchObject({
+        code: 'STATE_CONFLICT'
+      })
+      await expect(fs.stat(path.join(outsideSkills, 'flowtask'))).rejects.toMatchObject({
+        code: 'ENOENT'
+      })
+    }
+
+    const flowtaskLinked = await createFixture()
+    await fs.mkdir(path.join(flowtaskLinked.codexRoot, 'skills'))
+    const outsideFlowtask = path.join(flowtaskLinked.root, 'outside-flowtask')
+    await fs.mkdir(outsideFlowtask)
+    if (
+      await tryLink(
+        outsideFlowtask,
+        path.join(flowtaskLinked.codexRoot, 'skills', 'flowtask'),
+        'dir'
+      )
+    ) {
+      expect((await listAgentSkills(content, flowtaskLinked.env)).agents[2]?.status).toBe('invalid')
+      await expect(installAgentSkill('codex', content, flowtaskLinked.env)).rejects.toMatchObject({
+        code: 'STATE_CONFLICT'
+      })
+      await expect(fs.stat(path.join(outsideFlowtask, 'SKILL.md'))).rejects.toMatchObject({
+        code: 'ENOENT'
+      })
+    }
+
+    const skillFileLinked = await createFixture()
+    const fileSkillDir = path.dirname(paths(skillFileLinked).codex)
+    await fs.mkdir(fileSkillDir, { recursive: true })
+    const outsideFile = path.join(skillFileLinked.root, 'outside-skill.md')
+    await fs.writeFile(outsideFile, 'outside', 'utf8')
+    if (await tryLink(outsideFile, paths(skillFileLinked).codex, 'file')) {
+      expect((await listAgentSkills(content, skillFileLinked.env)).agents[2]?.status).toBe(
+        'invalid'
+      )
+      await expect(installAgentSkill('codex', content, skillFileLinked.env)).rejects.toMatchObject(
+        { code: 'STATE_CONFLICT' }
+      )
+      expect(await fs.readFile(outsideFile, 'utf8')).toBe('outside')
+    }
+
+    const skillsFile = await createFixture()
+    const skillsFilePath = path.join(skillsFile.codexRoot, 'skills')
+    await fs.writeFile(skillsFilePath, 'not a directory', 'utf8')
+    expect((await listAgentSkills(content, skillsFile.env)).agents[2]?.status).toBe('invalid')
+    await expect(installAgentSkill('codex', content, skillsFile.env)).rejects.toMatchObject({
+      code: 'STATE_CONFLICT'
+    })
+    expect(await fs.readFile(skillsFilePath, 'utf8')).toBe('not a directory')
+
+    const flowtaskFile = await createFixture()
+    const flowtaskFilePath = path.join(flowtaskFile.codexRoot, 'skills', 'flowtask')
+    await fs.mkdir(path.dirname(flowtaskFilePath), { recursive: true })
+    await fs.writeFile(flowtaskFilePath, 'not a directory', 'utf8')
+    expect((await listAgentSkills(content, flowtaskFile.env)).agents[2]?.status).toBe('invalid')
+    await expect(installAgentSkill('codex', content, flowtaskFile.env)).rejects.toMatchObject({
+      code: 'STATE_CONFLICT'
+    })
+    expect(await fs.readFile(flowtaskFilePath, 'utf8')).toBe('not a directory')
+  })
+
+  it('CODEX_HOME 同时移动 MCP 与 Skill，默认 .codex 与 .agents/skills 均不被写入', async () => {
+    const fixture = await createFixture()
+    const content = await template()
+    const customHome = path.join(fixture.root, 'custom-codex')
+    await fs.mkdir(customHome)
+    const customEnv = { ...fixture.env, CODEX_HOME: customHome }
+    const customSkillPath = path.join(customHome, 'skills', 'flowtask', 'SKILL.md')
+
+    const listed = await listAgentSkills(content, customEnv)
+    expect(listed.agents[2]).toMatchObject({
+      id: 'codex',
+      available: true,
+      status: 'not_installed',
+      skillPath: customSkillPath
+    })
+    const installed = await installAgentSkill('codex', content, customEnv)
+    expect(installed.skillPath).toBe(customSkillPath)
+    expect(await fs.readFile(customSkillPath, 'utf8')).toBe(content)
+    await expect(fs.stat(path.join(fixture.codexRoot, 'skills'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
+    await expect(fs.stat(path.join(fixture.home, '.agents'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
+
+    await configureMcpAgent(
+      'codex',
+      {
+        transport: 'stdio',
+        token: 'test-token',
+        port: 43123,
+        dataDir: path.join(fixture.root, 'data'),
+        bridgePath: path.join(fixture.root, 'bridge.cjs'),
+        executablePath: path.join(fixture.root, 'FlowTask.exe')
+      },
+      customEnv
+    )
+    const mcpText = await fs.readFile(path.join(customHome, 'config.toml'), 'utf8')
+    expect(mcpText).toContain('[mcp_servers.flowtask]')
+    await expect(fs.stat(path.join(fixture.codexRoot, 'config.toml'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
+    expect(await fs.readFile(customSkillPath, 'utf8')).toBe(content)
+  })
+
   it('Skill 输入只接受白名单 Agent', () => {
     expect(AgentSkillsInputSchema.safeParse({}).success).toBe(true)
     expect(InstallAgentSkillInputSchema.safeParse({ agent: 'dsh' }).success).toBe(true)
+    expect(InstallAgentSkillInputSchema.safeParse({ agent: 'codex' }).success).toBe(true)
     expect(InstallAgentSkillInputSchema.safeParse({ agent: 'cursor' }).success).toBe(false)
   })
 })

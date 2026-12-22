@@ -4,6 +4,7 @@ import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser'
 import { parseDocument } from 'yaml'
+import { getStaticTOMLValue, parseTOML } from 'toml-eslint-parser'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   ConfigureMcpAgentInputSchema,
@@ -35,6 +36,8 @@ interface Fixture {
   traeFile: string
   dshDir: string
   dshFile: string
+  codexDir: string
+  codexFile: string
   env: NodeJS.ProcessEnv
   executablePath: string
   bridgePath: string
@@ -48,8 +51,10 @@ async function createFixture(): Promise<Fixture> {
   const home = path.join(root, 'Home')
   const traeDir = path.join(appData, 'Trae CN', 'User')
   const dshDir = path.join(home, '.dsh', 'profiles', 'desktop')
+  const codexDir = path.join(home, '.codex')
   await fs.mkdir(traeDir, { recursive: true })
   await fs.mkdir(dshDir, { recursive: true })
+  await fs.mkdir(codexDir, { recursive: true })
   return {
     root,
     appData,
@@ -58,6 +63,8 @@ async function createFixture(): Promise<Fixture> {
     traeFile: path.join(traeDir, 'mcp.json'),
     dshDir,
     dshFile: path.join(dshDir, 'cordis.patch.yml'),
+    codexDir,
+    codexFile: path.join(codexDir, 'config.toml'),
     env: { APPDATA: appData, USERPROFILE: home },
     executablePath: path.join(root, 'FlowTask.exe'),
     bridgePath: path.join(root, 'bridge.cjs'),
@@ -92,6 +99,19 @@ function parseYaml(text: string): any {
   const doc = parseDocument(text, { customTags: [YAML_JS_TAG] })
   expect(doc.errors).toEqual([])
   return doc.toJS()
+}
+
+function parseToml(text: string): any {
+  const body = text.startsWith('\uFEFF') ? text.slice(1) : text
+  return getStaticTOMLValue(parseTOML(body))
+}
+
+function flowtaskToml(text: string): any {
+  return parseToml(text)?.mcp_servers?.flowtask
+}
+
+function tomlLiteral(value: string): string {
+  return JSON.stringify(value)
 }
 
 function collectedObjects(value: unknown, predicate: (record: Record<string, unknown>) => boolean): Record<string, unknown>[] {
@@ -601,6 +621,609 @@ describe('MCP Agent 全局配置', () => {
     })
   })
 
+  describe('Codex（ChatGPT）', () => {
+    it('从无到有创建 Codex config.toml，stdio 路径含空格可直接写入并提示重启 ChatGPT/Codex', async () => {
+      const fixture = await createFixture()
+      const spaced = options(fixture, 'stdio', {
+        executablePath: path.join(fixture.root, 'Program Files', 'FlowTask.exe')
+      })
+      const before = await listMcpAgents(spaced, fixture.env)
+      expect(before.agents.map((agent) => agent.id)).toEqual(['trae-cn', 'dsh', 'codex'])
+      expect(before.agents[2]).toMatchObject({
+        id: 'codex',
+        name: 'Codex（ChatGPT）',
+        description: '将当前 MCP 写入 Codex（ChatGPT）用户目录的 config.toml',
+        available: true,
+        status: 'not_configured',
+        configPath: fixture.codexFile
+      })
+      expect(before.agents[2]?.message).toBeUndefined()
+
+      const result = await configureMcpAgent('codex', spaced, fixture.env)
+      expect(result).toMatchObject({
+        agent: 'codex',
+        transport: 'stdio',
+        configPath: fixture.codexFile
+      })
+      expect(result.notice).toContain('已写入 Codex（ChatGPT）配置')
+      expect(result.notice).toContain('重启 ChatGPT/Codex')
+
+      const text = await fs.readFile(fixture.codexFile, 'utf8')
+      const entry = flowtaskToml(text)
+      expect(entry).toEqual({
+        command: spaced.executablePath,
+        args: [fixture.bridgePath],
+        env: {
+          ELECTRON_RUN_AS_NODE: '1',
+          FLOWTASK_DATA_DIR: fixture.dataDir,
+          FLOWTASK_CLIENT: 'flowtask-mcp-stdio'
+        }
+      })
+      expect(entry.type).toBeUndefined()
+      expect(entry.headers).toBeUndefined()
+
+      const after = await listMcpAgents(spaced, fixture.env)
+      expect(after.agents[2]?.status).toBe('configured')
+    })
+
+    it('保留完整现有配置、其他服务器、注释、空行、BOM 与 CRLF', async () => {
+      const fixture = await createFixture()
+      const originalBody = [
+        '# Codex user config',
+        'model = "gpt-test"',
+        'model_provider = "custom"',
+        '',
+        '[model_providers.custom]',
+        'name = "custom"',
+        'base_url = "https://example.invalid/v1"',
+        '',
+        '[mcp_servers.node_repl]',
+        'command = "node"',
+        'args = ["repl.js"]',
+        '',
+        '[mcp_servers.node_repl.env]',
+        'NODE_OPTIONS = "--keep"',
+        '',
+        "[projects.'d:\\project']",
+        'trust_level = "trusted"',
+        ''
+      ].join('\r\n')
+      const original = `\uFEFF${originalBody}`
+      await fs.writeFile(fixture.codexFile, original, 'utf8')
+
+      await configureMcpAgent('codex', options(fixture, 'stdio'), fixture.env)
+
+      const output = await fs.readFile(fixture.codexFile, 'utf8')
+      expect(output.charCodeAt(0)).toBe(0xfeff)
+      const body = output.slice(1)
+      expect(body.replace(/\r\n/g, '')).not.toContain('\n')
+      expect(body.startsWith(originalBody)).toBe(true)
+      expect(body).toContain('# Codex user config')
+      expect(body).toContain('args = ["repl.js"]')
+      expect(body).toContain('NODE_OPTIONS = "--keep"')
+      expect(flowtaskToml(output).env.FLOWTASK_DATA_DIR).toBe(fixture.dataDir)
+
+      const expected = JSON.parse(JSON.stringify(parseToml(originalBody)))
+      const actual = JSON.parse(JSON.stringify(parseToml(body)))
+      delete actual.mcp_servers.flowtask
+      expect(actual).toEqual(expected)
+      expect(
+        (await listMcpAgents(options(fixture, 'stdio'), fixture.env)).agents[2]?.status
+      ).toBe('configured')
+    })
+
+    it('更新 stdio 值，端口/令牌轮换后 outdated，并支持 stdio→HTTP→stdio 清理旧传输字段', async () => {
+      const fixture = await createFixture()
+      await configureMcpAgent('codex', options(fixture, 'stdio'), fixture.env)
+      expect((await listMcpAgents(options(fixture, 'stdio'), fixture.env)).agents[2]?.status).toBe(
+        'configured'
+      )
+
+      const newDataDir = path.join(fixture.root, 'next-data')
+      const newBridge = path.join(fixture.root, 'next-bridge.cjs')
+      const newExe = path.join(fixture.root, 'Next FlowTask.exe')
+      const stdioNext = options(fixture, 'stdio', {
+        dataDir: newDataDir,
+        bridgePath: newBridge,
+        executablePath: newExe
+      })
+      expect((await listMcpAgents(stdioNext, fixture.env)).agents[2]?.status).toBe('outdated')
+      await configureMcpAgent('codex', stdioNext, fixture.env)
+      expect(flowtaskToml(await fs.readFile(fixture.codexFile, 'utf8'))).toEqual({
+        command: newExe,
+        args: [newBridge],
+        env: {
+          ELECTRON_RUN_AS_NODE: '1',
+          FLOWTASK_DATA_DIR: newDataDir,
+          FLOWTASK_CLIENT: 'flowtask-mcp-stdio'
+        }
+      })
+
+      const httpA = options(fixture, 'http', { port: 43210, token: 'token-a' })
+      expect((await listMcpAgents(httpA, fixture.env)).agents[2]?.status).toBe('outdated')
+      await configureMcpAgent('codex', httpA, fixture.env)
+      expect(flowtaskToml(await fs.readFile(fixture.codexFile, 'utf8'))).toEqual({
+        url: 'http://127.0.0.1:43210/mcp',
+        http_headers: { Authorization: 'Bearer token-a' }
+      })
+      expect((await listMcpAgents(httpA, fixture.env)).agents[2]?.status).toBe('configured')
+
+      const httpPort = options(fixture, 'http', { port: 43211, token: 'token-a' })
+      expect((await listMcpAgents(httpPort, fixture.env)).agents[2]?.status).toBe('outdated')
+      await configureMcpAgent('codex', httpPort, fixture.env)
+      expect(flowtaskToml(await fs.readFile(fixture.codexFile, 'utf8'))).toEqual({
+        url: 'http://127.0.0.1:43211/mcp',
+        http_headers: { Authorization: 'Bearer token-a' }
+      })
+
+      const httpB = options(fixture, 'http', { port: 43211, token: 'token-b' })
+      expect((await listMcpAgents(httpB, fixture.env)).agents[2]?.status).toBe('outdated')
+      await configureMcpAgent('codex', httpB, fixture.env)
+      expect(flowtaskToml(await fs.readFile(fixture.codexFile, 'utf8')).http_headers).toEqual({
+        Authorization: 'Bearer token-b'
+      })
+      expect((await listMcpAgents(httpB, fixture.env)).agents[2]?.status).toBe('configured')
+
+      await configureMcpAgent('codex', stdioNext, fixture.env)
+      const backToStdio = flowtaskToml(await fs.readFile(fixture.codexFile, 'utf8'))
+      expect(Object.keys(backToStdio).sort()).toEqual(['args', 'command', 'env'])
+      expect(backToStdio.command).toBe(newExe)
+      expect(backToStdio.args).toEqual([newBridge])
+      expect((await listMcpAgents(stdioNext, fixture.env)).agents[2]?.status).toBe('configured')
+    })
+
+    it('enabled=false 为 disabled，点击启用写回 true，并保留超时、工具策略、注释与额外 env 键', async () => {
+      const fixture = await createFixture()
+      const original = [
+        '# top-level comment',
+        '',
+        '[mcp_servers.flowtask]',
+        '# flowtask config comment',
+        `command = ${tomlLiteral(fixture.executablePath)} # keep command comment`,
+        `args = [${tomlLiteral(fixture.bridgePath)}]`,
+        'enabled = false # keep enabled comment',
+        'startup_timeout_sec = 20',
+        'tool_timeout_sec = 90',
+        'enabled_tools = ["get_next_task", "manage_tasks"]',
+        `env = { ELECTRON_RUN_AS_NODE = "1", FLOWTASK_DATA_DIR = ${tomlLiteral(fixture.dataDir)}, FLOWTASK_CLIENT = "flowtask-mcp-stdio", KEEP_ME = "yes" }`,
+        '',
+        '[mcp_servers.other]',
+        'command = "node"',
+        'args = ["other.js"]',
+        ''
+      ].join('\n')
+      await fs.writeFile(fixture.codexFile, original, 'utf8')
+      const listed = await listMcpAgents(options(fixture, 'stdio'), fixture.env)
+      expect(listed.agents[2]?.status).toBe('disabled')
+      expect(listed.agents[2]?.message).toContain('停用')
+
+      await configureMcpAgent('codex', options(fixture, 'stdio'), fixture.env)
+      const output = await fs.readFile(fixture.codexFile, 'utf8')
+      const entry = flowtaskToml(output)
+      expect(entry.enabled).toBe(true)
+      expect(entry.startup_timeout_sec).toBe(20)
+      expect(entry.tool_timeout_sec).toBe(90)
+      expect(entry.enabled_tools).toEqual(['get_next_task', 'manage_tasks'])
+      expect(entry.env.KEEP_ME).toBe('yes')
+      expect(output).toContain('# top-level comment')
+      expect(output).toContain('# flowtask config comment')
+      expect(output).toContain('# keep command comment')
+      expect(output).toContain('# keep enabled comment')
+      expect((await listMcpAgents(options(fixture, 'stdio'), fixture.env)).agents[2]?.status).toBe(
+        'configured'
+      )
+
+      const nextData = path.join(fixture.root, 'disabled-and-outdated')
+      const staleDisabled = output
+        .replace('enabled = true', 'enabled = false')
+        .replace(tomlLiteral(fixture.dataDir), tomlLiteral(nextData))
+      await fs.writeFile(fixture.codexFile, staleDisabled, 'utf8')
+      const nextOptions = options(fixture, 'stdio', { dataDir: nextData })
+      expect((await listMcpAgents(nextOptions, fixture.env)).agents[2]?.status).toBe('disabled')
+      await configureMcpAgent('codex', nextOptions, fixture.env)
+      const repaired = flowtaskToml(await fs.readFile(fixture.codexFile, 'utf8'))
+      expect(repaired.enabled).toBe(true)
+      expect(repaired.env.FLOWTASK_DATA_DIR).toBe(nextData)
+      expect(repaired.env.KEEP_ME).toBe('yes')
+    })
+
+    it('支持 [mcp_servers] 下 flowtask 内联表形态并保留自定义选项与其他服务器', async () => {
+      const fixture = await createFixture()
+      const inline = (dataDir: string) =>
+        `{ command = ${tomlLiteral(fixture.executablePath)}, args = [${tomlLiteral(fixture.bridgePath)}], enabled = true, startup_timeout_sec = 30, env = { ELECTRON_RUN_AS_NODE = "1", FLOWTASK_DATA_DIR = ${tomlLiteral(dataDir)}, FLOWTASK_CLIENT = "flowtask-mcp-stdio", KEEP = "inline-extra" } }`
+      const original = [
+        '# keep inline comment',
+        '[mcp_servers]',
+        'other = { command = "node", args = ["other.js"] } # keep other',
+        `flowtask = ${inline(fixture.dataDir)}`,
+        ''
+      ].join('\n')
+      await fs.writeFile(fixture.codexFile, original, 'utf8')
+      expect((await listMcpAgents(options(fixture, 'stdio'), fixture.env)).agents[2]?.status).toBe(
+        'configured'
+      )
+
+      const nextData = path.join(fixture.root, 'inline-next')
+      const nextOptions = options(fixture, 'stdio', { dataDir: nextData })
+      expect((await listMcpAgents(nextOptions, fixture.env)).agents[2]?.status).toBe('outdated')
+      await configureMcpAgent('codex', nextOptions, fixture.env)
+      const updated = await fs.readFile(fixture.codexFile, 'utf8')
+      const entry = flowtaskToml(updated)
+      expect(entry.command).toBe(fixture.executablePath)
+      expect(entry.args).toEqual([fixture.bridgePath])
+      expect(entry.enabled).toBe(true)
+      expect(entry.startup_timeout_sec).toBe(30)
+      expect(entry.env.FLOWTASK_DATA_DIR).toBe(nextData)
+      expect(entry.env.KEEP).toBe('inline-extra')
+      expect(updated).toContain('# keep inline comment')
+      expect(updated).toContain('other = { command = "node", args = ["other.js"] } # keep other')
+
+      const httpInline = options(fixture, 'http', { token: 'inline-token' })
+      expect((await listMcpAgents(httpInline, fixture.env)).agents[2]?.status).toBe('outdated')
+      await configureMcpAgent('codex', httpInline, fixture.env)
+      const httpEntry = flowtaskToml(await fs.readFile(fixture.codexFile, 'utf8'))
+      expect(httpEntry).toEqual({
+        enabled: true,
+        startup_timeout_sec: 30,
+        url: 'http://127.0.0.1:43123/mcp',
+        http_headers: { Authorization: 'Bearer inline-token' }
+      })
+
+      await configureMcpAgent('codex', nextOptions, fixture.env)
+      const back = flowtaskToml(await fs.readFile(fixture.codexFile, 'utf8'))
+      expect(back).toEqual({
+        command: fixture.executablePath,
+        args: [fixture.bridgePath],
+        enabled: true,
+        startup_timeout_sec: 30,
+        env: {
+          ELECTRON_RUN_AS_NODE: '1',
+          FLOWTASK_DATA_DIR: nextData,
+          FLOWTASK_CLIENT: 'flowtask-mcp-stdio'
+        }
+      })
+      expect(parseToml(await fs.readFile(fixture.codexFile, 'utf8')).mcp_servers.other).toEqual({
+        command: 'node',
+        args: ['other.js']
+      })
+    })
+
+    it('按 TOML 解析后的键名匹配带引号的内联表，并在更新时输出规范键名', async () => {
+      const fixture = await createFixture()
+      const original = [
+        '[mcp_servers]',
+        `"flowtask" = { "command" = ${tomlLiteral(fixture.executablePath)}, "args" = [${tomlLiteral(fixture.bridgePath)}], "env" = { "ELECTRON_RUN_AS_NODE" = "1", "FLOWTASK_DATA_DIR" = ${tomlLiteral(fixture.dataDir)}, "FLOWTASK_CLIENT" = "flowtask-mcp-stdio" } }`,
+        ''
+      ].join('\n')
+      await fs.writeFile(fixture.codexFile, original, 'utf8')
+      expect((await listMcpAgents(options(fixture, 'stdio'), fixture.env)).agents[2]?.status).toBe(
+        'configured'
+      )
+
+      const nextData = path.join(fixture.root, 'quoted-next')
+      await configureMcpAgent('codex', options(fixture, 'stdio', { dataDir: nextData }), fixture.env)
+      const output = await fs.readFile(fixture.codexFile, 'utf8')
+      expect(output).toContain('flowtask = {')
+      expect(output).toContain('command =')
+      expect(output).not.toContain('"command" =')
+      expect(flowtaskToml(output).env).toEqual({
+        ELECTRON_RUN_AS_NODE: '1',
+        FLOWTASK_DATA_DIR: nextData,
+        FLOWTASK_CLIENT: 'flowtask-mcp-stdio'
+      })
+      expect((await listMcpAgents(options(fixture, 'stdio', { dataDir: nextData }), fixture.env)).agents[2]?.status).toBe(
+        'configured'
+      )
+    })
+
+    it('支持带引号的 [mcp_servers."flowtask"] 表头与字段名，更新时输出规范裸键名', async () => {
+      const fixture = await createFixture()
+      const original = [
+        '[mcp_servers."flowtask"]',
+        `"command" = ${tomlLiteral(fixture.executablePath)}`,
+        `"args" = [${tomlLiteral(fixture.bridgePath)}]`,
+        `"env" = { "ELECTRON_RUN_AS_NODE" = "1", "FLOWTASK_DATA_DIR" = ${tomlLiteral(fixture.dataDir)}, "FLOWTASK_CLIENT" = "flowtask-mcp-stdio" }`,
+        ''
+      ].join('\n')
+      await fs.writeFile(fixture.codexFile, original, 'utf8')
+      expect((await listMcpAgents(options(fixture, 'stdio'), fixture.env)).agents[2]?.status).toBe(
+        'configured'
+      )
+
+      const nextData = path.join(fixture.root, 'quoted-table-next')
+      const nextOptions = options(fixture, 'stdio', { dataDir: nextData })
+      expect((await listMcpAgents(nextOptions, fixture.env)).agents[2]?.status).toBe('outdated')
+      await configureMcpAgent('codex', nextOptions, fixture.env)
+      const output = await fs.readFile(fixture.codexFile, 'utf8')
+      expect(output).toContain('[mcp_servers.flowtask]')
+      expect(output).toContain('command =')
+      expect(output).toContain('args =')
+      expect(output).not.toContain('"command" =')
+      expect(flowtaskToml(output).env.FLOWTASK_DATA_DIR).toBe(nextData)
+    })
+
+    it('支持 env 子表形态，保留额外键与注释，切换到 HTTP 时清理 env 子表', async () => {
+      const fixture = await createFixture()
+      const original = [
+        '[mcp_servers.flowtask]',
+        `command = ${tomlLiteral(fixture.executablePath)}`,
+        `args = [${tomlLiteral(fixture.bridgePath)}]`,
+        'startup_timeout_sec = 25',
+        '',
+        '# env subtable comment',
+        '[mcp_servers.flowtask.env]',
+        'ELECTRON_RUN_AS_NODE = "1"',
+        `FLOWTASK_DATA_DIR = ${tomlLiteral(fixture.dataDir)}`,
+        'FLOWTASK_CLIENT = "flowtask-mcp-stdio"',
+        'CUSTOM_ENV = "keep" # keep env comment',
+        '',
+        '[mcp_servers.other]',
+        'command = "node"',
+        ''
+      ].join('\n')
+      await fs.writeFile(fixture.codexFile, original, 'utf8')
+      const before = await listMcpAgents(options(fixture, 'stdio'), fixture.env)
+      expect(before.agents[2]?.status).toBe('configured')
+
+      const nextData = path.join(fixture.root, 'subtable-next')
+      const nextOptions = options(fixture, 'stdio', { dataDir: nextData })
+      expect((await listMcpAgents(nextOptions, fixture.env)).agents[2]?.status).toBe('outdated')
+      await configureMcpAgent('codex', nextOptions, fixture.env)
+      const updated = await fs.readFile(fixture.codexFile, 'utf8')
+      expect(flowtaskToml(updated).env).toEqual({
+        ELECTRON_RUN_AS_NODE: '1',
+        FLOWTASK_DATA_DIR: nextData,
+        FLOWTASK_CLIENT: 'flowtask-mcp-stdio',
+        CUSTOM_ENV: 'keep'
+      })
+      expect(updated).toContain('# env subtable comment')
+      expect(updated).toContain('# keep env comment')
+      expect(flowtaskToml(updated).startup_timeout_sec).toBe(25)
+
+      await configureMcpAgent('codex', options(fixture, 'http', { token: 'subtable-token' }), fixture.env)
+      const httpText = await fs.readFile(fixture.codexFile, 'utf8')
+      expect(httpText).not.toContain('CUSTOM_ENV')
+      expect(httpText).not.toContain('[mcp_servers.flowtask.env]')
+      expect(flowtaskToml(httpText)).toEqual({
+        startup_timeout_sec: 25,
+        url: 'http://127.0.0.1:43123/mcp',
+        http_headers: { Authorization: 'Bearer subtable-token' }
+      })
+      expect(parseToml(httpText).mcp_servers.other).toEqual({ command: 'node' })
+    })
+
+    it('支持 http_headers 子表形态，保留额外头与自定义选项，切换到 stdio 时清理', async () => {
+      const fixture = await createFixture()
+      const original = [
+        '[mcp_servers.flowtask]',
+        'url = "http://127.0.0.1:43123/mcp"',
+        'tool_timeout_sec = 75',
+        '',
+        '[mcp_servers.flowtask.http_headers]',
+        'Authorization = "Bearer test-token"',
+        'X-Custom = "keep" # keep header comment',
+        ''
+      ].join('\n')
+      await fs.writeFile(fixture.codexFile, original, 'utf8')
+      expect((await listMcpAgents(options(fixture, 'http'), fixture.env)).agents[2]?.status).toBe(
+        'configured'
+      )
+
+      const nextHttp = options(fixture, 'http', { token: 'rotated-token' })
+      expect((await listMcpAgents(nextHttp, fixture.env)).agents[2]?.status).toBe('outdated')
+      await configureMcpAgent('codex', nextHttp, fixture.env)
+      const updated = await fs.readFile(fixture.codexFile, 'utf8')
+      expect(flowtaskToml(updated).http_headers).toEqual({
+        Authorization: 'Bearer rotated-token',
+        'X-Custom': 'keep'
+      })
+      expect(flowtaskToml(updated).tool_timeout_sec).toBe(75)
+      expect(updated).toContain('# keep header comment')
+
+      await configureMcpAgent('codex', options(fixture, 'stdio'), fixture.env)
+      const stdioText = await fs.readFile(fixture.codexFile, 'utf8')
+      expect(stdioText).not.toContain('[mcp_servers.flowtask.http_headers]')
+      expect(stdioText).not.toContain('X-Custom')
+      const entry = flowtaskToml(stdioText)
+      expect(entry.tool_timeout_sec).toBe(75)
+      expect(entry.command).toBe(fixture.executablePath)
+      expect(entry.url).toBeUndefined()
+      expect(entry.http_headers).toBeUndefined()
+      expect((await listMcpAgents(options(fixture, 'stdio'), fixture.env)).agents[2]?.status).toBe(
+        'configured'
+      )
+    })
+
+    it('只有 env 子表（隐式 flowtask 父表）时仍可补齐主表，并保留已有 env 与额外键', async () => {
+      const fixture = await createFixture()
+      const original = [
+        '# implicit parent entry',
+        '[mcp_servers.flowtask.env]',
+        'ELECTRON_RUN_AS_NODE = "1"',
+        `FLOWTASK_DATA_DIR = ${tomlLiteral(fixture.dataDir)}`,
+        'FLOWTASK_CLIENT = "flowtask-mcp-stdio"',
+        'EXTRA = "stay"',
+        ''
+      ].join('\n')
+      await fs.writeFile(fixture.codexFile, original, 'utf8')
+      const listed = await listMcpAgents(options(fixture, 'stdio'), fixture.env)
+      expect(listed.agents[2]?.status).toBe('outdated')
+      await configureMcpAgent('codex', options(fixture, 'stdio'), fixture.env)
+      const output = await fs.readFile(fixture.codexFile, 'utf8')
+      const entry = flowtaskToml(output)
+      expect(entry.command).toBe(fixture.executablePath)
+      expect(entry.args).toEqual([fixture.bridgePath])
+      expect(entry.env.EXTRA).toBe('stay')
+      expect(entry.env.FLOWTASK_DATA_DIR).toBe(fixture.dataDir)
+      expect(output).toContain('# implicit parent entry')
+      expect((await listMcpAgents(options(fixture, 'stdio'), fixture.env)).agents[2]?.status).toBe(
+        'configured'
+      )
+    })
+
+    it('拒绝父级内联表、散落 dotted assignment、数组表等不安全形态并保留原文件', async () => {
+      const fixture = await createFixture()
+      const cases = [
+        'mcp_servers = { flowtask = { command = "x" } }\n',
+        'mcp_servers.flowtask.command = "x"\nmcp_servers.flowtask.args = []\n',
+        '[mcp_servers]\nflowtask.command = "x"\n',
+        '[[mcp_servers.flowtask]]\ncommand = "x"\n',
+        '[[mcp_servers]]\nname = "flowtask"\n',
+        'mcp_servers = {}\n'
+      ]
+      for (const content of cases) {
+        await fs.writeFile(fixture.codexFile, content, 'utf8')
+        const listed = await listMcpAgents(options(fixture, 'stdio'), fixture.env)
+        expect(listed.agents[2]?.status, content).toBe('conflict')
+        expect(listed.agents[2]?.message).toBeTruthy()
+        await expect(
+          configureMcpAgent('codex', options(fixture, 'stdio'), fixture.env)
+        ).rejects.toMatchObject({ code: 'STATE_CONFLICT' })
+        expect(await fs.readFile(fixture.codexFile, 'utf8')).toBe(content)
+      }
+    })
+
+    it('拒绝无效 TOML 与字段类型错误，给出 invalid 且不写入', async () => {
+      const fixture = await createFixture()
+      const cases: Array<{ content: string; transport: McpTransport }> = [
+        { content: '[mcp_servers.flowtask\ncommand = "x"\n', transport: 'stdio' },
+        { content: 'mcp_servers = "oops"\n', transport: 'stdio' },
+        { content: 'mcp_servers = []\n', transport: 'stdio' },
+        { content: '[mcp_servers]\nflowtask = "oops"\n', transport: 'stdio' },
+        { content: '[mcp_servers.flowtask]\ncommand = 123\n', transport: 'stdio' },
+        { content: '[mcp_servers.flowtask]\nargs = "not-array"\n', transport: 'stdio' },
+        { content: '[mcp_servers.flowtask]\nargs = [1, 2]\n', transport: 'stdio' },
+        { content: '[mcp_servers.flowtask]\nenv = "not-map"\n', transport: 'stdio' },
+        { content: '[mcp_servers.flowtask]\nenv = { ELECTRON_RUN_AS_NODE = 1 }\n', transport: 'stdio' },
+        { content: '[mcp_servers.flowtask]\nenabled = "false"\n', transport: 'stdio' },
+        { content: '[mcp_servers.flowtask]\nurl = 5\n', transport: 'http' },
+        { content: '[mcp_servers.flowtask]\nhttp_headers = "bad"\n', transport: 'http' },
+        { content: '[mcp_servers.flowtask]\nhttp_headers = { Authorization = 9 }\n', transport: 'http' }
+      ]
+      for (const item of cases) {
+        await fs.writeFile(fixture.codexFile, item.content, 'utf8')
+        const listed = await listMcpAgents(options(fixture, item.transport), fixture.env)
+        expect(listed.agents[2]?.status, item.content).toBe('invalid')
+        expect(listed.agents[2]?.message).toBeTruthy()
+        await expect(
+          configureMcpAgent('codex', options(fixture, item.transport), fixture.env)
+        ).rejects.toMatchObject({ code: 'STATE_CONFLICT' })
+        expect(await fs.readFile(fixture.codexFile, 'utf8')).toBe(item.content)
+      }
+    })
+
+    it('拒绝符号链接 config.toml，缺失 Codex 根目录时 unavailable/NOT_FOUND，CODEX_HOME 决定配置位置', async () => {
+      const fixture = await createFixture()
+      const target = path.join(fixture.root, 'elsewhere-codex.toml')
+      await fs.writeFile(target, 'model = "keep"\n', 'utf8')
+      let linked = true
+      try {
+        await fs.symlink(target, fixture.codexFile, 'file')
+      } catch (error) {
+        const code = (error as { code?: string }).code
+        if (code === 'EPERM' || code === 'EACCES') linked = false
+        else throw error
+      }
+      if (linked) {
+        const listed = await listMcpAgents(options(fixture, 'stdio'), fixture.env)
+        expect(listed.agents[2]?.status).toBe('invalid')
+        await expect(
+          configureMcpAgent('codex', options(fixture, 'stdio'), fixture.env)
+        ).rejects.toMatchObject({ code: 'STATE_CONFLICT' })
+        expect(await fs.readFile(target, 'utf8')).toBe('model = "keep"\n')
+        await fs.unlink(fixture.codexFile)
+      }
+
+      const missingProfile = path.join(fixture.root, 'missing-home')
+      const missingEnv = { ...fixture.env, USERPROFILE: missingProfile }
+      const unavailable = await listMcpAgents(options(fixture, 'stdio'), missingEnv)
+      expect(unavailable.agents[2]).toMatchObject({ status: 'unavailable', available: false })
+      await expect(
+        configureMcpAgent('codex', options(fixture, 'stdio'), missingEnv)
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      await expect(fs.stat(path.join(missingProfile, '.codex'))).rejects.toMatchObject({
+        code: 'ENOENT'
+      })
+
+      const missingCodexHome = path.join(fixture.root, 'missing-codex-home')
+      const missingCodexEnv = { ...fixture.env, CODEX_HOME: missingCodexHome }
+      expect(
+        (await listMcpAgents(options(fixture, 'stdio'), missingCodexEnv)).agents[2]
+      ).toMatchObject({ status: 'unavailable', available: false })
+      await expect(
+        configureMcpAgent('codex', options(fixture, 'stdio'), missingCodexEnv)
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      await expect(fs.stat(missingCodexHome)).rejects.toMatchObject({ code: 'ENOENT' })
+
+      const customHome = path.join(fixture.root, 'custom-codex')
+      await fs.mkdir(customHome)
+      const customEnv = {
+        APPDATA: fixture.appData,
+        USERPROFILE: path.join(fixture.root, 'no-user-profile'),
+        CODEX_HOME: customHome
+      }
+      const customOptions = options(fixture, 'http', { token: 'codex-home-token' })
+      const customListed = await listMcpAgents(customOptions, customEnv)
+      expect(customListed.agents[2]).toMatchObject({
+        available: true,
+        status: 'not_configured',
+        configPath: path.join(customHome, 'config.toml')
+      })
+      await configureMcpAgent('codex', customOptions, customEnv)
+      expect(
+        flowtaskToml(await fs.readFile(path.join(customHome, 'config.toml'), 'utf8'))
+          .http_headers.Authorization
+      ).toBe('Bearer codex-home-token')
+      await expect(fs.stat(fixture.codexFile)).rejects.toMatchObject({ code: 'ENOENT' })
+
+      const blankCodex = await listMcpAgents(options(fixture, 'stdio'), {
+        ...fixture.env,
+        CODEX_HOME: '   '
+      })
+      expect(blankCodex.agents[2]?.configPath).toBe(fixture.codexFile)
+    })
+
+    it('重复配置不重写文件（字节与修改时间不变），HTTP 令牌不出现在状态或错误文案', async () => {
+      const fixture = await createFixture()
+      const token = 'secret-codex-token-123'
+      const opts = options(fixture, 'http', { token })
+      await configureMcpAgent('codex', opts, fixture.env)
+      const first = await fs.readFile(fixture.codexFile)
+      const firstStat = await fs.stat(fixture.codexFile)
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      const repeated = await configureMcpAgent('codex', opts, fixture.env)
+      expect(repeated.notice).toContain('无需修改')
+      expect(await fs.readFile(fixture.codexFile)).toEqual(first)
+      expect((await fs.stat(fixture.codexFile)).mtimeMs).toBe(firstStat.mtimeMs)
+
+      const listed = await listMcpAgents(opts, fixture.env)
+      expect(JSON.stringify(listed)).not.toContain(token)
+      expect(listed.agents[2]?.message).toBeUndefined()
+
+      await fs.writeFile(
+        fixture.codexFile,
+        `# ${token}\nmcp_servers = { flowtask = { command = "x" } }\n`,
+        'utf8'
+      )
+      const conflictListed = await listMcpAgents(opts, fixture.env)
+      expect(conflictListed.agents[2]?.status).toBe('conflict')
+      expect(JSON.stringify(conflictListed.agents[2])).not.toContain(token)
+      let message = ''
+      try {
+        await configureMcpAgent('codex', opts, fixture.env)
+      } catch (error) {
+        message = (error as Error).message
+      }
+      expect(message).not.toBe('')
+      expect(message).not.toContain(token)
+
+      await fs.writeFile(fixture.codexFile, `# ${token}\n[mcp_servers.flowtask\n`, 'utf8')
+      const invalidListed = await listMcpAgents(opts, fixture.env)
+      expect(invalidListed.agents[2]?.status).toBe('invalid')
+      expect(JSON.stringify(invalidListed.agents[2])).not.toContain(token)
+    })
+  })
+
   it('配置输入只接受白名单 Agent 与受支持的传输方式', () => {
     expect(
       ConfigureMcpAgentInputSchema.safeParse({ agent: 'trae-cn', transport: 'stdio' }).success
@@ -608,6 +1231,9 @@ describe('MCP Agent 全局配置', () => {
     expect(
       ConfigureMcpAgentInputSchema.safeParse({ agent: 'cursor', transport: 'stdio' }).success
     ).toBe(false)
+    expect(
+      ConfigureMcpAgentInputSchema.safeParse({ agent: 'codex', transport: 'stdio' }).success
+    ).toBe(true)
     expect(McpAgentsInputSchema.safeParse({ transport: 'sse' }).success).toBe(false)
   })
 })
