@@ -7,6 +7,7 @@ export default defineConfig({
       'packages/**/src/**/*.test.ts',
       'packages/**/test/**/*.test.ts',
       'apps/desktop/src/main/**/*.test.ts',
+      'apps/desktop/src/renderer/**/*.test.ts',
       'scripts/**/*.test.ts'
     ],
     pool: 'forks',

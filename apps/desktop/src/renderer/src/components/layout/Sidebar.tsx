@@ -14,6 +14,13 @@ import {
 } from 'lucide-react'
 import { BrandMark } from '@/components/common/BrandMark'
 import { useSettings } from '@/hooks/useSettings'
+import {
+  ACTIVE_COGNITIVE_STATUSES,
+  countActiveBrainstorms,
+  countActiveCognitiveSessions,
+  countActiveTasks,
+  isNavCountVisible
+} from '@/lib/nav-counts'
 import { flattenTree } from '@/lib/tree'
 import { cn } from '@/lib/utils'
 
@@ -47,17 +54,50 @@ export function Sidebar({ onNewTask }: { onNewTask: () => void }) {
   const settings = useSettings()
   const running = settings.data?.serverRunning
 
+  async function countActiveBrainstormPages(): Promise<number> {
+    let count = 0
+    let cursor: string | undefined
+    for (;;) {
+      const page = await window.flowtask.brainstorm.list({
+        status: 'active',
+        limit: 100,
+        ...(cursor ? { cursor } : {})
+      })
+      count += countActiveBrainstorms(page.items)
+      if (!page.nextCursor) return count
+      cursor = page.nextCursor
+    }
+  }
+
+  async function countActiveCognitivePages(): Promise<number> {
+    let count = 0
+    for (const status of ACTIVE_COGNITIVE_STATUSES) {
+      let cursor: string | undefined
+      for (;;) {
+        const page = await window.flowtask.cognitive.list({
+          status,
+          limit: 100,
+          ...(cursor ? { cursor } : {})
+        })
+        count += countActiveCognitiveSessions(page.items)
+        if (!page.nextCursor) break
+        cursor = page.nextCursor
+      }
+    }
+    return count
+  }
+
   const tasksQuery = useQuery({
     queryKey: ['tasks', 'tree'],
     queryFn: () => window.flowtask.tasks.tree({ maxDepth: 100 })
   })
   const brainstormsQuery = useQuery({
-    queryKey: ['brainstorms', 'list', 'all'],
-    queryFn: () => window.flowtask.brainstorm.list({ limit: 100 })
+    queryKey: ['brainstorms', 'nav-count'],
+    queryFn: countActiveBrainstormPages
   })
   const cognitiveQuery = useQuery({
-    queryKey: ['cognitive', 'sessions'],
-    queryFn: () => window.flowtask.cognitive.list({ limit: 100 })
+    queryKey: ['cognitive', 'nav-count'],
+    queryFn: countActiveCognitivePages
   })
   const escalatedCognitiveQuery = useQuery({
     queryKey: ['cognitive', 'sessions', 'escalated'],
@@ -66,9 +106,9 @@ export function Sidebar({ onNewTask }: { onNewTask: () => void }) {
   const escalatedCount = escalatedCognitiveQuery.data?.items.length ?? 0
 
   const counts: Record<string, number | undefined> = {
-    tasks: tasksQuery.data ? flattenTree(tasksQuery.data).length : undefined,
-    brainstorms: brainstormsQuery.data?.items.length,
-    cognitive: cognitiveQuery.data?.items.length
+    tasks: tasksQuery.data ? countActiveTasks(flattenTree(tasksQuery.data)) : undefined,
+    brainstorms: brainstormsQuery.data,
+    cognitive: cognitiveQuery.data
   }
 
   return (
@@ -106,7 +146,11 @@ export function Sidebar({ onNewTask }: { onNewTask: () => void }) {
                 >
                   <Icon className="ts-icon" />
                   <span className="ft-navtext">{item.label}</span>
-                  {count !== undefined ? <span className="ft-navcount">{count}</span> : null}
+                  {isNavCountVisible(count) ? (
+                    <span className="ft-navcount" data-testid={`nav-${item.key}-count`}>
+                      {count}
+                    </span>
+                  ) : null}
                   {item.key === 'cognitive' && escalatedCount > 0 ? (
                     <span
                       className="ml-1 rounded bg-amber-500/20 px-1.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
