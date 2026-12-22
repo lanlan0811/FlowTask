@@ -59,7 +59,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 2.4.4 门禁默认自动强制：`delivery-gate-auto-enforcement.test.ts` 复现无手动启用场景，验证创建即安装自动策略、无工作区自动阻断、唯一 Git 绑定后自动升级/开始、自动执行用户命令只一次、缺配置 DB 触发器拒绝、legacy 历史不补 PASS；`delivery-gate-auto-guidance.test.ts` 验证业务 MCP 回执的 `deliveryGate` 指引与关闭 FCVM 自动触发仍强制；并更新 `delivery-gate-*.test.ts` 的自动 attempt/版本基线、用户策略可覆盖自动设置、恢复自动默认后仍强制、系统迁移 `0005_delivery_gate_auto_enforcement` 断言。E2E 改为保存设置后自动开始，无启用/开始前置按钮。
 - 2.4.5 侧栏活动计数：新增 `apps/desktop/src/renderer/src/lib/nav-counts.test.ts`（5 用例：任务 4 状态、头脑风暴 2 状态、认知 8 状态矩阵；0/undefined/负数不显示；本机 44 完成 / 2 归档 / 6 完成+1 终止数据复现），`vitest.config.mts` 纳入 renderer 纯函数测试。新增 `e2e/sidebar-counts.spec.ts`（2 用例，真实 Electron）：初始空库不渲染计数徽标，REST 创建/完成/取消/重开任务实时切换未结束数量，UI 新建/归档/恢复头脑风暴实时切换；MCP 自动触发 FCVM 会话后提交验收，任务完成后任务徽标消失、认知徽标保留，UI 终止会话后隐藏，新建手动会话重新显示后终止隐藏。全程不刷新页面。
 - MCP 自动触发 V2：`cognitive-automation-v2.test.ts`（outbox 事务语义、提交后只注册 created/工作器异步首轮、全局/根 manual、人工接管/交还、目标重开 `goalEpoch`、失败退避替代、启动重试/恢复、手动结束再自动、跨树 move/删除 superseded、同作用域互斥、多事件同批合并）；`cognitive-automation-migration.test.ts`（0005 旧库含 manual/auto/paused/completed/created 会话升级、旧数据保留、隐式跳过根显式 manual、再次打开幂等）；更新 `cognitive.test.ts` / `cognitive-batch.test.ts` / `cognitive-guidance.test.ts` / `system.test.ts` 的 V2 行为与迁移断言。新增状态与详细限制见 `docs/fcvm-auto-trigger-v2.md`。
-- V2 最终源码树本地验收：`npm run lint`、`npm run typecheck`、`npm test`（44 个测试文件通过、1 个既有 live 测试跳过；315 项通过、1 项跳过）、`npm run build`、`npm run test:e2e`（17 项 Electron E2E 全通过）。
+- V2 最终源码树本地验收：`npm run lint`、`npm run typecheck`、`npm test`（44 个测试文件通过、1 个既有 live 测试跳过；319 项通过、1 项跳过）、`npm run build`、`npm run test:e2e`（全量 17 项 Electron E2E 全通过；随后的重试耗尽恢复边界修复后定向重跑认知/侧栏 4 项再次通过，最终 CI 再跑全量）。
 - 任务进度：仅进行中任务可上报、完成自动置 100、重开清空、审计回滚、旧快照缺少进度字段兼容。
 
 使用真实临时 SQLite；Git 用例创建真实临时仓库。

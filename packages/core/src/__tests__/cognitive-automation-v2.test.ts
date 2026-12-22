@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DomainEvent } from '@flowtask/contracts'
-import { COGNITIVE_AUTOMATION_LIMITS, decideAutoRegistration } from '..'
+import {
+  COGNITIVE_AUTOMATION_LIMITS,
+  automationRetryDelayMs,
+  decideAutoRegistration
+} from '..'
 import {
   createTestCore,
   errorCode,
@@ -498,5 +502,113 @@ describe('FCVM 自动触发 V2：显式控制与事务 outbox', () => {
     expect(jobs(core)).toHaveLength(1)
     const outboxRows = outbox(core)
     expect(new Set(outboxRows.map((row) => row.batch_id)).size).toBe(1)
+  })
+
+  it('启动重试耗尽进入 dead 后不再被恢复循环重建；显式 rearm 后才可重新启动同一会话', () => {
+    const test = setup()
+    const core = test.core
+    const root = core.tasks.create({ title: '重试耗尽根' }, ui())
+    core.tasks.update({ taskId: root.id, title: '触发' }, mcp('agent-x'))
+    const session = core.cognitive.listSessions({ rootTaskId: root.id }).items[0]!
+    const spy = vi.spyOn(core.cognitive, 'start').mockImplementation(() => {
+      throw new Error('always boom')
+    })
+    for (let attempt = 1; attempt <= COGNITIVE_AUTOMATION_LIMITS.maxStartAttempts; attempt += 1) {
+      expect(core.cognitive.processAutomationJobs(test.clock.now())).toBe(1)
+      const job = jobs(core).at(-1)!
+      expect(job.attempts).toBe(attempt)
+      if (attempt < COGNITIVE_AUTOMATION_LIMITS.maxStartAttempts) {
+        expect(job.status).toBe('retrying')
+        test.clock.advance(automationRetryDelayMs(attempt))
+      } else {
+        expect(job).toMatchObject({
+          status: 'dead',
+          outcome: 'failed',
+          reason_code: 'start_retry_exhausted'
+        })
+      }
+    }
+    spy.mockRestore()
+    expect(core.cognitive.getSession(session.id).session.status).toBe('created')
+    // dead 后普通恢复/工作器调用不得无限补建启动作业。
+    expect(core.cognitive.processAutomationJobs(test.clock.now())).toBe(0)
+    expect(jobs(core)).toHaveLength(1)
+    expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
+
+    core.cognitive.rearmAutomation({ rootTaskId: root.id }, fcvm('user'))
+    expect(core.cognitive.processAutomationJobs(test.clock.now())).toBeGreaterThanOrEqual(1)
+    expect(core.cognitive.getSession(session.id).session.status).not.toBe('created')
+    expect(core.cognitive.getSession(session.id).cycleCount).toBe(1)
+    expect(jobs(core).at(-1)).toMatchObject({ status: 'succeeded', outcome: 'started' })
+  })
+
+  it('有效租约阻止重复领取；租约过期后以新的 attempt 幂等启动同一 created 会话', () => {
+    const test = setup()
+    const core = test.core
+    const root = core.tasks.create({ title: '租约根' }, ui())
+    core.tasks.update({ taskId: root.id, title: '触发' }, mcp('agent-x'))
+    const job = jobs(core)[0]!
+    const sessionId = String(job.session_id)
+    core.sqlite
+      .prepare(
+        "UPDATE cognitive_automation_jobs SET status = 'running', attempts = 1, lease_until = ? WHERE id = ?"
+      )
+      .run(new Date(test.clock.now().getTime() + 30_000).toISOString(), job.id)
+    expect(core.cognitive.processAutomationJobs(test.clock.now())).toBe(0)
+    expect(core.cognitive.getSession(sessionId).session.status).toBe('created')
+
+    test.clock.advance(31_000)
+    expect(core.cognitive.processAutomationJobs(test.clock.now())).toBe(1)
+    expect(core.cognitive.getSession(sessionId).session.status).not.toBe('created')
+    expect(jobs(core).at(-1)).toMatchObject({ status: 'succeeded', outcome: 'started', attempts: 2 })
+    expect(core.cognitive.listSessions({ rootTaskId: root.id }).items).toHaveLength(1)
+    expect(core.cognitive.getSession(sessionId).cycleCount).toBe(1)
+  })
+
+  it('排队期间切 manual 会取消启动作业；恢复 auto 与接管/交还后的 created 会话可被重新调度', () => {
+    const test = setup()
+    const core = test.core
+    const root = core.tasks.create({ title: '切换取消根' }, ui())
+    core.tasks.update({ taskId: root.id, title: '触发' }, mcp('agent-x'))
+    const session = core.cognitive.listSessions({ rootTaskId: root.id }).items[0]!
+    core.cognitive.setRootMode({ rootTaskId: root.id, mode: 'manual' }, fcvm('user'))
+    expect(jobs(core)[0]).toMatchObject({ status: 'cancelled', reason_code: 'cancelled_by_manual' })
+    expect(core.cognitive.processAutomationJobs(test.clock.now())).toBe(0)
+    expect(core.cognitive.getSession(session.id).session.status).toBe('created')
+
+    core.cognitive.setRootMode({ rootTaskId: root.id, mode: 'auto' }, fcvm('user'))
+    // 恢复自动会把仍为 created 的自动会话重新排入启动，不需要再发一次 MCP 写。
+    const recovery = jobs(core).at(-1)!
+    expect(recovery).toMatchObject({ status: 'start_pending', session_id: session.id })
+    expect(core.cognitive.processAutomationJobs(test.clock.now())).toBeGreaterThanOrEqual(1)
+    expect(core.cognitive.getSession(session.id).session.status).not.toBe('created')
+  })
+
+  it('手工 SQL 制造的历史重叠：非顶层/重叠会话保留可读但不被事件自动推进', () => {
+    const test = setup()
+    const core = test.core
+    const rootA = core.tasks.create({ title: '历史重叠 A' }, ui())
+    const rootB = core.tasks.create({ title: '历史重叠 B' }, ui())
+    const sessionA = core.cognitive.createSession({ rootTaskId: rootA.id }, fcvm('user'))
+    core.cognitive.start(sessionA.session.id, 'start-a', fcvm('user'))
+    const sessionB = core.cognitive.createSession({ rootTaskId: rootB.id }, fcvm('user'))
+    core.cognitive.start(sessionB.session.id, 'start-b', fcvm('user'))
+    // 绕过领域 move 的提交后归档，模拟 v1 遗留/外部损坏造成的重叠历史。
+    core.sqlite.prepare('UPDATE tasks SET parent_id = ? WHERE id = ?').run(rootB.id, rootA.id)
+    const cyclesA = core.cognitive.getSession(sessionA.session.id).cycleCount
+    const cyclesB = core.cognitive.getSession(sessionB.session.id).cycleCount
+    const events: DomainEvent[] = []
+    core.onDomainEvent((event) => {
+      if (event.type === 'tasks.changed') events.push(event)
+    })
+    core.tasks.update({ taskId: rootA.id, title: '历史重叠写入' }, ui())
+    core.cognitive.handleDomainEvents(events.splice(0), test.clock.now())
+    expect(core.cognitive.listSessions().items).toHaveLength(2)
+    expect(core.cognitive.getSession(sessionA.session.id).cycleCount).toBe(cyclesA)
+    // 顶层 B 的会话仍可工作；A 已成为 B 的非顶层历史锚点，不再被自动推进。
+    expect(core.cognitive.getSession(sessionB.session.id).cycleCount).toBeGreaterThanOrEqual(cyclesB)
+    expect(
+      errorCode(() => core.cognitive.createSession({ rootTaskId: rootB.id }, fcvm('user')))
+    ).toBe('STATE_CONFLICT')
   })
 })

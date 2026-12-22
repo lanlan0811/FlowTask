@@ -675,7 +675,7 @@ export class CognitiveService {
         wc
       })
       this.ctx.emitEvent('cognitive.changed', 'cognitive.automation.rearm', wc.source, rootTaskId)
-      this.enqueueRecoveryStartJobs(this.ctx.nowDate())
+      this.enqueueRecoveryStartJobs(this.ctx.nowDate(), true)
       return this.mapRootControl({
         ...row,
         autoAttempts: 0,
@@ -1689,7 +1689,7 @@ export class CognitiveService {
     return processed
   }
 
-  private enqueueRecoveryStartJobs(now: Date): void {
+  private enqueueRecoveryStartJobs(now: Date, allowAfterDead = false): void {
     const active = this.ctx.db
       .select()
       .from(cognitiveAutomationJobs)
@@ -1713,6 +1713,22 @@ export class CognitiveService {
     for (const session of sessions) {
       if (activeSessions.has(session.id)) continue
       if (!this.isAutonomousSession(session)) continue
+      if (!allowAfterDead) {
+        const dead = this.ctx.db
+          .select({ id: cognitiveAutomationJobs.id })
+          .from(cognitiveAutomationJobs)
+          .where(
+            and(
+              eq(cognitiveAutomationJobs.sessionId, session.id),
+              eq(cognitiveAutomationJobs.status, 'dead')
+            )
+          )
+          .limit(1)
+          .get()
+        // 启动重试耗尽必须由用户显式 rearm（或新的合格 MCP 事实再次注册），
+        // 工作器/重启恢复不能无限补建启动作业。
+        if (dead) continue
+      }
       const control = this.ctx.db
         .select()
         .from(cognitiveRootControls)
