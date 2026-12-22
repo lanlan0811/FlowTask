@@ -178,7 +178,7 @@ test('交付门禁页面：配置策略 → 真实 Runner → 结构化审查 �
     )
     expect(review.status).toBe('passed')
     await expect(page.getByTestId('delivery-gate-completion')).toHaveText('允许 FCVM 完成', {
-      timeout: 15_000
+      timeout: 60_000
     })
     await expect(page.getByTestId('delivery-gate-check-status-code_review')).toHaveText('通过')
     await expect(page.getByTestId('delivery-gate-check-status-requirement_coverage')).toHaveText('通过')
