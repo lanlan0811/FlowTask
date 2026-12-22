@@ -60,6 +60,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 2.4.5 侧栏活动计数：新增 `apps/desktop/src/renderer/src/lib/nav-counts.test.ts`（5 用例：任务 4 状态、头脑风暴 2 状态、认知 8 状态矩阵；0/undefined/负数不显示；本机 44 完成 / 2 归档 / 6 完成+1 终止数据复现），`vitest.config.mts` 纳入 renderer 纯函数测试。新增 `e2e/sidebar-counts.spec.ts`（2 用例，真实 Electron）：初始空库不渲染计数徽标，REST 创建/完成/取消/重开任务实时切换未结束数量，UI 新建/归档/恢复头脑风暴实时切换；MCP 自动触发 FCVM 会话后提交验收，任务完成后任务徽标消失、认知徽标保留，UI 终止会话后隐藏，新建手动会话重新显示后终止隐藏。全程不刷新页面。
 - MCP 自动触发 V2：`cognitive-automation-v2.test.ts`（outbox 事务语义、提交后只注册 created/工作器异步首轮、全局/根 manual、人工接管/交还、目标重开 `goalEpoch`、失败退避替代、启动重试/恢复、手动结束再自动、跨树 move/删除 superseded、同作用域互斥、多事件同批合并）；`cognitive-automation-migration.test.ts`（0005 旧库含 manual/auto/paused/completed/created 会话升级、旧数据保留、隐式跳过根显式 manual、再次打开幂等）；更新 `cognitive.test.ts` / `cognitive-batch.test.ts` / `cognitive-guidance.test.ts` / `system.test.ts` 的 V2 行为与迁移断言。新增状态与详细限制见 `docs/fcvm-auto-trigger-v2.md`。
 - V2 最终源码树本地验收：`npm run lint`、`npm run typecheck`、`npm test`（44 个测试文件通过、1 个既有 live 测试跳过；319 项通过、1 项跳过）、`npm run build`、`npm run test:e2e`（全量 17 项 Electron E2E 全通过；随后的重试耗尽恢复边界修复后定向重跑认知/侧栏 4 项再次通过，最终 CI 再跑全量）。
+- 2.4.6 发布：FCVM 自动触发 V2 正式进入安装包；版本号/锁文件/运行时回退统一 2.4.6，发布说明 `release/release-2.4.6.md`。最终源码树复验 lint/typecheck/audit（0 vulnerabilities）、单测 319 passed/1 skipped、全量 E2E 17 passed、`package:win` 生成 FlowTask-2.4.6-x64.exe（132,412,504 字节，SHA-256 3A264235…AEA4）；win-unpacked 隔离数据目录 `/health` 返回 version=2.4.6。
 - 任务进度：仅进行中任务可上报、完成自动置 100、重开清空、审计回滚、旧快照缺少进度字段兼容。
 
 使用真实临时 SQLite；Git 用例创建真实临时仓库。
@@ -127,7 +128,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 ## 发布流程
 
-- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.4.5）。
+- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.4.6）。
 - 发布前在 `release/release-<版本>.md` 写发布说明。
 - CI workflow 在 push 到 main 时运行 lint、typecheck、单元/契约测试、构建与 Electron E2E。
 - `.github/workflows/release.yml` 由 CI 成功事件触发：校验版本与发布说明、执行 `npm run package:win`、用 `scripts/release-checksum.mjs` 生成 `FlowTask-<版本>-x64.exe.sha256`、创建 `v<版本>` GitHub Release 并同时上传安装包与 SHA-256 文件；同版本 tag 已存在时跳过 GitHub 构建与发布。
