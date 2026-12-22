@@ -1,6 +1,6 @@
 # FCVM Delivery Gate（简程交付门禁）
 
-**版本：** v2.4.2
+**版本：** v2.4.3
 
 **状态：** Implemented
 
@@ -218,4 +218,4 @@ POST body 的 `runId` 来自路径；`source` 由传输层写入，不接受客�
 - `apps/desktop/src/main/__tests__/delivery-gate-ipc.test.ts`、`agent-skills.test.ts`：IPC 白名单、严格输入、Skill 工作流；
 - `e2e/delivery-gate.spec.ts`：真实 Electron + 临时 Git/非 Git workspace + 真实 Runner → UI PASS、UI 人工审核、缺命令 blocked、失败修复/历史/任务跳转、查看验证请求、取消后人工复核保持 blocked 并重试，以及策略对话框显式配置选检项；恢复/中断/并发/外部依赖与根身份加固由 Core 交付门禁加固测试覆盖。
 
-完整验收结果、命令、基线与发布记录见 `release/release-2.4.2.md`。门禁不替代 CI、代码审查、测试设计或发布资产校验；它是本地 FCVM 完成决策的必要条件，不是所有验证的替代品。
+完整验收结果、命令、基线与发布记录见 `release/release-2.4.3.md`。门禁不替代 CI、代码审查、测试设计或发布资产校验；它是本地 FCVM 完成决策的必要条件，不是所有验证的替代品。

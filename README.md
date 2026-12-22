@@ -11,7 +11,7 @@
 - **头脑风暴画布**：种子想法 → 问题/回答 → 需求/验收要点，React Flow 画布 + dagre 自动布局、提议箱、定稿版本与 Fork。外部 AI 只能提议，人采纳后才进入正式内容。
 - **FCVM 认知虚拟机**：任务树定义目标结构，内环是任务事实的只读认知投影（不推进任务），外环按 `PERCEIVE → EVALUATE → DECIDE → CONTROL → VERIFY` 持续感知、评估、写入认知建议并做写后一致性校验；Core 领域服务保证规则与事实可信。认知状态、周期、决策、信号与检查点可持久化、可恢复、可追溯；查询与控制只通过桌面 IPC 暴露，不改变任务状态机与人工验收边界。AI 通过 MCP 成功写入任务相关数据时，系统会自动为对应任务树创建并启动 FCVM 会话（无需手动添加、无需新增 MCP 工具）；设置页提供全局开关（默认开启），认知页显示手动/MCP 自动来源、触发工具与客户端并支持按来源筛选。用户暂停或终止的会话不会被自动恢复，已有手动会话不会被抢占。
 - **FCVM 交付门禁**：可对根任务显式启用版本化交付策略（development / bugfix / custom），把当前代码/任务事实快照、真实受控 Runner 命令、结构化 AI 审查、人工审核、问题闭环与修复 attempt 绑在一起；只有当前快照上全部必检项有效通过，FCVM 才能将会话标记为完成（数据库触发器兜底）。旧策略变更或代码/任务变化会让旧 PASS 立即失效；未配置策略的根任务保持旧行为。**Runner 以当前操作系统用户的权限执行用户配置的受信任项目命令，不是 OS 沙箱。** 详见 [交付门禁](docs/delivery-gate.md)。
-- **外部 AI 接入**：内置 Fastify 本地 REST 服务与 MCP 服务（stdio + Streamable HTTP），固定 8 个粗粒度 MCP 工具；支持一键配置 Trae CN / DSH 的全局 MCP，并安装 `flowtask` Skill 让 AI 知道如何使用；同一套服务层、同一套审计与调用日志。
+- **外部 AI 接入**：内置 Fastify 本地 REST 服务与 MCP 服务（stdio + Streamable HTTP），固定 8 个粗粒度 MCP 工具；支持一键配置 Trae CN / DSH / Codex（ChatGPT）的 MCP 配置，并安装 `flowtask` Skill 让 AI 知道如何使用；同一套服务层、同一套审计与调用日志。
 - **模板与批量拆解**：任务子树可另存为模板；Markdown 列表/缩进大纲可预览后批量写入。
 - **证据与 Git 关联**：笔记、链接、文件附件时间线；任务树继承仓库绑定，只读 Git 命令记录提交元数据。
 - **审计与回滚**：所有写操作可审计；任务相关操作保存任务聚合快照，可在日志页预览差异并回滚。
@@ -78,7 +78,13 @@ AI 只需正常调用上述现有工具。当用户在设置页开启「AI 通�
 - stdio：Electron 可执行文件 + `ELECTRON_RUN_AS_NODE=1` 启动单文件桥；
 - Streamable HTTP：`http://127.0.0.1:<实际端口>/mcp`，请求头携带令牌。
 
-「MCP 配置」页还提供 Agent 一键接入：把当前配置写入 Trae CN 或 DSH 的全局 MCP 配置，并为 `flowtask` Skill 提供一键安装（分别写入 `%USERPROFILE%\.trae-cn\skills` 和 `%USERPROFILE%\.dsh\skills`）。写入只更新 FlowTask 自己的条目，不会覆盖其他 MCP、用户自建 Skill 或关联文件。
+「MCP 配置」页还提供 Agent 一键接入，覆盖 Trae CN、DSH 与 Codex（ChatGPT）：
+
+- Trae CN：MCP 写入 `%APPDATA%\Trae CN\User\mcp.json`，Skill 安装到 `%USERPROFILE%\.trae-cn\skills\flowtask\SKILL.md`；
+- DSH：MCP 写入 `%DSH_HOME%\profiles\desktop\cordis.patch.yml`（`DSH_HOME` 未设置时为 `%USERPROFILE%\.dsh`），Skill 安装到 `%USERPROFILE%\.dsh\skills\flowtask\SKILL.md`；
+- Codex（ChatGPT）：MCP 写入 `<codexHome>/config.toml`（Codex 原生 TOML），Skill 安装到 `<codexHome>/skills/flowtask/SKILL.md`；`<codexHome>` 遵循 `CODEX_HOME`，未设置时为 `%USERPROFILE%\.codex`，不写入 `.agents/skills`，也不改动 `.codex/skills/.system`。
+
+Codex 的 MCP 一键配置只局部更新 `mcp_servers.flowtask` 的传输字段：stdio 写 `command` / `args` / `env`，Streamable HTTP 写 `url` / `http_headers.Authorization`；保留其他 MCP 服务器、顶层配置、注释与自定义选项，切换传输方式时清理旧传输字段；遇到无法安全局部更新的 TOML 写法会提示冲突而不写入。写入或安装后请按页面提示新开对话，未出现时重启 ChatGPT/Codex。写入只更新 FlowTask 自己的条目，不会覆盖其他 MCP、用户自建 Skill 或关联文件。
 
 ## 仓库结构
 
