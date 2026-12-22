@@ -265,6 +265,95 @@ export const COGNITIVE_AUTOMATION_V2_MIGRATION_SQL: readonly string[] = [
   ].join('\n')
 ]
 
+// 头脑风暴第一批：稳定顺序、生成批次与真实更新时间排序。
+export const BRAINSTORM_FOUNDATION_MIGRATION_SQL: readonly string[] = [
+  'ALTER TABLE `brainstorm_nodes` ADD `sort_order` integer DEFAULT 0 NOT NULL;',
+  [
+    'UPDATE `brainstorm_nodes` SET `sort_order` = (',
+    '  SELECT COUNT(*) FROM `brainstorm_nodes` AS b',
+    '  WHERE b.`brainstorm_id` = `brainstorm_nodes`.`brainstorm_id`',
+    '    AND (b.`parent_id` = `brainstorm_nodes`.`parent_id` OR (b.`parent_id` IS NULL AND `brainstorm_nodes`.`parent_id` IS NULL))',
+    '    AND (b.`created_at` < `brainstorm_nodes`.`created_at` OR (b.`created_at` = `brainstorm_nodes`.`created_at` AND b.`id` < `brainstorm_nodes`.`id`))',
+    ');'
+  ].join('\n'),
+  'CREATE INDEX `brainstorms_updated_idx` ON `brainstorms` (`updated_at`,`id`);',
+  [
+    'CREATE TABLE `brainstorm_generations` (',
+    '  `id` text PRIMARY KEY NOT NULL,',
+    '  `brainstorm_id` text NOT NULL,',
+    '  `version_id` text NOT NULL,',
+    '  `parent_task_id` text,',
+    '  `request_key` text,',
+    "  `options_json` text DEFAULT '{}' NOT NULL,",
+    "  `root_task_ids_json` text DEFAULT '[]' NOT NULL,",
+    "  `created_task_ids_json` text DEFAULT '[]' NOT NULL,",
+    '  `created_at` text NOT NULL,',
+    '  `created_by_source` text NOT NULL,',
+    '  `created_by_actor` text NOT NULL,',
+    '  FOREIGN KEY (`brainstorm_id`) REFERENCES `brainstorms`(`id`) ON DELETE cascade,',
+    '  FOREIGN KEY (`version_id`) REFERENCES `brainstorm_versions`(`id`) ON DELETE cascade',
+    ');'
+  ].join('\n'),
+  'CREATE UNIQUE INDEX `brainstorm_generations_request_unique` ON `brainstorm_generations` (`brainstorm_id`,`request_key`) WHERE `request_key` IS NOT NULL;',
+  'CREATE INDEX `brainstorm_generations_lookup_idx` ON `brainstorm_generations` (`brainstorm_id`,`version_id`,`parent_task_id`);',
+  'CREATE INDEX `brainstorm_generations_created_idx` ON `brainstorm_generations` (`brainstorm_id`,`created_at`);',
+  [
+    'CREATE TABLE `brainstorm_generation_tasks` (',
+    '  `generation_id` text NOT NULL,',
+    '  `task_id` text NOT NULL,',
+    "  `role` text NOT NULL,",
+    '  PRIMARY KEY (`generation_id`,`task_id`),',
+    '  FOREIGN KEY (`generation_id`) REFERENCES `brainstorm_generations`(`id`) ON DELETE cascade,',
+    '  FOREIGN KEY (`task_id`) REFERENCES `tasks`(`id`) ON DELETE cascade',
+    ');'
+  ].join('\n'),
+  'CREATE INDEX `brainstorm_generation_tasks_task_idx` ON `brainstorm_generation_tasks` (`task_id`);',
+  'ALTER TABLE `brainstorm_task_links` ADD `generation_id` text REFERENCES `brainstorm_generations`(`id`) ON DELETE set null;',
+  'CREATE INDEX `brainstorm_task_links_generation_idx` ON `brainstorm_task_links` (`generation_id`);'
+]
+
+// 头脑风暴第二批：主持轮次、提议批次与拒绝理由。
+export const BRAINSTORM_COLLABORATION_MIGRATION_SQL: readonly string[] = [
+  [
+    'CREATE TABLE `brainstorm_rounds` (',
+    '  `id` text PRIMARY KEY NOT NULL,',
+    '  `brainstorm_id` text NOT NULL,',
+    '  `round_no` integer NOT NULL,',
+    '  `lens` text NOT NULL,',
+    '  `title` text NOT NULL,',
+    '  `prompt` text NOT NULL,',
+    '  `created_at` text NOT NULL,',
+    '  `closed_at` text,',
+    '  FOREIGN KEY (`brainstorm_id`) REFERENCES `brainstorms`(`id`) ON DELETE cascade',
+    ');'
+  ].join('\n'),
+  'CREATE UNIQUE INDEX `brainstorm_rounds_no_unique` ON `brainstorm_rounds` (`brainstorm_id`,`round_no`);',
+  'CREATE UNIQUE INDEX `brainstorm_rounds_open_unique` ON `brainstorm_rounds` (`brainstorm_id`) WHERE `closed_at` IS NULL;',
+  'CREATE INDEX `brainstorm_rounds_brainstorm_idx` ON `brainstorm_rounds` (`brainstorm_id`,`created_at`);',
+  'ALTER TABLE `brainstorm_nodes` ADD `round_id` text REFERENCES `brainstorm_rounds`(`id`) ON DELETE set null;',
+  'ALTER TABLE `brainstorm_nodes` ADD `proposal_batch_id` text;',
+  'ALTER TABLE `brainstorm_nodes` ADD `rejection_reason` text;',
+  'CREATE INDEX `brainstorm_nodes_round_idx` ON `brainstorm_nodes` (`round_id`);'
+]
+
+// 头脑风暴第三批：投票、合并、软删除与单步撤销。
+export const BRAINSTORM_TRACEABILITY_MIGRATION_SQL: readonly string[] = [
+  'ALTER TABLE `brainstorm_nodes` ADD `vote_count` integer DEFAULT 0 NOT NULL;',
+  'ALTER TABLE `brainstorm_nodes` ADD `merged_into_id` text REFERENCES `brainstorm_nodes`(`id`) ON DELETE set null;',
+  'ALTER TABLE `brainstorm_nodes` ADD `deleted_at` text;',
+  'CREATE INDEX `brainstorm_nodes_live_idx` ON `brainstorm_nodes` (`brainstorm_id`,`deleted_at`);',
+  [
+    'CREATE TABLE `brainstorm_undo` (',
+    '  `brainstorm_id` text PRIMARY KEY NOT NULL,',
+    '  `action` text NOT NULL,',
+    '  `summary` text NOT NULL,',
+    '  `payload_json` text NOT NULL,',
+    '  `created_at` text NOT NULL,',
+    '  FOREIGN KEY (`brainstorm_id`) REFERENCES `brainstorms`(`id`) ON DELETE cascade',
+    ');'
+  ].join('\n')
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
   { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
@@ -272,5 +361,8 @@ export const MIGRATIONS = [
   { id: '0003_cognitive_auto_trigger', statements: COGNITIVE_AUTO_TRIGGER_MIGRATION_SQL },
   { id: '0004_delivery_gate', statements: DELIVERY_GATE_MIGRATION_SQL },
   { id: '0005_delivery_gate_auto_enforcement', statements: DELIVERY_GATE_AUTO_ENFORCEMENT_MIGRATION_SQL },
-  { id: '0006_cognitive_automation_v2', statements: COGNITIVE_AUTOMATION_V2_MIGRATION_SQL }
+  { id: '0006_cognitive_automation_v2', statements: COGNITIVE_AUTOMATION_V2_MIGRATION_SQL },
+  { id: '0007_brainstorm_foundations', statements: BRAINSTORM_FOUNDATION_MIGRATION_SQL },
+  { id: '0008_brainstorm_collaboration', statements: BRAINSTORM_COLLABORATION_MIGRATION_SQL },
+  { id: '0009_brainstorm_traceability', statements: BRAINSTORM_TRACEABILITY_MIGRATION_SQL }
 ] as const

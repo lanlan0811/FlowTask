@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, ArrowLeft, ArrowRight, Info, Lightbulb, LoaderCircle, Plus, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import type { BrainstormStage, BrainstormStatus } from '@flowtask/contracts'
@@ -44,22 +44,25 @@ export function BrainstormsPage() {
   const [seedIdea, setSeedIdea] = useState('')
   const [saving, setSaving] = useState(false)
 
-  const allList = useQuery({
-    queryKey: ['brainstorms', 'list', 'all'],
-    queryFn: () => window.flowtask.brainstorm.list({ limit: 100 })
+  const countsQuery = useQuery({
+    queryKey: ['brainstorms', 'counts'],
+    queryFn: () => window.flowtask.brainstorm.counts()
   })
-  const list = useQuery({
-    queryKey: ['brainstorms', 'list', filter],
-    queryFn: () =>
+  const list = useInfiniteQuery({
+    queryKey: ['brainstorms', 'infinite', filter],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
       window.flowtask.brainstorm.list({
-        limit: 100,
+        limit: 50,
+        ...(pageParam ? { cursor: pageParam } : {}),
         ...(filter === 'all' ? {} : { status: filter })
-      })
+      }),
+    getNextPageParam: (last) => last.nextCursor ?? undefined
   })
 
-  const allItems = allList.data?.items ?? []
+  const counts = countsQuery.data ?? { all: 0, active: 0, archived: 0 }
   const countFor = (value: 'all' | BrainstormStatus) =>
-    value === 'all' ? allItems.length : allItems.filter((item) => item.status === value).length
+    counts[value]
 
   useEffect(() => {
     if (!createOpen) return
@@ -99,7 +102,7 @@ export function BrainstormsPage() {
     }
   }
 
-  const items = list.data?.items ?? []
+  const items = list.data?.pages.flatMap((page) => page.items) ?? []
   const emptyTitle =
     filter === 'all'
       ? '还没有头脑风暴'
@@ -296,6 +299,18 @@ export function BrainstormsPage() {
           })}
         </div>
       )}
+      {list.hasNextPage ? (
+        <div className="mt-3 flex justify-center">
+          <button
+            type="button"
+            className="ts-btn ts-btn--secondary ts-btn--sm"
+            disabled={list.isFetchingNextPage}
+            onClick={() => void list.fetchNextPage()}
+          >
+            {list.isFetchingNextPage ? '加载中…' : '加载更多'}
+          </button>
+        </div>
+      ) : null}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>

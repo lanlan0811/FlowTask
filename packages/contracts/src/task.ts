@@ -54,6 +54,7 @@ export interface TaskDetail {
   gitCommits: Array<import('./git').GitCommit>
   acceptanceSubmissions: Array<import('./acceptance').AcceptanceSubmission>
   auditLogs: Array<import('./logs').AuditLog>
+  brainstormSources?: Array<import('./brainstorm').BrainstormTaskSource>
 }
 
 export interface NextTaskResult {

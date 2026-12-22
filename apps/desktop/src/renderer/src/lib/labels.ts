@@ -82,7 +82,8 @@ export const NODE_TYPE_LABEL: Record<BrainstormNodeType, string> = {
 export const NODE_STATUS_LABEL: Record<string, string> = {
   proposed: '待处理提议',
   accepted: '已采纳',
-  rejected: '已拒绝'
+  rejected: '已拒绝',
+  merged: '已合并'
 }
 
 export const COGNITIVE_SESSION_STATUS_LABEL: Record<CognitiveSessionStatus, string> = {

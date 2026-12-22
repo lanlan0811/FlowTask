@@ -10,22 +10,39 @@ import {
   type AcceptanceSubmission
 } from './acceptance'
 import {
+  AcceptBrainstormNodeInputSchema,
   BrainstormIdInputSchema,
+  BrainstormMergeNodesInputSchema,
+  BrainstormMoveNodeInputSchema,
   BrainstormNodeActionInputSchema,
+  BrainstormVersionDiffInputSchema,
+  BrainstormVersionInputSchema,
+  BrainstormVoteInputSchema,
+  CloseBrainstormRoundInputSchema,
   CreateBrainstormInputSchema,
   CreateBrainstormNodeInputSchema,
   FinalizeBrainstormInputSchema,
   ForkBrainstormInputSchema,
+  GenerateBrainstormTasksInputSchema,
   GenerateTasksPreviewInputSchema,
   ListBrainstormsInputSchema,
+  RejectBrainstormNodeInputSchema,
+  StartBrainstormRoundInputSchema,
   UpdateBrainstormInputSchema,
   UpdateBrainstormNodeInputSchema,
   type Brainstorm,
+  type BrainstormCounts,
   type BrainstormDetail,
   type BrainstormGenerationPreview,
   type BrainstormGenerationResult,
   type BrainstormNode,
-  type BrainstormVersion
+  type BrainstormOverview,
+  type BrainstormReadiness,
+  type BrainstormRound,
+  type BrainstormSimilarGroups,
+  type BrainstormTraceability,
+  type BrainstormVersion,
+  type BrainstormVersionDiff
 } from './brainstorm'
 import {
   AddEvidenceInputSchema,
@@ -201,12 +218,27 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'brainstorm.update': UpdateBrainstormInputSchema,
   'brainstorm.createNode': CreateBrainstormNodeInputSchema,
   'brainstorm.updateNode': UpdateBrainstormNodeInputSchema,
-  'brainstorm.acceptNode': BrainstormNodeActionInputSchema,
-  'brainstorm.rejectNode': BrainstormNodeActionInputSchema,
+  'brainstorm.acceptNode': AcceptBrainstormNodeInputSchema,
+  'brainstorm.rejectNode': RejectBrainstormNodeInputSchema,
   'brainstorm.finalize': FinalizeBrainstormInputSchema,
   'brainstorm.fork': ForkBrainstormInputSchema,
   'brainstorm.generatePreview': GenerateTasksPreviewInputSchema,
-  'brainstorm.generateTasks': GenerateTasksPreviewInputSchema,
+  'brainstorm.generateTasks': GenerateBrainstormTasksInputSchema,
+  'brainstorm.overview': BrainstormIdInputSchema,
+  'brainstorm.counts': z.object({}).strict(),
+  'brainstorm.readiness': BrainstormIdInputSchema,
+  'brainstorm.version': BrainstormVersionInputSchema,
+  'brainstorm.versionDiff': BrainstormVersionDiffInputSchema,
+  'brainstorm.startRound': StartBrainstormRoundInputSchema,
+  'brainstorm.closeRound': CloseBrainstormRoundInputSchema,
+  'brainstorm.acceptSubtree': BrainstormNodeActionInputSchema,
+  'brainstorm.mergeNodes': BrainstormMergeNodesInputSchema,
+  'brainstorm.vote': BrainstormVoteInputSchema,
+  'brainstorm.moveNode': BrainstormMoveNodeInputSchema,
+  'brainstorm.deleteNode': BrainstormNodeActionInputSchema,
+  'brainstorm.undo': BrainstormIdInputSchema,
+  'brainstorm.traceability': BrainstormIdInputSchema,
+  'brainstorm.similarGroups': BrainstormIdInputSchema,
   'templates.list': ListTemplatesInputSchema,
   'templates.get': TemplateIdInputSchema,
   'templates.createFromTask': CreateTemplateFromTaskInputSchema,
@@ -324,16 +356,31 @@ export interface FlowTaskApi {
   brainstorm: {
     list(input?: ListBrainstormsInputSchemaInput): Promise<{ items: Brainstorm[]; nextCursor: string | null }>
     get(input: BrainstormIdInputSchemaInput): Promise<BrainstormDetail>
+    overview(input: BrainstormIdInputSchemaInput): Promise<BrainstormOverview>
+    counts(input?: Record<string, never>): Promise<BrainstormCounts>
+    readiness(input: BrainstormIdInputSchemaInput): Promise<BrainstormReadiness>
+    version(input: BrainstormVersionInputSchemaInput): Promise<BrainstormVersion>
+    versionDiff(input: BrainstormVersionDiffInputSchemaInput): Promise<BrainstormVersionDiff>
     create(input: CreateBrainstormInputSchemaInput): Promise<BrainstormDetail>
     update(input: UpdateBrainstormInputSchemaInput): Promise<BrainstormDetail>
     createNode(input: CreateBrainstormNodeInputSchemaInput): Promise<BrainstormNode>
     updateNode(input: UpdateBrainstormNodeInputSchemaInput): Promise<BrainstormNode>
-    acceptNode(input: BrainstormNodeActionInputSchemaInput): Promise<BrainstormDetail>
-    rejectNode(input: BrainstormNodeActionInputSchemaInput): Promise<BrainstormDetail>
+    acceptNode(input: AcceptBrainstormNodeInputSchemaInput): Promise<BrainstormDetail>
+    rejectNode(input: RejectBrainstormNodeInputSchemaInput): Promise<BrainstormDetail>
+    acceptSubtree(input: BrainstormNodeActionInputSchemaInput): Promise<BrainstormDetail>
+    mergeNodes(input: BrainstormMergeNodesInputSchemaInput): Promise<BrainstormDetail>
+    vote(input: BrainstormVoteInputSchemaInput): Promise<BrainstormNode>
+    moveNode(input: BrainstormMoveNodeInputSchemaInput): Promise<BrainstormDetail>
+    deleteNode(input: BrainstormNodeActionInputSchemaInput): Promise<BrainstormDetail>
+    undo(input: BrainstormIdInputSchemaInput): Promise<BrainstormDetail>
+    traceability(input: BrainstormIdInputSchemaInput): Promise<BrainstormTraceability>
+    similarGroups(input: BrainstormIdInputSchemaInput): Promise<BrainstormSimilarGroups>
+    startRound(input: StartBrainstormRoundInputSchemaInput): Promise<BrainstormRound>
+    closeRound(input: CloseBrainstormRoundInputSchemaInput): Promise<BrainstormRound>
     finalize(input: FinalizeBrainstormInputSchemaInput): Promise<BrainstormVersion>
     fork(input: ForkBrainstormInputSchemaInput): Promise<BrainstormDetail>
     generatePreview(input: GenerateTasksPreviewInputSchemaInput): Promise<BrainstormGenerationPreview>
-    generateTasks(input: GenerateTasksPreviewInputSchemaInput): Promise<BrainstormGenerationResult>
+    generateTasks(input: GenerateBrainstormTasksInputSchemaInput): Promise<BrainstormGenerationResult>
   }
   templates: {
     list(input?: ListTemplatesInputSchemaInput): Promise<{ items: TaskTemplate[]; nextCursor: string | null }>
@@ -470,6 +517,16 @@ type UpdateBrainstormInputSchemaInput = IpcInput<'brainstorm.update'>
 type CreateBrainstormNodeInputSchemaInput = IpcInput<'brainstorm.createNode'>
 type UpdateBrainstormNodeInputSchemaInput = IpcInput<'brainstorm.updateNode'>
 type BrainstormNodeActionInputSchemaInput = IpcInput<'brainstorm.acceptNode'>
+type AcceptBrainstormNodeInputSchemaInput = IpcInput<'brainstorm.acceptNode'>
+type RejectBrainstormNodeInputSchemaInput = IpcInput<'brainstorm.rejectNode'>
+type BrainstormVersionInputSchemaInput = IpcInput<'brainstorm.version'>
+type BrainstormVersionDiffInputSchemaInput = IpcInput<'brainstorm.versionDiff'>
+type StartBrainstormRoundInputSchemaInput = IpcInput<'brainstorm.startRound'>
+type CloseBrainstormRoundInputSchemaInput = IpcInput<'brainstorm.closeRound'>
+type BrainstormMergeNodesInputSchemaInput = IpcInput<'brainstorm.mergeNodes'>
+type BrainstormVoteInputSchemaInput = IpcInput<'brainstorm.vote'>
+type BrainstormMoveNodeInputSchemaInput = IpcInput<'brainstorm.moveNode'>
+type GenerateBrainstormTasksInputSchemaInput = IpcInput<'brainstorm.generateTasks'>
 type FinalizeBrainstormInputSchemaInput = IpcInput<'brainstorm.finalize'>
 type ForkBrainstormInputSchemaInput = IpcInput<'brainstorm.fork'>
 type GenerateTasksPreviewInputSchemaInput = IpcInput<'brainstorm.generatePreview'>
@@ -536,12 +593,27 @@ export const IPC_DOMAINS = {
   brainstorm: [
     'list',
     'get',
+    'overview',
+    'counts',
+    'readiness',
+    'version',
+    'versionDiff',
     'create',
     'update',
     'createNode',
     'updateNode',
     'acceptNode',
     'rejectNode',
+    'acceptSubtree',
+    'mergeNodes',
+    'vote',
+    'moveNode',
+    'deleteNode',
+    'undo',
+    'traceability',
+    'similarGroups',
+    'startRound',
+    'closeRound',
     'finalize',
     'fork',
     'generatePreview',

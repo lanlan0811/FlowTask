@@ -14,6 +14,8 @@ import type {
   BrainstormNodeSource,
   BrainstormNodeStatus,
   BrainstormNodeType,
+  BrainstormGenerationOptions,
+  BrainstormRoundLens,
   BrainstormSnapshot,
   BrainstormStage,
   BrainstormStatus,
@@ -295,7 +297,31 @@ export const brainstorms = sqliteTable(
   },
   (table) => [
     index('brainstorms_status_idx').on(table.status),
-    index('brainstorms_created_idx').on(table.createdAt)
+    index('brainstorms_created_idx').on(table.createdAt),
+    index('brainstorms_updated_idx').on(table.updatedAt, table.id)
+  ]
+)
+
+export const brainstormRounds = sqliteTable(
+  'brainstorm_rounds',
+  {
+    id: text('id').primaryKey(),
+    brainstormId: text('brainstorm_id')
+      .notNull()
+      .references(() => brainstorms.id, { onDelete: 'cascade' }),
+    roundNo: integer('round_no').notNull(),
+    lens: text('lens').$type<BrainstormRoundLens>().notNull(),
+    title: text('title').notNull(),
+    prompt: text('prompt').notNull(),
+    createdAt: text('created_at').notNull(),
+    closedAt: text('closed_at')
+  },
+  (table) => [
+    uniqueIndex('brainstorm_rounds_no_unique').on(table.brainstormId, table.roundNo),
+    uniqueIndex('brainstorm_rounds_open_unique')
+      .on(table.brainstormId)
+      .where(sql`closed_at IS NULL`),
+    index('brainstorm_rounds_brainstorm_idx').on(table.brainstormId, table.createdAt)
   ]
 )
 
@@ -322,13 +348,24 @@ export const brainstormNodes = sqliteTable(
     source: text('source', { enum: ['user', 'external'] }).$type<BrainstormNodeSource>().notNull(),
     positionX: real('position_x'),
     positionY: real('position_y'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    roundId: text('round_id').references(() => brainstormRounds.id, { onDelete: 'set null' }),
+    proposalBatchId: text('proposal_batch_id'),
+    rejectionReason: text('rejection_reason'),
+    voteCount: integer('vote_count').notNull().default(0),
+    mergedIntoId: text('merged_into_id').references((): AnySQLiteColumn => brainstormNodes.id, {
+      onDelete: 'set null'
+    }),
+    deletedAt: text('deleted_at'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull()
   },
   (table) => [
     index('brainstorm_nodes_brainstorm_idx').on(table.brainstormId),
     index('brainstorm_nodes_parent_idx').on(table.parentId),
-    index('brainstorm_nodes_status_idx').on(table.brainstormId, table.status)
+    index('brainstorm_nodes_status_idx').on(table.brainstormId, table.status),
+    index('brainstorm_nodes_round_idx').on(table.roundId),
+    index('brainstorm_nodes_live_idx').on(table.brainstormId, table.deletedAt)
   ]
 )
 
@@ -350,6 +387,74 @@ export const brainstormVersions = sqliteTable(
   ]
 )
 
+export const brainstormGenerations = sqliteTable(
+  'brainstorm_generations',
+  {
+    id: text('id').primaryKey(),
+    brainstormId: text('brainstorm_id')
+      .notNull()
+      .references(() => brainstorms.id, { onDelete: 'cascade' }),
+    versionId: text('version_id')
+      .notNull()
+      .references(() => brainstormVersions.id, { onDelete: 'cascade' }),
+    parentTaskId: text('parent_task_id'),
+    requestKey: text('request_key'),
+    options: text('options_json', { mode: 'json' })
+      .$type<BrainstormGenerationOptions>()
+      .notNull()
+      .default(sql`'{}'`),
+    rootTaskIds: text('root_task_ids_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    createdTaskIds: text('created_task_ids_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    createdAt: text('created_at').notNull(),
+    createdBySource: text('created_by_source').notNull(),
+    createdByActor: text('created_by_actor').notNull()
+  },
+  (table) => [
+    uniqueIndex('brainstorm_generations_request_unique')
+      .on(table.brainstormId, table.requestKey)
+      .where(sql`request_key IS NOT NULL`),
+    index('brainstorm_generations_lookup_idx').on(
+      table.brainstormId,
+      table.versionId,
+      table.parentTaskId
+    ),
+    index('brainstorm_generations_created_idx').on(table.brainstormId, table.createdAt)
+  ]
+)
+
+export const brainstormGenerationTasks = sqliteTable(
+  'brainstorm_generation_tasks',
+  {
+    generationId: text('generation_id')
+      .notNull()
+      .references(() => brainstormGenerations.id, { onDelete: 'cascade' }),
+    taskId: text('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['wrapper', 'requirement'] }).notNull()
+  },
+  (table) => [
+    primaryKey({ columns: [table.generationId, table.taskId] }),
+    index('brainstorm_generation_tasks_task_idx').on(table.taskId)
+  ]
+)
+
+export const brainstormUndo = sqliteTable('brainstorm_undo', {
+  brainstormId: text('brainstorm_id')
+    .primaryKey()
+    .references(() => brainstorms.id, { onDelete: 'cascade' }),
+  action: text('action').notNull(),
+  summary: text('summary').notNull(),
+  payload: text('payload_json', { mode: 'json' }).$type<unknown>().notNull(),
+  createdAt: text('created_at').notNull()
+})
+
 export const brainstormTaskLinks = sqliteTable(
   'brainstorm_task_links',
   {
@@ -364,6 +469,9 @@ export const brainstormTaskLinks = sqliteTable(
     taskId: text('task_id')
       .notNull()
       .references(() => tasks.id, { onDelete: 'cascade' }),
+    generationId: text('generation_id').references(() => brainstormGenerations.id, {
+      onDelete: 'set null'
+    }),
     createdAt: text('created_at').notNull()
   },
   (table) => [
@@ -957,9 +1065,13 @@ export type Schema = {
   evidence: typeof evidence
   taskTemplates: typeof taskTemplates
   brainstorms: typeof brainstorms
+  brainstormRounds: typeof brainstormRounds
   brainstormNodes: typeof brainstormNodes
   brainstormVersions: typeof brainstormVersions
   brainstormTaskLinks: typeof brainstormTaskLinks
+  brainstormGenerations: typeof brainstormGenerations
+  brainstormGenerationTasks: typeof brainstormGenerationTasks
+  brainstormUndo: typeof brainstormUndo
   gitRepos: typeof gitRepos
   taskGitCommits: typeof taskGitCommits
   auditLogs: typeof auditLogs

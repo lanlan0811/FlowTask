@@ -168,6 +168,8 @@ test('桌面端完整闭环：建树、批量拆解、模板、验收问题、�
     await page.getByTestId('brainstorm-finalize').click()
     await expect(page.getByRole('heading', { name: '定稿头脑风暴' })).toBeVisible()
     await page.locator('#finalize-note').fill('E2E 定稿')
+    const warningAck = page.getByRole('checkbox', { name: /我已阅读以上提示/ })
+    if (await warningAck.isVisible()) await warningAck.check()
     await page.getByRole('button', { name: '生成定稿版本' }).click()
     await expect(page.getByText(/已生成定稿版本/)).toBeVisible()
     await page.getByRole('tab', { name: '版本' }).click()

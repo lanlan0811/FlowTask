@@ -27,6 +27,10 @@ import { FlowTaskError } from '../errors'
 import {
   acceptanceSubmissions,
   artifacts,
+  brainstormNodes,
+  brainstormTaskLinks,
+  brainstormVersions,
+  brainstorms,
   deliveryGateConfigs,
   evidence,
   gitRepos,
@@ -230,6 +234,42 @@ export class TasksService {
       .orderBy(desc(acceptanceSubmissions.createdAt), desc(acceptanceSubmissions.id))
       .all() as TaskDetail['acceptanceSubmissions']
     const auditLogs = listAuditLogsForTask(this.ctx, taskId)
+    const sourceLinks = this.ctx.db
+      .select()
+      .from(brainstormTaskLinks)
+      .where(eq(brainstormTaskLinks.taskId, taskId))
+      .all()
+    const brainstormSources: NonNullable<TaskDetail['brainstormSources']> = sourceLinks.flatMap(
+      (link) => {
+        const storm = this.ctx.db
+          .select({ id: brainstorms.id, title: brainstorms.title })
+          .from(brainstorms)
+          .where(eq(brainstorms.id, link.brainstormId))
+          .get()
+        const version = this.ctx.db
+          .select({ versionNo: brainstormVersions.versionNo })
+          .from(brainstormVersions)
+          .where(eq(brainstormVersions.id, link.versionId))
+          .get()
+        const node = this.ctx.db
+          .select({ content: brainstormNodes.content })
+          .from(brainstormNodes)
+          .where(eq(brainstormNodes.id, link.nodeId))
+          .get()
+        if (!storm) return []
+        return [
+          {
+            brainstormId: storm.id,
+            brainstormTitle: storm.title,
+            versionId: link.versionId,
+            versionNo: version?.versionNo ?? null,
+            nodeId: link.nodeId,
+            nodeTitle: node ? (node.content.trim().split(/\r?\n/)[0] ?? node.content).slice(0, 500) : link.nodeId,
+            generationId: link.generationId ?? null
+          }
+        ]
+      }
+    )
 
     return {
       task,
@@ -243,7 +283,8 @@ export class TasksService {
       gitRepo,
       gitCommits,
       acceptanceSubmissions: submissions,
-      auditLogs
+      auditLogs,
+      brainstormSources
     }
   }
 

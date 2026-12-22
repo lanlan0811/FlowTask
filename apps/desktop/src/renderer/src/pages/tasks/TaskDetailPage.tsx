@@ -416,6 +416,20 @@ export function TaskDetailPage() {
             {overdue ? <CanvasBadge tone="warning">已逾期 {overdueDays} 天</CanvasBadge> : null}
             {task.blockDeep ? <CanvasBadge>blockDeep</CanvasBadge> : null}
           </div>
+          {detail.brainstormSources && detail.brainstormSources.length > 0 ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" data-testid="task-brainstorm-sources">
+              <span className="text-muted-foreground">来源风暴：</span>
+              {detail.brainstormSources.map((source, index) => (
+                <Link
+                  key={`${source.brainstormId}-${source.versionId}-${source.nodeId}-${index}`}
+                  className="underline"
+                  to={`/brainstorms/${source.brainstormId}?node=${encodeURIComponent(source.nodeId)}`}
+                >
+                  {source.brainstormTitle} · v{source.versionNo ?? '?'} · {source.nodeTitle}
+                </Link>
+              ))}
+            </div>
+          ) : null}
           <div className="ft-detail-desc">
             {task.description.trim() ? (
               <Markdown>{task.description}</Markdown>

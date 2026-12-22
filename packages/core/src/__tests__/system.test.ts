@@ -127,7 +127,10 @@ describe('迁移、备份与配置', () => {
       '0003_cognitive_auto_trigger',
       '0004_delivery_gate',
       '0005_delivery_gate_auto_enforcement',
-      '0006_cognitive_automation_v2'
+      '0006_cognitive_automation_v2',
+      '0007_brainstorm_foundations',
+      '0008_brainstorm_collaboration',
+      '0009_brainstorm_traceability'
     ])
     expect(second.migrationBackupPath).toBeNull()
   })
@@ -176,7 +179,10 @@ describe('迁移、备份与配置', () => {
       '0003_cognitive_auto_trigger',
       '0004_delivery_gate',
       '0005_delivery_gate_auto_enforcement',
-      '0006_cognitive_automation_v2'
+      '0006_cognitive_automation_v2',
+      '0007_brainstorm_foundations',
+      '0008_brainstorm_collaboration',
+      '0009_brainstorm_traceability'
     ])
     expect(migrated.tasks.list().items.find((task) => task.title === '旧任务')).toMatchObject({
       progressPercent: null,
@@ -299,7 +305,10 @@ describe('迁移、备份与配置', () => {
       '0003_cognitive_auto_trigger',
       '0004_delivery_gate',
       '0005_delivery_gate_auto_enforcement',
-      '0006_cognitive_automation_v2'
+      '0006_cognitive_automation_v2',
+      '0007_brainstorm_foundations',
+      '0008_brainstorm_collaboration',
+      '0009_brainstorm_traceability'
     ])
     migrated.close()
 
@@ -425,7 +434,10 @@ describe('迁移、备份与配置', () => {
       '0003_cognitive_auto_trigger',
       '0004_delivery_gate',
       '0005_delivery_gate_auto_enforcement',
-      '0006_cognitive_automation_v2'
+      '0006_cognitive_automation_v2',
+      '0007_brainstorm_foundations',
+      '0008_brainstorm_collaboration',
+      '0009_brainstorm_traceability'
     ])
     migrated.close()
 
