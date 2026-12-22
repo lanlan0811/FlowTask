@@ -88,22 +88,21 @@
 ## 5. 头脑风暴
 
 - 节点类型：idea / question / answer / requirement / acceptance / constraint / risk。
-- 阶段：idea → clarify → structure → finalized。阶段由人推进，不强制门禁；`finalized` 通过“定稿”进入。
+- 阶段：idea → clarify → structure → finalized。阶段由人推进，不强制门禁；定稿动作可把阶段设为 finalized；后续编辑不回退阶段，是否偏离最新版本由单独计算的 drift 表示（never_finalized / clean / dirty + 增删改计数）。
 - 种子想法成为根节点（用户创建、accepted）。
 - 用户新建节点默认 accepted、source=user，只能挂在根节点或已采纳节点下。
-- 外部只能以 proposed + source=external 提议；批量提议可以引用同批 tempId 作为父节点；不能引用不存在的父节点或被拒绝的父节点。
-- 采纳要求父节点为根或已采纳；子提议先于父提议采纳会被拒绝；拒绝会级联拒绝其提议后代。
-- 外部不能采纳、拒绝、修改已采纳节点、定稿、Fork 或生成任务。
-- 节点坐标由 UI 拖拽后持久化；没有坐标的节点由前端 dagre 自动布局。
-- 定稿要求至少一个已采纳的需求节点，生成不可变版本快照（包含当前节点图、风暴元信息、定稿时间）。
-- 从版本 Fork：复制节点并重映射 ID，记录 `forked_from_version_id`；新风暴阶段为 structure。
-- 从版本生成任务：
-  - 只有 accepted 的 requirement 节点映射为任务，并按需求父子关系嵌套；
-  - accepted 的 acceptance 节点归到最近的 accepted requirement 祖先，成为该任务的验收标准；
-  - 其他类型和未采纳节点忽略；
-  - 可选择挂到现有任务下，或新建以风暴标题命名的根任务；
-  - 写入 `brainstorm_task_links`，一次生成写一条可回滚任务审计。
-- 阶段/节点修改后若风暴已定稿，阶段提示回 structure；旧版本快照不变。
+- 归档为只读：禁止修改、增删节点、轮次、投票、定稿、生成任务和外部提议；可读、预览、差异和 Fork（Fork 生成新的 active 风暴）。
+- 外部只能以 proposed + source=external 提议；批量提议可引用同批 tempId 作为父节点；不能引用不存在、被拒绝或已合并的父节点。每个风暴最多一个未关闭轮次；未传 roundId 时归入开放轮次，否则未分轮；关闭轮次拒绝新提议。
+- 采纳要求父节点为根或已采纳；编辑后采纳保留原提议审计；可原子一键采纳整个 proposed 子树；子提议先于父提议采纳会被拒绝；拒绝理由可选并随节点保留，拒绝级联拒绝其提议后代。
+- 外部不能采纳、拒绝、编辑、定稿、投票、合并、移动、删除、撤销、Fork 或生成任务；全部新写操作仅 UI IPC `source=ui`。
+- 节点有同级 `sortOrder`，读取/快照/Fork/预览/生成统一先序；坐标由 UI 拖拽持久化但不参与排序，没有坐标的节点由前端 dagre 自动布局。旧快照缺 sortOrder 时按数组顺序兼容。
+- 定稿准备度：阻断=无已采纳需求、验收 >4000 字、单需求验收 >100、生成描述 >20000；警告=需求缺验收、孤立验收、未归属已采纳约束/风险、待处理提议。有警告需 `acknowledgeWarnings`，阻断不可确认绕过。
+- 定稿生成不可变版本快照；生成与 Fork 的标题、种子、节点、状态、顺序全部取快照。旧版本不受当前草稿改名/修改影响。
+- Fork：复制节点并重映射 ID、mergedIntoId，保留 sortOrder；重置轮次/批次/票数/软删字段，记录 `forked_from_version_id`，新风暴阶段 structure。
+- 从版本生成任务：只有 accepted requirement 映射为任务并按已采纳需求父子关系嵌套；accepted acceptance 归最近 accepted requirement 祖先成为标准；已采纳且归属该需求的 constraint/risk 按稳定顺序追加任务描述；其他类型/未采纳忽略。可按需求跳过子树、覆盖标题、设置优先级、是否人工复核，可关闭约束/风险上下文。写入 generation / generation_tasks / links 和一次可回滚任务审计；生成失败整事务回滚。
+- 生成幂等：同 requestKey 重试返回同批次；参数不一致/任务已回滚则拒绝；同版本+父任务默认 STATE_CONFLICT（可显式 allowDuplicate 再生成）；升级前无 generationId 的 links 是历史生成。
+- 单步撤销：仅最近 UI 节点操作，全节点 before/after 必须匹配，无重做；定稿/生成/归档变化清槽。软删除保留行与 links，不提供回收站。
+- 投票为 UI-only 本地单用户票数 0–99；相似合并仅提示（同类型 proposed，规范化后相同或字符 bigram Dice ≥0.72），须人确认，来源标记 merged 并转挂 proposed 子节点，正文 ≤20000。
 
 ## 6. 模板与批量拆解
 

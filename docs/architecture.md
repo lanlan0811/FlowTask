@@ -82,6 +82,8 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 
 路径按文档分域：任务、验收、问题、证据/Git、头脑风暴（仅查询与提议）、日志。详细端点见 `packages/api/src/server.ts`。
 
+头脑风暴桌面端通过 `brainstorm.overview` 读取轻量视图（drift/readiness/rounds/generations/versionSummaries），完整版本与 diff 按需读取；写接口全部在 IPC 白名单内并强制 `source=ui`。底层数据模型、幂等生成、轮次/审阅、追溯与撤销边界见 [头脑风暴设计](brainstorm.md)。
+
 所有错误统一为：
 
 ```json

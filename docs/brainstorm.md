@@ -1,0 +1,74 @@
+# 头脑风暴设计（v2.5.0）
+
+头脑风暴是“模糊想法 → 澄清/结构化 → 人工定稿 → 可追溯任务”的决策工作台。外部 AI 只能提议，正式内容、定稿、生成和撤销均由桌面界面中的用户完成。
+
+## 阶段、草稿与版本
+
+- `stage`（idea / clarify / structure / finalized）由人推进，定稿动作把阶段设为 finalized。任何后续编辑不会偷偷修改阶段。
+- 是否可信由独立的 **drift** 表示：`never_finalized`、`clean` 或 `dirty`（新增/移除/修改计数），基于当前存活节点与最新定稿版本的正式字段比较。忽略坐标、时间戳、轮次、提议批次、票数、拒绝理由等辅助字段。
+- 定稿把完整节点图保存到 `brainstorm_versions.snapshot`，不可修改；新版本只追加。旧快照没有 `sortOrder` 时按原数组顺序兼容读取。
+- 生成任务与 Fork 完全使用所选版本快照中的标题、种子、节点内容、状态、关系及顺序；重命名或修改草稿不影响旧版本可复现性。
+
+## 读写与权限
+
+- MCP `manage_brainstorms` 仍只有 `list / get / propose_nodes`；REST 仍只有查询与 `POST /api/brainstorms/:id/nodes` 提议。
+- 所有新增写操作只通过 Electron IPC 白名单，由 Core 校验 `source=ui`；外部来源无法采纳、拒绝、定稿、投票、合并、移动、删除、撤销或生成任务。
+- `status=archived` 为只读：禁止任何修改风暴、节点、轮次、投票、定稿与生成任务，也拒绝外部提议。可以读取、预览、差异与 Fork；Fork 生成新的 active 风暴。先取消归档才能继续写。
+- `get` 保持供 MCP 读取完整版本；桌面使用轻量 `overview`（版本摘要、drift、readiness、rounds、generations、links、nodes、undo）并按需调用版本/差异接口。
+
+## 稳定顺序
+
+- 每个节点有同级 `sortOrder`，创建追加、旧库迁移按原 `created_at,id` 回填；Fork 保留。节点坐标 `positionX/Y` 只用于画布，不影响顺序。
+- 读取/快照/预览/生成按根与同级 `sortOrder` 的先序；同值以 id 兜底。拖拽只改坐标，不改变 `sortOrder`。
+
+## 定稿准备度
+
+- 阻断项：没有已采纳需求、验收要点 >4000 字、单需求验收 >100 条、生成的描述 >20000 字、结构性错误。
+- 警告项：已采纳需求没有验收要点、孤立验收要点、未归属到需求的已采纳约束/风险、存在待处理提议。
+- `finalize` 返回 `acknowledgeWarnings` 语义：有警告但未确认会被拒绝；阻断项永远不能确认绕过。创建/编辑/采纳时就阻止超长验收内容，不延迟到预览。
+
+## 生成批次与幂等
+
+- `brainstorm_generations` 记录版本、父任务、requestKey、options、创建的任务和操作来源；`brainstorm_generation_tasks` 与 `brainstorm_task_links.generation_id` 关联实际任务。
+- 同 `requestKey` 重试返回同一批次（`reused=true`）；参数不一致或该批任务已被回滚删除时拒绝。同版本 + 同父任务默认 `STATE_CONFLICT`（details.code=`BRAINSTORM_GENERATION_EXISTS`），可确认 `allowDuplicate` 再生成新批次；升级前没有 generationId 的旧 links 视为历史生成记录。
+- 失败在事务中回滚，不留半批任务；生成的每个需求任务链接原始版本与节点。
+- 预览选项可按需求跳过（连同其需求子树）、覆盖标题、设置 low/medium/high/urgent 优先级和人工复核；失败输出不可用选项。
+- 已采纳且“最近已采纳需求祖先”为当前需求的 `constraint` / `risk` 会按稳定顺序追加到任务描述（“约束：”“风险：”）并可关闭；未归属的进入准备度警告。原需求多行内容保持描述。
+
+## 轮次与 AI 引导
+
+- 每个风暴最多一个未关闭轮次；轮次有唯一 `roundNo`、lens、标题、存库的 prompt、创建/关闭时间。
+- 首批主持视角：diverge、clarify、risk、structure、custom、five_whys、first_principles、user_journey、devil_advocate。界面按阶段推荐并可复制提示词。
+- 提示词由 Core 本地生成，不调用模型。外部 AI 先 `get` 阅读完整图，再用 `propose_nodes` 提议，建议传 `roundId`。未传时若存在开放轮次则归入，否则“未分轮”；显式关闭/其他风暴轮次被拒绝。每次提议生成唯一 `proposalBatchId`。
+- 轮次开始/关闭只能 UI；关闭后不再接受新提议，历史轮次保留复盘统计。
+
+## 提议审阅、编辑与合并
+
+- 采纳可同时提交编辑后的 `type/content`；审计 before 保留原提议，`source=external` 不变。
+- `acceptSubtree` 在一个事务中按深度接受根及全部 proposed 后代；父未采纳不能先接受子。拒绝理由可选，拒绝级联拒绝 proposed 后代；已合并/已删除节点不能采纳或继续挂子。
+- 投票为单用户本地票数 0–99，只允许 UI 对存活 proposed/accepted 节点 +1/-1。
+- 相似提议仅提示：存活 proposed 节点中同类型、NFKC 小写并去空白标点后完全相同，或字符 bigram Dice ≥ 0.72；不自动合并。
+- 合并要求目标与来源均 proposed、同类型，目标不能在来源后代中；来源标记 `merged` + `mergedIntoId`，其 proposed 子节点转挂目标，主提议正文可编辑且 ≤20000 字；历史快照保留原状态。
+
+## 节点编辑、软删除与撤销
+
+- `moveNode` 只能移动存活 accepted 节点，目标为 accepted 节点或根，不能移到自身/后代；事务内规范化新旧同级 `sortOrder`。
+- `deleteNode` 对节点及存活后代写 `deletedAt`；从实时读取、提议、定稿、生成、投票与搜索中排除，但行与任务 links 保留用于追溯/旧快照。不提供独立回收站。
+- 单步撤销 `brainstorm_undo` 每个风暴一行，保存整组节点行的 before/after。新增/编辑/采纳/拒绝/采纳子树/合并/移动/删除等 UI 结构操作覆盖槽位；定稿、生成任务、归档变化清空。撤销前当前全部节点行必须与 after 完全一致（包括票数/坐标/外部新增导致的差异），否则 `STATE_CONFLICT`。撤销恢复 before 行并消耗槽位，无重做。
+
+## 双向追溯
+
+- `brainstorm.traceability` 按 nodeId 聚合所有 links（含历史版本、旧 links 与多个生成批次）的任务、状态、验收标准通过数、最新验收结果/时间；已删除/合并但仍被链接的节点标注当前状态，不返回已不存在的任务。
+- `tasks.detail` 的 `brainstormSources` 给出风暴/版本/节点/批次，桌面任务详情可回跳来源风暴并聚焦节点。
+
+## 迁移与兼容
+
+- `0007_brainstorm_foundations`：sortOrder、generations/generation_tasks、links.generationId、updatedAt 索引；旧 links 的 generationId 为 null。
+- `0008_brainstorm_collaboration`：rounds、roundId、proposalBatchId、rejectionReason。
+- `0009_brainstorm_traceability`：voteCount、mergedIntoId、deletedAt、brainstorm_undo。
+- 启动沿用自动备份、事务和迁移清单幂等；旧版本/旧 links/审计保留。升级后旧快照按数组顺序补 sortOrder，不造成假 drift。
+
+## 规模与列表
+
+- `brainstorm.list` 按 `updatedAt,id` 倒序并使用同字段游标；`brainstorm.counts` 返回 all/active/archived 总数；桌面“加载更多”按游标翻页。
+- 列表节点/版本统计一次聚合查询完成，不再逐行 4 次 SQL；`overview` 不返回完整快照，查看版本/差异时按需读取。

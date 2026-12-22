@@ -48,7 +48,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 任务验收、人工验收边界、失败自动建问题、问题级验收；
 - 验收标准重置与任务重开；
 - 模板、大纲解析、解析失败不写入；
-- 头脑风暴提议、采纳/拒绝、定稿、生成任务、Fork；
+- 头脑风暴提议、采纳/拒绝/子树采纳、定稿准备度、生成任务/批次幂等、Fork、漂移、版本差异、轮次提示、投票/合并/重挂/软删/撤销/追溯；
 - 审计快照、回滚、级联删除恢复、冲突拒绝；
 - 证据与附件、Git 绑定与提交元数据；
 - 到期通知去重、迁移幂等、备份保留。
@@ -61,6 +61,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - MCP 自动触发 V2：`cognitive-automation-v2.test.ts`（outbox 事务语义、提交后只注册 created/工作器异步首轮、全局/根 manual、人工接管/交还、目标重开 `goalEpoch`、失败退避替代、启动重试/恢复、手动结束再自动、跨树 move/删除 superseded、同作用域互斥、多事件同批合并）；`cognitive-automation-migration.test.ts`（0005 旧库含 manual/auto/paused/completed/created 会话升级、旧数据保留、隐式跳过根显式 manual、再次打开幂等）；更新 `cognitive.test.ts` / `cognitive-batch.test.ts` / `cognitive-guidance.test.ts` / `system.test.ts` 的 V2 行为与迁移断言。新增状态与详细限制见 `docs/fcvm-auto-trigger-v2.md`。
 - V2 最终源码树本地验收：`npm run lint`、`npm run typecheck`、`npm test`（44 个测试文件通过、1 个既有 live 测试跳过；319 项通过、1 项跳过）、`npm run build`、`npm run test:e2e`（全量 17 项 Electron E2E 全通过；随后的重试耗尽恢复边界修复后定向重跑认知/侧栏 4 项再次通过，最终 CI 再跑全量）。
 - 2.4.6 发布：FCVM 自动触发 V2 正式进入安装包；版本号/锁文件/运行时回退统一 2.4.6，发布说明 `release/release-2.4.6.md`。最终源码树复验 lint/typecheck/audit（0 vulnerabilities）、单测 319 passed/1 skipped、全量 E2E 17 passed、`package:win` 生成 FlowTask-2.4.6-x64.exe（132,412,504 字节，SHA-256 3A264235…AEA4）；win-unpacked 隔离数据目录 `/health` 返回 version=2.4.6。
+- 2.5.0 头脑风暴三批增强：新增 `brainstorms-v25.test.ts`（10 项：drift/快照权威/归档只读、准备度、轮次、编辑后采纳/子树/拒绝理由、生成幂等/重复保护、可调生成与约束风险描述、版本 diff、投票/合并/移动/软删/撤销/追溯、updatedAt 分页计数）与 `brainstorm-migration-v25.test.ts`（2 项：0006→0009 备份/回填、旧快照/旧 links 可读、重复打开幂等）；新增 `e2e/brainstorm-v25.spec.ts`。设计细节见 [头脑风暴设计](brainstorm.md)。
 - 任务进度：仅进行中任务可上报、完成自动置 100、重开清空、审计回滚、旧快照缺少进度字段兼容。
 
 使用真实临时 SQLite；Git 用例创建真实临时仓库。

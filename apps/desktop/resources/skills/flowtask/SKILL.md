@@ -49,6 +49,8 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
    - `fatal`/`serious` 问题需要用户人工验收；AI 不能绕过。
 7. 头脑风暴
    - 外部 AI 只能通过 `manage_brainstorms(action=propose_nodes)` 提议节点。
+   - 需要引导时，让用户在界面的“轮次”页开始一轮并复制提示词；用 `get` 读取 `rounds`，提议时传当前 `roundId`（未传时若开放轮次存在会自动归入），每次提议会返回 `proposalBatchId`。`get` 的提升度/漂移等只读字段可帮助理解上下文。
+   - 不得采纳、拒绝、定稿、投票、合并、移动、删除、撤销或生成任务；这些只能在界面完成。
    - 采纳、拒绝、定稿、生成任务等操作只能由用户在界面完成，不要尝试代做。
 8. FCVM 交付门禁验证
    - 交付门禁默认自动强制。任务树达到任务级完成条件后，Core 自动安装默认策略、创建并开始验证，不需要用户先启用策略，也不需要人工点击开始或由 AI 首次调用 `start_validation`。`submit_acceptance` 等写操作返回的 `deliveryGate` 是下一步依据；也可调用 `manage_delivery_gate(action=get_request, runId 或 rootTaskId=...)` 获取当前验证请求、完整必检清单和允许的证据类型。

@@ -107,9 +107,9 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 
 - `list`：status?、cursor?、limit?
 - `get`：brainstormId
-- `propose_nodes`：brainstormId、nodes（type/content/parentId?/tempId?/positionX?/positionY?）
+- `propose_nodes`：brainstormId、roundId?、nodes（type/content/parentId?/tempId?/positionX?/positionY?）
 
-提议节点固定为 `proposed + source=external`，可引用同批 `tempId` 作为父节点；只能产生提案，不能采纳、拒绝、定稿或生成任务。
+提议节点固定为 `proposed + source=external`，可引用同批 `tempId` 作为父节点；未传 `roundId` 时若存在开放轮次则归入该轮，否则归未分轮，显式传入已关闭/其他风暴轮次会被拒绝。每次调用生成唯一 `proposalBatchId`，返回节点带 `roundId/proposalBatchId`。`get` 还返回 `rounds`、`drift`、`readiness`、`generations`、`links` 等只读信息。外部 AI 仍只能提议：不能采纳、拒绝、定稿、投票、合并、移动、删除、撤销或生成任务。界面“轮次”页提供可复制的主持提示词（diverge/clarify/risk/structure/five_whys/first_principles/user_journey/devil_advocate/custom）。
 
 ## 8. manage_delivery_gate
 
