@@ -13,6 +13,8 @@ export default tseslint.config(
       'apps/desktop/release/**',
       'electron/**',
       'release/**',
+      '.dsh/**',
+      '.dsh-canvas/**',
       'test-results/**',
       'playwright-report/**'
     ]

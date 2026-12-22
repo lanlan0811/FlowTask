@@ -654,6 +654,14 @@ export const deliveryGateConfigs = sqliteTable(
       .$type<DeliveryProfile>()
       .notNull(),
     enforced: integer('enforced', { mode: 'boolean' }).notNull(),
+    policyOrigin: text('policy_origin', { enum: ['automatic', 'user'] })
+      .$type<'automatic' | 'user'>()
+      .notNull()
+      .default('user'),
+    workspaceSource: text('workspace_source', { enum: ['automatic', 'user'] })
+      .$type<'automatic' | 'user'>()
+      .notNull()
+      .default('user'),
     policyVersion: integer('policy_version').notNull(),
     policyJson: text('policy_json', { mode: 'json' }).$type<DeliveryPolicy>().notNull(),
     createdAt: text('created_at').notNull(),

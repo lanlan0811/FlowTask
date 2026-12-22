@@ -243,7 +243,7 @@ describe('FCVM 交付门禁决策与 COMPLETE 硬保护', () => {
     expect(old.status).toBe('stale')
     expect(old.evidence.every((item) => !item.valid)).toBe(true)
     const next = core.deliveryGate.getOverview(rootId).currentRun!
-    expect(next.attempt).toBe(2)
+    expect(next.attempt).toBe(3)
     expect(next.status).toBe('requested')
     expect(core.deliveryGate.getOverview(rootId).completionAllowed).toBe(false)
   })

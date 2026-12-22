@@ -104,9 +104,9 @@ describe('Delivery Snapshot 内容指纹', () => {
     expect(snapshotHashOf(untracked)).not.toBe(snapshotHashOf(contentChanged))
 
     policy = savePolicyVariant(test.core, root.id, ws.path, { snapshotExcludePaths: [] })
-    expect(policy.version).toBe(2)
+    expect(policy.version).toBe(3)
     const nowIncluded = captureDeliverySnapshot(test.core.context, root.id, policy)
-    expect(nowIncluded.policyVersion).toBe(2)
+    expect(nowIncluded.policyVersion).toBe(3)
   })
 
   it('Git HEAD、跟踪文件、未跟踪文件、忽略产物 include 都会改变对应指纹', () => {
@@ -205,7 +205,7 @@ describe('Delivery Snapshot 内容指纹', () => {
 
     policy = saveBasePolicy(test.core, root.id, ws.path)
     const afterPolicy = captureDeliverySnapshot(test.core.context, root.id, policy)
-    expect(afterPolicy.policyVersion).toBe(2)
+    expect(afterPolicy.policyVersion).toBe(3)
     expect(afterPolicy.policyFingerprint).not.toBe(afterStructure.policyFingerprint)
     expect(snapshotHashOf(afterPolicy)).not.toBe(snapshotHashOf(afterStructure))
 

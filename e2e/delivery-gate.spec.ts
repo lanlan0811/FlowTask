@@ -85,7 +85,9 @@ async function openConfigure(page: Page, workspaceRoot: string): Promise<void> {
 }
 
 async function savePolicy(page: Page): Promise<void> {
-  await page.getByTestId('gate-policy-save').click()
+  // 保存会立即触发自动验证与领域事件；Electron 下 click 等待页面生命周期
+  // 稳定可能一直挂起，因此只等待点击派发，随后以对话框隐藏和真实状态断言验证结果。
+  await page.getByTestId('gate-policy-save').click({ noWaitAfter: true })
   await expect(page.getByRole('dialog')).toBeHidden({ timeout: 15_000 })
 }
 
@@ -102,7 +104,9 @@ async function configureCustomWithOnly(
   }
   await page.getByTestId(`gate-check-toggle-${wanted}`).check()
   await savePolicy(page)
-  await expect(page.getByTestId('delivery-gate-start')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId(`delivery-gate-check-status-${wanted}`)).toBeVisible({
+    timeout: 15_000
+  })
 }
 
 function gateReview(): Record<string, unknown> {
@@ -125,7 +129,8 @@ test('交付门禁页面：配置策略 → 真实 Runner → 结构化审查 �
     await page.getByTestId('nav-delivery-gate').click()
     await expect(page.getByRole('heading', { name: '交付门禁', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'E2E 交付门禁根任务' }).first()).toBeVisible()
-    await expect(page.getByText('未配置', { exact: true })).toBeVisible()
+    await expect(page.getByText('自动强制', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('delivery-gate-workspace-error')).toContainText('尚未绑定交付工作区')
 
     await openConfigure(page, workspace.dir)
     await expect(page.getByTestId('gate-policy-profile')).toHaveValue('development')
@@ -135,10 +140,8 @@ test('交付门禁页面：配置策略 → 真实 Runner → 结构化审查 �
       .getByTestId('gate-command-args-unit_test')
       .fill("-e\nconsole.log('gate-e2e-runner-ok'); process.exit(0)")
     await savePolicy(page)
-    await expect(page.getByTestId('delivery-gate-start')).toBeVisible({ timeout: 15_000 })
     await expect(page.getByTestId('delivery-gate-completion')).toHaveText('门禁尚未通过')
 
-    await page.getByTestId('delivery-gate-start').click()
     await expect(page.getByTestId('delivery-gate-check-status-unit_test')).toHaveText('通过', {
       timeout: 20_000
     })
@@ -189,7 +192,7 @@ test('交付门禁页面：配置策略 → 真实 Runner → 结构化审查 �
     await expect(logDialog.getByText('gate-e2e-runner-ok')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toBeHidden()
-    await expect(page.getByTestId('delivery-gate-history-1')).toBeVisible()
+    await expect(page.getByTestId('delivery-gate-history-2')).toBeVisible()
     await expect(page.getByRole('button', { name: /强制通过/ })).toHaveCount(0)
     expect(context.consoleErrors).toEqual([])
   } finally {
@@ -206,7 +209,6 @@ test('人工审核只能通过桌面 UI 提交；提交说明后门禁进入 PAS
     await createReadyRoot(context, 'E2E 人工审核根任务')
     await page.getByTestId('nav-delivery-gate').click()
     await configureCustomWithOnly(page, workspace.dir, 'manual_review')
-    await page.getByTestId('delivery-gate-start').click()
     await expect(page.getByTestId('delivery-gate-manual-approve')).toBeVisible({ timeout: 15_000 })
     await expect(page.getByTestId('delivery-gate-completion')).toHaveText('门禁尚未通过')
 
@@ -234,7 +236,6 @@ test('必检工程项缺可执行命令时 UI 明确 blocked，不提供跳过�
     await createReadyRoot(context, 'E2E 缺配置门禁根任务')
     await page.getByTestId('nav-delivery-gate').click()
     await configureCustomWithOnly(page, workspace.dir, 'unit_test')
-    await page.getByTestId('delivery-gate-start').click()
     await expect(page.getByTestId('delivery-gate-check-status-unit_test')).toHaveText('阻断', {
       timeout: 15_000
     })
@@ -257,13 +258,7 @@ test('失败审查进入需要修复：UI 展示失败项、修复关联、任�
     await page.getByTestId('nav-delivery-gate').click()
     await openConfigure(page, workspace.dir)
     await savePolicy(page)
-    await expect(page.getByTestId('delivery-gate-start')).toBeVisible({ timeout: 15_000 })
-    const before = await rest<GateOverview>(
-      context,
-      `/api/delivery-gates/current?rootTaskId=${rootId}`
-    )
-    const run = before.currentRun!
-    await page.getByTestId('delivery-gate-start').click()
+    await expect(page.getByTestId('delivery-gate-completion')).toBeVisible()
     await expect
       .poll(async () => {
         const current = await rest<GateOverview>(
@@ -272,7 +267,12 @@ test('失败审查进入需要修复：UI 展示失败项、修复关联、任�
         )
         return current.currentRun?.status
       })
-      .toBe('validating')
+      .toMatch(/validating|blocked/)
+    const before = await rest<GateOverview>(
+      context,
+      `/api/delivery-gates/current?rootTaskId=${rootId}`
+    )
+    const run = before.currentRun!
     await rest(context, `/api/delivery-gates/runs/${run.id}/reviews`, {
       method: 'POST',
       body: JSON.stringify({
@@ -307,7 +307,7 @@ test('失败审查进入需要修复：UI 展示失败项、修复关联、任�
     await expect(page.getByText('修复关联', { exact: true })).toBeVisible()
     await expect(page.getByText('已关联原任务').first()).toBeVisible()
     await expect(page.getByRole('link', { name: '在任务详情查看' }).first()).toBeVisible()
-    await expect(page.getByTestId('delivery-gate-history-1')).toContainText('需要修复')
+    await expect(page.getByTestId('delivery-gate-history-2')).toContainText('需要修复')
     await expect(page.getByTestId('delivery-gate-completion')).toHaveText('门禁尚未通过')
     await expect(page.getByRole('button', { name: /强制通过/ })).toHaveCount(0)
     expect(context.consoleErrors).toEqual([])
@@ -335,10 +335,8 @@ test('取消后人工审核保持阻断，UI 可重新验证生成新 attempt', 
     await page.getByTestId('gate-command-exe-unit_test').fill(process.execPath)
     await page.getByTestId('gate-command-args-unit_test').fill('-e\nsetTimeout(() => {}, 30000)')
     await savePolicy(page)
-    await expect(page.getByTestId('delivery-gate-start')).toBeVisible()
+    await expect(page.getByTestId('delivery-gate-cancel')).toBeVisible({ timeout: 15_000 })
 
-    await page.getByTestId('delivery-gate-start').click()
-    await expect(page.getByTestId('delivery-gate-cancel')).toBeVisible()
     await page.getByTestId('delivery-gate-cancel').click()
     await expect(page.getByTestId('delivery-gate-manual-approve')).toBeVisible({ timeout: 15_000 })
     await page.getByTestId('delivery-gate-manual-approve').click()
@@ -348,11 +346,12 @@ test('取消后人工审核保持阻断，UI 可重新验证生成新 attempt', 
     await expect(page.getByTestId('delivery-gate-retry')).toBeVisible({ timeout: 15_000 })
     await expect(page.getByTestId('delivery-gate-completion')).toHaveText('门禁尚未通过')
     await page.getByTestId('delivery-gate-retry').click()
-    await expect(page.getByTestId('delivery-gate-start')).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByTestId('delivery-gate-history-2')).toBeVisible()
+    await expect(page.getByTestId('delivery-gate-cancel')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('delivery-gate-history-3')).toBeVisible()
     const overview = await rest<GateOverview>(context, `/api/delivery-gates/current?rootTaskId=${rootId}`)
-    expect(overview.currentRun?.attempt).toBe(2)
-    expect(overview.currentRun?.status).toBe('requested')
+    expect(overview.currentRun?.attempt).toBe(3)
+    expect(['requested', 'validating', 'blocked']).toContain(overview.currentRun?.status)
+    await page.getByTestId('delivery-gate-cancel').click()
     expect(context.consoleErrors).toEqual([])
   } finally {
     await context.close()

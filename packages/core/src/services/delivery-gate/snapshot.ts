@@ -163,7 +163,11 @@ function hashEntries(entries: FileFingerprint[]): string {
 
 function captureFiles(policy: DeliveryPolicy, submoduleDepth = 0, counted = new Set<string>()): FileSnapshot {
   if (submoduleDepth > 8) throw new Error('交付快照的子模块嵌套层级超过上限')
-  const workspaceRoot = fs.realpathSync.native(policy.workspaceRoot)
+  const configuredRoot = policy.workspaceRoot
+  if (!configuredRoot) {
+    throw new SnapshotError('尚未绑定交付工作区，请绑定根任务或子树内的 Git 仓库后重新验证')
+  }
+  const workspaceRoot = fs.realpathSync.native(configuredRoot)
   if (!fs.statSync(workspaceRoot).isDirectory()) throw new Error('绑定工作区不是目录')
 
   const excluded = policy.snapshotExcludePaths

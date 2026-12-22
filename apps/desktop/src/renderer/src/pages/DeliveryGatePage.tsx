@@ -8,7 +8,6 @@ import {
   Clock,
   FileSearch,
   History,
-  Play,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -551,7 +550,7 @@ export function DeliveryGatePage() {
       <PageHeader
         eyebrow="FCVM DELIVERY GATE"
         title="交付门禁"
-        description="任务完成不等于交付完成。交付门禁按根任务核验当前代码快照、任务验收、问题闭环、证据覆盖、AI 审查与受控命令结果；只有当前快照的强制门禁全部通过，FCVM 才能将会话标记为完成。"
+        description="任务完成不等于交付完成。门禁自动强制的默认策略无需启用或手动开始；系统按根任务核验当前代码快照、任务验收、问题闭环、证据覆盖、AI 审查与受控命令结果，只有当前快照的有效 PASS 才允许 FCVM 完成。"
         actions={
           <>
             {roots.length > 0 ? (
@@ -594,7 +593,7 @@ export function DeliveryGatePage() {
               onClick={() => setPolicyOpen(true)}
             >
               <SlidersHorizontal className="size-4" />
-              {overview?.policy ? '配置策略' : '启用交付策略'}
+              {overview?.legacyUngated ? '为历史任务复验' : '门禁设置'}
             </Button>
           </>
         }
@@ -617,25 +616,29 @@ export function DeliveryGatePage() {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="truncate text-lg font-medium">{overview.rootTitle ?? '根任务'}</h2>
-                  {overview.policy ? (
+                  {overview.legacyUngated ? (
+                    <Badge variant="warning">历史未门禁</Badge>
+                  ) : overview.policy ? (
                     <Badge variant={overview.enforced ? 'info' : 'muted'}>
                       {PROFILE_LABEL[overview.policy.profile]} · v{overview.policy.version}
                     </Badge>
                   ) : (
-                    <Badge variant="muted">未配置</Badge>
+                    <Badge variant="muted">自动初始化</Badge>
                   )}
                   {overview.policy ? (
                     <Badge variant={overview.enforced ? 'warning' : 'outline'}>
-                      {overview.enforced ? '强制门禁' : '仅提示'}
+                      {overview.policyOrigin === 'automatic' ? '自动强制' : overview.enforced ? '用户强制' : '仅提示'}
                     </Badge>
                   ) : null}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {overview.policy
-                    ? overview.enforced
-                      ? '该根任务只有通过当前快照的有效 PASS 才允许 FCVM COMPLETE。'
-                      : '自定义非强制策略只记录门禁结果，不阻断 FCVM COMPLETE。'
-                    : '该根任务尚无交付策略，保持旧行为；请在右上角明确启用后才能由 FCVM 强制要求交付门禁。'}
+                  {overview.legacyUngated
+                    ? '该记录在自动强制生效前已完成，未经过交付门禁；历史记录不会被当作门禁通过。重新打开任务或新建会话后会按当前规则自动强制。'
+                    : overview.policy && overview.policy.workspaceRoot === null
+                      ? '自动强制已生效，但尚未绑定唯一的 Git 工作区；门禁会明确阻断，绑定或选择工作区后自动生成新验证。'
+                      : overview.enforced
+                        ? '系统默认自动强制；只有当前快照的有效 PASS 才允许 FCVM COMPLETE。'
+                        : '用户明确保存的非强制自定义策略只记录门禁结果，不阻断 FCVM COMPLETE。'}
                 </p>
               </div>
               {overview.policy ? (
@@ -656,8 +659,22 @@ export function DeliveryGatePage() {
                     {overview.completionAllowed ? '允许 FCVM 完成' : '门禁尚未通过'}
                   </div>
                 </div>
+              ) : overview.legacyUngated ? (
+                <div className="text-right">
+                  <div className="text-[11px] uppercase tracking-wide text-muted-foreground">完成判定</div>
+                  <div className="mt-1 flex items-center justify-end gap-1.5 text-sm font-medium text-warning" data-testid="delivery-gate-legacy-status">
+                    <AlertTriangle className="size-4" />
+                    历史已完成，未经门禁
+                  </div>
+                </div>
               ) : null}
             </div>
+
+            {overview.legacyUngated ? (
+              <div role="note" data-testid="delivery-gate-legacy" className="mt-3 rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+                这不是一次门禁通过。若需要验证该历史交付，可在桌面端重新打开任务或显式保存门禁要求；系统不会追溯生成虚假的 PASS，也不会改写已完成记录。
+              </div>
+            ) : null}
 
             {overview.policy ? (
               <>
@@ -732,18 +749,6 @@ export function DeliveryGatePage() {
                 ) : null}
                 {overview.currentRun ? (
                   <div className="mt-4 flex flex-wrap gap-2">
-                    {isCurrent && activeRun?.status === 'requested' ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        data-testid="delivery-gate-start"
-                        disabled={actionMutation.isPending}
-                        onClick={() => runAction('start')}
-                      >
-                        <Play className="size-4" />
-                        开始验证
-                      </Button>
-                    ) : null}
                     {isCurrent && activeRun ? (
                       <Button
                         type="button"
@@ -825,7 +830,7 @@ export function DeliveryGatePage() {
                     <p className="ts-empty__desc">
                       {overview.policy
                         ? '完成全部任务与问题闭环、并满足验收与证据条件后，FCVM 会自动发起验证请求。'
-                        : '先配置并启用该根任务的交付门禁策略。'}
+                        : '门禁自动初始化；若这是历史未门禁记录，重新打开后将自动强制。'}
                     </p>
                   </div>
                 ) : selectedHistoryId && historyDetailQuery.isLoading ? (

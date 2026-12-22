@@ -8,6 +8,16 @@ export const DELIVERY_PROFILES = ['development', 'bugfix', 'custom'] as const
 export const DeliveryProfileSchema = z.enum(DELIVERY_PROFILES)
 export type DeliveryProfile = z.infer<typeof DeliveryProfileSchema>
 
+/** 自动策略由 Core 在根任务上强制安装；用户策略由桌面端明确保存。 */
+export const DELIVERY_POLICY_ORIGINS = ['automatic', 'user'] as const
+export const DeliveryPolicyOriginSchema = z.enum(DELIVERY_POLICY_ORIGINS)
+export type DeliveryPolicyOrigin = z.infer<typeof DeliveryPolicyOriginSchema>
+
+/** 工作区来源无论自动解析还是用户选择，都只允许 Core 的内部自动流程改写自动字段。 */
+export const DELIVERY_WORKSPACE_SOURCES = ['automatic', 'user'] as const
+export const DeliveryWorkspaceSourceSchema = z.enum(DELIVERY_WORKSPACE_SOURCES)
+export type DeliveryWorkspaceSource = z.infer<typeof DeliveryWorkspaceSourceSchema>
+
 export const DELIVERY_GATE_STATUSES = [
   'pending',
   'requested',
@@ -198,7 +208,8 @@ export const DeliveryPolicySchema = z
     requireCodeReview: z.boolean(),
     requireRegressionTest: z.boolean(),
     allowUnverifiedChecks: z.literal(false),
-    workspaceRoot: z.string().trim().min(1).max(4096),
+    /** 自动默认策略可以在尚未绑定工作区时存在，此时运行会被阻断而不是跳过门禁。 */
+    workspaceRoot: z.string().trim().min(1).max(4096).nullable(),
     snapshotIncludePaths: z.array(RelativePolicyPathSchema).max(100).default([]),
     snapshotExcludePaths: z.array(RelativePolicyPathSchema).max(100).default([]),
     commands: z.array(DeliveryRunnerCommandSchema).max(32).default([])
@@ -538,7 +549,7 @@ export const DeliveryGateRequestSchema = z
     status: DeliveryGateStatusSchema,
     snapshotHash: HashStringSchema,
     policyVersion: z.number().int().min(1),
-    workspaceRoot: z.string(),
+    workspaceRoot: z.string().nullable(),
     requiredChecks: z.array(DeliveryGateRequestCheckSchema),
     optionalChecks: z.array(DeliveryGateRequestCheckSchema),
     requirementChecklist: z.array(z.string().trim().min(1).max(4000)).max(500),
@@ -627,6 +638,9 @@ export const DeliveryGateOverviewSchema = z
     required: z.boolean(),
     enforced: z.boolean(),
     policy: DeliveryPolicySchema.nullable(),
+    policyOrigin: DeliveryPolicyOriginSchema.nullable(),
+    workspaceSource: DeliveryWorkspaceSourceSchema.nullable(),
+    legacyUngated: z.boolean(),
     currentRun: DeliveryGateRunDetailSchema.nullable(),
     readiness: z.object({
       ready: z.boolean(),

@@ -211,7 +211,8 @@ describe('MCP/REST 交付门禁协议与权限', () => {
       headers: auth
     })
     expect(current.statusCode).toBe(200)
-    expect(current.json().currentRun.status).toBe('requested')
+    // 新语义：符合条件的请求由 Core 自动开始，REST 的 start 只作为幂等恢复入口。
+    expect(current.json().currentRun.status).toBe('validating')
 
     const started = await app.inject({
       method: 'POST',
@@ -242,7 +243,8 @@ describe('MCP/REST 交付门禁协议与权限', () => {
       headers: auth
     })
     expect(history.statusCode).toBe(200)
-    expect(history.json().items).toHaveLength(1)
+    // 默认自动策略无工作区时已有一个 blocked attempt，配置策略后产生当前 attempt。
+    expect(history.json().items).toHaveLength(2)
 
     const noManualRoute = await app.inject({
       method: 'POST',

@@ -19,7 +19,7 @@ export const MCP_INSTRUCTIONS = [
   '外部 AI 只能通过 manage_brainstorms(action=propose_nodes) 提议节点，不能采纳或拒绝。',
   '任务完成前必须通过任务级验收；验收失败会根据失败标准自动生成问题。',
   'AI 正常调用现有 MCP 工具即可：用户开启自动触发开关（默认开启）时，任务相关的成功写操作会自动触发对应任务树的 FCVM，无需也不能通过额外工具显式开启。get_next_task 非空结果可能附带只读 cognitiveGuidance（最后决策/理由/等待原因/requiresHuman），它不是任务状态或控制命令，也不会推进认知周期。',
-  'FCVM Delivery Gate：任务树达到任务级完成条件后，先调用 manage_delivery_gate(action=get_request) 获取当前验证请求与完整必检清单，按请求执行并提交证据，最后用 get_status 等待判定。任务级完成不等于项目交付完成，只有交付门禁 status=passed 且快照有效时才能向用户报告最终交付完成。',
+  'FCVM Delivery Gate 默认自动强制：任务树达到任务级完成条件后，Core 自动安装默认策略、创建并开始验证，不需要用户启用或人工点击开始，也不受 MCP FCVM 自动触发开关影响。先读取业务写操作返回的 deliveryGate，再调用 manage_delivery_gate(action=get_request, runId) 获取完整必检清单并提交证据；只有当前 status=passed、completionAllowed=true 且快照有效时才能报告最终交付完成。无工作区会自动阻断，请用户在桌面端绑定，不能修改或绕过策略。',
   '外部 AI 只能提交 ai_review/regression 结构化报告；不得伪造 deterministic 执行证据、不得代替用户在桌面端提交人工审核、不得修改强制门禁策略或直接设置最终 PASS。失败后按关联问题/修复任务修复，再等待新的验证请求。'
 ].join('\n')
 
@@ -48,7 +48,7 @@ export function createMcpServer(
   options: { version?: string } = {}
 ): Server {
   const server = new Server(
-        { name: 'flowtask', version: options.version ?? '2.4.3' },
+        { name: 'flowtask', version: options.version ?? '2.4.4' },
     {
       capabilities: { tools: {} },
       instructions: MCP_INSTRUCTIONS

@@ -186,7 +186,12 @@ export function createTools(core: FlowTaskCore): ToolDefinition[] {
         const next = core.tasks.next({ rootTaskId: args.rootTaskId })
         if (!next) return null
         const guidance = core.cognitive.guidanceForTask(next.task.id)
-        return guidance ? { ...next, cognitiveGuidance: guidance } : next
+        const deliveryGate = deliveryGateGuidanceForTask(core, next.task.id)
+        return {
+          ...next,
+          ...(guidance ? { cognitiveGuidance: guidance } : {}),
+          ...(deliveryGate ? { deliveryGate } : {})
+        }
       }
     ),
     tool(
@@ -345,7 +350,7 @@ export function createTools(core: FlowTaskCore): ToolDefinition[] {
     tool(
       'manage_delivery_gate',
       '管理交付门禁',
-      'FCVM Delivery Gate 验证协议。action=get_request/get_status 只读；start_validation 幂等开始执行策略冻结的 DeliveryRunner 命令；submit_check_result/submit_review 只提交结构化证据，由 Core evaluator 判定，不能直接设置 PASS，不能提交 deterministic/manual 证据或修改策略。任务级完成不等于交付完成；只有门禁 PASSED 且快照有效才能向用户报告最终交付完成。',
+      'FCVM Delivery Gate 验证协议。门禁默认自动创建并由 Core 自动开始，不再需要用户启用或人工点击开始。达到完成条件后先读取业务写操作返回的 deliveryGate，再以 manage_delivery_gate get_request/get_status 获取当前清单并提交结构化证据。get_request/get_status 只读；start_validation 仅作幂等恢复入口；submit_check_result/submit_review 只提交结构化证据，由 Core evaluator 判定，不能直接设置 PASS，不能提交 deterministic/manual 证据或修改策略。任务级完成不等于交付完成；只有门禁 PASSED 且快照有效才能向用户报告最终交付完成。',
       ManageDeliveryGateInput,
       { title: '管理交付门禁', ...WRITE },
       async (args: z.infer<typeof ManageDeliveryGateInput>, wc) => {
@@ -510,11 +515,16 @@ export async function executeTool(
     const outcome = await Promise.race([
       (async () => {
         const value = await Promise.resolve(definition.handler(parsed.data, wc))
-        const text = JSON.stringify(value ?? null)
+        // 先完成 FCVM 自动编排（可能首次同步门禁），再生成回执，避免最后
+        // 一次验收已打开门禁却返回旧状态。
+        tryAutoTriggerFcvm(core, name, parsed.data, value, context, startedAt)
+        const deliveryGate = deliveryGateGuidanceForMcpWrite(core, name, parsed.data, value)
+        const payload =
+          deliveryGate && isPlainRecord(value) ? { ...value, deliveryGate } : value
+        const text = JSON.stringify(payload ?? null)
         if (Buffer.byteLength(text, 'utf8') > MAX_TOOL_RESULT_BYTES) {
           throw new FlowTaskError('RESULT_TOO_LARGE', '结果过大，请收窄查询条件或降低 maxDepth')
         }
-        tryAutoTriggerFcvm(core, name, parsed.data, value, context, startedAt)
         return { text }
       })(),
       new Promise<never>((_resolve, reject) => {
@@ -584,6 +594,86 @@ export function affectedTaskIdForMcpCall(
     return null
   }
   return null
+}
+
+export interface McpDeliveryGateGuidance {
+  required: boolean
+  enforced: boolean
+  policyOrigin: 'automatic' | 'user' | null
+  runId: string
+  status: string
+  attempt: number
+  snapshotHash: string
+  workspaceBound: boolean
+  completionAllowed: boolean
+  blockingCodes: string[]
+  nextAction: string
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function deliveryGateGuidanceForTask(
+  core: FlowTaskCore,
+  taskId: string
+): McpDeliveryGateGuidance | null {
+  // 没有 run 时不要为每次业务写都采集完整工作区快照；门禁真正出现后才生成回执。
+  if (!core.deliveryGate.hasGateRunForTask(taskId)) return null
+  const rootTaskId = core.deliveryGate.resolveGateRootId(taskId)
+  const overview = core.deliveryGate.getOverview(rootTaskId)
+  const run = overview.currentRun
+  if (!run) return null
+  const workspaceBound = Boolean(overview.policy?.workspaceRoot)
+  const pendingManual = overview.blockingCodes.includes('manual_review_pending')
+  let nextAction: string
+  if (overview.completionAllowed && run.status === 'passed') {
+    nextAction = '门禁当前有效 PASS；可核实 status=passed 且 completionAllowed=true 后报告交付完成。'
+  } else if (!workspaceBound || overview.blockingCodes.includes('workspace_unbound')) {
+    nextAction =
+      '门禁已自动阻断：根任务或子树尚无唯一 Git 工作区。请用户在桌面端绑定工作区；不要绕过策略，系统会在绑定后自动生成新 attempt。'
+  } else if (run.status === 'requested') {
+    nextAction =
+      '门禁请求已自动创建并排队自动开始。可立即调用 manage_delivery_gate(action=get_request, runId) 读取清单并准备证据，无需等待用户点击。'
+  } else if (run.status === 'validating') {
+    nextAction =
+      '门禁已自动开始。调用 manage_delivery_gate(action=get_request, runId) 读取完整清单，并用 submit_review / submit_check_result 提交所需 ai_review 或 regression 报告；不要把 pending 当成通过。'
+  } else if (pendingManual) {
+    nextAction = '存在必须由桌面用户完成的人工审核；保持等待，不得由 AI 代审。'
+  } else if (run.status === 'blocked') {
+    nextAction =
+      '门禁已阻断。读取 blockingCodes 与运行详情；配置/人工事项交回桌面用户处理，修复后系统会自动重新验证。'
+  } else if (run.status === 'failed' || run.status === 'repair_required') {
+    nextAction = '按失败检查项关联的修复任务或问题完成修复与验收；系统会在条件重新满足时创建新 attempt。'
+  } else if (run.status === 'stale') {
+    nextAction = '该运行已失效，等待当前快照的新请求；不要向旧 run 提交证据。'
+  } else {
+    nextAction = '读取当前请求和 get_status，按状态处理；只有当前有效 PASS 才能报告最终交付完成。'
+  }
+  return {
+    required: overview.required,
+    enforced: overview.enforced,
+    policyOrigin: overview.policyOrigin,
+    runId: run.id,
+    status: run.status,
+    attempt: run.attempt,
+    snapshotHash: run.snapshotHash,
+    workspaceBound,
+    completionAllowed: overview.completionAllowed,
+    blockingCodes: overview.blockingCodes,
+    nextAction
+  }
+}
+
+function deliveryGateGuidanceForMcpWrite(
+  core: FlowTaskCore,
+  name: string,
+  args: unknown,
+  result: unknown
+): McpDeliveryGateGuidance | null {
+  if (name === 'manage_delivery_gate') return null
+  const taskId = affectedTaskIdForMcpCall(name, args, result)
+  return taskId ? deliveryGateGuidanceForTask(core, taskId) : null
 }
 
 function tryAutoTriggerFcvm(

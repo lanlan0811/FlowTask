@@ -133,10 +133,58 @@ export const DELIVERY_GATE_MIGRATION_SQL: readonly string[] = [
   "CREATE TRIGGER `cognitive_sessions_delivery_gate_guard`\nBEFORE UPDATE OF `status` ON `cognitive_sessions`\nWHEN NEW.`status` = 'completed' AND OLD.`status` <> 'completed'\n  AND EXISTS (\n    SELECT 1 FROM `delivery_gate_configs` c\n    WHERE c.`root_task_id` = NEW.`root_task_id` AND c.`enforced` = 1\n  )\n  AND NOT EXISTS (\n    SELECT 1 FROM `delivery_gate_runs` r\n    WHERE r.`root_task_id` = NEW.`root_task_id`\n      AND r.`status` = 'passed'\n      AND r.`invalidated_at` IS NULL\n      AND r.`policy_version` = (\n        SELECT c.`policy_version` FROM `delivery_gate_configs` c\n        WHERE c.`root_task_id` = NEW.`root_task_id`\n      )\n      AND r.`attempt` = (\n        SELECT MAX(r2.`attempt`) FROM `delivery_gate_runs` r2\n        WHERE r2.`root_task_id` = NEW.`root_task_id`\n      )\n  )\nBEGIN\n  SELECT RAISE(ABORT, 'DELIVERY_GATE_REQUIRED');\nEND;"
 ]
 
+// v2.4.4：默认强制方接、策略来源与 fail-closed COMPLETE 保护。
+// 只有桌面用户显式保存的非强制自定义策略（enforced=0）可以放行；缺少策略时
+// 不再因“没有启用门禁”而放行，直接 SQL 更新 cognitive_sessions 同样会被拒绝。
+export const DELIVERY_GATE_AUTO_ENFORCEMENT_MIGRATION_SQL: readonly string[] = [
+  "ALTER TABLE `delivery_gate_configs` ADD `policy_origin` text DEFAULT 'user' NOT NULL;",
+  "ALTER TABLE `delivery_gate_configs` ADD `workspace_source` text DEFAULT 'user' NOT NULL;",
+  "DROP TRIGGER IF EXISTS `cognitive_sessions_delivery_gate_guard`;",
+  [
+    'CREATE TRIGGER `cognitive_sessions_delivery_gate_guard`',
+    'BEFORE UPDATE OF `status` ON `cognitive_sessions`',
+    "WHEN NEW.`status` = 'completed' AND OLD.`status` <> 'completed'",
+    '  AND NOT EXISTS (',
+    '    SELECT 1 FROM `delivery_gate_configs` c',
+    '    WHERE c.`root_task_id` = (',
+    '      WITH RECURSIVE ancestors(id, parent_id) AS (',
+    '        SELECT t.id, t.parent_id FROM tasks t WHERE t.id = NEW.`root_task_id`',
+    '        UNION ALL',
+    '        SELECT p.id, p.parent_id FROM tasks p JOIN ancestors a ON p.id = a.parent_id',
+    '      )',
+    '      SELECT id FROM ancestors WHERE parent_id IS NULL LIMIT 1',
+    '    ) AND c.`enforced` = 0',
+    '  )',
+    '  AND NOT EXISTS (',
+    '    SELECT 1 FROM `delivery_gate_runs` r',
+    '    JOIN `delivery_gate_configs` c ON c.`root_task_id` = r.`root_task_id`',
+    '    WHERE c.`root_task_id` = (',
+    '      WITH RECURSIVE ancestors(id, parent_id) AS (',
+    '        SELECT t.id, t.parent_id FROM tasks t WHERE t.id = NEW.`root_task_id`',
+    '        UNION ALL',
+    '        SELECT p.id, p.parent_id FROM tasks p JOIN ancestors a ON p.id = a.parent_id',
+    '      )',
+    '      SELECT id FROM ancestors WHERE parent_id IS NULL LIMIT 1',
+    '    )',
+    "      AND r.`status` = 'passed'",
+    '      AND r.`invalidated_at` IS NULL',
+    '      AND r.`policy_version` = c.`policy_version`',
+    '      AND r.`attempt` = (',
+    '        SELECT MAX(r2.`attempt`) FROM `delivery_gate_runs` r2',
+    '        WHERE r2.`root_task_id` = c.`root_task_id`',
+    '      )',
+    '  )',
+    'BEGIN',
+    "  SELECT RAISE(ABORT, 'DELIVERY_GATE_REQUIRED');",
+    'END;'
+  ].join('\n')
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
   { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
   { id: '0002_task_progress', statements: TASK_PROGRESS_MIGRATION_SQL },
   { id: '0003_cognitive_auto_trigger', statements: COGNITIVE_AUTO_TRIGGER_MIGRATION_SQL },
-  { id: '0004_delivery_gate', statements: DELIVERY_GATE_MIGRATION_SQL }
+  { id: '0004_delivery_gate', statements: DELIVERY_GATE_MIGRATION_SQL },
+  { id: '0005_delivery_gate_auto_enforcement', statements: DELIVERY_GATE_AUTO_ENFORCEMENT_MIGRATION_SQL }
 ] as const

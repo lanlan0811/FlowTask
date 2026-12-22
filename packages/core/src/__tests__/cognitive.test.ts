@@ -8,7 +8,15 @@ import {
 } from '@flowtask/contracts'
 import { createCore, resolveCognitivePolicy } from '..'
 import { retryDelayMs } from '../services/cognitive/policy'
-import { createTestCore, errorCode, fcvm, mcp, ui, type TestCore } from './helpers'
+import {
+  createTestCore,
+  errorCode,
+  fcvm,
+  mcp,
+  ui,
+  useNonEnforcedGateForTest,
+  type TestCore
+} from './helpers'
 
 interface TestClock {
   now: () => Date
@@ -341,6 +349,7 @@ describe('FCVM 人工边界与完成门禁', () => {
       ui()
     )
     const criterion = core.tasks.detail(root.id).criteria[0]!
+    useNonEnforcedGateForTest(core, root.id)
     const { session } = createSession(test, root.id)
     core.cognitive.start(session.id, 'start-1', fcvm())
     expect(core.cognitive.getSession(session.id).state?.state.control.lastDecision).toBe('continue')
@@ -1050,6 +1059,7 @@ describe('MCP 自动触发认知编排', () => {
     ] as const
     for (const [status, reason] of cases) {
       const root = core.tasks.create({ title: `根-${status}` }, ui())
+      useNonEnforcedGateForTest(core, root.id)
       const first = core.cognitive.autoTriggerFromMcpWrite({
         taskId: root.id,
         tool: 'manage_tasks',

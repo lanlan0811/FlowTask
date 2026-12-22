@@ -82,7 +82,7 @@ export class FlowTaskCore {
       this.context,
       this.configStore,
       this.logs,
-      options.appVersion ?? '2.4.3'
+      options.appVersion ?? '2.4.4'
     )
     this.notifications = new NotificationsService(this.context)
     this.deliveryGate = new DeliveryGateService(this.context)

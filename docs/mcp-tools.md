@@ -6,7 +6,7 @@ MCP 服务固定提供 8 个粗粒度工具，不提供删除任务、回滚、�
 
 ```text
 get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → submit_acceptance → manage_issues
-  → manage_delivery_gate(get_request / start_validation / submit_review / submit_check_result / get_status)
+  → 读取回执 deliveryGate → manage_delivery_gate(get_request / submit_review / submit_check_result / get_status)
 ```
 
 1. 用 `get_next_task` 领取下一个可执行任务（不改变状态）；
@@ -16,7 +16,7 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 5. 完成后用 `submit_acceptance` 提交；
 6. 未通过时用 `manage_issues` 读取/验收问题；
 7. 可选：用 `record_evidence` 记录执行证据，用 `manage_brainstorms(propose_nodes)` 提议新想法。
-8. 根任务启用交付门禁后，先用 `manage_delivery_gate(action=get_request)` 读取当前请求；按清单启动真实验证、提交 AI/回归报告，再轮询 `get_status`。只有当前 `status=passed` 且 `completionAllowed=true` 才能报告最终交付完成；failed/blocked/repair_required 按返回的修复关联继续处理。
+8. 交付门禁默认自动强制：任务树达到完成条件后 Core 自动安装默认策略、创建并开始验证，无需用户启用或 AI 首次调用 start。最后一次验收等业务写操作会附带 `deliveryGate`，据其 status/runId 调用 `get_request` 读取当前清单并提交 AI/回归报告，再读取 `get_status`。只有当前 `status=passed` 且 `completionAllowed=true` 才能报告最终交付完成；workspace_unbound 请用户在桌面端绑定工作区；failed/blocked/repair_required 按修复关联继续处理。
 
 ## 1. get_next_task
 
@@ -120,7 +120,7 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 | action | 关键参数 | 说明 |
 | --- | --- | --- |
 | `get_request` | `rootTaskId` 或 `runId`（严格二选一） | 读取当前最新验证请求：runId/rootTaskId/sessionId/attempt/profile/status/snapshotHash/policyVersion/workspaceRoot、必检/选检项的 kind、允许 evidenceTypes、runnerConfigured、冻结 command、requirementChecklist、instructions。没有请求时返回 `{ request: null, available: false }`；旧 run 不作当前请求。 |
-| `start_validation` | `runId` | 对当前合法 requested run 幂等开始。deterministic 项由 DeliveryRunner 执行策略中冻结的命令；AI 不能传命令/路径/参数。 |
+| `start_validation` | `runId` | 正常首次验证已由系统自动开始；该 action 仅作恢复/重试路径的幂等入口。deterministic 项由 DeliveryRunner 执行策略中冻结的命令；AI 不能传命令/路径/参数。 |
 | `submit_check_result` | `runId`、`snapshotHash`、`checkKey`、`reportedStatus`、`evidenceType`、`report`、`relatedTaskIds?`、`filePaths?`、`idempotencyKey` | 只能提交 `ai_review`（结构化审查）或 `regression`（bugfix 报告）候选证据；`reportedStatus` 只是报告，最终状态由 evaluator 派生。 |
 | `submit_review` | `runId`、`snapshotHash`、`review`、`summary?`、`relatedTaskIds?`、`filePaths?`、`idempotencyKey` | 提交 `code_review` / `requirement_coverage` 的 AI 结构化审查报告。 |
 | `get_status` | `rootTaskId` 或 `runId`（严格二选一） | 只读 overview，含当前判定、门禁摘要、completionAllowed、检查/证据/修复等；按 runId 时仅接受该根最新 run，旧 run 返回 `DELIVERY_GATE_STALE`，不会用旧 run 拼当前 completionAllowed。 |
@@ -136,14 +136,14 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 - 请求只返回当前最新 run；不提供任意文件读取、命令执行或日志读取的 MCP 入口。Runner 执行日志只在桌面 UI 按 executionId 查看。
 - `start_validation`、`submit_check_result`、`submit_review` 的写入来源由传输层记为 `mcp`/`rest`，不接受客户端指定；该工具不会自动豁免人工边界，也不会把“任务完成”变成“交付通过”。
 
-完整语义与状态机见 [交付门禁](delivery-gate.md)。外部 AI 推荐顺序：`get_request → start_validation → submit_review / submit_check_result → get_status`；failed/repair_required 时按修复任务或问题继续修复，等待新 attempt 后重验。
+完整语义与状态机见 [交付门禁](delivery-gate.md)。外部 AI 推荐顺序：业务回执 `deliveryGate → get_request → submit_review / submit_check_result → get_status`；正常流程不要等待或代替用户点击开始。failed/repair_required 时按修复任务或问题继续修复，等待新 attempt 后重验。
 
 ## FCVM 自动触发（内部行为，不新增工具）
 
-AI 正常使用 8 个工具即可；交付门禁由用户策略和 FCVM 自动创建验证请求，不能用 `manage_delivery_gate` 开启、修改或豁免门禁。用户开启全局开关「AI 通过 MCP 操作任务时自动触发 FCVM」（`preferences.fcvmAutoTriggerOnMcp`，默认开启）后，FlowTask 会在 MCP 成功写操作后由 Core 内部自动创建/启动或复用对应任务树的 FCVM 会话：
+AI 正常使用 8 个工具即可；交付门禁默认自动强制，由 Core 自动安装策略、创建并开始验证，不能用 `manage_delivery_gate` 开启、修改或豁免门禁。MCP 全局开关「AI 通过 MCP 操作任务时自动触发 FCVM」（`preferences.fcvmAutoTriggerOnMcp`，默认开启）只控制是否自动创建/启动或复用 FCVM 认知会话，**不控制系统级交付门禁**：
 
 - 触发：`manage_tasks` 的 `create / update / move / set_dependencies / update_criteria / report_progress`、`submit_acceptance`、`record_evidence`、能定位到任务的 `manage_issues(create/verify)`；
-- 不触发：`get_next_task`、`query_tasks`、`manage_issues(list/get)`、`manage_brainstorms`、参数校验失败/业务失败调用与普通 UI/REST 写入；
+- 不自动创建 FCVM 认知会话：只读工具、`manage_brainstorms`、参数校验失败/业务失败调用与普通 UI/REST 写入。注意这与门禁无关：Delivery Gate watcher 独立覆盖 MCP/UI/REST/内部写入，开关关闭照常自动强制；
 - 根任务取受影响任务操作后的最顶层祖先；子任务操作归到同一任务树与同一会话；
 - 每个根任务最多一个活跃自动会话：无会话创建并启动，auto `created` 补启动，auto `running/waiting` 复用；已有手动会话不抢占、不自动启动；最近会话为 `paused/halted/failed/escalated/completed`、根目标已达成或存在祖先/后代重叠的未结束会话（`overlapping_session`）时跳过；手动新建与既有未结束会话重叠时返回 `STATE_CONFLICT`；
 - 自动编排失败只写审计与集成日志，不回滚任务写入，也不改变已成功的 MCP 返回；认知写入/审计来源为 `fcvm`；

@@ -73,7 +73,9 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     expect(core.deliveryGate.getRunDetail(flow.run.id).status).toBe('validating')
     // 重复 start 不产生新运行且不报错。
     await core.deliveryGate.startValidation(flow.run.id, mcp())
-    expect(core.deliveryGate.listRuns({ rootTaskId: flow.rootId }).items).toHaveLength(1)
+    // 默认自动策略先产生了一次未绑定工作区的阻断 attempt；配置用户策略后
+    // 自动生成当前 attempt。重复 start 不能再增加运行。
+    expect(core.deliveryGate.listRuns({ rootTaskId: flow.rootId }).items).toHaveLength(2)
 
     // 确定性/core 检查不允许外部 AI 自报证据。
     expect(
@@ -134,7 +136,7 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
 
     fs.writeFileSync(path.join(flow.workspaceRoot, 'src/a.txt'), 'changed after pass', 'utf8')
     const synced = core.deliveryGate.syncForRoot(flow.rootId)
-    expect(synced?.attempt).toBe(2)
+    expect(synced?.attempt).toBe(3)
     expect(synced?.status).toBe('requested')
 
     const old = core.deliveryGate.getRunDetail(flow.run.id)
@@ -145,7 +147,7 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     expect(old.evidence.map((item) => item.id)).toEqual(oldEvidenceIds)
     const afterInvalidation = core.deliveryGate.getOverview(flow.rootId)
     expect(afterInvalidation.completionAllowed).toBe(false)
-    expect(afterInvalidation.currentRun?.attempt).toBe(2)
+    expect(afterInvalidation.currentRun?.attempt).toBe(3)
     expect(afterInvalidation.currentRun?.status).toBe('requested')
     expect(afterInvalidation.snapshotMatches).toBe(true)
 
@@ -167,7 +169,7 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     expect(returned.outcome).toBeNull()
     expect(returned.evidence.every((item) => item.valid === false)).toBe(true)
     const current = core.deliveryGate.getOverview(flow.rootId).currentRun!
-    expect(current.attempt).toBe(2)
+    expect(current.attempt).toBe(3)
     expect(current.status).toBe('requested')
     expect(current.snapshotHash).not.toBe(flow.run.snapshotHash)
   })
@@ -220,7 +222,7 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
       )
     }
     const next = core.deliveryGate.getOverview(flow.rootId).currentRun!
-    expect(next.attempt).toBe(2)
+    expect(next.attempt).toBe(3)
     expect(next.status).toBe('requested')
     expect(next.snapshotHash).not.toBe(flow.run.snapshotHash)
 
@@ -229,7 +231,7 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     const passed = core.deliveryGate.submitReview(reviewInput(secondFlow, 'pass-review-002'), mcp())
     expect(passed.status).toBe('passed')
     const history = core.deliveryGate.listRuns({ rootTaskId: flow.rootId }).items
-    expect(history.map((item) => item.attempt)).toEqual([2, 1])
+    expect(history.map((item) => item.attempt)).toEqual([3, 2, 1])
     expect(history[1]?.outcome).toBe('failed')
   })
 
@@ -434,9 +436,18 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     expect(stale.outcome).toBeNull()
     expect(stale.evidence.every((item) => item.valid === false)).toBe(true)
     const current = test.core.deliveryGate.getOverview(rootId).currentRun!
-    expect(current.attempt).toBe(2)
-    expect(current.status).toBe('requested')
+    expect(current.attempt).toBe(3)
+    // 新 attempt 会被系统自动开始，不再停在 requested 等人工点击。
+    expect(['requested', 'validating']).toContain(current.status)
     expect(current.snapshotHash).not.toBe(run.snapshotHash)
+    if (current.status === 'requested' || current.status === 'validating') {
+      test.core.deliveryGate.cancelValidation(current.id, mcp())
+      await waitFor(
+        () => test.core.deliveryGate.getRunDetail(current.id),
+        (value) => value.executions.every((execution) => execution.status !== 'running'),
+        10_000
+      )
+    }
   })
 
   it('bugfix profile：真实回归命令通过且结构化修复报告完整后才 PASS，限制说明不可伪造', async () => {
@@ -611,7 +622,7 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     )
 
     const retried = test.core.deliveryGate.retryRun(run.id, ui())
-    expect(retried.attempt).toBe(2)
+    expect(retried.attempt).toBe(3)
     expect(retried.status).toBe('requested')
     expect(test.core.deliveryGate.getRunDetail(run.id).status).toBe('stale')
     expect(
@@ -664,7 +675,7 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     )
   })
 
-  it('策略版本变化使旧 PASS/证据失效并产生新 attempt；移除策略仅 UI 且保留历史', async () => {
+  it('策略版本变化使旧 PASS/证据失效并产生新 attempt；恢复自动默认仅 UI 且仍强制并保留历史', async () => {
     const flow = setupBaseFlow()
     const core = flow.test.core
     await startFlow(flow)
@@ -674,9 +685,9 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     const oldEvidenceIds = passed.evidence.map((item) => item.id)
 
     const changed = saveBasePolicy(core, flow.rootId, flow.workspaceRoot)
-    expect(changed.version).toBe(2)
+    expect(changed.version).toBe(3)
     const synced = core.deliveryGate.syncForRoot(flow.rootId)
-    expect(synced?.attempt).toBe(2)
+    expect(synced?.attempt).toBe(3)
     expect(synced?.status).toBe('requested')
     const old = core.deliveryGate.getRunDetail(flow.run.id)
     expect(old.status).toBe('stale')
@@ -689,12 +700,13 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
       'DELIVERY_GATE_FORBIDDEN'
     )
     const removed = core.deliveryGate.removePolicy(flow.rootId, ui())
-    expect(removed.policy).toBeNull()
-    expect(removed.enforced).toBe(false)
-    expect(removed.completionAllowed).toBe(true)
-    expect(removed.currentRun?.status).toBe('stale')
-    expect(removed.currentRun?.invalidationReason).toBe('policy_removed')
-    expect(core.deliveryGate.listRuns({ rootTaskId: flow.rootId }).items).toHaveLength(2)
+    expect(removed.policy).not.toBeNull()
+    expect(removed.policyOrigin).toBe('automatic')
+    expect(removed.enforced).toBe(true)
+    expect(removed.completionAllowed).toBe(false)
+    expect(removed.currentRun?.status).toBe('blocked')
+    expect(removed.blockingCodes).toContain('workspace_unbound')
+    expect(core.deliveryGate.listRuns({ rootTaskId: flow.rootId }).items).toHaveLength(4)
   })
 
   it('根任务删除使旧 PASS 失效且历史 run 仍可读取，不重建任务', async () => {
@@ -711,7 +723,7 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     expect(old.outcome).toBe('passed')
     expect(old.invalidationReason).toBe('root_task_missing')
     expect(old.evidence.every((item) => item.valid === false)).toBe(true)
-    expect(core.deliveryGate.listRuns({ rootTaskId: flow.rootId }).items).toHaveLength(1)
+    expect(core.deliveryGate.listRuns({ rootTaskId: flow.rootId }).items).toHaveLength(2)
     expect(() => core.tasks.detail(flow.rootId)).toThrow()
   })
 

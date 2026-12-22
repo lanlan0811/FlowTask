@@ -41,7 +41,9 @@ describe('交付门禁策略与迁移', () => {
       },
       ui()
     )
-    expect(first.policy?.version).toBe(1)
+    // 创建根任务时 Core 已自动安装 v1 默认策略；第一次桌面保存升级到 v2。
+    expect(first.policy?.version).toBe(2)
+    expect(first.policyOrigin).toBe('user')
     expect(first.required).toBe(true)
     expect(first.policy?.requiredChecks).toEqual([...DELIVERY_BASE_CHECKS])
     expect(first.policy?.requireTaskAcceptance).toBe(true)
@@ -64,7 +66,7 @@ describe('交付门禁策略与迁移', () => {
       },
       ui()
     )
-    expect(second.policy?.version).toBe(2)
+    expect(second.policy?.version).toBe(3)
     expect(second.policy?.requiredChecks).toContain('manual_review')
     expect(second.policy?.requireManualReview).toBe(true)
     expect(second.currentRun).toBeNull()
@@ -239,7 +241,9 @@ describe('交付门禁策略与迁移', () => {
         )
       ).toBe('VALIDATION_FAILED')
     }
-    expect(test.core.deliveryGate.getPolicy(root.id)).toBeNull()
+    const automatic = test.core.deliveryGate.getPolicy(root.id)
+    expect(automatic?.workspaceRoot).toBeNull()
+    expect(automatic?.commands).toEqual([])
   })
 
   it('必检工程检查缺命令时创建 blocked/configuration_missing，不能跳过放行', async () => {
@@ -264,7 +268,9 @@ describe('交付门禁策略与迁移', () => {
       )
     ).toThrow()
     // 上面故意用非法选检键确认 schema 拒绝后，重新保存合法策略。
-    expect(test.core.deliveryGate.getPolicy(rootId)).toBeNull()
+    const automatic = test.core.deliveryGate.getPolicy(rootId)
+    expect(automatic?.workspaceRoot).toBeNull()
+    expect(automatic?.commands).toEqual([])
     test.core.deliveryGate.savePolicy(
       {
         rootTaskId: rootId,
@@ -355,7 +361,9 @@ describe('交付门禁策略与迁移', () => {
       raw.exec(`DROP TABLE IF EXISTS ${table}`)
     }
     raw.exec('DROP TRIGGER IF EXISTS cognitive_sessions_delivery_gate_guard')
-    raw.prepare("DELETE FROM __flowtask_migrations WHERE id = '0004_delivery_gate'").run()
+    raw.prepare(
+      "DELETE FROM __flowtask_migrations WHERE id IN ('0004_delivery_gate', '0005_delivery_gate_auto_enforcement')"
+    ).run()
     raw.close()
 
     const upgraded = createCore({ dataDir: dir })
@@ -387,6 +395,12 @@ describe('交付门禁策略与迁移', () => {
       .prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='cognitive_sessions_delivery_gate_guard'")
       .get()
     expect(trigger).toBeTruthy()
+    const configColumns = upgraded.sqlite
+      .prepare('PRAGMA table_info(delivery_gate_configs)')
+      .all() as Array<{ name: string }>
+    expect(configColumns.map((column) => column.name)).toEqual(
+      expect.arrayContaining(['policy_origin', 'workspace_source'])
+    )
     const integrity = upgraded.sqlite.prepare('PRAGMA integrity_check').get() as { integrity_check: string }
     expect(integrity.integrity_check).toBe('ok')
     const indexes = upgraded.sqlite

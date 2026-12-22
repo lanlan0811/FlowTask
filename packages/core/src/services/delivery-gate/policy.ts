@@ -215,6 +215,36 @@ export function normalizePolicyForSave(
   return DeliveryPolicySchema.parse(policy)
 }
 
+/**
+ * 系统自动安装的默认门禁：任务级事实与 AI 交付审查默认强制。
+ * 不在默认策略里猜测或自动执行任何项目命令；命令只能由桌面用户明确保存。
+ */
+export function buildAutomaticDeliveryPolicy(
+  version: number,
+  workspaceRoot: string | null
+): DeliveryPolicy {
+  const requiredChecks = canonicalCheckOrder(DELIVERY_BASE_CHECKS)
+  const requiredSet = new Set(requiredChecks)
+  return DeliveryPolicySchema.parse({
+    schemaVersion: DELIVERY_SCHEMA_VERSION,
+    profile: 'development',
+    version,
+    requiredChecks,
+    optionalChecks: [],
+    requireTaskAcceptance: requiredSet.has('acceptance_coverage'),
+    requireIssueClosure: requiredSet.has('issue_closure'),
+    requireEvidenceCoverage: requiredSet.has('evidence_coverage'),
+    requireManualReview: false,
+    requireCodeReview: requiredSet.has('code_review'),
+    requireRegressionTest: false,
+    allowUnverifiedChecks: false,
+    workspaceRoot,
+    snapshotIncludePaths: [],
+    snapshotExcludePaths: [],
+    commands: []
+  })
+}
+
 export function isRequiredCheck(policy: DeliveryPolicy, key: DeliveryCheckKey): boolean {
   return policy.requiredChecks.includes(key)
 }

@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { and, asc, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import {
   DeliveryGateBugfixReportSchema,
   DeliveryGateReviewReportSchema,
@@ -37,12 +37,15 @@ import type { CoreContext } from '../../context'
 import { FlowTaskError } from '../../errors'
 import {
   acceptanceCriteria,
+  cognitiveSessions,
   deliveryGateChecks,
   deliveryGateConfigs,
   deliveryGateEvidence,
   deliveryGateRepairs,
   deliveryGateRunnerExecutions,
-  deliveryGateRuns
+  deliveryGateRuns,
+  gitRepos,
+  tasks
 } from '../../db/schema'
 import { newId } from '../../util'
 import { IssuesService } from '../issues'
@@ -57,6 +60,7 @@ import {
 import { hashJson } from './hash'
 import {
   allPolicyChecks,
+  buildAutomaticDeliveryPolicy,
   commandFingerprint,
   getCommandForCheck,
   normalizePolicyForSave,
@@ -99,8 +103,12 @@ export class DeliveryGateService implements DeliveryGatePortal {
   private readonly runner: DeliveryRunner
   private started = false
   private disposed = false
-  private reconciling = false
+  private reconcileRunning = false
+  private reconcilePending = false
+  private pendingReconcileWc: WriteContext = ENGINE_WC
   private recovering = false
+  private readonly autoStartScheduled = new Set<string>()
+  private readonly autoStartActive = new Set<string>()
   private offDomainEvent: (() => void) | null = null
 
   constructor(
@@ -138,7 +146,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
   }
 
   private readonly onDomainEvent = (event: DomainEvent): void => {
-    if (this.disposed || this.reconciling) return
+    if (this.disposed || this.recovering) return
     const relevant =
       event.type === 'tasks.changed' ||
       event.type === 'issues.changed' ||
@@ -147,33 +155,107 @@ export class DeliveryGateService implements DeliveryGatePortal {
       (event.type === 'delivery_gate.changed' && event.action === 'delivery_gate.config_changed')
     if (!relevant) return
     const wc: WriteContext = { source: event.source, actor: 'delivery-gate-watcher' }
+    this.requestReconcile(wc)
+  }
+
+  /**
+   * 领域事件可能在同一轮协调中再次触发（例如自动安装策略）。事件不能丢，
+   * 也不能递归重入，因此用 pending 位合并后再完整协调一轮。
+   */
+  private requestReconcile(wc: WriteContext): void {
+    if (this.disposed) return
+    this.pendingReconcileWc = wc
+    this.reconcilePending = true
+    if (this.reconcileRunning) return
+    this.reconcileRunning = true
     try {
-      this.reconcileAll(wc)
+      let rounds = 0
+      while (this.reconcilePending) {
+        this.reconcilePending = false
+        const currentWc = this.pendingReconcileWc
+        this.reconcileAllOnce(currentWc)
+        rounds += 1
+        if (rounds >= 100 && this.reconcilePending) {
+          console.error('[flowtask] 交付门禁协调超过最大重入轮次，等待下一次领域事件重试')
+          break
+        }
+      }
     } catch (error) {
       console.error(
         '[flowtask] 交付门禁协调失败:',
         error instanceof Error ? error.message : String(error)
       )
+    } finally {
+      this.reconcileRunning = false
     }
   }
 
   private reconcileAll(wc: WriteContext): void {
-    if (this.reconciling) return
-    this.reconciling = true
-    try {
-      const configs = this.ctx.db.select().from(deliveryGateConfigs).all()
-      for (const config of configs) {
-        try {
-          this.syncForRoot(config.rootTaskId, null, wc)
-        } catch (error) {
-          console.error(
-            `[flowtask] 交付门禁协调 ${config.rootTaskId} 失败:`,
-            error instanceof Error ? error.message : String(error)
-          )
-        }
+    this.requestReconcile(wc)
+  }
+
+  private reconcileAllOnce(wc: WriteContext): void {
+    this.cleanupDetachedAutomaticPolicies(wc)
+    const roots = this.ctx.db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(sql`${tasks.parentId} IS NULL`)
+      .all()
+    for (const root of roots) {
+      try {
+        if (!this.getConfigRow(root.id) && !this.rootNeedsGate(root.id)) continue
+        this.ensureAutomaticPolicyForRoot(root.id, wc)
+        this.syncForRoot(root.id, null, wc)
+      } catch (error) {
+        console.error(
+          `[flowtask] 交付门禁协调 ${root.id} 失败:`,
+          error instanceof Error ? error.message : String(error)
+        )
       }
-    } finally {
-      this.reconciling = false
+    }
+  }
+
+  /**
+   * 自动策略永远只服务顶层根任务。根任务被移动到别的任务下、根任务删除时，
+   * 先失效旧运行再移除自动配置；用户策略不受影响，仍保留完整历史。
+   */
+  private cleanupDetachedAutomaticPolicies(wc: WriteContext): void {
+    const configs = this.ctx.db.select().from(deliveryGateConfigs).all()
+    for (const config of configs) {
+      if (config.policyOrigin !== 'automatic') continue
+      const root = getTaskById(this.ctx, config.rootTaskId)
+      if (root && root.parentId === null) continue
+      const reason = root ? 'root_became_subtask' : 'root_task_missing'
+      this.ctx.runWrite(() => {
+        const rows = this.ctx.db
+          .select()
+          .from(deliveryGateRuns)
+          .where(eq(deliveryGateRuns.rootTaskId, config.rootTaskId))
+          .all()
+        for (const row of rows) {
+          if (row.status !== 'stale') this.invalidateRunInternal(row, reason, wc)
+        }
+        this.ctx.db
+          .delete(deliveryGateConfigs)
+          .where(eq(deliveryGateConfigs.rootTaskId, config.rootTaskId))
+          .run()
+        writeAudit(this.ctx, {
+          entityType: 'delivery_gate_config',
+          entityId: config.rootTaskId,
+          action: 'delivery_gate.policy.auto_detach',
+          summary: root ? '根任务变为子任务，解除其自动门禁并失效旧运行' : '根任务不存在，解除其自动门禁并保留失效历史',
+          before: { version: config.policyVersion, origin: config.policyOrigin },
+          after: null,
+          wc
+        })
+        this.ctx.emitEvent(
+          'delivery_gate.changed',
+          'delivery_gate.config_changed',
+          wc.source,
+          config.rootTaskId,
+          [config.rootTaskId]
+        )
+      })
     }
   }
 
@@ -311,6 +393,146 @@ export class DeliveryGateService implements DeliveryGatePortal {
     )
   }
 
+  private hasActiveGateSession(rootTaskId: string): boolean {
+    return Boolean(
+      this.ctx.db
+        .select({ id: cognitiveSessions.id })
+        .from(cognitiveSessions)
+        .where(
+          and(
+            eq(cognitiveSessions.rootTaskId, rootTaskId),
+            inArray(cognitiveSessions.status, ['created', 'running', 'waiting', 'paused', 'escalated'])
+          )
+        )
+        .limit(1)
+        .get()
+    )
+  }
+
+  /**
+   * 已完成且从未进入门禁的历史根任务保留原记录，不追溯生成 PASS 或门禁运行；
+   * 一旦根任务重新打开或有活跃认知会话，自动策略立即接手。
+   */
+  private isLegacyUngatedRoot(rootTaskId: string): boolean {
+    if (this.getConfigRow(rootTaskId)) return false
+    const root = getTaskById(this.ctx, rootTaskId)
+    if (!root || root.parentId !== null) return false
+    return computeCoreCheckFacts(this.ctx, rootTaskId).workReady && !this.hasActiveGateSession(rootTaskId)
+  }
+
+  private rootNeedsGate(rootTaskId: string): boolean {
+    if (this.getConfigRow(rootTaskId)) return true
+    if (!computeCoreCheckFacts(this.ctx, rootTaskId).workReady) return true
+    return this.hasActiveGateSession(rootTaskId)
+  }
+
+  /**
+   * 只认任务已有 Git 绑定，不读进程 cwd 或任务文字。子树内唯一仓库可直接绑定；
+   * 没有仓库或有多个不同仓库时保持未绑定，由门禁明确阻断并等待用户选择。
+   */
+  private resolveAutomaticWorkspace(rootTaskId: string): string | null {
+    const subtreeIds = getSubtreeIds(this.ctx, rootTaskId)
+    if (subtreeIds.length === 0) return null
+    const rows = this.ctx.db
+      .select({ path: gitRepos.path })
+      .from(gitRepos)
+      .where(inArray(gitRepos.taskId, subtreeIds))
+      .all()
+    if (rows.length === 0) return null
+    const byKey = new Map<string, string>()
+    for (const row of rows) {
+      let resolved = path.resolve(row.path)
+      try {
+        resolved = fs.realpathSync.native(resolved)
+      } catch {
+        // 已删除的绑定路径仍会形成不可用快照，不能被当成“没有工作区”而跳过门禁。
+      }
+      const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved
+      byKey.set(key, resolved)
+    }
+    return byKey.size === 1 ? [...byKey.values()][0]! : null
+  }
+
+  /**
+   * Core 自动安装/校正默认策略。只允许自动来源的工作区被自动更新；
+   * 桌面用户保存过的策略（policyOrigin=user）完全归用户所有。
+   */
+  ensureAutomaticPolicyForRoot(rootTaskId: string, wc: WriteContext = ENGINE_WC): void {
+    const root = getTaskById(this.ctx, rootTaskId)
+    if (!root || root.parentId !== null) return
+    const workspaceRoot = this.resolveAutomaticWorkspace(rootTaskId)
+    const existing = this.getConfigRow(rootTaskId)
+    if (existing) {
+      if (existing.policyOrigin !== 'automatic' || existing.workspaceSource !== 'automatic') return
+      if (existing.policyJson.workspaceRoot === workspaceRoot) return
+      const version = existing.policyVersion + 1
+      const policy = buildAutomaticDeliveryPolicy(version, workspaceRoot)
+      const now = this.ctx.nowIso()
+      this.ctx.db
+        .update(deliveryGateConfigs)
+        .set({
+          profile: policy.profile,
+          enforced: true,
+          policyVersion: version,
+          policyJson: policy,
+          workspaceSource: 'automatic',
+          updatedAt: now
+        })
+        .where(eq(deliveryGateConfigs.rootTaskId, rootTaskId))
+        .run()
+      writeAudit(this.ctx, {
+        entityType: 'delivery_gate_config',
+        entityId: rootTaskId,
+        action: 'delivery_gate.policy.auto_workspace',
+        summary: workspaceRoot
+          ? `自动门禁绑定唯一 Git 工作区，升级策略至 v${version}`
+          : `自动门禁未找到唯一 Git 工作区，策略升级至 v${version} 并保持阻断`,
+        before: { version: existing.policyVersion, workspaceRoot: existing.policyJson.workspaceRoot },
+        after: { version, workspaceRoot, required: true },
+        wc
+      })
+      this.ctx.emitEvent('delivery_gate.changed', 'delivery_gate.config_changed', wc.source, rootTaskId, [
+        rootTaskId
+      ])
+      return
+    }
+    const policy = buildAutomaticDeliveryPolicy(1, workspaceRoot)
+    const now = this.ctx.nowIso()
+    this.ctx.db
+      .insert(deliveryGateConfigs)
+      .values({
+        rootTaskId,
+        profile: policy.profile,
+        enforced: true,
+        policyOrigin: 'automatic',
+        workspaceSource: 'automatic',
+        policyVersion: policy.version,
+        policyJson: policy,
+        createdAt: now,
+        updatedAt: now
+      })
+      .run()
+    writeAudit(this.ctx, {
+      entityType: 'delivery_gate_config',
+      entityId: rootTaskId,
+      action: 'delivery_gate.policy.auto_install',
+      summary: '自动安装默认强制交付门禁策略（无需用户启用）',
+      before: null,
+      after: {
+        version: policy.version,
+        profile: policy.profile,
+        enforced: true,
+        origin: 'automatic',
+        workspaceRoot,
+        requiredChecks: policy.requiredChecks
+      },
+      wc
+    })
+    this.ctx.emitEvent('delivery_gate.changed', 'delivery_gate.config_changed', wc.source, rootTaskId, [
+      rootTaskId
+    ])
+  }
+
   /**
    * 返回某个任务所属的有效门禁根任务。策略只能保存在顶层根任务上，
    * 但认知会话仍可把任意任务作为其目标边界；此时必须向上解析到实际
@@ -319,13 +541,15 @@ export class DeliveryGateService implements DeliveryGatePortal {
   resolveGateRootId(taskId: string): string {
     let current = getTaskById(this.ctx, taskId)
     const visited = new Set<string>()
+    let topmost = taskId
     while (current && !visited.has(current.id)) {
       visited.add(current.id)
+      topmost = current.id
       if (this.getConfigRow(current.id)) return current.id
       if (!current.parentId) break
       current = getTaskById(this.ctx, current.parentId)
     }
-    return taskId
+    return topmost
   }
 
   private checksForRun(runId: string): CheckRow[] {
@@ -348,6 +572,11 @@ export class DeliveryGateService implements DeliveryGatePortal {
 
   getPolicy(rootTaskId: string): DeliveryPolicy | null {
     return this.getConfigRow(rootTaskId)?.policyJson ?? null
+  }
+
+  /** 轻量查询：仅判断是否已经产生门禁运行，供 MCP 避免每次写都采集全量快照。 */
+  hasGateRunForTask(taskId: string): boolean {
+    return this.latestRunRow(this.resolveGateRootId(taskId)) !== null
   }
 
   listRuns(input: { rootTaskId: string; limit?: number }): DeliveryGateHistory {
@@ -422,6 +651,8 @@ export class DeliveryGateService implements DeliveryGatePortal {
           .set({
             profile: policy.profile,
             enforced,
+            policyOrigin: 'user',
+            workspaceSource: 'user',
             policyVersion: policy.version,
             policyJson: policy,
             updatedAt: now
@@ -435,6 +666,8 @@ export class DeliveryGateService implements DeliveryGatePortal {
             rootTaskId: parsed.rootTaskId,
             profile: policy.profile,
             enforced,
+            policyOrigin: 'user',
+            workspaceSource: 'user',
             policyVersion: policy.version,
             policyJson: policy,
             createdAt: now,
@@ -452,6 +685,8 @@ export class DeliveryGateService implements DeliveryGatePortal {
           version: policy.version,
           profile: policy.profile,
           enforced,
+          policyOrigin: 'user',
+          workspaceSource: 'user',
           requiredChecks: policy.requiredChecks,
           optionalChecks: policy.optionalChecks
         },
@@ -465,26 +700,69 @@ export class DeliveryGateService implements DeliveryGatePortal {
   }
 
   removePolicy(rootTaskId: string, wc: WriteContext): DeliveryGateOverview {
-    this.requireUi(wc, '移除交付门禁策略')
+    this.requireUi(wc, '恢复自动交付门禁策略')
     this.ctx.runWrite(() => {
       const existing = this.getConfigRow(rootTaskId)
-      if (!existing) return
-      const rows = this.ctx.db
-        .select()
-        .from(deliveryGateRuns)
-        .where(eq(deliveryGateRuns.rootTaskId, rootTaskId))
-        .all()
-      for (const row of rows) {
-        if (row.status !== 'stale') this.invalidateRunInternal(row, 'policy_removed', wc)
+      if (existing) {
+        const rows = this.ctx.db
+          .select()
+          .from(deliveryGateRuns)
+          .where(eq(deliveryGateRuns.rootTaskId, rootTaskId))
+          .all()
+        for (const row of rows) {
+          if (row.status !== 'stale') this.invalidateRunInternal(row, 'policy_reset', wc)
+        }
       }
-      this.ctx.db.delete(deliveryGateConfigs).where(eq(deliveryGateConfigs.rootTaskId, rootTaskId)).run()
+      const root = getTaskById(this.ctx, rootTaskId)
+      if (!root || root.parentId !== null) return
+      const workspaceRoot = this.resolveAutomaticWorkspace(rootTaskId)
+      const version = (existing?.policyVersion ?? 0) + 1
+      const policy = buildAutomaticDeliveryPolicy(version, workspaceRoot)
+      const now = this.ctx.nowIso()
+      if (existing) {
+        this.ctx.db
+          .update(deliveryGateConfigs)
+          .set({
+            profile: policy.profile,
+            enforced: true,
+            policyOrigin: 'automatic',
+            workspaceSource: 'automatic',
+            policyVersion: version,
+            policyJson: policy,
+            updatedAt: now
+          })
+          .where(eq(deliveryGateConfigs.rootTaskId, rootTaskId))
+          .run()
+      } else {
+        this.ctx.db
+          .insert(deliveryGateConfigs)
+          .values({
+            rootTaskId,
+            profile: policy.profile,
+            enforced: true,
+            policyOrigin: 'automatic',
+            workspaceSource: 'automatic',
+            policyVersion: version,
+            policyJson: policy,
+            createdAt: now,
+            updatedAt: now
+          })
+          .run()
+      }
       writeAudit(this.ctx, {
         entityType: 'delivery_gate_config',
         entityId: rootTaskId,
-        action: 'delivery_gate.policy.remove',
-        summary: '用户移除交付门禁策略',
-        before: { version: existing.policyVersion, profile: existing.profile },
-        after: null,
+        action: 'delivery_gate.policy.reset',
+        summary: '恢复自动强制交付门禁策略（不能退化为未配置）',
+        before: existing
+          ? {
+              version: existing.policyVersion,
+              profile: existing.profile,
+              enforced: existing.enforced,
+              origin: existing.policyOrigin
+            }
+          : null,
+        after: { version, profile: policy.profile, enforced: true, origin: 'automatic', workspaceRoot },
         wc
       })
       this.ctx.emitEvent('delivery_gate.changed', 'delivery_gate.config_changed', wc.source, rootTaskId, [rootTaskId])
@@ -668,15 +946,17 @@ export class DeliveryGateService implements DeliveryGatePortal {
    * 只在真的满足工作完成条件时创建验证请求；快照/策略变化先使旧 run 失效。
    */
   syncForRoot(rootTaskId: string, sessionId: string | null = null, wc: WriteContext = ENGINE_WC): DeliveryGateRunDetail | null {
-    return this.ctx.runWrite(() => {
-      const config = this.getConfigRow(rootTaskId)
-      if (!config) return null
+    const result = this.ctx.runWrite(() => {
       const latest = this.latestRunRow(rootTaskId)
       const root = getTaskById(this.ctx, rootTaskId)
       if (!root) {
         if (latest && latest.status !== 'stale') this.invalidateRunInternal(latest, 'root_task_missing', wc)
         return null
       }
+      // 缺策略本身永远不是放行原因：同步时由 Core 幂等补装默认策略。
+      this.ensureAutomaticPolicyForRoot(rootTaskId, wc)
+      const config = this.getConfigRow(rootTaskId)
+      if (!config) return null
       const policy = config.policyJson
       const facts = computeCoreCheckFacts(this.ctx, rootTaskId)
       const snapshot = captureDeliverySnapshot(this.ctx, rootTaskId, policy)
@@ -718,6 +998,47 @@ export class DeliveryGateService implements DeliveryGatePortal {
       const created = this.createRunRow(rootTaskId, policy, snapshot, sessionId, wc)
       return this.getRunDetail(created.id)
     })
+    if (result?.status === 'requested') this.scheduleAutoStart(result.id)
+    return result
+  }
+
+  /**
+   * 自动开始正常流程中的 requested 运行，不再依赖用户点击或外部 AI 调
+   * start_validation。事务仍把状态写入交回 startValidation，保证与显式
+   * 起始、并发调用和 Runner 的既有幂等/CAS 约束共用同一条路径。
+   */
+  private scheduleAutoStart(runId: string): void {
+    if (this.disposed || this.autoStartActive.has(runId) || this.autoStartScheduled.has(runId)) return
+    this.autoStartScheduled.add(runId)
+    queueMicrotask(() => {
+      this.autoStartScheduled.delete(runId)
+      if (this.disposed || this.autoStartActive.has(runId)) return
+      this.autoStartActive.add(runId)
+      void this.autoStartRun(runId).finally(() => {
+        this.autoStartActive.delete(runId)
+      })
+    })
+  }
+
+  private async autoStartRun(runId: string): Promise<void> {
+    try {
+      const run = this.getRunRow(runId)
+      if (run.status !== 'requested') return
+      await this.startValidation(runId, ENGINE_WC)
+    } catch (error) {
+      // 完成保护回滚或外部并发 start 可能让排队中的 run 已不存在/已开始；
+      // 这些是安全的竞争结果。其他错误保留日志但不把任务写入改成失败。
+      if (
+        error instanceof FlowTaskError &&
+        (error.code === 'NOT_FOUND' || error.code === 'STATE_CONFLICT' || error.code === 'DELIVERY_GATE_STALE')
+      ) {
+        return
+      }
+      console.error(
+        `[flowtask] 自动开始交付验证 ${runId} 失败:`,
+        error instanceof Error ? error.message : error
+      )
+    }
   }
 
   private workReadiness(rootTaskId: string): { ready: boolean; reasons: string[] } {
@@ -731,7 +1052,11 @@ export class DeliveryGateService implements DeliveryGatePortal {
 
   // 仅桌面刷新主动协调已变化的工作区，外部 GET 和 MCP 查询保持只读。
   refreshOverview(rootTaskId: string): DeliveryGateOverview {
-    const view = this.getOverview(rootTaskId)
+    let view = this.getOverview(rootTaskId)
+    if (!view.policy && !view.legacyUngated) {
+      this.ctx.runWrite(() => this.ensureAutomaticPolicyForRoot(rootTaskId, ENGINE_WC))
+      view = this.getOverview(rootTaskId)
+    }
     if (!view.policy || !view.readiness.ready || view.snapshotMatches) return view
     this.syncForRoot(rootTaskId)
     return this.getOverview(rootTaskId)
@@ -741,6 +1066,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
     const root = getTaskById(this.ctx, rootTaskId)
     const config = this.getConfigRow(rootTaskId)
     const policy = config?.policyJson ?? null
+    const legacyUngated = !config && this.isLegacyUngatedRoot(rootTaskId)
     const latest = this.latestRunRow(rootTaskId)
     const detail = latest ? this.getRunDetail(latest.id) : null
     const facts = computeCoreCheckFacts(this.ctx, rootTaskId)
@@ -770,14 +1096,20 @@ export class DeliveryGateService implements DeliveryGatePortal {
         executions: detail.executions
       })
     }
-    const required = Boolean(config?.enforced)
+    // 缺配置默认强制（fail-closed）；只有桌面用户显式保存的自定义非强制策略例外。
+    const required = config ? config.enforced : true
     const completionAllowed = !required
       ? true
       : Boolean(detail && detail.status === 'passed' && snapshotMatches && evaluation?.result === 'passed')
     const blockingCodes = new Set<string>()
     for (const reason of evaluation?.blockingReasons ?? []) blockingCodes.add(reason.code)
-    if (required && !completionAllowed && !detail) blockingCodes.add('delivery_gate_required')
-    if (required && detail && detail.status !== 'passed') blockingCodes.add(`delivery_gate_${detail.status}`)
+    if (legacyUngated) {
+      blockingCodes.add('legacy_ungated')
+    } else {
+      if (required && !completionAllowed && !detail) blockingCodes.add('delivery_gate_required')
+      if (required && detail && detail.status !== 'passed') blockingCodes.add(`delivery_gate_${detail.status}`)
+      if (policy && policy.workspaceRoot === null) blockingCodes.add('workspace_unbound')
+    }
 
     const checks = detail?.checks ?? []
     const counts = {
@@ -797,6 +1129,9 @@ export class DeliveryGateService implements DeliveryGatePortal {
       required,
       enforced: required,
       policy,
+      policyOrigin: config?.policyOrigin ?? null,
+      workspaceSource: config?.workspaceSource ?? null,
+      legacyUngated,
       currentRun: detail,
       readiness: { ready: facts.workReady, reasons: facts.workReasons },
       currentSnapshotHash: currentHash,
@@ -844,7 +1179,8 @@ export class DeliveryGateService implements DeliveryGatePortal {
         (check) => check.checkKey === 'manual_review' && check.required && (check.status === 'pending' || check.status === 'blocked')
       )
     )
-    const enforced = Boolean(config?.enforced)
+    // 必须与完成守卫一致：没有策略也视为强制，绝不返回 completionAllowed=true。
+    const enforced = config ? config.enforced : true
     const allowed = !enforced
       ? true
       : Boolean(
@@ -859,6 +1195,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
     if (enforced && !allowed) {
       blockingCodes.add(detail ? `delivery_gate_${detail.status}` : 'delivery_gate_required')
       if (pendingManualReview) blockingCodes.add('manual_review_pending')
+      if (policy && policy.workspaceRoot === null) blockingCodes.add('workspace_unbound')
     }
     return {
       required: enforced,
@@ -879,13 +1216,12 @@ export class DeliveryGateService implements DeliveryGatePortal {
    */
   assertCompletionAllowed(taskId: string, sessionId: string | null = null): void {
     const rootTaskId = this.resolveGateRootId(taskId)
-    const config = this.getConfigRow(rootTaskId)
-    if (!config || !config.enforced) return
     // completeSession 在 executeCycle 的写事务内调用本方法。若这里先 sync
     // 发现 stale 再抛错，外层回滚会连同 stale 一起撤销；登记回滚补偿，
     // 让失效与新 attempt 在事务外独立提交。
     this.ctx.afterRollback(() => {
       try {
+        this.ctx.runWrite(() => this.ensureAutomaticPolicyForRoot(rootTaskId, ENGINE_WC))
         this.syncForRoot(rootTaskId, sessionId, ENGINE_WC)
       } catch (error) {
         console.error(
@@ -894,7 +1230,16 @@ export class DeliveryGateService implements DeliveryGatePortal {
         )
       }
     })
+    this.ctx.runWrite(() => this.ensureAutomaticPolicyForRoot(rootTaskId, ENGINE_WC))
     this.syncForRoot(rootTaskId, sessionId, ENGINE_WC)
+    const root = getTaskById(this.ctx, rootTaskId)
+    if (!root) throw new FlowTaskError('DELIVERY_GATE_REQUIRED', '根任务已不存在，不能完成交付')
+    const currentConfig = this.getConfigRow(rootTaskId)
+    // 只有桌面用户明确保存的非强制自定义策略可以放行；缺配置必须 fail-closed。
+    if (!currentConfig) {
+      throw new FlowTaskError('DELIVERY_GATE_REQUIRED', '缺少交付门禁策略，不能完成交付')
+    }
+    if (!currentConfig.enforced) return
     const latest = this.latestRunRow(rootTaskId)
     if (!latest || latest.status !== 'passed' || latest.invalidatedAt) {
       throw new FlowTaskError(
@@ -902,10 +1247,6 @@ export class DeliveryGateService implements DeliveryGatePortal {
         `FCVM 交付门禁尚未通过（当前：${latest?.status ?? '无验证运行'}），不能将会话标记为完成`
       )
     }
-    const root = getTaskById(this.ctx, rootTaskId)
-    if (!root) throw new FlowTaskError('DELIVERY_GATE_REQUIRED', '根任务已不存在，不能完成交付')
-    const currentConfig = this.getConfigRow(rootTaskId)
-    if (!currentConfig || !currentConfig.enforced) return
     const currentSnapshot = captureDeliverySnapshot(this.ctx, rootTaskId, latest.policyJson)
     if (
       snapshotHashOf(currentSnapshot) !== latest.snapshotHash ||
@@ -1664,6 +2005,8 @@ export class DeliveryGateService implements DeliveryGatePortal {
         if (hasExecution) continue
         const command = getCommandForCheck(run.policyJson, check.checkKey)
         if (!command) continue
+        const workspaceRoot = run.policyJson.workspaceRoot
+        if (!workspaceRoot) continue
         const executionId = newId()
         const now = this.ctx.nowIso()
         const result = this.ctx.db
@@ -1708,7 +2051,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
         this.ctx.emitEvent('delivery_gate.changed', 'delivery_gate.check_changed', wc.source, check.id, [
           run.rootTaskId
         ])
-        job = { executionId, runId: run.id, command, workspaceRoot: run.policyJson.workspaceRoot }
+        job = { executionId, runId: run.id, command, workspaceRoot }
         return
       }
       shouldEvaluate = true
@@ -2073,6 +2416,12 @@ export class DeliveryGateService implements DeliveryGatePortal {
         }
       }
       this.reconcileAll(ENGINE_WC)
+      const requested = this.ctx.db
+        .select({ id: deliveryGateRuns.id })
+        .from(deliveryGateRuns)
+        .where(eq(deliveryGateRuns.status, 'requested'))
+        .all()
+      for (const row of requested) this.scheduleAutoStart(row.id)
     } finally {
       this.recovering = false
     }

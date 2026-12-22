@@ -88,7 +88,7 @@ describe('交付门禁加固回归', () => {
     expect(overview.currentRun?.status).toBe('stale')
     expect(overview.currentRun?.evidence.every((item) => !item.valid)).toBe(true)
     expect(overview.completionAllowed).toBe(false)
-    expect(core.deliveryGate.listRuns({ rootTaskId: rootId }).items).toHaveLength(1)
+    expect(core.deliveryGate.listRuns({ rootTaskId: rootId }).items).toHaveLength(3)
 
     const session = core.cognitive.createSession({ rootTaskId: rootId }, fcvm())
     const started = core.cognitive.start(session.session.id, undefined, fcvm())
@@ -133,11 +133,11 @@ describe('交付门禁加固回归', () => {
     expect(old.invalidatedAt).not.toBeNull()
     expect(old.evidence.every((item) => !item.valid)).toBe(true)
     const next = core.deliveryGate.getOverview(rootId).currentRun!
-    expect(next.attempt).toBe(2)
+    expect(next.attempt).toBe(3)
     expect(next.status).toBe('requested')
   })
 
-  it('已绑定策略的根任务不能经 move 逃逸；用户移除策略后才可移动', () => {
+  it('用户策略绑定不能被 move 绕过；恢复自动强制策略后可正常调整层级', () => {
     const test = createTestCore()
     cleanups.push(test.cleanup)
     const ws = makeTempDir('flowtask-hardening-move-', { 'src/a.txt': 'v1' })
@@ -236,9 +236,16 @@ describe('交付门禁加固回归', () => {
     expect(approved.checks.find((check) => check.checkKey === 'unit_test')?.status).toBe('blocked')
 
     const retried = core.deliveryGate.retryRun(run.id, ui())
-    expect(retried.attempt).toBe(2)
+    expect(retried.attempt).toBe(3)
     expect(retried.status).toBe('requested')
     expect(core.deliveryGate.getRunDetail(run.id).status).toBe('stale')
+    // 新 attempt 会被自动启动，测试结束前取消它，避免运行中的子进程占住临时工作区。
+    core.deliveryGate.cancelValidation(retried.id, mcp())
+    await waitFor(
+      () => core.deliveryGate.getRunDetail(retried.id),
+      (detail) => detail.executions.every((execution) => execution.status !== 'running'),
+      10_000
+    )
   })
 
   it('恢复会阻断 validating 但无 running execution 的未启动验证，并允许重试成功', async () => {

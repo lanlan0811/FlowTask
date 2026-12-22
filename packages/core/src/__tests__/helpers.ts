@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { WriteContext } from '@flowtask/contracts'
+import { DELIVERY_BASE_CHECKS, type WriteContext } from '@flowtask/contracts'
 import { createCore, type FlowTaskCore } from '..'
 
 export interface TestCore {
@@ -53,4 +53,27 @@ export function errorCode(fn: () => unknown): string | null {
   } catch (error) {
     return (error as { code?: string }).code ?? 'UNKNOWN'
   }
+}
+
+/**
+ * 只供与门禁无关的旧测试保留原关注点：由桌面上下文明确保存一个仅提示的
+ * 自定义策略（这是正常产品允许的显式例外），不是缺配置，也不省略保存校验。
+ */
+export function useNonEnforcedGateForTest(core: FlowTaskCore, rootTaskId: string): void {
+  const workspaceRoot = path.join(core.dataDir, 'non-enforced-gate-workspace')
+  fs.mkdirSync(workspaceRoot, { recursive: true })
+  core.deliveryGate.savePolicy(
+    {
+      rootTaskId,
+      profile: 'custom',
+      enforced: false,
+      requiredChecks: [...DELIVERY_BASE_CHECKS],
+      optionalChecks: [],
+      workspaceRoot,
+      snapshotIncludePaths: [],
+      snapshotExcludePaths: [],
+      commands: []
+    },
+    ui('test-gate-exception')
+  )
 }

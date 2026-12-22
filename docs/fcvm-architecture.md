@@ -181,7 +181,7 @@ sequenceDiagram
 
 ### B4：验收与交付门禁是完成边界
 
-任务完成必须经过现有 `submitAcceptance` 逻辑。不能通过认知判断直接宣布任务完成；根任务显式启用强制交付策略后，FCVM 的 `complete` 还必须通过当前有效派生的 Delivery Gate，二者不能互相代替。
+任务完成必须经过现有 `submitAcceptance` 逻辑。不能通过认知判断直接宣布任务完成；根任务默认自动受强制交付策略约束，FCVM 的 `complete` 还必须通过当前有效派生的 Delivery Gate，二者不能互相代替。
 
 ### B5：人工审核不可绕过
 
@@ -305,18 +305,18 @@ Decide 产生决策，Control 执行动作，Verify 验证结果。
 - **会话互斥**：除自动会话的 `cognitive_sessions_active_auto_unique` 部分唯一索引外，`createSession` 与自动触发都用 `findOverlappingUnfinishedSession` 检查祖先/后代子树重叠；手动新建冲突抛 `STATE_CONFLICT`（提示先继续/终止/恢复既有会话），自动触发跳过并审计。历史已重叠会话仍可读，不强制清理。
 - **边界不变**：不因自动触发新增 MCP 工具、不提供 REST 认知控制端点、不改变任务状态机、不代替 `submitAcceptance`、不越过 `requireManualReview` 与 `fatal/serious` 问题人工验收边界。AI 正常使用 8 个工具；`manage_delivery_gate` 只提交交付验证候选证据/读状态，不能显式开启、修改或豁免 FCVM 门禁。
 
-## 13. FCVM Delivery Gate（v2.4.0 实现，v2.4.1/2.4.2 加固）
+## 13. FCVM Delivery Gate（v2.4.0 实现，v2.4.1/2.4.2 加固，v2.4.4 默认自动强制）
 
 完整产品/协议/安全说明见 [交付门禁](delivery-gate.md)，领域规则见 [领域规则](domain-rules.md) 第 14 节。
 
-- **范围与 opt-in**：每个根任务可由桌面 UI 显式保存 DeliveryPolicy；没有策略保持旧行为。`development/bugfix` 强制且基础必检锁定，`custom` 可配强制；`allowUnverifiedChecks=false`。策略/人工审核只经桌面 IPC，外部 AI 只有 8 个 MCP 工具中的 `manage_delivery_gate` 与认证 `/api/delivery-gates/*` 证据协议。
-- **数据模型**：迁移 `0004_delivery_gate` 创建 `delivery_gate_configs / runs / checks / evidence / runner_executions / repairs`；run 不随任务删除级联，保留验证历史。每根一个开放 run 的部分唯一索引、attempt 唯一、`(run,checkKey)` 唯一、证据 `(run,idempotencyKey)` 唯一；状态更新走 CAS/revision 与审计/事件。
-- **策略/快照**：`DeliveryPolicy` 冻结必检/选检、基础 flags、工作区、include/exclude、命令（绝对 exe、args、cwd、timeout、输出上限）；重复/交叉检查集合拒绝保存，已绑定策略的根任务禁止被 move 为子任务。`DeliverySnapshot` 对 Git HEAD/跟踪/未跟踪或非 Git 文件内容、Git 子模块 HEAD 与工作树、子树外被依赖任务状态、任务树/依赖/验收/问题/证据/Git/策略事实做 SHA-256；哈希不依赖 capturedAt/mtime，日志在数据目录且排除，运行中内容变化会使候选结果 stale。
+- **范围与默认强制**：Core 为每个顶层根任务自动安装 `development` 默认策略（`policy_origin=automatic`），必检基础六项，不自动猜命令。缺配置在摘要、完成保护和 DB 触发器中均 fail-closed；`development/bugfix` 强制且基础必检锁定，`custom` 仅由桌面用户显式保存时可设非强制，`allowUnverifiedChecks=false`。自动策略只从根/子树唯一 Git 绑定解析工作区，0 个或多个保持未绑定并阻断；用户保存后 `policy_origin=user`，系统不覆盖；恢复默认不再删除成“未配置”。策略/人工审核只经桌面 IPC，外部 AI 只有 8 个 MCP 工具与认证 `/api/delivery-gates/*` 证据协议。
+- **数据模型**：迁移 `0004_delivery_gate` 创建六表，`0005_delivery_gate_auto_enforcement` 增加策略/工作区来源并重建 fail-closed 完成触发器。run 不随任务删除级联，保留验证历史。每根一个开放 run 的部分唯一索引、attempt 唯一、`(run,checkKey)` 唯一、证据 `(run,idempotencyKey)` 唯一；状态更新走 CAS/revision 与审计/事件。
+- **策略/快照**：`DeliveryPolicy` 冻结必检/选检、基础 flags、可为空的工作区、include/exclude、命令（绝对 exe、args、cwd、timeout、输出上限）；重复/交叉检查集合拒绝保存。用户策略根任务仍禁止被 move；自动策略根变成子任务时先失效旧运行并解除自动配置。`DeliverySnapshot` 对 Git HEAD/跟踪/未跟踪或非 Git 文件内容、Git 子模块 HEAD 与工作树、子树外被依赖任务状态、任务树/依赖/验收/问题/证据/Git/策略事实做 SHA-256；哈希不依赖 capturedAt/mtime，日志在数据目录且排除，运行中内容变化会使候选结果 stale。
 - **检查与证据**：16 个 checkKey 包括 4 个 Core 事实检查、2 个 AI 审查（code_review/requirement_coverage）、9 个 Runner/回归命令、1 个 manual_review。证据绑定 run/check/snapshot，重算 contentHash；Core/AI/manual 来源与 Runner execution、快照、策略命令指纹均被核验；requirement_coverage 报告必须逐条引用并 covered 冻结请求中的 `requirementChecklist`。evaluator 是纯函数；pending/running → incomplete，必检人工待审 → blocked；终态后 missing → failed → blocked → passed；skipped/invalid/旧快照不能 PASS。AI 报告是有结构候选，Runner 结果来自真实执行，人工只 UI。
 - **Runner**：`DeliveryRunner` 使用 `spawn(...,{shell:false})`、绝对 exe（Windows 仅 .exe/.com）、realpath cwd 在工作区内、最小环境白名单（不继承 NODE_OPTIONS/FlowTask token）、超时/取消/输出字节上限、输出散列、固定数据目录日志（按 executionId 读取）。实例内全局并发 1；Windows 终止主进程、taskkill /T 与 Win32_Process 后代补杀，超时/取消有 750ms 落库兜底；命令指纹与执行记录可查，崩溃/重启由 recover 标 interrupted，绝不复活旧 PASS。Runner 依赖用户 OS 权限，不是安全沙箱。
 - **生命周期与修复**：同快照/策略复用 run；同幂等 key 同内容返回原证据、不同内容冲突；旧 run/快照/迟到 execution 不污染新 run。失败项幂等关联原任务或新建 pending `delivery-gate-repair` 子任务并创建问题；不重置已完成任务树。修复完成/工作 ready 后新 attempt 重验；blocked/cancelled/interrupted/failed/repair_required/stale 永不等于 passed。取消后的 Runner/人工检查保持 blocked，重试才创建新 attempt；validating 无运行 execution 的重启窗口转为 blocked 或重评；完成 guard 在事务内触发的 stale 通过 afterRollback 补偿独立落盘。全部审计与 `delivery_gate.changed` 事件（含 interrupted 与正确根作用域）见交付门禁文档。
 - **刷新与链接边界**：桌面概览 IPC 通过 `refreshOverview` 协调与当前快照不一致的根任务（外部 REST GET/MCP 查询仍只读）；快照不可用时新 run 直接 blocked，活动 run 取消或阻断，Runner 的 `beforeStart` 在排队命令真正执行前再次同步校验。工作区内文件/目录符号链接与 Windows Junction 的目标内容纳入快照；目标越界、被排除、断链、循环、不可读或链接链超过 32 层时快照不可用，且错误提示不泄露工作区外目标路径。
 - **感知/决策/控制**：`executeCycle` 在 PERCEIVE 后调用 `deliveryGate.syncForRoot` 并加入可选 `deliveryGate` 摘要（只读），摘要参与 state factsHash。强制门禁未通过时 `decideCognitive` 返回 `wait`，等待原因 `delivery_gate_*`，`wakeEvents` 含 `delivery_gate.changed`；`requiresHuman` 在需要人工时保留。事件唤醒桌面运行时与 Core watcher 不依赖 MCP 自动触发。
-- **COMPLETE 硬保护**：所有 `completed` 写入只经 `completeSession`；同事务实时调用 `assertCompletionAllowed`，按会话目标向上解析实际根任务策略、重新同步/捕获当前快照与策略、核对最新 run、evaluator 与人工项，任何校验失败抛 `DELIVERY_GATE_REQUIRED/STALE` 并整体回滚；事务回滚补偿持久化 stale/新 attempt 并唤醒事件，verify 将门禁结果记入事实。`0004_delivery_gate` 的 BEFORE UPDATE trigger 对直接 SQL completed 写入兜底；唯一入口静态可检索。启动时先 `deliveryGate.recover` 再认知运行时恢复。
-- **桌面**：侧栏“交付门禁”页 `/delivery-gate` 展示根任务策略/版本/状态/快照一致性/检查/证据/修复关联/历史 attempt/日志；可查看当前验证请求（requirementChecklist/instructions/命令）；策略配置可选择/配置必检与仅记录选检项；人工通过/拒绝+说明对话框；开始/取消/重试；任务详情链接。全部图标为 lucide SVG，无 emoji；`deliveryGate.*` IPC 白名单严格 schema，日志仅 UUID executionId。
-- **测试与验收**：见 [交付门禁 §10](delivery-gate.md)、[开发与测试](development.md)；最终真实执行结果与发布证据见 `release/release-2.4.3.md`。这一阶段不改变任务状态机，不引入 OS 沙箱声明，不用门禁代替既有验收/人工边界。
+- **自动流程与 COMPLETE 硬保护**：watcher 枚举所有顶层根，覆盖 MCP/UI/REST/内部写入与启动恢复；新 run 请求自动开始并执行已冻结命令（已完成调用幂等），正常流程不依赖 UI/AI start。外部 AI 仍需提交 AI/回归证据；没有当前有效 PASS 时 FCVM 等待。所有 `completed` 写入只经 `completeSession`；同事务先幂等补装默认策略、同步并按会话目标解析实际根策略，重验快照、最新 run、evaluator 与人工项，任何失败抛出并整体回滚。`0005` BEFORE UPDATE trigger 按实际顶层根判断：只有用户显式非强制策略可放行，缺配置或强制策略无当前 PASS 直接 SQL 也拒绝。启动恢复补 start requested，但 interrupted 不自动重跑。
+- **桌面**：侧栏“交付门禁”页 `/delivery-gate` 默认展示“自动强制”，正常流程无启用/开始按钮；可查看请求、检查/证据/修复/历史/日志，执行取消、阻断后的安全重试与人工审核；设置只调整要求，恢复自动默认不解除强制；历史未门禁记录与通过明确区分。全部图标为 lucide SVG，无 emoji；`deliveryGate.*` IPC 白名单严格 schema，日志仅 UUID executionId。
+- **测试与验收**：见 [交付门禁 §10](delivery-gate.md)、[开发与测试](development.md)；最终真实执行结果与发布证据见 `release/release-2.4.4.md`。这一阶段不改变任务状态机，不引入 OS 沙箱声明，不用门禁代替既有验收/人工边界。

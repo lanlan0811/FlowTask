@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FolderOpen, Save, Trash2 } from 'lucide-react'
+import { FolderOpen, RotateCcw, Save } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   DELIVERY_BASE_CHECKS,
@@ -200,7 +200,9 @@ export function PolicyDialog({
         commands: commandInputs
       })
       toast.success('交付门禁策略已保存，旧快照验证将按规则失效')
-      await onSaved()
+      // 保存已经成功，刷新缓存不应阻塞关闭对话框；自动启动与新事件可能让
+      // 多次查询交错，等待 invalidateQueries 完成只会让用户误以为保存卡住。
+      void onSaved()
       onClose()
     } catch (error) {
       toast.error(errorMessage(error))
@@ -217,8 +219,8 @@ export function PolicyDialog({
     setBusy(true)
     try {
       await window.flowtask.deliveryGate.removePolicy({ rootTaskId })
-      toast.success('已移除交付门禁策略（历史记录保留）')
-      await onSaved()
+      toast.success('已恢复自动强制默认策略（旧验证失效，历史记录保留）')
+      void onSaved()
       onClose()
     } catch (error) {
       toast.error(errorMessage(error))
@@ -231,10 +233,11 @@ export function PolicyDialog({
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
-          <DialogTitle>配置交付门禁策略</DialogTitle>
+          <DialogTitle>门禁设置</DialogTitle>
           <DialogDescription>
-            策略按根任务绑定。只有桌面用户能修改；外部 AI 无法启停或豁免。development / bugfix
-            保存后强制生效，必检工程项缺少可执行命令时运行会进入 blocked，不会跳过。
+            交付门禁默认自动强制，不需要手动启用或开始。这里只调整工作区、检查项与命令；只有桌面用户能修改，外部 AI
+            无法关闭或豁免。development / bugfix 保持强制，必检工程项缺少可执行命令时会进入
+            blocked，不会跳过。
           </DialogDescription>
         </DialogHeader>
 
@@ -438,7 +441,9 @@ export function PolicyDialog({
 
           {confirmRemove ? (
             <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
-              移除后旧 PASS 立即失效且不再要求门禁，历史记录保留。此操作只属于当前桌面用户。
+              恢复自动默认会替换当前用户自定义的工作区、检查项和命令，旧 PASS
+              立即失效；门禁仍然强制生效，历史记录保留。此操作只属于当前桌面用户。若本任务确实不适用门禁，请选择
+              custom 并明确关闭强制。
             </div>
           ) : null}
         </div>
@@ -454,8 +459,8 @@ export function PolicyDialog({
                 onClick={() => void remove()}
                 className="text-destructive hover:text-destructive"
               >
-                <Trash2 className="size-4" />
-                {confirmRemove ? '确认移除策略' : '移除策略'}
+                <RotateCcw className="size-4" />
+                {confirmRemove ? '确认恢复自动默认' : '恢复自动默认'}
               </Button>
             ) : null}
           </div>
@@ -470,7 +475,7 @@ export function PolicyDialog({
               onClick={() => void save()}
             >
               <Save className="size-4" />
-              {busy ? '保存中…' : '保存策略'}
+              {busy ? '保存中…' : '保存门禁设置'}
             </Button>
           </div>
         </DialogFooter>

@@ -434,14 +434,19 @@ export class TasksService {
       const newParentId = input.parentId
       if (newParentId !== null) {
         const gateConfig = this.ctx.db
-          .select({ rootTaskId: deliveryGateConfigs.rootTaskId })
+          .select({
+            rootTaskId: deliveryGateConfigs.rootTaskId,
+            policyOrigin: deliveryGateConfigs.policyOrigin
+          })
           .from(deliveryGateConfigs)
           .where(eq(deliveryGateConfigs.rootTaskId, task.id))
           .get()
-        if (gateConfig) {
+        // 自动默认策略不应阻止正常调整任务层级；watcher 会在提交后解除该根的
+        // 单独策略并由新的顶层根统一接管。只有用户明确配置的策略绑定不可绕过。
+        if (gateConfig?.policyOrigin === 'user') {
           throw new FlowTaskError(
             'DELIVERY_GATE_FORBIDDEN',
-            '已配置交付门禁策略的根任务不能移动为子任务；请先由桌面用户明确移除策略后再调整层级'
+            '已保存用户交付门禁策略的根任务不能移动为子任务；请先由桌面用户恢复自动策略后再调整层级'
           )
         }
       }
