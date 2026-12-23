@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="894" viewBox="0 0 1240 894" role="img" aria-labelledby="mapTitle mapDesc" font-family="'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif">
+  <title id="mapTitle">FCVM Delivery Gate 思维导图</title>
+  <desc id="mapDesc">FCVM Delivery Gate 思维导图：定位、策略、检查项、快照与失效、生命周期、证据与修复闭环。</desc>
+  <defs>
+    <clipPath id="frame"><rect width="1240" height="894" rx="28"/></clipPath>
+    <clipPath id="rootClip"><rect x="485" y="402" width="270" height="158" rx="28"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F8FAFC"/>
+      <stop offset="1" stop-color="#EEF2FF"/>
+    </linearGradient>
+    <radialGradient id="glowBlue" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#BFDBFE" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#BFDBFE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowTeal" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#99F6E4" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#99F6E4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rootGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#164E63"/>
+      <stop offset="1" stop-color="#0F766E"/>
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#0D9488"/>
+    </linearGradient>
+    <filter id="shadowCard" x="-20%" y="-30%" width="140%" height="180%">
+      <feDropShadow dx="0" dy="6" stdDeviation="9" flood-color="#0F172A" flood-opacity="0.07"/>
+    </filter>
+    <filter id="shadowRoot" x="-40%" y="-50%" width="180%" height="220%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#1E3A8A" flood-opacity="0.24"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1240" height="894" fill="url(#bg)"/>
+    <circle cx="99.2" cy="35.76" r="334.8" fill="url(#glowBlue)"/>
+    <circle cx="1178" cy="196.68" r="297.6" fill="url(#glowTeal)"/>
+  </g>
+  <rect x="594" y="26" width="52" height="4" rx="2" fill="url(#barGrad)"/>
+  <text x="620" y="53" text-anchor="middle" font-size="11.5" font-weight="700" letter-spacing="2.2" fill="#73839A">FLOWTASK · 架构思维导图</text>
+  <text x="620" y="92" text-anchor="middle" font-size="32" font-weight="800" fill="#0F172A">FCVM Delivery Gate</text>
+  <text x="620" y="116" text-anchor="middle" font-size="13" fill="#64748B">简程交付门禁 · 任务完成不等于交付完成</text>
+  <path d="M 485 441.5 C 457 441.5, 456 235, 428 235" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M 485 481 C 457 481, 456 402, 428 402" fill="none" stroke="#6D28D9" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M 485 520.5 C 457 520.5, 456 594, 428 594" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M 755 441.5 C 783 441.5, 784 185, 812 185" fill="none" stroke="#B45309" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M 755 481 C 783 481, 784 402, 812 402" fill="none" stroke="#BE185D" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M 755 520.5 C 783 520.5, 784 619, 812 619" fill="none" stroke="#4338CA" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <g filter="url(#shadowCard)"><rect x="48" y="202" width="380" height="149" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/></g>
+  <rect x="70" y="220" width="60" height="30" rx="15" fill="#2563EB"/>
+  <text x="85" y="240.1" font-size="15" font-weight="700" fill="#FFFFFF">定位</text>
+  <circle cx="77" cy="272.5" r="5.5" fill="#2563EB" opacity="0.14"/>
+  <circle cx="77" cy="272.5" r="2.8" fill="#2563EB"/>
+  <text x="96" y="277.4" font-size="14" font-weight="500" fill="#334155">任务完成不等于交付完成</text>
+  <circle cx="77" cy="297.5" r="5.5" fill="#2563EB" opacity="0.14"/>
+  <circle cx="77" cy="297.5" r="2.8" fill="#2563EB"/>
+  <text x="96" y="302.4" font-size="14" font-weight="500" fill="#334155">FCVM 完成前的必要门禁</text>
+  <circle cx="77" cy="322.5" r="5.5" fill="#2563EB" opacity="0.14"/>
+  <circle cx="77" cy="322.5" r="2.8" fill="#2563EB"/>
+  <text x="96" y="327.4" font-size="14" font-weight="500" fill="#334155">受控验证，不是 OS 沙箱</text>
+  <g filter="url(#shadowCard)"><rect x="48" y="369" width="380" height="174" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/></g>
+  <rect x="70" y="387" width="60" height="30" rx="15" fill="#6D28D9"/>
+  <text x="85" y="407.1" font-size="15" font-weight="700" fill="#FFFFFF">策略</text>
+  <circle cx="77" cy="439.5" r="5.5" fill="#6D28D9" opacity="0.14"/>
+  <circle cx="77" cy="439.5" r="2.8" fill="#6D28D9"/>
+  <text x="96" y="444.4" font-size="14" font-weight="500" fill="#334155">development 自动强制</text>
+  <circle cx="77" cy="464.5" r="5.5" fill="#6D28D9" opacity="0.14"/>
+  <circle cx="77" cy="464.5" r="2.8" fill="#6D28D9"/>
+  <text x="96" y="469.4" font-size="14" font-weight="500" fill="#334155">bugfix 追加回归验证</text>
+  <circle cx="77" cy="489.5" r="5.5" fill="#6D28D9" opacity="0.14"/>
+  <circle cx="77" cy="489.5" r="2.8" fill="#6D28D9"/>
+  <text x="96" y="494.4" font-size="14" font-weight="500" fill="#334155">custom 仅桌面 UI 可配置</text>
+  <circle cx="77" cy="514.5" r="5.5" fill="#6D28D9" opacity="0.14"/>
+  <circle cx="77" cy="514.5" r="2.8" fill="#6D28D9"/>
+  <text x="96" y="519.4" font-size="14" font-weight="500" fill="#334155">每根一策略 · 版本化冻结</text>
+  <g filter="url(#shadowCard)"><rect x="48" y="561" width="380" height="199" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/></g>
+  <rect x="70" y="579" width="75" height="30" rx="15" fill="#0F766E"/>
+  <text x="85" y="599.1" font-size="15" font-weight="700" fill="#FFFFFF">检查项</text>
+  <circle cx="77" cy="631.5" r="5.5" fill="#0F766E" opacity="0.14"/>
+  <circle cx="77" cy="631.5" r="2.8" fill="#0F766E"/>
+  <text x="96" y="636.4" font-size="14" font-weight="500" fill="#334155">Core 事实 · 任务树 / 验收 / 问题 / 证据</text>
+  <circle cx="77" cy="656.5" r="5.5" fill="#0F766E" opacity="0.14"/>
+  <circle cx="77" cy="656.5" r="2.8" fill="#0F766E"/>
+  <text x="96" y="661.4" font-size="14" font-weight="500" fill="#334155">AI 审查 · 需求覆盖 / 代码审查</text>
+  <circle cx="77" cy="681.5" r="5.5" fill="#0F766E" opacity="0.14"/>
+  <circle cx="77" cy="681.5" r="2.8" fill="#0F766E"/>
+  <text x="96" y="686.4" font-size="14" font-weight="500" fill="#334155">Runner 命令 · lint / typecheck / 测试 / 构建</text>
+  <circle cx="77" cy="706.5" r="5.5" fill="#0F766E" opacity="0.14"/>
+  <circle cx="77" cy="706.5" r="2.8" fill="#0F766E"/>
+  <text x="96" y="711.4" font-size="14" font-weight="500" fill="#334155">回归验证 · 真实命令 + bugfix 报告</text>
+  <circle cx="77" cy="731.5" r="5.5" fill="#0F766E" opacity="0.14"/>
+  <circle cx="77" cy="731.5" r="2.8" fill="#0F766E"/>
+  <text x="96" y="736.4" font-size="14" font-weight="500" fill="#334155">人工审核 · 仅桌面 UI</text>
+  <g filter="url(#shadowCard)"><rect x="812" y="152" width="380" height="199" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/></g>
+  <rect x="834" y="170" width="105" height="30" rx="15" fill="#B45309"/>
+  <text x="849" y="190.1" font-size="15" font-weight="700" fill="#FFFFFF">快照与失效</text>
+  <circle cx="841" cy="222.5" r="5.5" fill="#B45309" opacity="0.14"/>
+  <circle cx="841" cy="222.5" r="2.8" fill="#B45309"/>
+  <text x="860" y="227.4" font-size="14" font-weight="500" fill="#334155">Git / 文件内容 / 任务事实</text>
+  <circle cx="841" cy="247.5" r="5.5" fill="#B45309" opacity="0.14"/>
+  <circle cx="841" cy="247.5" r="2.8" fill="#B45309"/>
+  <text x="860" y="252.4" font-size="14" font-weight="500" fill="#334155">绑定 run、检查项与策略版本</text>
+  <circle cx="841" cy="272.5" r="5.5" fill="#B45309" opacity="0.14"/>
+  <circle cx="841" cy="272.5" r="2.8" fill="#B45309"/>
+  <text x="860" y="277.4" font-size="14" font-weight="500" fill="#334155">只有当前快照全项必过才可完成</text>
+  <circle cx="841" cy="297.5" r="5.5" fill="#B45309" opacity="0.14"/>
+  <circle cx="841" cy="297.5" r="2.8" fill="#B45309"/>
+  <text x="860" y="302.4" font-size="14" font-weight="500" fill="#334155">代码 / 任务 / 策略变化让旧 PASS 失效</text>
+  <circle cx="841" cy="322.5" r="5.5" fill="#B45309" opacity="0.14"/>
+  <circle cx="841" cy="322.5" r="2.8" fill="#B45309"/>
+  <text x="860" y="327.4" font-size="14" font-weight="500" fill="#334155">缺工作区或配置即阻断</text>
+  <g filter="url(#shadowCard)"><rect x="812" y="369" width="380" height="199" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/></g>
+  <rect x="834" y="387" width="90" height="30" rx="15" fill="#BE185D"/>
+  <text x="849" y="407.1" font-size="15" font-weight="700" fill="#FFFFFF">生命周期</text>
+  <circle cx="841" cy="439.5" r="5.5" fill="#BE185D" opacity="0.14"/>
+  <circle cx="841" cy="439.5" r="2.8" fill="#BE185D"/>
+  <text x="860" y="444.4" font-size="14" font-weight="500" fill="#334155">requested → validating</text>
+  <circle cx="841" cy="464.5" r="5.5" fill="#BE185D" opacity="0.14"/>
+  <circle cx="841" cy="464.5" r="2.8" fill="#BE185D"/>
+  <text x="860" y="469.4" font-size="14" font-weight="500" fill="#334155">passed / failed / repair_required</text>
+  <circle cx="841" cy="489.5" r="5.5" fill="#BE185D" opacity="0.14"/>
+  <circle cx="841" cy="489.5" r="2.8" fill="#BE185D"/>
+  <text x="860" y="494.4" font-size="14" font-weight="500" fill="#334155">blocked / stale</text>
+  <circle cx="841" cy="514.5" r="5.5" fill="#BE185D" opacity="0.14"/>
+  <circle cx="841" cy="514.5" r="2.8" fill="#BE185D"/>
+  <text x="860" y="519.4" font-size="14" font-weight="500" fill="#334155">系统自动创建并开始验证</text>
+  <circle cx="841" cy="539.5" r="5.5" fill="#BE185D" opacity="0.14"/>
+  <circle cx="841" cy="539.5" r="2.8" fill="#BE185D"/>
+  <text x="860" y="544.4" font-size="14" font-weight="500" fill="#334155">取消或中断保持 blocked，重试开新 attempt</text>
+  <g filter="url(#shadowCard)"><rect x="812" y="586" width="380" height="224" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/></g>
+  <rect x="834" y="604" width="135" height="30" rx="15" fill="#4338CA"/>
+  <text x="849" y="624.1" font-size="15" font-weight="700" fill="#FFFFFF">证据与修复闭环</text>
+  <circle cx="841" cy="656.5" r="5.5" fill="#4338CA" opacity="0.14"/>
+  <circle cx="841" cy="656.5" r="2.8" fill="#4338CA"/>
+  <text x="860" y="661.4" font-size="14" font-weight="500" fill="#334155">Runner 真实命令与退出码</text>
+  <circle cx="841" cy="681.5" r="5.5" fill="#4338CA" opacity="0.14"/>
+  <circle cx="841" cy="681.5" r="2.8" fill="#4338CA"/>
+  <text x="860" y="686.4" font-size="14" font-weight="500" fill="#334155">AI 只提交结构化候选证据</text>
+  <circle cx="841" cy="706.5" r="5.5" fill="#4338CA" opacity="0.14"/>
+  <circle cx="841" cy="706.5" r="2.8" fill="#4338CA"/>
+  <text x="860" y="711.4" font-size="14" font-weight="500" fill="#334155">证据绑定快照与幂等键</text>
+  <circle cx="841" cy="731.5" r="5.5" fill="#4338CA" opacity="0.14"/>
+  <circle cx="841" cy="731.5" r="2.8" fill="#4338CA"/>
+  <text x="860" y="736.4" font-size="14" font-weight="500" fill="#334155">失败必检项 → 修复任务 + 问题</text>
+  <circle cx="841" cy="756.5" r="5.5" fill="#4338CA" opacity="0.14"/>
+  <circle cx="841" cy="756.5" r="2.8" fill="#4338CA"/>
+  <text x="860" y="761.4" font-size="14" font-weight="500" fill="#334155">修复后新快照、新 attempt</text>
+  <circle cx="841" cy="781.5" r="5.5" fill="#4338CA" opacity="0.14"/>
+  <circle cx="841" cy="781.5" r="2.8" fill="#4338CA"/>
+  <text x="860" y="786.4" font-size="14" font-weight="500" fill="#334155">数据库触发器 fail-closed 兜底</text>
+  <circle cx="428" cy="235" r="4.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="428" cy="402" r="4.5" fill="#6D28D9" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="428" cy="594" r="4.5" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="812" cy="185" r="4.5" fill="#B45309" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="812" cy="402" r="4.5" fill="#BE185D" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="812" cy="619" r="4.5" fill="#4338CA" stroke="#FFFFFF" stroke-width="2"/>
+  <g clip-path="url(#rootClip)">
+    <circle cx="743" cy="412" r="62" fill="#FFFFFF" opacity="0.07"/>
+    <circle cx="509" cy="550" r="52" fill="#FFFFFF" opacity="0.05"/>
+  </g>
+  <g filter="url(#shadowRoot)">
+    <rect x="485" y="402" width="270" height="158" rx="28" fill="url(#rootGrad)" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/>
+  </g>
+  <text x="620" y="463" text-anchor="middle" font-size="22" font-weight="800" fill="#FFFFFF" letter-spacing="0.4">FCVM Delivery Gate</text>
+  <text x="620" y="489" text-anchor="middle" font-size="15" font-weight="500" fill="#FFFFFF" opacity="0.94">简程交付门禁</text>
+  <line x1="598" y1="501" x2="642" y2="501" stroke="#FFFFFF" stroke-opacity="0.38" stroke-width="1.2"/>
+  <text x="620" y="524" text-anchor="middle" font-size="12" font-weight="500" fill="#CCFBF1">当前快照 · 强制验证 · 有效 PASS</text>
+  <line x1="48" y1="844" x2="1192" y2="844" stroke="#DBE4F0" stroke-width="1"/>
+  <text x="620" y="868" text-anchor="middle" font-size="11.5" fill="#8A9AB0">完整规则见 docs/delivery-gate.md 与 docs/domain-rules.md</text>
+  <rect x="0.75" y="0.75" width="1238.5" height="892.5" rx="27.25" fill="none" stroke="#DCE5F0" stroke-width="1.5"/>
+</svg>

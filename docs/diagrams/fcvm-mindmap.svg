@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="819" viewBox="0 0 1240 819" role="img" aria-labelledby="mapTitle mapDesc" font-family="'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif">
+  <title id="mapTitle">FCVM 认知虚拟机 思维导图</title>
+  <desc id="mapDesc">FCVM 认知虚拟机 思维导图：定位、内环 · 只读投影、外环 · 五阶段循环、自动触发 V2、状态与持久化、硬边界。</desc>
+  <defs>
+    <clipPath id="frame"><rect width="1240" height="819" rx="28"/></clipPath>
+    <clipPath id="rootClip"><rect x="485" y="364.5" width="270" height="158" rx="28"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F8FAFC"/>
+      <stop offset="1" stop-color="#EEF2FF"/>
+    </linearGradient>
+    <radialGradient id="glowBlue" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#BFDBFE" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#BFDBFE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowTeal" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#99F6E4" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#99F6E4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rootGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1E3A8A"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#0D9488"/>
+    </linearGradient>
+    <filter id="shadowCard" x="-20%" y="-30%" width="140%" height="180%">
+      <feDropShadow dx="0" dy="6" stdDeviation="9" flood-color="#0F172A" flood-opacity="0.07"/>
+    </filter>
+    <filter id="shadowRoot" x="-40%" y="-50%" width="180%" height="220%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#1E3A8A" flood-opacity="0.24"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1240" height="819" fill="url(#bg)"/>
+    <circle cx="99.2" cy="32.76" r="334.8" fill="url(#glowBlue)"/>
+    <circle cx="1178" cy="180.18" r="297.6" fill="url(#glowTeal)"/>
+  </g>
+  <rect x="594" y="26" width="52" height="4" rx="2" fill="url(#barGrad)"/>
+  <text x="620" y="53" text-anchor="middle" font-size="11.5" font-weight="700" letter-spacing="2.2" fill="#73839A">FLOWTASK · 架构思维导图</text>
+  <text x="620" y="92" text-anchor="middle" font-size="32" font-weight="800" fill="#0F172A">FCVM 认知虚拟机</text>
+  <text x="620" y="116" text-anchor="middle" font-size="13" fill="#64748B">FlowTask Cognitive Virtual Machine · 简程循环认知虚拟机</text>
+  <path d="M 485 404 C 457 404, 456 197.5, 428 197.5" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M 485 443.5 C 457 443.5, 456 364.5, 428 364.5" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M 485 483 C 457 483, 456 556.5, 428 556.5" fill="none" stroke="#4338CA" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M 755 404 C 783 404, 784 185, 812 185" fill="none" stroke="#C2410C" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M 755 443.5 C 783 443.5, 784 377, 812 377" fill="none" stroke="#BE185D" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M 755 483 C 783 483, 784 569, 812 569" fill="none" stroke="#475569" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <g filter="url(#shadowCard)"><rect x="48" y="164.5" width="380" height="149" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/></g>
+  <rect x="70" y="182.5" width="60" height="30" rx="15" fill="#2563EB"/>
+  <text x="85" y="202.6" font-size="15" font-weight="700" fill="#FFFFFF">定位</text>
+  <circle cx="77" cy="235" r="5.5" fill="#2563EB" opacity="0.14"/>
+  <circle cx="77" cy="235" r="2.8" fill="#2563EB"/>
+  <text x="96" y="239.9" font-size="14" font-weight="500" fill="#334155">任务事实之上的认知控制层</text>
+  <circle cx="77" cy="260" r="5.5" fill="#2563EB" opacity="0.14"/>
+  <circle cx="77" cy="260" r="2.8" fill="#2563EB"/>
+  <text x="96" y="264.9" font-size="14" font-weight="500" fill="#334155">不是 Agent 框架，不内置模型</text>
+  <circle cx="77" cy="285" r="5.5" fill="#2563EB" opacity="0.14"/>
+  <circle cx="77" cy="285" r="2.8" fill="#2563EB"/>
+  <text x="96" y="289.9" font-size="14" font-weight="500" fill="#334155">只解释与建议，不替代执行</text>
+  <g filter="url(#shadowCard)"><rect x="48" y="331.5" width="380" height="174" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/></g>
+  <rect x="70" y="349.5" width="138" height="30" rx="15" fill="#0F766E"/>
+  <text x="85" y="369.6" font-size="15" font-weight="700" fill="#FFFFFF">内环 · 只读投影</text>
+  <circle cx="77" cy="402" r="5.5" fill="#0F766E" opacity="0.14"/>
+  <circle cx="77" cy="402" r="2.8" fill="#0F766E"/>
+  <text x="96" y="406.9" font-size="14" font-weight="500" fill="#334155">任务事实的只读认知投影</text>
+  <circle cx="77" cy="427" r="5.5" fill="#0F766E" opacity="0.14"/>
+  <circle cx="77" cy="427" r="2.8" fill="#0F766E"/>
+  <text x="96" y="431.9" font-size="14" font-weight="500" fill="#334155">idle / ready / executing</text>
+  <circle cx="77" cy="452" r="5.5" fill="#0F766E" opacity="0.14"/>
+  <circle cx="77" cy="452" r="2.8" fill="#0F766E"/>
+  <text x="96" y="456.9" font-size="14" font-weight="500" fill="#334155">feedback / blocked / completed / failed</text>
+  <circle cx="77" cy="477" r="5.5" fill="#0F766E" opacity="0.14"/>
+  <circle cx="77" cy="477" r="2.8" fill="#0F766E"/>
+  <text x="96" y="481.9" font-size="14" font-weight="500" fill="#334155">不推进任务状态，不代替验收</text>
+  <g filter="url(#shadowCard)"><rect x="48" y="523.5" width="380" height="199" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/></g>
+  <rect x="70" y="541.5" width="153" height="30" rx="15" fill="#4338CA"/>
+  <text x="85" y="561.6" font-size="15" font-weight="700" fill="#FFFFFF">外环 · 五阶段循环</text>
+  <circle cx="78" cy="594" r="9" fill="#4338CA" opacity="0.13"/>
+  <circle cx="78" cy="594" r="7.2" fill="#4338CA"/>
+  <text x="78" y="597.4" text-anchor="middle" font-size="9.5" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="96" y="598.9" font-size="14" font-weight="500" fill="#334155">PERCEIVE 感知</text>
+  <circle cx="78" cy="619" r="9" fill="#4338CA" opacity="0.13"/>
+  <circle cx="78" cy="619" r="7.2" fill="#4338CA"/>
+  <text x="78" y="622.4" text-anchor="middle" font-size="9.5" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="96" y="623.9" font-size="14" font-weight="500" fill="#334155">EVALUATE 评估</text>
+  <circle cx="78" cy="644" r="9" fill="#4338CA" opacity="0.13"/>
+  <circle cx="78" cy="644" r="7.2" fill="#4338CA"/>
+  <text x="78" y="647.4" text-anchor="middle" font-size="9.5" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="96" y="648.9" font-size="14" font-weight="500" fill="#334155">DECIDE 决策</text>
+  <circle cx="78" cy="669" r="9" fill="#4338CA" opacity="0.13"/>
+  <circle cx="78" cy="669" r="7.2" fill="#4338CA"/>
+  <text x="78" y="672.4" text-anchor="middle" font-size="9.5" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="96" y="673.9" font-size="14" font-weight="500" fill="#334155">CONTROL 调控</text>
+  <circle cx="78" cy="694" r="9" fill="#4338CA" opacity="0.13"/>
+  <circle cx="78" cy="694" r="7.2" fill="#4338CA"/>
+  <text x="78" y="697.4" text-anchor="middle" font-size="9.5" font-weight="700" fill="#FFFFFF">5</text>
+  <text x="96" y="698.9" font-size="14" font-weight="500" fill="#334155">VERIFY 验证</text>
+  <g filter="url(#shadowCard)"><rect x="812" y="152" width="380" height="174" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/></g>
+  <rect x="834" y="170" width="113" height="30" rx="15" fill="#C2410C"/>
+  <text x="849" y="190.1" font-size="15" font-weight="700" fill="#FFFFFF">自动触发 V2</text>
+  <circle cx="841" cy="222.5" r="5.5" fill="#C2410C" opacity="0.14"/>
+  <circle cx="841" cy="222.5" r="2.8" fill="#C2410C"/>
+  <text x="860" y="227.4" font-size="14" font-weight="500" fill="#334155">领域事件 / 定时唤醒 / 重启恢复</text>
+  <circle cx="841" cy="247.5" r="5.5" fill="#C2410C" opacity="0.14"/>
+  <circle cx="841" cy="247.5" r="2.8" fill="#C2410C"/>
+  <text x="860" y="252.4" font-size="14" font-weight="500" fill="#334155">任务相关 MCP 成功写入触发</text>
+  <circle cx="841" cy="272.5" r="5.5" fill="#C2410C" opacity="0.14"/>
+  <circle cx="841" cy="272.5" r="2.8" fill="#C2410C"/>
+  <text x="860" y="277.4" font-size="14" font-weight="500" fill="#334155">全局开关 + 根级 auto / manual</text>
+  <circle cx="841" cy="297.5" r="5.5" fill="#C2410C" opacity="0.14"/>
+  <circle cx="841" cy="297.5" r="2.8" fill="#C2410C"/>
+  <text x="860" y="302.4" font-size="14" font-weight="500" fill="#334155">人工接管、暂停、终止不被抢占</text>
+  <g filter="url(#shadowCard)"><rect x="812" y="344" width="380" height="174" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/></g>
+  <rect x="834" y="362" width="120" height="30" rx="15" fill="#BE185D"/>
+  <text x="849" y="382.1" font-size="15" font-weight="700" fill="#FFFFFF">状态与持久化</text>
+  <circle cx="841" cy="414.5" r="5.5" fill="#BE185D" opacity="0.14"/>
+  <circle cx="841" cy="414.5" r="2.8" fill="#BE185D"/>
+  <text x="860" y="419.4" font-size="14" font-weight="500" fill="#334155">会话 / 周期 / 决策</text>
+  <circle cx="841" cy="439.5" r="5.5" fill="#BE185D" opacity="0.14"/>
+  <circle cx="841" cy="439.5" r="2.8" fill="#BE185D"/>
+  <text x="860" y="444.4" font-size="14" font-weight="500" fill="#334155">信号 / 检查点 / 认知状态</text>
+  <circle cx="841" cy="464.5" r="5.5" fill="#BE185D" opacity="0.14"/>
+  <circle cx="841" cy="464.5" r="2.8" fill="#BE185D"/>
+  <text x="860" y="469.4" font-size="14" font-weight="500" fill="#334155">乐观锁 revision · 事件幂等</text>
+  <circle cx="841" cy="489.5" r="5.5" fill="#BE185D" opacity="0.14"/>
+  <circle cx="841" cy="489.5" r="2.8" fill="#BE185D"/>
+  <text x="860" y="494.4" font-size="14" font-weight="500" fill="#334155">重启恢复 · 有限重试</text>
+  <g filter="url(#shadowCard)"><rect x="812" y="536" width="380" height="199" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/></g>
+  <rect x="834" y="554" width="75" height="30" rx="15" fill="#475569"/>
+  <text x="849" y="574.1" font-size="15" font-weight="700" fill="#FFFFFF">硬边界</text>
+  <circle cx="841" cy="606.5" r="5.5" fill="#475569" opacity="0.14"/>
+  <circle cx="841" cy="606.5" r="2.8" fill="#475569"/>
+  <text x="860" y="611.4" font-size="14" font-weight="500" fill="#334155">Core 是唯一写入口</text>
+  <circle cx="841" cy="631.5" r="5.5" fill="#475569" opacity="0.14"/>
+  <circle cx="841" cy="631.5" r="2.8" fill="#475569"/>
+  <text x="860" y="636.4" font-size="14" font-weight="500" fill="#334155">不改变任务状态机</text>
+  <circle cx="841" cy="656.5" r="5.5" fill="#475569" opacity="0.14"/>
+  <circle cx="841" cy="656.5" r="2.8" fill="#475569"/>
+  <text x="860" y="661.4" font-size="14" font-weight="500" fill="#334155">不绕过验收与人工复核</text>
+  <circle cx="841" cy="681.5" r="5.5" fill="#475569" opacity="0.14"/>
+  <circle cx="841" cy="681.5" r="2.8" fill="#475569"/>
+  <text x="860" y="686.4" font-size="14" font-weight="500" fill="#334155">不自动修改用户目标</text>
+  <circle cx="841" cy="706.5" r="5.5" fill="#475569" opacity="0.14"/>
+  <circle cx="841" cy="706.5" r="2.8" fill="#475569"/>
+  <text x="860" y="711.4" font-size="14" font-weight="500" fill="#334155">HALT 不取消任务</text>
+  <circle cx="428" cy="197.5" r="4.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="428" cy="364.5" r="4.5" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="428" cy="556.5" r="4.5" fill="#4338CA" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="812" cy="185" r="4.5" fill="#C2410C" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="812" cy="377" r="4.5" fill="#BE185D" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="812" cy="569" r="4.5" fill="#475569" stroke="#FFFFFF" stroke-width="2"/>
+  <g clip-path="url(#rootClip)">
+    <circle cx="743" cy="374.5" r="62" fill="#FFFFFF" opacity="0.07"/>
+    <circle cx="509" cy="512.5" r="52" fill="#FFFFFF" opacity="0.05"/>
+  </g>
+  <g filter="url(#shadowRoot)">
+    <rect x="485" y="364.5" width="270" height="158" rx="28" fill="url(#rootGrad)" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/>
+  </g>
+  <text x="620" y="429.5" text-anchor="middle" font-size="40" font-weight="800" fill="#FFFFFF" letter-spacing="0.4">FCVM</text>
+  <text x="620" y="455.5" text-anchor="middle" font-size="15" font-weight="500" fill="#FFFFFF" opacity="0.94">简程循环认知虚拟机</text>
+  <line x1="598" y1="467.5" x2="642" y2="467.5" stroke="#FFFFFF" stroke-opacity="0.38" stroke-width="1.2"/>
+  <text x="620" y="490.5" text-anchor="middle" font-size="12" font-weight="500" fill="#DBEAFE">任务事实 → 认知 → 建议</text>
+  <line x1="48" y1="769" x2="1192" y2="769" stroke="#DBE4F0" stroke-width="1"/>
+  <text x="620" y="793" text-anchor="middle" font-size="11.5" fill="#8A9AB0">完整规则见 docs/fcvm-architecture.md 与 docs/fcvm-auto-trigger-v2.md</text>
+  <rect x="0.75" y="0.75" width="1238.5" height="817.5" rx="27.25" fill="none" stroke="#DCE5F0" stroke-width="1.5"/>
+</svg>

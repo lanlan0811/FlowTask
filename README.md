@@ -81,6 +81,22 @@ FlowTask 不内置模型、不依赖云端：业务数据保存在本机 SQLite�
 - 托盘、到期提醒、API 令牌查看 / 轮换、本地端口、数据目录与即时备份、侧栏活动计数；侧栏只统计待办 / 进行中任务、未归档风暴和未结束认知会话，数量为 0 时隐藏。
 - 自动更新：启动后及每 24 小时并发探测 GitHub 与 GitCode 的 Release，取可达源中的最高稳定版本，按响应延迟选择下载源并在失败时回退；下载与启动安装前均校验 SHA-256，并对双源哈希交叉核对。可在设置中切换更新源或关闭自动检查。
 
+## 思维导图
+
+### FCVM 认知虚拟机
+
+<p align="center">
+  <a href="docs/diagrams/fcvm-mindmap.svg"><img src="docs/diagrams/fcvm-mindmap.svg" alt="FCVM 认知虚拟机思维导图：定位、内环只读投影、外环五阶段循环、自动触发 V2、状态与持久化、硬边界" width="100%"></a>
+</p>
+
+### FCVM Delivery Gate 交付门禁
+
+<p align="center">
+  <a href="docs/diagrams/fcvm-delivery-gate-mindmap.svg"><img src="docs/diagrams/fcvm-delivery-gate-mindmap.svg" alt="FCVM Delivery Gate 思维导图：定位、策略、检查项、快照与失效、生命周期、证据与修复闭环" width="100%"></a>
+</p>
+
+点击图片可查看原始 SVG。完整规则见 [FCVM 架构](docs/fcvm-architecture.md)、[FCVM 自动触发 V2](docs/fcvm-auto-trigger-v2.md) 与 [交付门禁](docs/delivery-gate.md)。
+
 ## 快速开始
 
 ### 安装 Windows 版
