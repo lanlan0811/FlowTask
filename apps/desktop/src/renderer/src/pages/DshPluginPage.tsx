@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, KeyRound, PlugZap, RefreshCw, ShieldCheck, Unplug } from 'lucide-react'
 import { toast } from 'sonner'
-import type { DshBridgePairingCode } from '@flowtask/contracts'
-import { copyText, formatDateTime } from '@/lib/format'
+import type { DshBridgePairingCode, DshDesktopPluginState } from '@flowtask/contracts'
+import { copyText, errorMessage, formatDateTime } from '@/lib/format'
 
 function expiryLabel(value: string): string {
   return new Intl.DateTimeFormat('zh-CN', {
@@ -13,16 +13,30 @@ function expiryLabel(value: string): string {
   }).format(new Date(value))
 }
 
+function installActionLabel(state: DshDesktopPluginState | null, version: string): string {
+  if (state === 'outdated') return `一键更新到 ${version}`
+  if (state === 'broken') return '修复安装'
+  return '一键安装到 DSH'
+}
+
 export function DshPluginPage() {
   const queryClient = useQueryClient()
   const [pairing, setPairing] = useState<DshBridgePairingCode | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState<'pairing' | 'revoke' | null>(null)
+  const [installing, setInstalling] = useState(false)
+  const [installError, setInstallError] = useState<string | null>(null)
 
   const info = useQuery({
     queryKey: ['dsh-plugin', 'info'],
     queryFn: () => window.flowtask.dsh.info(),
     refetchInterval: 3000
+  })
+  const desktop = useQuery({
+    queryKey: ['dsh-plugin', 'desktop'],
+    queryFn: () => window.flowtask.dsh.desktopStatus(),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false
   })
 
   useEffect(() => {
@@ -30,6 +44,12 @@ export function DshPluginPage() {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [pairing])
+
+  useEffect(() => {
+    if (desktop.data?.state === 'ready' && desktop.data.pluginState === 'current') {
+      setInstallError(null)
+    }
+  }, [desktop.data?.state, desktop.data?.pluginState])
 
   const copy = async (text: string, label: string) => {
     if (await copyText(text)) {
@@ -50,6 +70,21 @@ export function DshPluginPage() {
       toast.error(error instanceof Error ? error.message : '生成配对码失败')
     } finally {
       setBusy(null)
+    }
+  }
+
+  const installPlugin = async () => {
+    if (installing || !desktop.data?.canInstall) return
+    setInstalling(true)
+    setInstallError(null)
+    try {
+      const next = await window.flowtask.dsh.installPlugin()
+      queryClient.setQueryData(['dsh-plugin', 'desktop'], next)
+      if (next.pluginState === 'current') toast.success('DSH 插件已安装并启用')
+    } catch (error) {
+      setInstallError(errorMessage(error))
+    } finally {
+      setInstalling(false)
     }
   }
 
@@ -101,6 +136,10 @@ export function DshPluginPage() {
   const activeClients = data.clients.filter((client) => !client.revokedAt)
   const revokedClients = data.clients.filter((client) => client.revokedAt)
   const pairingExpired = pairing ? new Date(pairing.expiresAt).getTime() <= now : false
+  const installLabel = installActionLabel(
+    desktop.data?.pluginState ?? null,
+    data.pluginVersion
+  )
 
   return (
     <div className="ft-content h-full" data-testid="dsh-plugin-page">
@@ -108,9 +147,9 @@ export function DshPluginPage() {
         <div>
           <h2>DSH 插件</h2>
           <p>
-            把 FlowTask 的完整头脑风暴工作台接入 DSH。插件随 FlowTask 安装包分发，由 DSH
-            自己的插件管理界面安装；FlowTask 不修改 DSH 的用户配置。画布桥只在本机回环地址通信，
-            并使用独立的配对凭据。
+            把 FlowTask 的完整头脑风暴工作台接入 DSH。识别到正在使用的 DSH
+            Desktop 后，可在这里直接安装；兼容性检查、配置写入和启用由 DSH Desktop
+            自己的安装程序完成。画布桥只在本机回环地址通信，并使用独立的配对凭据。
           </p>
         </div>
       </div>
@@ -124,45 +163,119 @@ export function DshPluginPage() {
                 安装 DSH 插件
               </h3>
               <p className="ft-tiny ft-muted mt-1">
-                不需要在 FlowTask 里登录 DSH 账号；安装和启用由 DSH 的“插件 → 添加插件（本地目录）”完成。
+                不需要复制插件目录，也不需要打开 DSH 的插件页；安装结果以 DSH 自己记录的配置为准。
               </p>
             </div>
-            <span className="ts-badge whitespace-nowrap">插件 {data.pluginVersion}</span>
-          </div>
-          <ol className="mt-4 grid gap-3 text-sm">
-            <li>
-              <strong>1.</strong> 在 DSH 打开“插件 → 添加插件”，选择“本地目录”。
-            </li>
-            <li>
-              <strong>2.</strong> 粘贴下面的 FlowTask 插件目录并确认安装；安装后在 DSH 左侧打开
-              “FlowTask 头脑风暴”。
-            </li>
-            <li>
-              <strong>3.</strong> 回到本页生成一次性配对码，并在 DSH 的 FlowTask 面板中填入。
-            </li>
-          </ol>
-          <div className="mt-4 rounded-lg border border-border bg-muted/40 p-3">
-            <div className="ft-tiny ft-muted mb-1">本次 FlowTask 随附的插件目录</div>
-            <div className="flex flex-wrap items-center gap-2">
-              <code
-                className="min-w-0 flex-1 break-all rounded bg-background px-2 py-1.5 text-xs"
-                data-testid="dsh-plugin-path"
-              >
-                {data.pluginDirectory}
-              </code>
-              <button
-                type="button"
-                className="ts-btn ts-btn--secondary ts-btn--sm"
-                data-testid="dsh-plugin-copy-path"
-                onClick={() => void copy(data.pluginDirectory, '插件目录')}
-              >
-                <Copy className="ts-icon" />
-                复制目录
-              </button>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {desktop.data?.desktopVersion ? (
+                <span className="ts-badge whitespace-nowrap" data-testid="dsh-desktop-version">
+                  DSH {desktop.data.desktopVersion}
+                </span>
+              ) : null}
+              <span className="ts-badge whitespace-nowrap">插件 {data.pluginVersion}</span>
             </div>
           </div>
+
+          <div
+            className="mt-4 rounded-lg border border-border bg-muted/40 p-4"
+            data-testid="dsh-install-state"
+            aria-live="polite"
+          >
+            {desktop.isLoading ? (
+              <p className="text-sm text-muted-foreground">正在识别 DSH Desktop…</p>
+            ) : desktop.isError || !desktop.data ? (
+              <div>
+                <p className="text-sm font-medium">无法读取 DSH Desktop 状态</p>
+                <p className="ft-tiny ft-muted mt-1">
+                  {desktop.error ? errorMessage(desktop.error) : '请重试'}
+                </p>
+              </div>
+            ) : desktop.data.state !== 'ready' ? (
+              <div>
+                <p className="text-sm font-medium">暂时无法一键安装</p>
+                <p className="ft-tiny ft-muted mt-1">
+                  {desktop.data.reason ?? '请稍后重新检测。'}
+                </p>
+              </div>
+            ) : desktop.data.pluginState === 'current' ? (
+              <div className="flex items-start gap-3">
+                <ShieldCheck className="ts-icon mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-sm font-medium" data-testid="dsh-install-success">
+                    已安装并启用
+                  </p>
+                  <p className="ft-tiny ft-muted mt-1">
+                    当前 DSH 已记录插件 {desktop.data.installedVersion ?? data.pluginVersion}，无需再次安装。
+                    DSH 会按自己的机制加载插件；如果尚未出现“FlowTask 头脑风暴”入口，请等待重载或重启
+                    DSH。
+                  </p>
+                </div>
+              </div>
+            ) : desktop.data.canInstall ? (
+              <div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    className="ts-btn ts-btn--primary ts-btn--sm"
+                    data-testid="dsh-install-button"
+                    disabled={installing}
+                    onClick={() => void installPlugin()}
+                  >
+                    {installing ? (
+                      <RefreshCw className="ts-icon animate-spin" />
+                    ) : (
+                      <PlugZap className="ts-icon" />
+                    )}
+                    {installing ? '正在安装到 DSH…' : installLabel}
+                  </button>
+                  <span className="ft-tiny ft-muted">由 DSH 校验、写入并启用</span>
+                </div>
+                <p className="ft-tiny ft-muted mt-2">
+                  {desktop.data.pluginState === 'missing'
+                    ? `将把随包插件 ${data.pluginVersion} 安装到当前 DSH 的 desktop 配置，无需复制目录或登录 DSH 账号。`
+                    : desktop.data.pluginState === 'outdated'
+                      ? `当前 DSH 记录的是 ${desktop.data.installedVersion ?? '旧版本'}；将安装当前随包版本 ${data.pluginVersion} 并重新启用。`
+                      : 'DSH 中已有的插件记录不完整；将按相同流程重新安装当前随包版本并核实结果。'}
+                </p>
+              </div>
+            ) : (
+              <div>
+                <p className="text-sm font-medium">当前状态不允许一键处理</p>
+                <p className="ft-tiny ft-muted mt-1">
+                  {desktop.data.reason ?? '请在 DSH 中确认插件状态后重新检测。'}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {installError ? (
+            <p
+              className="mt-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+              role="alert"
+              data-testid="dsh-install-error"
+            >
+              {installError}
+            </p>
+          ) : null}
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="ft-tiny ft-muted">
+              安装与启用由已识别的 DSH Desktop 自己完成，FlowTask 不直接改写 DSH 配置。
+            </p>
+            <button
+              type="button"
+              className="ts-btn ts-btn--secondary ts-btn--sm"
+              data-testid="dsh-desktop-refresh"
+              disabled={desktop.isFetching || installing}
+              onClick={() => void desktop.refetch()}
+            >
+              <RefreshCw className={`ts-icon${desktop.isFetching ? ' animate-spin' : ''}`} />
+              {desktop.isFetching ? '检测中…' : '重新检测'}
+            </button>
+          </div>
+
           <p className="ft-tiny ft-muted mt-3">
-            当前插件提供完整画布并只同步头脑风暴数据。需 DSH {data.enginesDsh} 与 FlowTask 2.5.2
+            当前插件提供完整画布并只同步头脑风暴数据。需 DSH {data.enginesDsh} 与当前 FlowTask
             同机运行；插件版本与 FlowTask 安装包一致。
           </p>
         </section>

@@ -21,9 +21,8 @@ test('接入与配置：DSH 插件安装页、一次性配对与立即撤销', a
     })
     await expect(page.getByRole('heading', { name: 'DSH 插件', exact: true }).first()).toBeVisible()
     await expect(page.getByTestId('nav-dsh-plugin')).toBeVisible()
-    await expect(page.getByTestId('dsh-plugin-path')).toContainText('dsh-brainstorm-plugin')
-    const pluginDirectory = (await page.getByTestId('dsh-plugin-path').innerText()).trim()
-    expect(fs.existsSync(path.join(pluginDirectory, 'package.json'))).toBe(true)
+    await expect(page.getByTestId('dsh-plugin-path')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '复制目录', exact: true })).toHaveCount(0)
 
     const discoveryPath = path.join(context.dataDir, 'canvas-bridge.json')
     await waitForFile(discoveryPath)

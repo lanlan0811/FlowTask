@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   DshDesktopStatusService,
   parseDshDesktopProbeOutput,
+  parseWmicProcessList,
   parseWindowsCommandLine,
   type DshDesktopProbe,
   type DshDesktopSystemSnapshot
@@ -194,6 +195,31 @@ describe('DSH Desktop 命令行与探针解析', () => {
       processes: [{ pid: 7, executablePath: 'C:/DSH/a.exe', commandLine: 'x' }],
       installations: ['C:/DSH']
     })
+  })
+
+  it('解析 WMIC 列表，保留命令行中的引号、等号和分块', () => {
+    expect(
+      parseWmicProcessList(
+        [
+          'CommandLine="D:\\\\DSH\\\\DeepSeek Harness.exe" --type=renderer --user-data-dir="C:\\\\用户 目录"',
+          'ExecutablePath=D:\\\\DSH\\\\DeepSeek Harness.exe',
+          'ProcessId=4321',
+          '',
+          'CommandLine=',
+          'ExecutablePath=D:\\\\DSH\\\\DeepSeek Harness.exe',
+          'ProcessId=4322',
+          ''
+        ].join('\r\n')
+      )
+    ).toEqual([
+      {
+        pid: 4321,
+        commandLine:
+          '"D:\\\\DSH\\\\DeepSeek Harness.exe" --type=renderer --user-data-dir="C:\\\\用户 目录"',
+        executablePath: 'D:\\\\DSH\\\\DeepSeek Harness.exe'
+      },
+      { pid: 4322, commandLine: null, executablePath: 'D:\\\\DSH\\\\DeepSeek Harness.exe' }
+    ])
   })
 })
 

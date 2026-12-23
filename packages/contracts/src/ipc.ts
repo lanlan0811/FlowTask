@@ -2,7 +2,8 @@ import { z } from 'zod'
 import {
   DshBridgeRevokeClientInputSchema,
   type DshBridgePairingCode,
-  type DshBridgePluginInfo
+  type DshBridgePluginInfo,
+  type DshDesktopStatus
 } from './dsh-bridge'
 import {
   AddCriterionInputSchema,
@@ -277,6 +278,8 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'settings.agentSkills': AgentSkillsInputSchema,
   'settings.installAgentSkill': InstallAgentSkillInputSchema,
   'dsh.info': z.object({}).strict(),
+  'dsh.desktopStatus': z.object({}).strict(),
+  'dsh.installPlugin': z.object({}).strict(),
   'dsh.createPairing': z.object({}).strict(),
   'dsh.revokeClient': DshBridgeRevokeClientInputSchema,
   'updater.status': UpdaterStatusInputSchema,
@@ -421,6 +424,8 @@ export interface FlowTaskApi {
   }
   dsh: {
     info(): Promise<DshBridgePluginInfo>
+    desktopStatus(): Promise<DshDesktopStatus>
+    installPlugin(): Promise<DshDesktopStatus>
     createPairing(): Promise<DshBridgePairingCode>
     revokeClient(input: DshBridgeRevokeClientInputSchemaInput): Promise<{ revoked: boolean }>
   }
@@ -662,7 +667,7 @@ export const IPC_DOMAINS = {
     'agentSkills',
     'installAgentSkill'
   ],
-  dsh: ['info', 'createPairing', 'revokeClient'],
+  dsh: ['info', 'desktopStatus', 'installPlugin', 'createPairing', 'revokeClient'],
   updater: ['status', 'check', 'download', 'install'],
   cognitive: [
     'list',

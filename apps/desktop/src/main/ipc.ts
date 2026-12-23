@@ -16,6 +16,7 @@ import type { CanvasBridgeServer, LocalApiServer } from '@flowtask/api'
 import { buildMcpConfig } from './mcp-config'
 import { configureMcpAgent, listMcpAgents } from './mcp-agents'
 import { installAgentSkill, listAgentSkills } from './agent-skills'
+import { createDshDesktopController, type DshDesktopController } from './dsh-desktop-controller'
 import type { UpdaterManager } from './updater'
 import { UpdaterCoreError } from './updater-core'
 
@@ -29,6 +30,7 @@ export interface IpcDependencies {
   dshPluginPath: string
   getDshBridge: () => CanvasBridgeServer | null
   updater: UpdaterManager
+  dshDesktop?: DshDesktopController
 }
 
 interface IpcError {
@@ -75,7 +77,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     skillTemplatePath,
     dshPluginPath,
     getDshBridge,
-    updater
+    updater,
+    dshDesktop
   } = deps
   const wc: WriteContext = { source: 'ui', actor: 'user' }
   const fcvmWc: WriteContext = { source: 'fcvm', actor: 'user' }
@@ -94,6 +97,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       throw new FlowTaskError('INTERNAL_ERROR', '内置 FlowTask Skill 模板缺失，请重新安装 FlowTask')
     }
   }
+  const dshDesktopController = dshDesktop ?? createDshDesktopController(dshPluginPath)
   const dshInfo = async () => {
     let pluginVersion = '未构建'
     let enginesDsh = '^0.3.0-rc.4'
@@ -259,6 +263,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'settings.installAgentSkill': async (input) =>
       installAgentSkill(input.agent, await loadSkillTemplate()),
     'dsh.info': () => dshInfo(),
+    'dsh.desktopStatus': () => dshDesktopController.status(),
+    'dsh.installPlugin': () => dshDesktopController.install(),
     'dsh.createPairing': () => {
       const bridge = getDshBridge()
       if (!bridge?.endpoint) {

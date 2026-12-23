@@ -28,6 +28,7 @@ import {
 } from '@flowtask/core'
 import { CanvasBridgeServer, LocalApiServer } from '@flowtask/api'
 import { registerIpcHandlers } from './ipc'
+import { createDshDesktopTestController } from './dsh-desktop-test-controller'
 import { CognitiveRuntime } from './cognitive-runtime'
 import {
   buildCognitiveEscalationNotice,
@@ -417,6 +418,10 @@ async function bootstrap(): Promise<void> {
       app.quit()
     }
   })
+  const dshPluginPath = resolveDshPluginPath()
+  const dshDesktopTestController = !app.isPackaged
+    ? createDshDesktopTestController(process.env.FLOWTASK_DSH_DESKTOP_TEST_MODE, dshPluginPath)
+    : null
   registerIpcHandlers({
     core,
     api,
@@ -424,9 +429,10 @@ async function bootstrap(): Promise<void> {
     getWindow: () => mainWindow,
     bridgePath,
     skillTemplatePath: resourcePath('skills', 'flowtask', 'SKILL.md'),
-    dshPluginPath: resolveDshPluginPath(),
+    dshPluginPath,
     getDshBridge: () => canvasBridge,
-    updater
+    updater,
+    ...(dshDesktopTestController ? { dshDesktop: dshDesktopTestController } : {})
   })
   createTray()
   core.onDomainEvent(sendEvent)

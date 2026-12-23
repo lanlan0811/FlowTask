@@ -204,6 +204,46 @@ export function parseDshDesktopProbeOutput(output: string): DshDesktopSystemSnap
   return { processes, installations }
 }
 
+/** 解析 WMIC `/format:list` 输出；字段值保留其全部等号和引号。 */
+export function parseWmicProcessList(output: string): DshDesktopProcessRecord[] {
+  const processes: DshDesktopProcessRecord[] = []
+  let current: Partial<DshDesktopProcessRecord> = {}
+  const flush = () => {
+    if (
+      typeof current.pid === 'number' &&
+      Number.isInteger(current.pid) &&
+      current.pid > 0 &&
+      (current.commandLine !== undefined || current.executablePath !== undefined)
+    ) {
+      processes.push({
+        pid: current.pid,
+        commandLine: current.commandLine ?? null,
+        executablePath: current.executablePath ?? null
+      })
+    }
+    current = {}
+  }
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = rawLine.trimEnd()
+    if (!line) {
+      flush()
+      continue
+    }
+    const separator = line.indexOf('=')
+    if (separator < 0) continue
+    const key = line.slice(0, separator).toLowerCase()
+    const value = line.slice(separator + 1)
+    if (key === 'commandline') current.commandLine = value || null
+    else if (key === 'executablepath') current.executablePath = value || null
+    else if (key === 'processid') {
+      const pid = Number(value)
+      if (Number.isInteger(pid) && pid > 0) current.pid = pid
+    }
+  }
+  flush()
+  return processes
+}
+
 const WINDOWS_PROBE_SCRIPT = String.raw`
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -218,6 +258,40 @@ foreach ($root in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*
 export class WindowsDshDesktopProbe implements DshDesktopProbe {
   async snapshot(): Promise<DshDesktopSystemSnapshot> {
     const systemRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows'
+    // WMIC 的启动与查询成本远低于 Windows PowerShell；只要它给出了带 Host 的进程表，
+    // 就不必再启动 PowerShell 和 WMI。输出含非 UTF-8 字节、无 Host 或 WMIC 不可用时，
+    // 仍回退到完整且支持 Unicode 的 PowerShell 探针。
+    try {
+      const wmic = path.join(systemRoot, 'System32', 'wbem', 'WMIC.exe')
+      const fast = await execFileAsync(
+        wmic,
+        [
+          'process',
+          'where',
+          "name='DeepSeek Harness.exe'",
+          'get',
+          'ProcessId,ExecutablePath,CommandLine',
+          '/format:list'
+        ],
+        {
+          encoding: 'buffer',
+          windowsHide: true,
+          timeout: 5_000,
+          maxBuffer: MAX_PROBE_OUTPUT_BYTES
+        }
+      )
+      const text = Buffer.isBuffer(fast.stdout)
+        ? fast.stdout.toString('utf8')
+        : String(fast.stdout ?? '')
+      if (!text.includes('\uFFFD')) {
+        const processes = parseWmicProcessList(text)
+        if (processes.some((item) => item.commandLine && isHostProcessCommand(item.commandLine))) {
+          return { processes, installations: [] }
+        }
+      }
+    } catch {
+      // WMIC 已从较新的 Windows 移除，或当前策略禁止它；继续用 PowerShell。
+    }
     const powershell = path.join(
       systemRoot,
       'System32',

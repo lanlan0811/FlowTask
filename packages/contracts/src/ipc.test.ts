@@ -24,3 +24,21 @@ describe('桌面剪贴板 IPC 契约', () => {
     ).toBe(false)
   })
 })
+
+describe('DSH 安装 IPC 契约', () => {
+  it('两个 DSH 安装入口只接受空对象且不开放路径或刷新参数', () => {
+    expect(IPC_DOMAINS.dsh).toEqual([
+      'info',
+      'desktopStatus',
+      'installPlugin',
+      'createPairing',
+      'revokeClient'
+    ])
+    for (const method of ['dsh.desktopStatus', 'dsh.installPlugin'] as const) {
+      const schema = IPC_METHOD_INPUT_SCHEMAS[method]
+      expect(schema.safeParse({}).success).toBe(true)
+      expect(schema.safeParse({ path: 'C:\\arbitrary' }).success).toBe(false)
+      expect(schema.safeParse({ refresh: true }).success).toBe(false)
+    }
+  })
+})
