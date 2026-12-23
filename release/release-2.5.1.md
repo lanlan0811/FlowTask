@@ -18,4 +18,15 @@ v2.5.1 是一次头脑风暴工作台的画布优先界面优化：减少重复�
 
 ## 验证
 
-最终版本（2.5.1）的全量验证结果将在最终源码树验收后回填。
+以下为最终源码树（版本 2.5.1）的实际结果：
+
+- `npm run lint`：通过，0 warning。
+- `npm run typecheck`：contracts / core / api / mcp-stdio / desktop 全部通过。
+- `npm audit --omit=dev --audit-level=high`：found 0 vulnerabilities。
+- `npm test`：**46 个测试文件通过、1 个既有 live 测试 skipped（47 个）；331 项通过、1 项 skipped（332 项）**。
+- `npm run test:e2e`：**21 passed（约 6.7 分钟）**，包含新增 3 条 `brainstorm-v251.spec.ts` 与既有 18 条头脑风暴、FCVM、交付门禁、自动更新、MCP 配置等回归。
+- `npm run build`：通过（由 `npm run test:e2e` 与 `npm run package:win` 的前置构建覆盖）。
+- `npm run package:win`：通过，生成 `FlowTask-2.5.1-x64.exe`（**130,949,192 字节**），FileVersion=`2.5.1`、安装包 ProductVersion=`2.5.1`、win-unpacked ProductVersion=`2.5.1.0`；本地安装包 SHA-256 为 `D437F34BD0BE52D9B02B7A5924CBD8C502FCD1C1E59113D747B1CB9BEB442B17`（正式下载以 GitHub Release 附件 `.sha256` 为准）。
+- 打包版隔离数据目录冒烟：以独立 `--user-data-dir` 与 `FLOWTASK_DATA_DIR` 启动 win-unpacked，`/health` 返回 HTTP 200、`status=ok`、`name=FlowTask`、`version=2.5.1`，隔离数据目录生成 `config.json`、`flowtask-v2.db`、`server.json` 等文件。
+
+发布由 `.github/workflows/release.yml` 在最终 main 提交 CI 全绿后执行：构建安装包与 `.sha256`，发布 GitHub Release 并同步 GitCode；tag 指向通过 CI 的最终 main 提交。
