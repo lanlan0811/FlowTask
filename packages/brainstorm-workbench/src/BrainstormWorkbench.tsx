@@ -9,12 +9,10 @@ import {
   type ReactNode
 } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import dagre from 'dagre'
 import {
   Background,
   Controls,
   Handle,
-  MarkerType,
   MiniMap,
   Position,
   ReactFlow,
@@ -23,7 +21,8 @@ import {
   type Edge,
   type Node,
   type NodeProps,
-  type NodeTypes
+  type NodeTypes,
+  type ReactFlowInstance
 } from '@xyflow/react'
 import {
   Archive,
@@ -98,6 +97,16 @@ import { BrainstormCanvasHelpPopover } from '@/components/brainstorms/Brainstorm
 import { errorMessage, formatDateTime, formatShortTime, truncateText } from '@/lib/format'
 import { BRAINSTORM_STATUS_LABEL, NODE_STATUS_LABEL, NODE_TYPE_LABEL } from '@/lib/labels'
 import { cn } from '@/lib/utils'
+import {
+  layoutMindmap,
+  MINDMAP_BRANCH_COUNT,
+  MINDMAP_NODE_HEIGHT,
+  MINDMAP_NODE_WIDTH,
+  resolveMindmapPosition,
+  type MindmapEdgeLayout,
+  type MindmapLayout,
+  type MindmapSide
+} from './mindmapLayout'
 
 const NODE_ICON: Record<BrainstormNodeType, typeof Lightbulb> = {
   idea: Lightbulb,
@@ -174,8 +183,8 @@ function acceptedNodesForAdjustments(nodes: BrainstormNode[]): BrainstormNode[] 
 }
 
 const FLOW_STYLE = {
-  '--xy-background-color': 'var(--ts-color-bg-canvas)',
-  '--xy-background-pattern-color': 'var(--ts-color-border-default)',
+  '--xy-background-color': 'var(--ft-canvas-bg)',
+  '--xy-background-pattern-color': 'var(--ft-canvas-dot)',
   '--xy-node-background-color': 'var(--ts-color-bg-surface)',
   '--xy-node-border': '1px solid var(--ts-color-border-default)',
   '--xy-node-color': 'var(--ts-color-text-primary)',
@@ -186,10 +195,10 @@ const FLOW_STYLE = {
   '--xy-controls-button-color-hover': 'var(--ts-color-text-primary)',
   '--xy-controls-button-border-color': 'var(--ts-color-border-default)',
   '--xy-controls-box-shadow': 'var(--ts-shadow-md)',
-  '--xy-minimap-background-color': 'var(--ts-color-bg-surface)',
-  '--xy-minimap-mask-background-color': 'var(--ts-color-overlay-scrim)',
-  '--xy-minimap-node-background-color': 'var(--ts-color-border-strong)',
-  '--xy-edge-stroke': 'var(--ts-color-border-strong)',
+  '--xy-minimap-background-color': 'var(--ft-canvas-minimap)',
+  '--xy-minimap-mask-background-color': 'var(--ft-canvas-minimap-mask)',
+  '--xy-minimap-node-background-color': 'var(--ft-canvas-minimap-node)',
+  '--xy-edge-stroke': 'var(--ft-canvas-edge)',
   '--xy-handle-background-color': 'var(--ts-color-action-primary)',
   '--xy-handle-border-color': 'var(--ts-color-bg-surface)',
   '--xy-selection-background-color': 'var(--ts-color-status-info-bg)',
@@ -199,6 +208,7 @@ const FLOW_STYLE = {
 interface FlowNodeData {
   [key: string]: unknown
   node: BrainstormNode
+  branch: number | null
   onAccept?: (node: BrainstormNode) => void
   onReject?: (node: BrainstormNode) => void
   onEdit?: (node: BrainstormNode) => void
@@ -210,148 +220,158 @@ function BrainstormNodeCard({ data, selected }: NodeProps<FlowNode>) {
   const node = data.node
   const Icon = NODE_ICON[node.type] ?? Lightbulb
   return (
-    <div className="flow-node" data-status={node.status} data-selected={selected ? 'true' : 'false'}>
-      <Handle type="target" position={Position.Top} className="!size-2 !border-0" />
-      <div className="p-3">
-        <div className="ft-node-top">
-          <CanvasBadge tone={NODE_TYPE_TONE[node.type]}>
-            <Icon className="size-3" />
-            {NODE_TYPE_LABEL[node.type]}
-          </CanvasBadge>
-          <CanvasBadge tone={NODE_STATUS_TONE[node.status]}>{NODE_STATUS_LABEL[node.status]}</CanvasBadge>
-        </div>
-        <p className="mt-2 whitespace-pre-wrap text-sm leading-snug text-foreground">
-          {truncateText(node.content, 220)}
-        </p>
-        <div className="ft-node-foot mt-2 flex items-center justify-between gap-2">
-          <span className="inline-flex min-w-0 items-center gap-1">
-            {node.source === 'external' ? <MessageCircle className="ts-icon" /> : <User className="ts-icon" />}
-            <span className="truncate">
-              {node.source === 'external' ? '外部 AI 提议' : '用户'} · {formatShortTime(node.updatedAt)}
-            </span>
-          </span>
-          <span className="flex shrink-0 items-center gap-1">
-            {node.status === 'proposed' ? (
-              <>
-                <button
-                  type="button"
-                  className="ts-icon-btn"
-                  style={{ width: 28, height: 28, color: 'var(--ts-color-status-success)' }}
-                  title="采纳"
-                  aria-label="采纳提议"
-                  onMouseDown={(event) => event.stopPropagation()}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    data.onAccept?.(node)
-                  }}
-                >
-                  <Check className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  className="ts-icon-btn"
-                  style={{ width: 28, height: 28, color: 'var(--ts-color-status-danger)' }}
-                  title="拒绝"
-                  aria-label="拒绝提议"
-                  onMouseDown={(event) => event.stopPropagation()}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    data.onReject?.(node)
-                  }}
-                >
-                  <X className="size-3.5" />
-                </button>
-              </>
-            ) : null}
-            <button
-              type="button"
-              className="ts-icon-btn"
-              style={{ width: 28, height: 28 }}
-              title="编辑节点"
-              aria-label="编辑节点"
-              onMouseDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation()
-                data.onEdit?.(node)
-              }}
-            >
-              <Pencil className="size-3.5" />
-            </button>
-          </span>
-        </div>
+    <div
+      className="ft-mind-node"
+      data-branch={data.branch === null ? 'root' : data.branch}
+      data-status={node.status}
+      data-selected={selected ? 'true' : 'false'}
+      role="group"
+      aria-label={`${NODE_TYPE_LABEL[node.type]}，${NODE_STATUS_LABEL[node.status]}：${node.content}`}
+    >
+      <Handle id="in-left" type="target" position={Position.Left} isConnectable={false} className="ft-mind-handle" />
+      <Handle id="out-left" type="source" position={Position.Left} isConnectable={false} className="ft-mind-handle" />
+      <Handle id="in-right" type="target" position={Position.Right} isConnectable={false} className="ft-mind-handle" />
+      <Handle id="out-right" type="source" position={Position.Right} isConnectable={false} className="ft-mind-handle" />
+      <div className="ft-mind-node__top">
+        <span className="ft-mind-node__type">
+          <Icon className="ft-mind-node__icon" aria-hidden="true" />
+          {NODE_TYPE_LABEL[node.type]}
+        </span>
+        <CanvasBadge tone={NODE_STATUS_TONE[node.status]}>{NODE_STATUS_LABEL[node.status]}</CanvasBadge>
+        {node.parentId === null ? <span className="ft-mind-node__root">根节点</span> : null}
       </div>
-      <Handle type="source" position={Position.Bottom} className="!size-2 !border-0" />
+      <p className="ft-mind-node__body">{node.content}</p>
+      <div className="ft-mind-node__foot">
+        <span className="ft-mind-node__meta" title={`${node.source === 'external' ? '外部 AI 提议' : '用户'} · ${formatShortTime(node.updatedAt)}`}>
+          {node.source === 'external' ? <MessageCircle className="ts-icon" /> : <User className="ts-icon" />}
+          <span>
+            {node.source === 'external' ? '外部 AI 提议' : '用户'} · {formatShortTime(node.updatedAt)}
+          </span>
+        </span>
+        <span className="ft-mind-node__actions">
+          {node.status === 'proposed' ? (
+            <>
+              <button
+                type="button"
+                className="ts-icon-btn"
+                style={{ width: 28, height: 28, color: 'var(--ts-color-status-success)' }}
+                title="采纳"
+                aria-label="采纳提议"
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  data.onAccept?.(node)
+                }}
+              >
+                <Check className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                className="ts-icon-btn"
+                style={{ width: 28, height: 28, color: 'var(--ts-color-status-danger)' }}
+                title="拒绝"
+                aria-label="拒绝提议"
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  data.onReject?.(node)
+                }}
+              >
+                <X className="size-3.5" />
+              </button>
+            </>
+          ) : null}
+          <button
+            type="button"
+            className="ts-icon-btn"
+            style={{ width: 28, height: 28 }}
+            title="编辑节点"
+            aria-label="编辑节点"
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation()
+              data.onEdit?.(node)
+            }}
+          >
+            <Pencil className="size-3.5" />
+          </button>
+        </span>
+      </div>
     </div>
   )
 }
 
 const nodeTypes: NodeTypes = { brainstorm: BrainstormNodeCard as unknown as NodeTypes['brainstorm'] }
 
-function layoutPositions(nodes: BrainstormNode[]): Map<string, { x: number; y: number }> {
-  const graph = new dagre.graphlib.Graph()
-  graph.setDefaultEdgeLabel(() => ({}))
-  graph.setGraph({ rankdir: 'TB', nodesep: 48, ranksep: 84, marginx: 32, marginy: 32 })
-  const nodeIds = new Set(nodes.map((node) => node.id))
-  for (const node of nodes) {
-    graph.setNode(node.id, { width: 300, height: 170 })
-  }
-  for (const node of nodes) {
-    if (node.parentId && nodeIds.has(node.parentId)) graph.setEdge(node.parentId, node.id)
-  }
-  dagre.layout(graph)
-  const positions = new Map<string, { x: number; y: number }>()
-  for (const node of nodes) {
-    const laidOut = graph.node(node.id) as { x?: number; y?: number } | undefined
-    positions.set(node.id, {
-      x: (laidOut?.x ?? 0) - 150,
-      y: (laidOut?.y ?? 0) - 85
-    })
-  }
-  return positions
-}
-
-function buildEdges(nodes: BrainstormNode[]): Edge[] {
-  const ids = new Set(nodes.map((node) => node.id))
-  return nodes
-    .filter((node) => node.parentId && ids.has(node.parentId))
-    .map((node) => {
-      const proposed = node.status === 'proposed'
-      const color = proposed ? 'var(--ts-color-status-warning)' : 'var(--ts-color-border-strong)'
-      return {
-        id: `edge-${node.parentId}-${node.id}`,
-        source: node.parentId as string,
-        target: node.id,
-        type: 'smoothstep',
-        style: {
-          stroke: color,
-          strokeWidth: 1.5,
-          ...(proposed ? { strokeDasharray: '4 4' } : {})
-        },
-        markerEnd: { type: MarkerType.ArrowClosed, color, width: 16, height: 16 }
-      }
-    })
-}
-
 function buildNodes(
   nodes: BrainstormNode[],
+  layout: MindmapLayout,
+  positions: Map<string, { x: number; y: number }>,
   callbacks: Pick<FlowNodeData, 'onAccept' | 'onReject' | 'onEdit'>
 ): FlowNode[] {
-  const autoPositions = layoutPositions(nodes)
   return nodes.map((node) => {
-    const auto = autoPositions.get(node.id) ?? { x: 0, y: 0 }
-    const position =
-      node.positionX !== null && node.positionY !== null
-        ? { x: node.positionX, y: node.positionY }
-        : auto
+    const position = positions.get(node.id) ?? { x: 0, y: 0 }
     return {
       id: node.id,
       type: 'brainstorm',
       position,
-      data: { node, ...callbacks },
+      data: { node, branch: layout.nodes.get(node.id)?.branch ?? null, ...callbacks },
       draggable: true,
       selectable: true
     }
   })
+}
+
+function branchStroke(branch: number | null): string {
+  if (branch === null) return 'var(--ft-canvas-edge)'
+  return `var(--ft-branch-${(branch % MINDMAP_BRANCH_COUNT) + 1})`
+}
+
+function edgeHandles(direction: MindmapSide): Pick<Edge, 'sourceHandle' | 'targetHandle'> {
+  return direction === 'right'
+    ? { sourceHandle: 'out-right', targetHandle: 'in-left' }
+    : { sourceHandle: 'out-left', targetHandle: 'in-right' }
+}
+
+function buildEdges(
+  nodes: BrainstormNode[],
+  layout: MindmapLayout,
+  positions: Map<string, { x: number; y: number }>
+): Edge[] {
+  const visible = new Map(nodes.map((node) => [node.id, node]))
+  return layout.edges
+    .filter((edge: MindmapEdgeLayout) => visible.has(edge.source) && visible.has(edge.target))
+    .map((edge: MindmapEdgeLayout) => {
+      const target = visible.get(edge.target) as BrainstormNode
+      const sourcePosition = positions.get(edge.source)
+      const targetPosition = positions.get(edge.target)
+      // 手工拖动跨过父节点后，连线跟随目标所在的左/右侧，不要求用户重新排版。
+      const direction: MindmapSide = sourcePosition && targetPosition
+        ? targetPosition.x >= sourcePosition.x ? 'right' : 'left'
+        : edge.direction
+      const proposed = target.status === 'proposed'
+      const muted = target.status === 'rejected' || target.status === 'merged'
+      const stroke = proposed
+        ? 'var(--ts-color-status-warning)'
+        : muted
+          ? 'var(--ft-canvas-edge-muted)'
+          : branchStroke(edge.branch)
+      return {
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        type: 'default',
+        ...edgeHandles(direction),
+        selectable: false,
+        focusable: false,
+        style: {
+          stroke,
+          strokeWidth: target.parentId === null || visible.get(edge.source)?.parentId === null ? 2 : 1.5,
+          opacity: muted ? 0.55 : 0.9,
+          ...(proposed ? { strokeDasharray: '5 5' } : {})
+        }
+      }
+    })
 }
 
 function NodeOutline({
@@ -546,6 +566,9 @@ export function BrainstormWorkbench({
   const queryClient = useQueryClient()
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
+  const [flowInstance, setFlowInstance] = useState<ReactFlowInstance<FlowNode, Edge> | null>(null)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const initialViewStormRef = useRef<string | null>(null)
   const [sidebarTab, setSidebarTab] = useState<'proposals' | 'outline' | 'versions' | 'rounds' | 'trace'>('proposals')
   const [asideCollapsed, setAsideCollapsed] = useState<boolean>(initialAsideCollapsed)
   const [collapsedOutline, setCollapsedOutline] = useState<Set<string>>(new Set())
@@ -646,6 +669,88 @@ export function BrainstormWorkbench({
       return true
     })
   }, [detail, searchText, filterType, filterStatus, filterSource, filterRound])
+
+  // 布局只依赖完整树，筛选不会重排。这样搜索时节点留在原位，隐藏父节点也
+  // 不会把子节点误当成新的根。
+  const fullLayout = useMemo(() => layoutMindmap(detail?.nodes ?? []), [detail?.nodes])
+
+  useEffect(() => {
+    initialViewStormRef.current = null
+    setFlowInstance(null)
+  }, [brainstormId])
+
+  // 先看全图能让缩放低到无法阅读。小图一次看全；大图聚焦种子/根节点，
+  // 保持接近实际的阅读比例。React Flow 的适应画布按钮始终可回到全览。
+  useEffect(() => {
+    if (!flowInstance || !detail || nodes.length === 0) return
+    if (initialViewStormRef.current === brainstormId) return
+    let cancelled = false
+    let frame = 0
+    let attempts = 0
+    const positionInitialView = (): void => {
+      if (cancelled) return
+      const flowElement = viewportRef.current?.querySelector('.react-flow') as HTMLElement | null
+      const width = flowElement?.clientWidth ?? 0
+      const height = flowElement?.clientHeight ?? 0
+      if ((width < 80 || height < 80) && attempts < 20) {
+        attempts += 1
+        frame = requestAnimationFrame(positionInitialView)
+        return
+      }
+      if (width < 80 || height < 80) return
+      const bounds = fullLayout.bounds
+      const fitZoom = Math.min(
+        1,
+        (width - 64) / Math.max(bounds.width, 1),
+        (height - 64) / Math.max(bounds.height, 1)
+      )
+      if (fitZoom >= 0.72) {
+        flowInstance.setCenter(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, {
+          zoom: fitZoom,
+          duration: 0
+        })
+      } else {
+        const root = detail.nodes.find((node) => node.parentId === null) ?? detail.nodes[0]
+        const focusIds = new Set([root.id])
+        for (const edge of fullLayout.edges) {
+          if (edge.source === root.id) focusIds.add(edge.target)
+        }
+        let focusMinX = Number.POSITIVE_INFINITY
+        let focusMinY = Number.POSITIVE_INFINITY
+        let focusMaxX = Number.NEGATIVE_INFINITY
+        let focusMaxY = Number.NEGATIVE_INFINITY
+        for (const id of focusIds) {
+          const node = detail.nodes.find((candidate) => candidate.id === id)
+          const automatic = fullLayout.nodes.get(id)
+          if (!node || !automatic) continue
+          const position = resolveMindmapPosition(node, automatic)
+          focusMinX = Math.min(focusMinX, position.x)
+          focusMinY = Math.min(focusMinY, position.y)
+          focusMaxX = Math.max(focusMaxX, position.x + MINDMAP_NODE_WIDTH)
+          focusMaxY = Math.max(focusMaxY, position.y + MINDMAP_NODE_HEIGHT)
+        }
+        if (Number.isFinite(focusMinX)) {
+          const focusZoom = Math.min(
+            0.95,
+            (width - 40) / Math.max(focusMaxX - focusMinX, 1),
+            (height - 40) / Math.max(focusMaxY - focusMinY, 1)
+          )
+          flowInstance.setCenter((focusMinX + focusMaxX) / 2, (focusMinY + focusMaxY) / 2, {
+            zoom: Math.max(0.68, focusZoom),
+            duration: 0
+          })
+        }
+      }
+      initialViewStormRef.current = brainstormId
+    }
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(positionInitialView)
+    })
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
+    }
+  }, [flowInstance, brainstormId, detail, nodes.length, fullLayout])
 
   useEffect(() => {
     if (!focusNodeId || !detail) return
@@ -755,9 +860,15 @@ export function BrainstormWorkbench({
       onReject: rejectNode,
       onEdit: openEditNode
     }
-    setNodes(buildNodes(visibleNodes, callbacks))
-    setEdges(buildEdges(visibleNodes))
-  }, [detail, visibleNodes])
+    const positions = new Map(
+      visibleNodes.map((node) => {
+        const automatic = fullLayout.nodes.get(node.id) ?? { x: 0, y: 0 }
+        return [node.id, resolveMindmapPosition(node, automatic)]
+      })
+    )
+    setNodes(buildNodes(visibleNodes, fullLayout, positions, callbacks))
+    setEdges(buildEdges(visibleNodes, fullLayout, positions))
+  }, [detail, visibleNodes, fullLayout])
 
   useEffect(() => {
     if (!detail) return
@@ -1270,12 +1381,12 @@ export function BrainstormWorkbench({
 
         <div className="ft-toolbar" aria-label="筛选头脑风暴节点">
           <div className="ft-toolbar-group">
-            <span className="relative inline-flex items-center">
-              <Search className="ts-icon absolute left-2" aria-hidden="true" />
+            <span className="ft-searchbox">
+              <Search className="ft-searchbox__icon" aria-hidden="true" />
               <Input
                 aria-label="搜索节点内容"
                 placeholder="搜索节点内容"
-                className="w-56 pl-7"
+                className="ft-searchbox__input"
                 value={searchText}
                 onChange={(event) => setSearchText(event.target.value)}
               />
@@ -1334,14 +1445,16 @@ export function BrainstormWorkbench({
         <div className={cn('ft-stormbody', asideCollapsed && 'ft-stormbody--aside-collapsed')}>
           <div className="ft-graphscroll">
             <div className="ft-graphwrap">
-              <div className="relative min-h-0 min-w-0 flex-1" data-testid="brainstorm-canvas-viewport">
+              <div ref={viewportRef} className="ft-mindmap" data-testid="brainstorm-canvas-viewport">
                 <ReactFlow
+                  key={brainstormId}
                   nodes={nodes}
                   edges={edges}
                   nodeTypes={nodeTypes}
                   onNodesChange={onNodesChange}
                   onEdgesChange={onEdgesChange}
                   nodesDraggable={!readOnly}
+                  nodesConnectable={false}
                   onNodeDragStop={(_event, node) => {
                     if (readOnly) return
                     void adapter.brainstorm
@@ -1358,21 +1471,25 @@ export function BrainstormWorkbench({
                       })
                       .catch((error: unknown) => toast.error(errorMessage(error)))
                   }}
-                  fitView
-                  fitViewOptions={{ padding: 0.25 }}
-                  minZoom={0.2}
+                  onInit={setFlowInstance}
+                  minZoom={0.16}
                   maxZoom={1.8}
                   proOptions={{ hideAttribution: true }}
-                  defaultEdgeOptions={{ type: 'smoothstep' }}
+                  defaultEdgeOptions={{ type: 'default' }}
                   style={FLOW_STYLE}
                 >
-                  <Background color="var(--ts-color-border-default)" gap={24} size={1} />
+                  <Background color="var(--ft-canvas-dot)" gap={24} size={1} />
                   <Controls />
                   <MiniMap
                     pannable
                     zoomable
-                    nodeColor={() => 'var(--ts-color-border-strong)'}
-                    maskColor="var(--ts-color-overlay-scrim)"
+                    nodeColor={(node) => {
+                      const branch = (node.data as FlowNodeData | undefined)?.branch
+                      return branch === null || branch === undefined
+                        ? 'var(--ft-canvas-minimap-node)'
+                        : `var(--ft-branch-${(branch % MINDMAP_BRANCH_COUNT) + 1})`
+                    }}
+                    maskColor="var(--ft-canvas-minimap-mask)"
                   />
                 </ReactFlow>
               </div>

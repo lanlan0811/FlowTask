@@ -2432,3 +2432,325 @@ svg {
   flex: none;
   white-space: nowrap;
 }
+
+/* ===== brainstorm mind map: shared by the desktop app and the DSH plugin ===== */
+.ft-stormpage {
+  --ft-canvas-bg: #f6f6f3;
+  --ft-canvas-border: #d9dbd6;
+  --ft-canvas-dot: #d4d7d1;
+  --ft-canvas-edge: #a5ada7;
+  --ft-canvas-edge-muted: #b9bfba;
+  --ft-canvas-root: #515b65;
+  --ft-canvas-root-soft: #eef0f0;
+  --ft-canvas-minimap: #fffefa;
+  --ft-canvas-minimap-mask: rgba(246, 246, 243, 0.78);
+  --ft-canvas-minimap-node: #7f8982;
+  --ft-node-surface: #fffefa;
+  --ft-node-border: #d7dad4;
+  --ft-node-shadow: 0 1px 2px rgba(39, 44, 40, 0.06), 0 5px 14px rgba(39, 44, 40, 0.045);
+  --ft-branch-1: #456a9b;
+  --ft-branch-1-soft: #edf2f8;
+  --ft-branch-2: #2c7370;
+  --ft-branch-2-soft: #eaf5f3;
+  --ft-branch-3: #8a641b;
+  --ft-branch-3-soft: #f8f1e3;
+  --ft-branch-4: #73519b;
+  --ft-branch-4-soft: #f2edf8;
+  --ft-branch-5: #9a4f67;
+  --ft-branch-5-soft: #f8edf0;
+  --ft-branch-6: #50743d;
+  --ft-branch-6-soft: #eef5e9;
+}
+
+.dark .ft-stormpage {
+  --ft-canvas-bg: #18191c;
+  --ft-canvas-border: #34373b;
+  --ft-canvas-dot: #303337;
+  --ft-canvas-edge: #76817a;
+  --ft-canvas-edge-muted: #5d6660;
+  --ft-canvas-root: #c6cbd0;
+  --ft-canvas-root-soft: #25282c;
+  --ft-canvas-minimap: #1d1f22;
+  --ft-canvas-minimap-mask: rgba(24, 25, 28, 0.78);
+  --ft-canvas-minimap-node: #7e8982;
+  --ft-node-surface: #232528;
+  --ft-node-border: #44494e;
+  --ft-node-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 7px 18px rgba(0, 0, 0, 0.2);
+  --ft-branch-1: #91b7e8;
+  --ft-branch-1-soft: #202f45;
+  --ft-branch-2: #74c5be;
+  --ft-branch-2-soft: #193330;
+  --ft-branch-3: #d9b363;
+  --ft-branch-3-soft: #382f1f;
+  --ft-branch-4: #b79bdc;
+  --ft-branch-4-soft: #30263d;
+  --ft-branch-5: #dda0b3;
+  --ft-branch-5-soft: #3b252e;
+  --ft-branch-6: #9fc48b;
+  --ft-branch-6-soft: #24341f;
+}
+
+.ft-stormpage .ft-graphscroll {
+  border-color: var(--ft-canvas-border);
+  background: var(--ft-canvas-bg);
+}
+
+.ft-mindmap {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ft-canvas-bg);
+  container-type: inline-size;
+}
+
+.ft-mindmap .react-flow {
+  background: var(--ft-canvas-bg);
+}
+
+.ft-mindmap .react-flow__minimap {
+  overflow: hidden;
+  border: 1px solid var(--ft-canvas-border);
+  border-radius: 12px;
+  background: var(--ft-canvas-minimap);
+  box-shadow: 0 5px 16px rgba(24, 27, 25, 0.12);
+}
+
+@container (max-width: 860px) {
+  .ft-mindmap .react-flow__minimap {
+    display: none;
+  }
+}
+
+.ft-mindmap .react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--ft-canvas-border);
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(24, 27, 25, 0.1);
+}
+
+.ft-mindmap .react-flow__controls-button {
+  border-bottom-color: var(--ft-canvas-border);
+  background: var(--ts-color-bg-surface);
+  color: var(--ts-color-text-secondary);
+}
+
+.ft-mindmap .react-flow__controls-button:hover {
+  background: var(--ts-color-bg-sunken);
+}
+
+.ft-mind-node {
+  --ft-node-accent: var(--ft-canvas-root);
+  --ft-node-tint: var(--ft-canvas-root-soft);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 272px;
+  height: 156px;
+  padding: 12px 13px 10px 17px;
+  overflow: visible;
+  border: 1px solid var(--ft-node-border);
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--ft-node-tint) 0, var(--ft-node-surface) 48%);
+  box-shadow: var(--ft-node-shadow);
+  color: var(--ts-color-text-primary);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.ft-mind-node::before {
+  position: absolute;
+  top: 13px;
+  bottom: 13px;
+  left: -1px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--ft-node-accent);
+  content: '';
+}
+
+.ft-mind-node[data-branch='0'] { --ft-node-accent: var(--ft-branch-1); --ft-node-tint: var(--ft-branch-1-soft); }
+.ft-mind-node[data-branch='1'] { --ft-node-accent: var(--ft-branch-2); --ft-node-tint: var(--ft-branch-2-soft); }
+.ft-mind-node[data-branch='2'] { --ft-node-accent: var(--ft-branch-3); --ft-node-tint: var(--ft-branch-3-soft); }
+.ft-mind-node[data-branch='3'] { --ft-node-accent: var(--ft-branch-4); --ft-node-tint: var(--ft-branch-4-soft); }
+.ft-mind-node[data-branch='4'] { --ft-node-accent: var(--ft-branch-5); --ft-node-tint: var(--ft-branch-5-soft); }
+.ft-mind-node[data-branch='5'] { --ft-node-accent: var(--ft-branch-6); --ft-node-tint: var(--ft-branch-6-soft); }
+
+.ft-mind-node[data-status='proposed'] {
+  border-style: dashed;
+  border-color: var(--ts-color-status-warning);
+}
+
+.ft-mind-node[data-status='rejected'] .ft-mind-node__body {
+  color: var(--ts-color-text-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--ts-color-border-strong);
+}
+
+.ft-mind-node[data-status='merged'] {
+  filter: saturate(0.62);
+}
+
+.ft-mind-node[data-selected='true'] {
+  border-color: var(--ts-color-border-focus);
+  box-shadow: 0 0 0 2px var(--ts-color-brand-100), 0 6px 18px rgba(24, 27, 25, 0.13);
+}
+
+.ft-mind-node__top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 20px;
+}
+
+.ft-mind-node__type {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--ft-node-accent);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+}
+
+.ft-mind-node__icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.8;
+}
+
+.ft-mind-node__root {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--ft-canvas-border);
+  border-radius: 999px;
+  color: var(--ts-color-text-muted);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.ft-mind-node__body {
+  display: -webkit-box;
+  flex: none;
+  min-height: 60px;
+  max-height: 60px;
+  margin: 8px 0 6px;
+  overflow: hidden;
+  color: var(--ts-color-text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.ft-mind-node__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  margin-top: auto;
+}
+
+.ft-mind-node__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ts-color-text-muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.ft-mind-node__meta > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ft-mind-node__meta .ts-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.ft-mind-node__actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+}
+
+.ft-mind-node__actions .ts-icon-btn {
+  border-radius: 7px;
+}
+
+.ft-mindmap .ft-mind-handle {
+  width: 7px;
+  height: 7px;
+  min-width: 7px;
+  min-height: 7px;
+  border: 2px solid var(--ft-node-surface);
+  background: var(--ft-node-accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.ft-mindmap .react-flow__node:hover .ft-mind-handle,
+.ft-mindmap .react-flow__node.selected .ft-mind-handle {
+  opacity: 0.86;
+}
+
+.ft-searchbox {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 224px;
+  width: 224px;
+  min-width: 150px;
+  max-width: 100%;
+}
+
+.ft-searchbox__icon {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 11px;
+  width: 15px;
+  height: 15px;
+  color: var(--ts-color-text-muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.ft-toolbar .ft-searchbox__input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px 0 34px;
+  border: 1px solid var(--ts-color-border-default);
+  border-radius: var(--ts-radius-md);
+  background: var(--ts-color-bg-surface);
+  box-shadow: none;
+  color: var(--ts-color-text-primary);
+  line-height: 20px;
+}
+
+.ft-toolbar .ft-searchbox__input::placeholder {
+  color: var(--ts-color-text-muted);
+  opacity: 1;
+}
+
+.ft-toolbar .ft-searchbox__input:focus-visible {
+  border-color: var(--ts-color-border-focus);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ts-color-action-ghost-hover);
+}

@@ -146,8 +146,10 @@ export const SHARED_STYLE_APPENDIX = `
   flex: 1;
   min-width: 0;
 }
-.flowtask-dsh-scope input,
-.flowtask-dsh-scope textarea {
+.flowtask-dsh-scope .ftwb-dsh-pairform input,
+.flowtask-dsh-scope .ftwb-dsh-pairform textarea,
+.flowtask-dsh-scope .ftwb-dsh-newstorm input,
+.flowtask-dsh-scope .ftwb-dsh-newstorm textarea {
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 8px;
   background: var(--dsw-alias-bg-layer-1);
@@ -156,13 +158,16 @@ export const SHARED_STYLE_APPENDIX = `
   font: inherit;
   outline: none;
 }
-.flowtask-dsh-scope input:focus-visible,
-.flowtask-dsh-scope textarea:focus-visible,
+.flowtask-dsh-scope .ftwb-dsh-pairform input:focus-visible,
+.flowtask-dsh-scope .ftwb-dsh-pairform textarea:focus-visible,
+.flowtask-dsh-scope .ftwb-dsh-newstorm input:focus-visible,
+.flowtask-dsh-scope .ftwb-dsh-newstorm textarea:focus-visible,
 .flowtask-dsh-scope button:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 2px;
 }
-.flowtask-dsh-scope textarea {
+.flowtask-dsh-scope .ftwb-dsh-pairform textarea,
+.flowtask-dsh-scope .ftwb-dsh-newstorm textarea {
   resize: vertical;
 }
 .flowtask-dsh-scope .ftwb-dsh-state button,

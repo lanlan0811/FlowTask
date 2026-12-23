@@ -6,7 +6,7 @@ import {
   type BridgeCredentialStore
 } from './manager'
 
-const PLUGIN_VERSION = '2.5.3'
+const PLUGIN_VERSION = '2.5.4'
 const BODY_LIMIT = 1024 * 1024
 const API_PREFIX = '/flowtask-brainstorm/api'
 
@@ -14,6 +14,7 @@ interface WebServerLike {
   register(route: {
     kind: 'prefix'
     path: string
+    auth: 'required'
     handler: (request: IncomingMessage, response: ServerResponse) => void | Promise<void>
   }): () => void
 }
@@ -25,6 +26,7 @@ interface PluginContext {
 }
 
 export const inject = ['webServer', 'credentials']
+export const ROUTE_AUTH = 'required' as const
 
 function sendJson(response: ServerResponse, status: number, body: unknown): void {
   response.statusCode = status
@@ -83,6 +85,7 @@ export function apply(ctx: PluginContext): void {
     const dispose = ctx.webServer.register({
       kind: 'prefix',
       path: API_PREFIX,
+      auth: ROUTE_AUTH,
       async handler(request, response): Promise<void> {
         try {
           const url = new URL(request.url ?? '/', 'http://127.0.0.1')
