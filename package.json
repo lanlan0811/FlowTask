@@ -1,6 +1,6 @@
 {
   "name": "flowtask",
-  "version": "2.5.1",
+  "version": "2.5.2",
   "private": true,
   "description": "简程 FlowTask - 本地优先的 Vibe Coding 任务调度中心",
   "license": "MIT",
@@ -15,7 +15,7 @@
     "build:packages": "npm run build -w @flowtask/contracts && npm run build -w @flowtask/core && npm run build -w @flowtask/api && npm run build -w @flowtask/mcp-stdio",
     "typecheck": "npm run build:packages && npm run typecheck -w @flowtask/contracts && npm run typecheck -w @flowtask/core && npm run typecheck -w @flowtask/api && npm run typecheck -w @flowtask/mcp-stdio && npm run typecheck -w apps/desktop && npm run typecheck -w flowtask-brainstorm-dsh",
     "lint": "eslint . --max-warnings=0",
-    "test": "npm run build:packages && cross-env ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run",
+    "test": "npm run build:packages && cross-env ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run --maxWorkers=4",
     "test:unit": "cross-env ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run",
     "test:e2e": "npm run build && playwright test",
     "package:win": "npm run build && npm run package:win -w apps/desktop",

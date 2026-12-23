@@ -128,11 +128,19 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - `electron-builder`、`drizzle-kit` 等构建/开发工具的传递依赖不随安装包分发，其上游审计项由工具链更新处理，不通过降级构建工具规避。
 - `better-sqlite3` 13.2.0 使用随包分发的 N-API 预构建二进制，不依赖本机编译链或 Electron ABI 重建。
 
+## DSH 画布同步（2.5.2）
+
+- 共享工作台 `@flowtask/brainstorm-workbench`；桥协议与 DTO `packages/contracts/src/dsh-bridge.ts`；桥服务 `packages/api/src/canvas-bridge.ts`；配对存储 `packages/core/src/services/dsh-canvas-bridge.ts`；DSH bundle `packages/dsh-brainstorm-plugin`，由 `scripts/build-dsh-plugin.mjs` 构建。
+- `npm run build` 先构建桌面再构建 `flowtask-brainstorm-dsh` 的自包含 dist。`npm run typecheck` 已包含 DSH 插件源码；`manager.test.ts` 覆盖 M7 Host 配对、查询/命令、事件长轮询、解除配对与协议不兼容；`canvas-bridge.test.ts` 覆盖独立鉴权、哈希保存、超期/尝试耗尽、失效事件与跨服务拒绝；`brainstorm-revision.test.ts` 覆盖修订 CAS 与迁移 0010。
+- 真实双端联调需安装 DSH 0.3.0-rc.4 并以隔离 `DSH_HOME` 启动 profile，不能把桌面真实 profile 写入测试步骤。共享工作台表单打开时锁定基础修订，远端刷新不会让旧表单悄悄覆盖新内容。
+- 接入与配置新增“DSH 插件”页面（插件目录、配对码、已配对客户端与撤销），对应 E2E `e2e/dsh-plugin-page.spec.ts`。真实 DSH Host/Client 的安装与双向同步验证使用独立隔离 profile；DSH 不在普通 CI runner 的依赖内。
+
 ## 发布流程
 
-- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.5.1）。
+- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.5.2）。
 - 2.5.0 最终源码树验收：`npm run lint` 通过、`npm run typecheck` 全包通过、`npm audit --omit=dev --audit-level=high` 为 0 vulnerabilities、`npm test` 46 个测试文件通过/1 个既有 live 测试跳过（331 项通过/1 项跳过）、`npm run test:e2e` 18 passed（约 3.7 分钟）、`npm run package:win` 生成 `FlowTask-2.5.0-x64.exe`（132,428,555 字节，SHA-256 `D341ADD0…E28AE`）；win-unpacked 隔离数据目录 `/health` 返回 `version=2.5.0`，FileVersion=2.5.0、ProductVersion=2.5.0.0。
 - 2.5.1 最终源码树验收：`npm run lint` 通过（0 warning）、`npm run typecheck` 全包通过、`npm audit --omit=dev --audit-level=high` 为 0 vulnerabilities、`npm test` 46 个测试文件通过/1 个既有 live 测试跳过（331 项通过/1 项跳过）、`npm run test:e2e` **21 passed（约 6.7 分钟）**、`npm run package:win` 生成 `FlowTask-2.5.1-x64.exe`（130,949,192 字节，SHA-256 `D437F34BD0BE52D9B02B7A5924CBD8C502FCD1C1E59113D747B1CB9BEB442B17`，FileVersion=2.5.1、安装包 ProductVersion=2.5.1、win-unpacked ProductVersion=2.5.1.0）；win-unpacked 隔离数据目录 `/health` 返回 `status=ok`、`name=FlowTask`、`version=2.5.1`。
+- 2.5.2 最终源码树验收：`npm run lint` 通过（0 warning）、`npm run typecheck`（含 flowtask-brainstorm-dsh）全通过、`npm audit --omit=dev --audit-level=high` 为 0 vulnerabilities、`npm test` **49 个测试文件通过 / 1 个既有 live 测试 skipped（50 个）；340 项通过 / 1 项 skipped（341 项，约 7 分钟）**、`npm run test:e2e` **22 passed（约 6.2 分钟）**、`npm run package:win` 生成 `FlowTask-2.5.2-x64.exe`（132,719,875 字节，SHA-256 `0E786AEBACDFB73F828C06026C445AF2629B3BAD79865A20CBFBD86ADB2BCEA1`，FileVersion=2.5.2、win-unpacked ProductVersion=2.5.2.0）；NSIS 安装包包含 9 个 `resources\resources\dsh-plugin` 文件；win-unpacked 隔离数据目录 `/health` 返回 `version=2.5.2`，DSH 插件页读到打包目录与插件版本 2.5.2。真实 Electron 与隔离真实 DSH 的双向同步、旧表单 409 零覆盖、撤销重配、桌面重启重连通过。`npm test` 将 Vitest 并发上限设为 4，避免真实子进程计时测试在本机高负载下误伤。
 - 发布前在 `release/release-<版本>.md` 写发布说明。
 - CI workflow 在 push 到 main 时运行 lint、typecheck、单元/契约测试、构建与 Electron E2E。
 - `.github/workflows/release.yml` 由 CI 成功事件触发：校验版本与发布说明、执行 `npm run package:win`、用 `scripts/release-checksum.mjs` 生成 `FlowTask-<版本>-x64.exe.sha256`、创建 `v<版本>` GitHub Release 并同时上传安装包与 SHA-256 文件；同版本 tag 已存在时跳过 GitHub 构建与发布。

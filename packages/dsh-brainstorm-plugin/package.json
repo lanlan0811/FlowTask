@@ -1,6 +1,6 @@
 {
   "name": "flowtask-brainstorm-dsh",
-  "version": "2.5.1",
+  "version": "2.5.2",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -10,7 +10,14 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["dist", "locale", "docs", "icon.svg", "cordis.patch.yml", "package.json"],
+  "files": [
+    "dist",
+    "locale",
+    "docs",
+    "icon.svg",
+    "cordis.patch.yml",
+    "package.json"
+  ],
   "engines": {
     "dsh": "^0.3.0-rc.4"
   },

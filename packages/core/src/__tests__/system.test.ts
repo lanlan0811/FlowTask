@@ -130,7 +130,8 @@ describe('迁移、备份与配置', () => {
       '0006_cognitive_automation_v2',
       '0007_brainstorm_foundations',
       '0008_brainstorm_collaboration',
-      '0009_brainstorm_traceability'
+      '0009_brainstorm_traceability',
+      '0010_dsh_brainstorm_bridge'
     ])
     expect(second.migrationBackupPath).toBeNull()
   })
@@ -182,7 +183,8 @@ describe('迁移、备份与配置', () => {
       '0006_cognitive_automation_v2',
       '0007_brainstorm_foundations',
       '0008_brainstorm_collaboration',
-      '0009_brainstorm_traceability'
+      '0009_brainstorm_traceability',
+      '0010_dsh_brainstorm_bridge'
     ])
     expect(migrated.tasks.list().items.find((task) => task.title === '旧任务')).toMatchObject({
       progressPercent: null,
@@ -308,7 +310,8 @@ describe('迁移、备份与配置', () => {
       '0006_cognitive_automation_v2',
       '0007_brainstorm_foundations',
       '0008_brainstorm_collaboration',
-      '0009_brainstorm_traceability'
+      '0009_brainstorm_traceability',
+      '0010_dsh_brainstorm_bridge'
     ])
     migrated.close()
 
@@ -437,7 +440,8 @@ describe('迁移、备份与配置', () => {
       '0006_cognitive_automation_v2',
       '0007_brainstorm_foundations',
       '0008_brainstorm_collaboration',
-      '0009_brainstorm_traceability'
+      '0009_brainstorm_traceability',
+      '0010_dsh_brainstorm_bridge'
     ])
     migrated.close()
 

@@ -1714,17 +1714,30 @@ export function BrainstormWorkbench({
                           <span className="ft-proposal-meta">{formatDateTime(generation.createdAt)} · 生成 {generation.createdTaskIds.length} 个任务</span>
                         </div>
                         <div className="ft-btnrow">
-                          {generation.rootTaskIds.map((taskId, index) => (
-                            <button
-                              key={taskId}
-                              type="button"
-                              className="ts-btn ts-btn--ghost ts-btn--sm"
-                              disabled={!onOpenTask}
-                              onClick={() => onOpenTask?.(taskId)}
-                            >
-                              {generation.rootTaskIds.length > 1 ? `打开根任务 ${index + 1}` : '打开生成的任务'}
-                            </button>
-                          ))}
+                          {generation.rootTaskIds.map((taskId, index) =>
+                            onOpenTask ? (
+                              <a
+                                key={taskId}
+                                href={`#/tasks/${taskId}`}
+                                className="ts-btn ts-btn--ghost ts-btn--sm"
+                                onClick={(event) => {
+                                  event.preventDefault()
+                                  onOpenTask(taskId)
+                                }}
+                              >
+                                {generation.rootTaskIds.length > 1 ? `打开根任务 ${index + 1}` : '打开生成的任务'}
+                              </a>
+                            ) : (
+                              <button
+                                key={taskId}
+                                type="button"
+                                className="ts-btn ts-btn--ghost ts-btn--sm"
+                                disabled
+                              >
+                                {generation.rootTaskIds.length > 1 ? `打开根任务 ${index + 1}` : '打开生成的任务'}
+                              </button>
+                            )
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1867,14 +1880,26 @@ export function BrainstormWorkbench({
                       </div>
                     ) : null}
                     {generatedRootTaskIds.length > 0 ? (
-                      <button
-                        type="button"
-                        className="ts-btn ts-btn--secondary ts-btn--sm"
-                        disabled={!onOpenTask}
-                        onClick={() => onOpenTask?.(generatedRootTaskIds[0]!)}
-                      >
-                        打开生成的任务
-                      </button>
+                      onOpenTask ? (
+                        <a
+                          href={`#/tasks/${generatedRootTaskIds[0]}`}
+                          className="ts-btn ts-btn--secondary ts-btn--sm"
+                          onClick={(event) => {
+                            event.preventDefault()
+                            onOpenTask(generatedRootTaskIds[0]!)
+                          }}
+                        >
+                          打开生成的任务
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          className="ts-btn ts-btn--secondary ts-btn--sm"
+                          disabled
+                        >
+                          打开生成的任务
+                        </button>
+                      )
                     ) : null}
                     <p>先预览将创建的任务子树，确认后再写入任务树。外部 AI 不能生成任务。</p>
                   </div>
@@ -1951,17 +1976,30 @@ export function BrainstormWorkbench({
                             <CanvasBadge tone={NODE_STATUS_TONE[requirement.nodeStatus]}>{NODE_STATUS_LABEL[requirement.nodeStatus]}</CanvasBadge>
                           </div>
                           {requirement.tasks.length === 0 ? <span className="ft-proposal-meta">尚未生成任务</span> : null}
-                          {requirement.tasks.map((task) => (
-                            <button
-                              key={`${task.taskId}-${task.versionId}`}
-                              type="button"
-                              className="ft-proposal-meta text-left"
-                              disabled={!onOpenTask}
-                              onClick={() => onOpenTask?.(task.taskId)}
-                            >
-                              任务：{truncateText(task.title, 50)} · {task.status} · 验收 {task.criteriaPassed}/{task.criteriaTotal} · v{task.versionNo ?? '?'} · {task.latestAcceptancePassed === null ? '未验收' : task.latestAcceptancePassed ? '最近验收通过' : '最近验收未通过'}
-                            </button>
-                          ))}
+                          {requirement.tasks.map((task) =>
+                            onOpenTask ? (
+                              <a
+                                key={`${task.taskId}-${task.versionId}`}
+                                href={`#/tasks/${task.taskId}`}
+                                className="ft-proposal-meta text-left"
+                                onClick={(event) => {
+                                  event.preventDefault()
+                                  onOpenTask(task.taskId)
+                                }}
+                              >
+                                任务：{truncateText(task.title, 50)} · {task.status} · 验收 {task.criteriaPassed}/{task.criteriaTotal} · v{task.versionNo ?? '?'} · {task.latestAcceptancePassed === null ? '未验收' : task.latestAcceptancePassed ? '最近验收通过' : '最近验收未通过'}
+                              </a>
+                            ) : (
+                              <button
+                                key={`${task.taskId}-${task.versionId}`}
+                                type="button"
+                                className="ft-proposal-meta text-left"
+                                disabled
+                              >
+                                任务：{truncateText(task.title, 50)} · {task.status} · 验收 {task.criteriaPassed}/{task.criteriaTotal} · v{task.versionNo ?? '?'} · {task.latestAcceptancePassed === null ? '未验收' : task.latestAcceptancePassed ? '最近验收通过' : '最近验收未通过'}
+                              </button>
+                            )
+                          )}
                         </div>
                       ))}
                     </>

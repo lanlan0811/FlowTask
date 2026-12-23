@@ -1,4 +1,4 @@
-# 头脑风暴设计（v2.5.1）
+# 头脑风暴设计（v2.5.2）
 
 头脑风暴是“模糊想法 → 澄清/结构化 → 人工定稿 → 可追溯任务”的决策工作台。外部 AI 只能提议，正式内容、定稿、生成和撤销均由桌面界面中的用户完成。
 
@@ -20,9 +20,17 @@
 ## 读写与权限
 
 - MCP `manage_brainstorms` 仍只有 `list / get / propose_nodes`；REST 仍只有查询与 `POST /api/brainstorms/:id/nodes` 提议。
-- 所有新增写操作只通过 Electron IPC 白名单，由 Core 校验 `source=ui`；外部来源无法采纳、拒绝、定稿、投票、合并、移动、删除、撤销或生成任务。
+- 所有界面写操作只通过 Electron IPC 白名单或经单独配对授权的 DSH 画布桥，由 Core 校验 `source=ui`；桥使用独立凭据并由服务端确定 `dsh:<客户端>` 审计操作者，普通 REST/MCP 令牌不能调用它。外部来源仍无法采纳、拒绝、定稿、投票、合并、移动、删除、撤销或生成任务。
 - `status=archived` 为只读：禁止任何修改风暴、节点、轮次、投票、定稿与生成任务，也拒绝外部提议。可以读取、预览、差异与 Fork；Fork 生成新的 active 风暴。先取消归档才能继续写。
 - `get` 保持供 MCP 读取完整版本；桌面使用轻量 `overview`（版本摘要、drift、readiness、rounds、generations、links、nodes、undo）并按需调用版本/差异接口。
+
+## DSH 同步与修订（v2.5.2）
+
+- `Brainstorm.revision` 是单调修订；所有 `source=ui` 的修改命令携带 `expectedRevision`，Core 在写事务内校验，缺失或过期返回 `STATE_CONFLICT`（details.code=`BRAINSTORM_REVISION_CONFLICT`）且零写入。成功修改在同一事务内递增；失败请求与返回 `reused=true` 的生成批次不递增。
+- 外部提议（MCP/REST）与归档等状态变化也递增修订。修订不参与版本快照、drift 比较和任务生成语义。
+- 桌面页和 DSH 工作台共用 `@flowtask/brainstorm-workbench`。DSH Host 持有与桌面画布桥配对的独立凭据；客户端只调用经 DSH 鉴权的同源路由，浏览器代码不接触桥凭据。
+- 提交后 DomainEvent 经桥的 SSE 失效通知、DSH Host 的长轮询传到另一端并重取快照；通知不要求必达，重连后以快照为准。写请求不自动重试；表单打开期间锁定修订基线，冲突时不覆盖新数据。
+- DSH Host 只提供画布需要的查询（含最小任务选项）和现有界面操作，不提供通用任务 API，不新增 Agent Tool。MCP 仍固定 8 个工具，`manage_brainstorms` 仍只有 `list / get / propose_nodes`。
 
 ## 稳定顺序
 
@@ -74,6 +82,7 @@
 - `0007_brainstorm_foundations`：sortOrder、generations/generation_tasks、links.generationId、updatedAt 索引；旧 links 的 generationId 为 null。
 - `0008_brainstorm_collaboration`：rounds、roundId、proposalBatchId、rejectionReason。
 - `0009_brainstorm_traceability`：voteCount、mergedIntoId、deletedAt、brainstorm_undo。
+- `0010_dsh_brainstorm_bridge`：`brainstorms.revision`、`dsh_bridge_clients`（凭据哈希、创建/最后活动/撤销时间）。
 - 启动沿用自动备份、事务和迁移清单幂等；旧版本/旧 links/审计保留。升级后旧快照按数组顺序补 sortOrder，不造成假 drift。
 
 ## 规模与列表

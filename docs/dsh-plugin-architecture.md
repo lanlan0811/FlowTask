@@ -9,7 +9,7 @@
 - **全局面板**：DSH 提供正式的全局面板机制。Client 插件在根作用域的 `sidebar.panellist` 注册 `id`、`order`、`label` 和图标组件，并在根作用域的 `main` keyed slot 以相同 `id` 注册内容组件。侧栏行由 DSH 管理，选中后 `main` 用该 id 渲染插件内容。这比自设全屏浮层更符合 DSH 的导航、焦点、主题和响应式行为，因此 FlowTask 使用此机制打开头脑风暴工作台，不再使用 `shell.overlay`。
 - **客户端模块**：`client.js` 使用 DSH 的模块加载器注册与包名一致的 lazy factory；`require('react')` 由 DSH 提供，不在插件里重复打包 React。Factory 返回 `inject: ['slots']` 和 `apply(ctx)`，通过 `ctx.slots.inject(...)` 注册面板及入口。
 - **Host 同源接口**：Host 半边的 `apply(ctx)` 可以注入 `webServer`，用 `ctx.webServer.register(...)` 注册插件路由。默认鉴权策略为 required；实测未带 DSH 凭据的请求返回 401，而同一 DSH 页面内的 `fetch` 返回 200。插件不增加 anonymous 路由，也不让客户端 JavaScript 直连 FlowTask 桥。
-- **凭据存储**：Host 可以注入 `credentials`，使用 `modifyRecord` 写入 API key 记录，并用 `deleteRecord` 清理。实测写入后记录可读、删除后不存在。长期 FlowTask 桥凭据将保存在这里，不进入 Client 资源、配置文件或日志。
+- **凭据存储**：Host 注入 `credentials`，以 `<scope>/<id>`（`flowtask-brainstorm-dsh/bridge`）使用 `modifyRecord` 保存 grant 记录，并用 `deleteRecord` 清理。实测写入后记录可读、删除后不存在；凭据键必须是两段式，否则 DSH 重启时凭据服务会拒绝加载。长期 FlowTask 桥凭据只保存在这里，不进入 Client 资源、配置文件或日志。
 - **卸载清理**：从隔离 profile 移除探针包后，其 Host 路由返回 404，侧栏入口也从 DSH 页面消失。正式插件同样把路由、连接和定时器注册在受控 effect 内。
 - **版本声明**：实际运行版本是 `0.3.0-rc.4`。DSH 的版本约束规则要求以该版本作为 `engines.dsh` 下界，使用 `^0.3.0-rc.4`；安装前由 DSH 校验。
 
@@ -17,4 +17,20 @@
 
 DSH Client 只渲染共享的原生 React 工作台，不嵌入 iframe，不复制 DSH 页面或替换应用根节点。共享工作台通过适配器获得查询和操作；桌面适配器走 Electron IPC，DSH 适配器走同源 Host 路由。真正的业务校验、写事务、审计和并发修订都在 FlowTask Core。
 
-FlowTask 桌面后续另行启动画布桥回环服务。桥与现有 REST/MCP 服务分开监听和鉴权，DSH Host 使用短时配对码换取的专用凭据连接它。桥把用户操作作为 `source=ui` 交给 Core，操作者由服务端根据已配对客户端确定。普通 FlowTask API 访问令牌不能调用桥，桥凭据也不能访问通用 API；不注册任何 DSH Agent Tool。
+FlowTask 桌面另行启动画布桥回环服务。桥与现有 REST/MCP 服务分开监听和鉴权，DSH Host 使用短时配对码换取的专用凭据连接它。桥把用户操作作为 `source=ui` 交给 Core，操作者由服务端根据已配对客户端确定。普通 FlowTask API 访问令牌不能调用桥，桥凭据也不能访问通用 API；不注册任何 DSH Agent Tool。
+
+## 实现
+
+- **启动与发现**：FlowTask 桌面启动独立的 `CanvasBridgeServer`，只绑定 `127.0.0.1` 的随机端口，并在数据目录写入 `canvas-bridge.json`（只含服务名、协议版本、端口、实例、应用版本和启动时间）。DSH Host 读取发现文件或 `FLOWTASK_CANVAS_BRIDGE_DISCOVERY`，用协议版本 1 校验兼容性；关闭时只删除自己写入的发现文件。
+- **配对与授权**：FlowTask 的 DSH 插件页面通过 IPC 生成 10 分钟有效、最多 5 次尝试、带失败窗口限流的一次性配对码。DSH Host 用配对码换 256 位凭据；FlowTask 数据库只存 SHA-256，DSH Host 把凭据以 grant 存入 DSH 凭据服务。撤销会立即关闭该客户端事件流并拒绝旧凭据。桥拒绝带 Origin 的浏览器跨站访问和错误 Host，不返回 CORS 头；普通 API/MCP 令牌与桥凭据互不通用。
+- **查询与命令**：`packages/contracts/src/dsh-bridge.ts` 是协议单一来源。桥的 `/v1/query` 覆盖工作台的列表、概览、准备度、追溯、相似组、版本/差异、生成预览和任务选项；`/v1/command` 覆盖 17 类现有界面操作。DSH Host 只把受 DSH 鉴权的同源客户端请求代理到桥，浏览器的客户端代码从不接触桥凭据。任务选项只返回生成任务所需的 id、父级和标题，不开放通用任务 API。
+- **修订与同步**：`brainstorms.revision` 随每个界面成功写入在同一事务内递增。查询返回当前修订，界面写入携带 `expectedRevision`；缺失或过期时 Core 拒绝且不写入。表单打开时锁定打开时的修订，后续刷新背景数据不会升级旧表单的写入基线。提交后通过领域事件发送 `invalidate`；客户端收到通知后重取当前风暴。重连以快照为准，写请求不自动重试。
+- **DSH 界面**：Client 只使用 DSH 官方 slots（`sidebar.panellist` 与 `main`），共享的 `@flowtask/brainstorm-workbench` 由适配器接入同源 Host 路由。配对、选择/新建风暴、未运行、不兼容、断线和撤销都有独立状态；断线时卸载工作台而不允许写入。CSS 经 PostCSS 限定在 `.flowtask-dsh-scope`，深色主题通过 DSH 的 `data-ds-dark-theme` 切换 FlowTask dark token。
+- **构建与分发**：`scripts/build-dsh-plugin.mjs` 用 esbuild 生成自包含 Host 与 DSH Client 工厂（React/React DOM 由 DSH 模块表提供），把构建后的桌面与 sonner 样式作用域化后内联。产物包含 locale、SVG 图标、详情、`engines.dsh: ^0.3.0-rc.4`，由 FlowTask 安装包 `extraResources` 放到 `resources/dsh-plugin`，通过 DSH 的本地插件安装流程安装。
+
+## 兼容与限制
+
+- 需要 FlowTask 2.5.2 与 DSH 0.3.0-rc.4 同机运行；FlowTask 关闭时 DSH 保留凭据并等待重连。
+- 同步的是头脑风暴的持久数据；搜索、筛选、标签页、画布视口、选中项和未提交的表单不跨端共享。
+- 任务详情页不进入 DSH；画布中的任务链接显示为不可跳转。生成任务、定稿、Fork、审阅等画布操作仍通过共享工作台完成。
+- MCP 仍只有 8 个工具，外部 AI 仍只能提议；DSH 插件不注册 Agent Tool。
