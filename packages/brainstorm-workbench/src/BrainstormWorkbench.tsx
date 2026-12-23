@@ -1301,7 +1301,7 @@ export function BrainstormWorkbench({
                   nodesDraggable={!readOnly}
                   onNodeDragStop={(_event, node) => {
                     if (readOnly) return
-                    void window.flowtask.brainstorm
+                    void adapter.brainstorm
                       .updateNode({
                         brainstormId: storm.id,
                         expectedRevision: revisionRef.current,
