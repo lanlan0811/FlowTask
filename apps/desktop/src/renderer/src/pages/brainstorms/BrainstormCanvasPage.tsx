@@ -1,5 +1,14 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode
+} from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import dagre from 'dagre'
 import {
@@ -57,6 +66,7 @@ import type {
   BrainstormStage,
   BrainstormVersion,
   BrainstormVersionDiff,
+  FlowTaskApi,
   TaskTreeNode
 } from '@flowtask/contracts'
 import { CanvasBadge, type CanvasTone } from '@/components/common/CanvasBadges'
@@ -465,11 +475,73 @@ function PreviewTree({ nodes, depth = 0 }: { nodes: BrainstormGenerationPreview[
   )
 }
 
+export interface BrainstormWorkbenchAdapter {
+  brainstorm: FlowTaskApi['brainstorm']
+  tasks: Pick<FlowTaskApi['tasks'], 'tree'>
+}
+
+const BrainstormWorkbenchAdapterContext = createContext<BrainstormWorkbenchAdapter | null>(null)
+
+export function BrainstormWorkbenchAdapterProvider({
+  adapter,
+  children
+}: {
+  adapter: BrainstormWorkbenchAdapter
+  children: ReactNode
+}) {
+  return (
+    <BrainstormWorkbenchAdapterContext.Provider value={adapter}>
+      {children}
+    </BrainstormWorkbenchAdapterContext.Provider>
+  )
+}
+
+function useBrainstormWorkbenchAdapter(): BrainstormWorkbenchAdapter {
+  const adapter = useContext(BrainstormWorkbenchAdapterContext)
+  if (!adapter) throw new Error('BrainstormWorkbench 需要宿主提供数据适配器')
+  return adapter
+}
+
+export interface BrainstormWorkbenchProps {
+  brainstormId: string
+  focusNodeId?: string | null
+  onBack?: () => void
+  onOpenBrainstorm?: (brainstormId: string) => void
+  onOpenTask?: (taskId: string) => void
+}
+
 export function BrainstormCanvasPage() {
   const { brainstormId } = useParams()
   const [searchParams] = useSearchParams()
-  const focusNodeId = searchParams.get('node')
   const navigate = useNavigate()
+  const adapter = useMemo<BrainstormWorkbenchAdapter>(
+    () => ({
+      brainstorm: window.flowtask.brainstorm,
+      tasks: { tree: window.flowtask.tasks.tree }
+    }),
+    []
+  )
+  return (
+    <BrainstormWorkbenchAdapterProvider adapter={adapter}>
+      <BrainstormWorkbench
+        brainstormId={brainstormId ?? ''}
+        focusNodeId={searchParams.get('node')}
+        onBack={() => navigate('/brainstorms')}
+        onOpenBrainstorm={(id) => navigate(`/brainstorms/${id}`)}
+        onOpenTask={(id) => navigate(`/tasks/${id}`)}
+      />
+    </BrainstormWorkbenchAdapterProvider>
+  )
+}
+
+export function BrainstormWorkbench({
+  brainstormId,
+  focusNodeId = null,
+  onBack,
+  onOpenBrainstorm,
+  onOpenTask
+}: BrainstormWorkbenchProps) {
+  const adapter = useBrainstormWorkbenchAdapter()
   const queryClient = useQueryClient()
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
@@ -519,25 +591,27 @@ export function BrainstormCanvasPage() {
 
   const detailQuery = useQuery({
     queryKey: ['brainstorm', brainstormId],
-    queryFn: () => window.flowtask.brainstorm.overview({ brainstormId: brainstormId as string }),
+    queryFn: () => adapter.brainstorm.overview({ brainstormId: brainstormId as string }),
     enabled: Boolean(brainstormId)
   })
   const treeQuery = useQuery({
     queryKey: ['tasks', 'tree'],
-    queryFn: () => window.flowtask.tasks.tree({ maxDepth: 100 })
+    queryFn: () => adapter.tasks.tree({ maxDepth: 100 })
   })
   const traceQuery = useQuery({
     queryKey: ['brainstorm', 'trace', brainstormId],
-    queryFn: () => window.flowtask.brainstorm.traceability({ brainstormId: brainstormId as string }),
+    queryFn: () => adapter.brainstorm.traceability({ brainstormId: brainstormId as string }),
     enabled: Boolean(brainstormId)
   })
   const similarQuery = useQuery({
     queryKey: ['brainstorm', 'similar', brainstormId, detailQuery.data?.brainstorm.updatedAt],
-    queryFn: () => window.flowtask.brainstorm.similarGroups({ brainstormId: brainstormId as string }),
+    queryFn: () => adapter.brainstorm.similarGroups({ brainstormId: brainstormId as string }),
     enabled: Boolean(brainstormId)
   })
   const detail = detailQuery.data
   const expectedRevision = detail?.brainstorm.revision ?? -1
+  const revisionRef = useRef(expectedRevision)
+  revisionRef.current = expectedRevision
   const versions = detail?.versionSummaries ?? []
   const tasksTree: TaskTreeNode[] = treeQuery.data ?? []
   const readOnly = detail?.brainstorm.status === 'archived'
@@ -569,7 +643,7 @@ export function BrainstormCanvasPage() {
     if (readOnly || busyId) return
     setBusyId(node.id)
     try {
-      await window.flowtask.brainstorm.acceptNode({ brainstormId, nodeId: node.id, expectedRevision })
+      await adapter.brainstorm.acceptNode({ brainstormId, nodeId: node.id, expectedRevision })
       await queryClient.invalidateQueries()
       toast.success('提议已采纳')
     } catch (error) {
@@ -584,7 +658,7 @@ export function BrainstormCanvasPage() {
     if (readOnly || busyId) return
     setBusyId(node.id)
     try {
-      await window.flowtask.brainstorm.rejectNode({ brainstormId, nodeId: node.id, expectedRevision })
+      await adapter.brainstorm.rejectNode({ brainstormId, nodeId: node.id, expectedRevision })
       await queryClient.invalidateQueries()
       toast.success('提议已拒绝')
     } catch (error) {
@@ -598,7 +672,7 @@ export function BrainstormCanvasPage() {
     if (!brainstormId || !acceptEditNode || !acceptEditContent.trim()) return
     setBusyId(acceptEditNode.id)
     try {
-      await window.flowtask.brainstorm.acceptNode({
+      await adapter.brainstorm.acceptNode({
         brainstormId,
         nodeId: acceptEditNode.id,
         expectedRevision,
@@ -619,7 +693,7 @@ export function BrainstormCanvasPage() {
     if (!brainstormId || readOnly || busyId) return
     setBusyId(node.id)
     try {
-      await window.flowtask.brainstorm.acceptSubtree({ brainstormId, nodeId: node.id, expectedRevision })
+      await adapter.brainstorm.acceptSubtree({ brainstormId, nodeId: node.id, expectedRevision })
       await queryClient.invalidateQueries()
       toast.success('提议子树已采纳')
     } catch (error) {
@@ -633,7 +707,7 @@ export function BrainstormCanvasPage() {
     if (!brainstormId || !rejectDialogNode) return
     setBusyId(rejectDialogNode.id)
     try {
-      await window.flowtask.brainstorm.rejectNode({
+      await adapter.brainstorm.rejectNode({
         brainstormId,
         nodeId: rejectDialogNode.id,
         expectedRevision,
@@ -698,10 +772,10 @@ export function BrainstormCanvasPage() {
             </span>
             <div className="ts-empty__title">未选择头脑风暴</div>
             <div className="ts-empty__desc">请从头脑风暴列表打开一个节点图画布。</div>
-            <Link to="/brainstorms" className="ts-btn ts-btn--secondary ts-btn--sm">
+            <button type="button" className="ts-btn ts-btn--secondary ts-btn--sm" onClick={onBack}>
               <ArrowLeft className="ts-icon" />
               返回头脑风暴
-            </Link>
+            </button>
           </div>
         </div>
       </div>
@@ -775,7 +849,7 @@ export function BrainstormCanvasPage() {
     }
     if (storm.stage === stage) return
     try {
-      await window.flowtask.brainstorm.update({ brainstormId: storm.id, expectedRevision, stage })
+      await adapter.brainstorm.update({ brainstormId: storm.id, expectedRevision, stage })
       await queryClient.invalidateQueries()
     } catch (error) {
       toast.error(errorMessage(error))
@@ -784,7 +858,7 @@ export function BrainstormCanvasPage() {
 
   const toggleArchive = async () => {
     try {
-      await window.flowtask.brainstorm.update({
+      await adapter.brainstorm.update({
         brainstormId: storm.id,
         expectedRevision,
         status: storm.status === 'active' ? 'archived' : 'active'
@@ -809,7 +883,7 @@ export function BrainstormCanvasPage() {
     setSaving(true)
     try {
       if (nodeDialog.mode === 'create') {
-        await window.flowtask.brainstorm.createNode({
+        await adapter.brainstorm.createNode({
           brainstormId: storm.id,
           expectedRevision,
           parentId: nodeDialog.parentId,
@@ -818,7 +892,7 @@ export function BrainstormCanvasPage() {
         })
         toast.success('节点已创建')
       } else if (nodeDialog.node) {
-        await window.flowtask.brainstorm.updateNode({
+        await adapter.brainstorm.updateNode({
           brainstormId: storm.id,
           expectedRevision,
           nodeId: nodeDialog.node.id,
@@ -839,7 +913,7 @@ export function BrainstormCanvasPage() {
   const finalize = async () => {
     setSaving(true)
     try {
-      const version = await window.flowtask.brainstorm.finalize({
+      const version = await adapter.brainstorm.finalize({
         brainstormId: storm.id,
         expectedRevision,
         note: finalizeNote.trim() || undefined,
@@ -860,10 +934,10 @@ export function BrainstormCanvasPage() {
 
   const forkVersion = async (versionId: string) => {
     try {
-      const forked = await window.flowtask.brainstorm.fork({ versionId })
+      const forked = await adapter.brainstorm.fork({ versionId })
       await queryClient.invalidateQueries()
       toast.success('已从版本 fork 新头脑风暴')
-      navigate(`/brainstorms/${forked.brainstorm.id}`)
+      onOpenBrainstorm?.(forked.brainstorm.id)
     } catch (error) {
       toast.error(errorMessage(error))
     }
@@ -875,7 +949,7 @@ export function BrainstormCanvasPage() {
       return
     }
     try {
-      const preview = await window.flowtask.brainstorm.generatePreview({
+      const preview = await adapter.brainstorm.generatePreview({
         brainstormId: storm.id,
         versionId: generateVersionId,
         parentTaskId: generateParentId,
@@ -897,7 +971,7 @@ export function BrainstormCanvasPage() {
     }
     setSaving(true)
     try {
-      const result = await window.flowtask.brainstorm.generateTasks({
+      const result = await adapter.brainstorm.generateTasks({
         brainstormId: storm.id,
         expectedRevision,
         versionId: generateVersionId,
@@ -929,7 +1003,7 @@ export function BrainstormCanvasPage() {
 
   const vote = async (node: BrainstormNode, delta: 1 | -1) => {
     try {
-      await window.flowtask.brainstorm.vote({ brainstormId: storm.id, nodeId: node.id, delta, expectedRevision })
+      await adapter.brainstorm.vote({ brainstormId: storm.id, nodeId: node.id, delta, expectedRevision })
       await queryClient.invalidateQueries()
     } catch (error) {
       toast.error(errorMessage(error))
@@ -938,7 +1012,7 @@ export function BrainstormCanvasPage() {
 
   const startRound = async () => {
     try {
-      await window.flowtask.brainstorm.startRound({
+      await adapter.brainstorm.startRound({
         brainstormId: storm.id,
         expectedRevision,
         lens: roundLens,
@@ -954,7 +1028,7 @@ export function BrainstormCanvasPage() {
 
   const closeRound = async (roundId: string) => {
     try {
-      await window.flowtask.brainstorm.closeRound({ brainstormId: storm.id, roundId, expectedRevision })
+      await adapter.brainstorm.closeRound({ brainstormId: storm.id, roundId, expectedRevision })
       await queryClient.invalidateQueries()
       toast.success('轮次已结束')
     } catch (error) {
@@ -964,7 +1038,7 @@ export function BrainstormCanvasPage() {
 
   const openVersion = async (versionId: string) => {
     try {
-      setVersionView(await window.flowtask.brainstorm.version({ versionId }))
+      setVersionView(await adapter.brainstorm.version({ versionId }))
       setDiffData(null)
     } catch (error) {
       toast.error(errorMessage(error))
@@ -973,7 +1047,7 @@ export function BrainstormCanvasPage() {
 
   const compareVersions = async (fromId?: string) => {
     try {
-      const diff = await window.flowtask.brainstorm.versionDiff({
+      const diff = await adapter.brainstorm.versionDiff({
         brainstormId: storm.id,
         fromVersionId: (fromId ?? diffFromId) || versions.at(-1)?.id || null,
         toVersionId: diffToId === '__draft__' ? null : diffToId
@@ -991,7 +1065,7 @@ export function BrainstormCanvasPage() {
     const target = index + delta
     if (index < 0 || target < 0 || target >= siblings.length) return
     try {
-      await window.flowtask.brainstorm.moveNode({
+      await adapter.brainstorm.moveNode({
         brainstormId: storm.id,
         expectedRevision,
         nodeId: node.id,
@@ -1007,7 +1081,7 @@ export function BrainstormCanvasPage() {
   const submitMove = async () => {
     if (!moveDialogNode) return
     try {
-      await window.flowtask.brainstorm.moveNode({
+      await adapter.brainstorm.moveNode({
         brainstormId: storm.id,
         expectedRevision,
         nodeId: moveDialogNode.id,
@@ -1025,7 +1099,7 @@ export function BrainstormCanvasPage() {
     if (!deleteDialogNode) return
     setBusyId(deleteDialogNode.id)
     try {
-      await window.flowtask.brainstorm.deleteNode({
+      await adapter.brainstorm.deleteNode({
         brainstormId: storm.id,
         nodeId: deleteDialogNode.id,
         expectedRevision
@@ -1042,7 +1116,7 @@ export function BrainstormCanvasPage() {
 
   const undoLast = async () => {
     try {
-      await window.flowtask.brainstorm.undo({ brainstormId: storm.id, expectedRevision })
+      await adapter.brainstorm.undo({ brainstormId: storm.id, expectedRevision })
       await queryClient.invalidateQueries()
       toast.success('已撤销上一步操作')
     } catch (error) {
@@ -1061,7 +1135,7 @@ export function BrainstormCanvasPage() {
   const submitMerge = async () => {
     if (!mergeGroup || !mergeTargetId) return
     try {
-      await window.flowtask.brainstorm.mergeNodes({
+      await adapter.brainstorm.mergeNodes({
         brainstormId: storm.id,
         expectedRevision,
         targetNodeId: mergeTargetId,
@@ -1125,10 +1199,10 @@ export function BrainstormCanvasPage() {
       <div className="ft-stormpage">
         <div className="ft-stormhead">
           <div className="ft-stormhead-main">
-            <Link to="/brainstorms" className="ft-backlink">
+            <button type="button" className="ft-backlink" onClick={onBack}>
               <ArrowLeft className="ts-icon" />
               返回头脑风暴
-            </Link>
+            </button>
             <div className="ft-stormhead-title">
               <h2>{storm.title}</h2>
               <CanvasBadge tone={storm.status === 'active' ? 'success' : 'neutral'}>
@@ -1255,12 +1329,15 @@ export function BrainstormCanvasPage() {
                     void window.flowtask.brainstorm
                       .updateNode({
                         brainstormId: storm.id,
-                        expectedRevision,
+                        expectedRevision: revisionRef.current,
                         nodeId: node.id,
                         positionX: node.position.x,
                         positionY: node.position.y
                       })
-                      .then(() => queryClient.invalidateQueries({ queryKey: ['brainstorm', brainstormId] }))
+                      .then(() => {
+                        revisionRef.current += 1
+                        return queryClient.invalidateQueries({ queryKey: ['brainstorm', brainstormId] })
+                      })
                       .catch((error: unknown) => toast.error(errorMessage(error)))
                   }}
                   fitView
@@ -1620,9 +1697,15 @@ export function BrainstormCanvasPage() {
                         </div>
                         <div className="ft-btnrow">
                           {generation.rootTaskIds.map((taskId, index) => (
-                            <Link key={taskId} to={`/tasks/${taskId}`} className="ts-btn ts-btn--ghost ts-btn--sm">
+                            <button
+                              key={taskId}
+                              type="button"
+                              className="ts-btn ts-btn--ghost ts-btn--sm"
+                              disabled={!onOpenTask}
+                              onClick={() => onOpenTask?.(taskId)}
+                            >
                               {generation.rootTaskIds.length > 1 ? `打开根任务 ${index + 1}` : '打开生成的任务'}
-                            </Link>
+                            </button>
                           ))}
                         </div>
                       </div>
@@ -1766,12 +1849,14 @@ export function BrainstormCanvasPage() {
                       </div>
                     ) : null}
                     {generatedRootTaskIds.length > 0 ? (
-                      <Link
-                        to={`/tasks/${generatedRootTaskIds[0]}`}
+                      <button
+                        type="button"
                         className="ts-btn ts-btn--secondary ts-btn--sm"
+                        disabled={!onOpenTask}
+                        onClick={() => onOpenTask?.(generatedRootTaskIds[0]!)}
                       >
                         打开生成的任务
-                      </Link>
+                      </button>
                     ) : null}
                     <p>先预览将创建的任务子树，确认后再写入任务树。外部 AI 不能生成任务。</p>
                   </div>
@@ -1849,9 +1934,15 @@ export function BrainstormCanvasPage() {
                           </div>
                           {requirement.tasks.length === 0 ? <span className="ft-proposal-meta">尚未生成任务</span> : null}
                           {requirement.tasks.map((task) => (
-                            <Link key={`${task.taskId}-${task.versionId}`} to={`/tasks/${task.taskId}`} className="ft-proposal-meta">
+                            <button
+                              key={`${task.taskId}-${task.versionId}`}
+                              type="button"
+                              className="ft-proposal-meta text-left"
+                              disabled={!onOpenTask}
+                              onClick={() => onOpenTask?.(task.taskId)}
+                            >
                               任务：{truncateText(task.title, 50)} · {task.status} · 验收 {task.criteriaPassed}/{task.criteriaTotal} · v{task.versionNo ?? '?'} · {task.latestAcceptancePassed === null ? '未验收' : task.latestAcceptancePassed ? '最近验收通过' : '最近验收未通过'}
-                            </Link>
+                            </button>
                           ))}
                         </div>
                       ))}
