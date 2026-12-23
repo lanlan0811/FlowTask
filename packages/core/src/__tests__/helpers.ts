@@ -24,9 +24,56 @@ function makeWritable(target: string): void {
   }
 }
 
-export function createTestCore(options: { now?: () => Date } = {}): TestCore {
+export function createTestCore(options: { now?: () => Date; autoRevision?: boolean } = {}): TestCore {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-core-test-'))
   const core = createCore({ dataDir: dir, now: options.now })
+  // 旧测试先保留原有调用形态；未显式给修订号时由代理读取当前修订填入。
+  // 专门的并发/缺失测试传 autoRevision:false，直接命中 Core 的拒绝路径。
+  if (options.autoRevision !== false) {
+    const mutators = new Set([
+      'update',
+      'createNode',
+      'updateNode',
+      'acceptNode',
+      'acceptSubtree',
+      'rejectNode',
+      'finalize',
+      'startRound',
+      'closeRound',
+      'generateTasks',
+      'vote',
+      'mergeNodes',
+      'moveNode',
+      'deleteNode',
+      'undo'
+    ])
+    const raw = core.brainstorms
+    const withRevision = new Proxy(raw, {
+      get(target, property) {
+        const method = Reflect.get(target, property, target)
+        if (typeof method !== 'function' || !mutators.has(String(property))) {
+          return typeof method === 'function' ? method.bind(target) : method
+        }
+        return (input: unknown, ...rest: unknown[]) => {
+          let next = input
+          if (
+            next &&
+            typeof next === 'object' &&
+            'brainstormId' in next &&
+            typeof next.brainstormId === 'string' &&
+            !('expectedRevision' in next)
+          ) {
+            next = {
+              ...next,
+              expectedRevision: target.overview(next.brainstormId).brainstorm.revision
+            }
+          }
+          return method.call(target, next, ...rest)
+        }
+      }
+    })
+    Object.defineProperty(core, 'brainstorms', { configurable: true, value: withRevision })
+  }
   return {
     core,
     dir,

@@ -161,7 +161,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'brainstorm.vote': (input) => core.brainstorms.vote(input, wc),
     'brainstorm.moveNode': (input) => core.brainstorms.moveNode(input, wc),
     'brainstorm.deleteNode': (input) => core.brainstorms.deleteNode(input, wc),
-    'brainstorm.undo': (input) => core.brainstorms.undo(input.brainstormId, wc),
+    'brainstorm.undo': (input) => core.brainstorms.undo(input, wc),
     'brainstorm.traceability': (input) => core.brainstorms.traceability(input.brainstormId),
     'brainstorm.similarGroups': (input) => core.brainstorms.similarProposals(input.brainstormId),
     'brainstorm.startRound': (input) => core.brainstorms.startRound(input, wc),

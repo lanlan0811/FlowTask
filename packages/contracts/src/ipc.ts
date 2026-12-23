@@ -28,6 +28,7 @@ import {
   ListBrainstormsInputSchema,
   RejectBrainstormNodeInputSchema,
   StartBrainstormRoundInputSchema,
+  UndoBrainstormInputSchema,
   UpdateBrainstormInputSchema,
   UpdateBrainstormNodeInputSchema,
   type Brainstorm,
@@ -236,7 +237,7 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'brainstorm.vote': BrainstormVoteInputSchema,
   'brainstorm.moveNode': BrainstormMoveNodeInputSchema,
   'brainstorm.deleteNode': BrainstormNodeActionInputSchema,
-  'brainstorm.undo': BrainstormIdInputSchema,
+  'brainstorm.undo': UndoBrainstormInputSchema,
   'brainstorm.traceability': BrainstormIdInputSchema,
   'brainstorm.similarGroups': BrainstormIdInputSchema,
   'templates.list': ListTemplatesInputSchema,
@@ -372,7 +373,7 @@ export interface FlowTaskApi {
     vote(input: BrainstormVoteInputSchemaInput): Promise<BrainstormNode>
     moveNode(input: BrainstormMoveNodeInputSchemaInput): Promise<BrainstormDetail>
     deleteNode(input: BrainstormNodeActionInputSchemaInput): Promise<BrainstormDetail>
-    undo(input: BrainstormIdInputSchemaInput): Promise<BrainstormDetail>
+    undo(input: UndoBrainstormInputSchemaInput): Promise<BrainstormDetail>
     traceability(input: BrainstormIdInputSchemaInput): Promise<BrainstormTraceability>
     similarGroups(input: BrainstormIdInputSchemaInput): Promise<BrainstormSimilarGroups>
     startRound(input: StartBrainstormRoundInputSchemaInput): Promise<BrainstormRound>
@@ -512,6 +513,7 @@ type GitRepoLogInputSchemaInput = IpcInput<'git.repoLog'>
 type GitShowInputSchemaInput = IpcInput<'git.show'>
 type ListBrainstormsInputSchemaInput = IpcInput<'brainstorm.list'>
 type BrainstormIdInputSchemaInput = IpcInput<'brainstorm.get'>
+type UndoBrainstormInputSchemaInput = IpcInput<'brainstorm.undo'>
 type CreateBrainstormInputSchemaInput = IpcInput<'brainstorm.create'>
 type UpdateBrainstormInputSchemaInput = IpcInput<'brainstorm.update'>
 type CreateBrainstormNodeInputSchemaInput = IpcInput<'brainstorm.createNode'>

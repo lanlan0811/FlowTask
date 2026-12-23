@@ -199,6 +199,7 @@ export const BrainstormSchema = z.object({
   forkedFromVersionId: UUIDSchema.nullable(),
   createdAt: ISODateTimeSchema,
   updatedAt: ISODateTimeSchema,
+  revision: z.number().int().nonnegative(),
   nodeCount: z.number().int(),
   acceptedRequirementCount: z.number().int(),
   pendingProposalCount: z.number().int(),
@@ -324,6 +325,15 @@ export type ListBrainstormsInput = z.infer<typeof ListBrainstormsInputSchema>
 export const BrainstormIdInputSchema = z.object({ brainstormId: UUIDSchema })
 export type BrainstormIdInput = z.infer<typeof BrainstormIdInputSchema>
 
+/** 界面写入的乐观并发令牌；外部提议不需要也不能伪造它。 */
+export const BrainstormRevisionSchema = z.number().int().nonnegative()
+export const BrainstormMutationBaseSchema = z.object({
+  brainstormId: UUIDSchema,
+  expectedRevision: BrainstormRevisionSchema.optional()
+})
+export const UndoBrainstormInputSchema = BrainstormMutationBaseSchema
+export type UndoBrainstormInput = z.infer<typeof UndoBrainstormInputSchema>
+
 export const CreateBrainstormInputSchema = z.object({
   title: z.string().trim().min(1).max(500),
   seedIdea: z.string().trim().min(1).max(20000)
@@ -333,6 +343,7 @@ export type CreateBrainstormInput = z.infer<typeof CreateBrainstormInputSchema>
 export const UpdateBrainstormInputSchema = z
   .object({
     brainstormId: UUIDSchema,
+    expectedRevision: BrainstormRevisionSchema.optional(),
     title: z.string().trim().min(1).max(500).optional(),
     seedIdea: z.string().trim().min(1).max(20000).optional(),
     stage: BrainstormStageSchema.optional(),
@@ -350,6 +361,7 @@ export type UpdateBrainstormInput = z.infer<typeof UpdateBrainstormInputSchema>
 
 export const CreateBrainstormNodeInputSchema = z.object({
   brainstormId: UUIDSchema,
+  expectedRevision: BrainstormRevisionSchema.optional(),
   parentId: UUIDSchema.nullable().optional(),
   type: BrainstormNodeTypeSchema,
   content: z.string().trim().min(1).max(20000),
@@ -361,6 +373,7 @@ export type CreateBrainstormNodeInput = z.infer<typeof CreateBrainstormNodeInput
 export const UpdateBrainstormNodeInputSchema = z
   .object({
     brainstormId: UUIDSchema,
+    expectedRevision: BrainstormRevisionSchema.optional(),
     nodeId: UUIDSchema,
     type: BrainstormNodeTypeSchema.optional(),
     content: z.string().trim().min(1).max(20000).optional(),
@@ -402,6 +415,7 @@ export type ProposeNodesResult = z.infer<typeof ProposeNodesResultSchema>
 
 export const BrainstormNodeActionInputSchema = z.object({
   brainstormId: UUIDSchema,
+  expectedRevision: BrainstormRevisionSchema.optional(),
   nodeId: UUIDSchema
 })
 export type BrainstormNodeActionInput = z.infer<typeof BrainstormNodeActionInputSchema>
@@ -420,6 +434,7 @@ export type RejectBrainstormNodeInput = z.infer<typeof RejectBrainstormNodeInput
 
 export const FinalizeBrainstormInputSchema = z.object({
   brainstormId: UUIDSchema,
+  expectedRevision: BrainstormRevisionSchema.optional(),
   note: z.string().max(2000).optional(),
   acknowledgeWarnings: z.boolean().optional()
 })
@@ -433,6 +448,7 @@ export type ForkBrainstormInput = z.infer<typeof ForkBrainstormInputSchema>
 
 export const StartBrainstormRoundInputSchema = z.object({
   brainstormId: UUIDSchema,
+  expectedRevision: BrainstormRevisionSchema.optional(),
   lens: BrainstormRoundLensSchema,
   title: z.string().trim().min(1).max(200).optional(),
   prompt: z.string().trim().min(1).max(8000).optional()
@@ -441,6 +457,7 @@ export type StartBrainstormRoundInput = z.infer<typeof StartBrainstormRoundInput
 
 export const CloseBrainstormRoundInputSchema = z.object({
   brainstormId: UUIDSchema,
+  expectedRevision: BrainstormRevisionSchema.optional(),
   roundId: UUIDSchema
 })
 export type CloseBrainstormRoundInput = z.infer<typeof CloseBrainstormRoundInputSchema>
@@ -457,6 +474,7 @@ export type BrainstormVersionDiffInput = z.infer<typeof BrainstormVersionDiffInp
 
 export const BrainstormVoteInputSchema = z.object({
   brainstormId: UUIDSchema,
+  expectedRevision: BrainstormRevisionSchema.optional(),
   nodeId: UUIDSchema,
   delta: z.union([z.literal(1), z.literal(-1)])
 })
@@ -464,6 +482,7 @@ export type BrainstormVoteInput = z.infer<typeof BrainstormVoteInputSchema>
 
 export const BrainstormMoveNodeInputSchema = z.object({
   brainstormId: UUIDSchema,
+  expectedRevision: BrainstormRevisionSchema.optional(),
   nodeId: UUIDSchema,
   parentId: UUIDSchema.nullable(),
   sortOrder: z.number().int().nonnegative().optional()
@@ -475,6 +494,7 @@ export type BrainstormDeleteNodeInput = z.infer<typeof BrainstormDeleteNodeInput
 
 export const BrainstormMergeNodesInputSchema = z.object({
   brainstormId: UUIDSchema,
+  expectedRevision: BrainstormRevisionSchema.optional(),
   targetNodeId: UUIDSchema,
   sourceNodeIds: z.array(UUIDSchema).min(1).max(50),
   content: z.string().trim().min(1).max(20000).optional()
@@ -490,6 +510,7 @@ export const GenerateTasksPreviewInputSchema = z.object({
 export type GenerateTasksPreviewInput = z.infer<typeof GenerateTasksPreviewInputSchema>
 
 export const GenerateBrainstormTasksInputSchema = GenerateTasksPreviewInputSchema.extend({
+  expectedRevision: BrainstormRevisionSchema.optional(),
   requestKey: z.string().trim().min(8).max(200).optional(),
   allowDuplicate: z.boolean().optional()
 })

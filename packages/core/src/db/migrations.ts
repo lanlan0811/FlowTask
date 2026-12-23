@@ -354,6 +354,23 @@ export const BRAINSTORM_TRACEABILITY_MIGRATION_SQL: readonly string[] = [
   ].join('\n')
 ]
 
+// DSH 画布桥：头脑风暴修订令牌与已配对客户端。
+export const DSH_BRAINSTORM_BRIDGE_MIGRATION_SQL: readonly string[] = [
+  'ALTER TABLE `brainstorms` ADD `revision` integer DEFAULT 0 NOT NULL;',
+  [
+    'CREATE TABLE `dsh_bridge_clients` (',
+    '  `id` text PRIMARY KEY NOT NULL,',
+    '  `label` text NOT NULL,',
+    '  `token_hash` text NOT NULL,',
+    '  `created_at` text NOT NULL,',
+    '  `last_seen_at` text,',
+    '  `revoked_at` text',
+    ');'
+  ].join('\n'),
+  'CREATE UNIQUE INDEX `dsh_bridge_clients_token_unique` ON `dsh_bridge_clients` (`token_hash`);',
+  'CREATE INDEX `dsh_bridge_clients_created_idx` ON `dsh_bridge_clients` (`created_at`);'
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
   { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
@@ -364,5 +381,6 @@ export const MIGRATIONS = [
   { id: '0006_cognitive_automation_v2', statements: COGNITIVE_AUTOMATION_V2_MIGRATION_SQL },
   { id: '0007_brainstorm_foundations', statements: BRAINSTORM_FOUNDATION_MIGRATION_SQL },
   { id: '0008_brainstorm_collaboration', statements: BRAINSTORM_COLLABORATION_MIGRATION_SQL },
-  { id: '0009_brainstorm_traceability', statements: BRAINSTORM_TRACEABILITY_MIGRATION_SQL }
+  { id: '0009_brainstorm_traceability', statements: BRAINSTORM_TRACEABILITY_MIGRATION_SQL },
+  { id: '0010_dsh_brainstorm_bridge', statements: DSH_BRAINSTORM_BRIDGE_MIGRATION_SQL }
 ] as const

@@ -537,6 +537,7 @@ export function BrainstormCanvasPage() {
     enabled: Boolean(brainstormId)
   })
   const detail = detailQuery.data
+  const expectedRevision = detail?.brainstorm.revision ?? -1
   const versions = detail?.versionSummaries ?? []
   const tasksTree: TaskTreeNode[] = treeQuery.data ?? []
   const readOnly = detail?.brainstorm.status === 'archived'
@@ -568,7 +569,7 @@ export function BrainstormCanvasPage() {
     if (readOnly || busyId) return
     setBusyId(node.id)
     try {
-      await window.flowtask.brainstorm.acceptNode({ brainstormId, nodeId: node.id })
+      await window.flowtask.brainstorm.acceptNode({ brainstormId, nodeId: node.id, expectedRevision })
       await queryClient.invalidateQueries()
       toast.success('提议已采纳')
     } catch (error) {
@@ -583,7 +584,7 @@ export function BrainstormCanvasPage() {
     if (readOnly || busyId) return
     setBusyId(node.id)
     try {
-      await window.flowtask.brainstorm.rejectNode({ brainstormId, nodeId: node.id })
+      await window.flowtask.brainstorm.rejectNode({ brainstormId, nodeId: node.id, expectedRevision })
       await queryClient.invalidateQueries()
       toast.success('提议已拒绝')
     } catch (error) {
@@ -600,6 +601,7 @@ export function BrainstormCanvasPage() {
       await window.flowtask.brainstorm.acceptNode({
         brainstormId,
         nodeId: acceptEditNode.id,
+        expectedRevision,
         type: acceptEditType,
         content: acceptEditContent
       })
@@ -617,7 +619,7 @@ export function BrainstormCanvasPage() {
     if (!brainstormId || readOnly || busyId) return
     setBusyId(node.id)
     try {
-      await window.flowtask.brainstorm.acceptSubtree({ brainstormId, nodeId: node.id })
+      await window.flowtask.brainstorm.acceptSubtree({ brainstormId, nodeId: node.id, expectedRevision })
       await queryClient.invalidateQueries()
       toast.success('提议子树已采纳')
     } catch (error) {
@@ -634,6 +636,7 @@ export function BrainstormCanvasPage() {
       await window.flowtask.brainstorm.rejectNode({
         brainstormId,
         nodeId: rejectDialogNode.id,
+        expectedRevision,
         reason: rejectReason.trim() || undefined
       })
       await queryClient.invalidateQueries()
@@ -772,7 +775,7 @@ export function BrainstormCanvasPage() {
     }
     if (storm.stage === stage) return
     try {
-      await window.flowtask.brainstorm.update({ brainstormId: storm.id, stage })
+      await window.flowtask.brainstorm.update({ brainstormId: storm.id, expectedRevision, stage })
       await queryClient.invalidateQueries()
     } catch (error) {
       toast.error(errorMessage(error))
@@ -783,6 +786,7 @@ export function BrainstormCanvasPage() {
     try {
       await window.flowtask.brainstorm.update({
         brainstormId: storm.id,
+        expectedRevision,
         status: storm.status === 'active' ? 'archived' : 'active'
       })
       await queryClient.invalidateQueries()
@@ -807,6 +811,7 @@ export function BrainstormCanvasPage() {
       if (nodeDialog.mode === 'create') {
         await window.flowtask.brainstorm.createNode({
           brainstormId: storm.id,
+          expectedRevision,
           parentId: nodeDialog.parentId,
           type: nodeType,
           content: nodeContent
@@ -815,6 +820,7 @@ export function BrainstormCanvasPage() {
       } else if (nodeDialog.node) {
         await window.flowtask.brainstorm.updateNode({
           brainstormId: storm.id,
+          expectedRevision,
           nodeId: nodeDialog.node.id,
           type: nodeType,
           content: nodeContent
@@ -835,6 +841,7 @@ export function BrainstormCanvasPage() {
     try {
       const version = await window.flowtask.brainstorm.finalize({
         brainstormId: storm.id,
+        expectedRevision,
         note: finalizeNote.trim() || undefined,
         acknowledgeWarnings: acknowledgeWarnings || detail.readiness.warnings.length === 0
       })
@@ -892,6 +899,7 @@ export function BrainstormCanvasPage() {
     try {
       const result = await window.flowtask.brainstorm.generateTasks({
         brainstormId: storm.id,
+        expectedRevision,
         versionId: generateVersionId,
         parentTaskId: generateParentId,
         options: generationOptions,
@@ -921,7 +929,7 @@ export function BrainstormCanvasPage() {
 
   const vote = async (node: BrainstormNode, delta: 1 | -1) => {
     try {
-      await window.flowtask.brainstorm.vote({ brainstormId: storm.id, nodeId: node.id, delta })
+      await window.flowtask.brainstorm.vote({ brainstormId: storm.id, nodeId: node.id, delta, expectedRevision })
       await queryClient.invalidateQueries()
     } catch (error) {
       toast.error(errorMessage(error))
@@ -932,6 +940,7 @@ export function BrainstormCanvasPage() {
     try {
       await window.flowtask.brainstorm.startRound({
         brainstormId: storm.id,
+        expectedRevision,
         lens: roundLens,
         title: roundTitle.trim() || undefined
       })
@@ -945,7 +954,7 @@ export function BrainstormCanvasPage() {
 
   const closeRound = async (roundId: string) => {
     try {
-      await window.flowtask.brainstorm.closeRound({ brainstormId: storm.id, roundId })
+      await window.flowtask.brainstorm.closeRound({ brainstormId: storm.id, roundId, expectedRevision })
       await queryClient.invalidateQueries()
       toast.success('轮次已结束')
     } catch (error) {
@@ -984,6 +993,7 @@ export function BrainstormCanvasPage() {
     try {
       await window.flowtask.brainstorm.moveNode({
         brainstormId: storm.id,
+        expectedRevision,
         nodeId: node.id,
         parentId: node.parentId,
         sortOrder: target
@@ -999,6 +1009,7 @@ export function BrainstormCanvasPage() {
     try {
       await window.flowtask.brainstorm.moveNode({
         brainstormId: storm.id,
+        expectedRevision,
         nodeId: moveDialogNode.id,
         parentId: moveParentId === '__root__' ? null : moveParentId
       })
@@ -1014,7 +1025,11 @@ export function BrainstormCanvasPage() {
     if (!deleteDialogNode) return
     setBusyId(deleteDialogNode.id)
     try {
-      await window.flowtask.brainstorm.deleteNode({ brainstormId: storm.id, nodeId: deleteDialogNode.id })
+      await window.flowtask.brainstorm.deleteNode({
+        brainstormId: storm.id,
+        nodeId: deleteDialogNode.id,
+        expectedRevision
+      })
       await queryClient.invalidateQueries()
       setDeleteDialogNode(null)
       toast.success('节点已软删除，可立即撤销')
@@ -1027,7 +1042,7 @@ export function BrainstormCanvasPage() {
 
   const undoLast = async () => {
     try {
-      await window.flowtask.brainstorm.undo({ brainstormId: storm.id })
+      await window.flowtask.brainstorm.undo({ brainstormId: storm.id, expectedRevision })
       await queryClient.invalidateQueries()
       toast.success('已撤销上一步操作')
     } catch (error) {
@@ -1048,6 +1063,7 @@ export function BrainstormCanvasPage() {
     try {
       await window.flowtask.brainstorm.mergeNodes({
         brainstormId: storm.id,
+        expectedRevision,
         targetNodeId: mergeTargetId,
         sourceNodeIds: mergeGroup.filter((id) => id !== mergeTargetId),
         content: mergeContent.trim() || undefined
@@ -1239,10 +1255,12 @@ export function BrainstormCanvasPage() {
                     void window.flowtask.brainstorm
                       .updateNode({
                         brainstormId: storm.id,
+                        expectedRevision,
                         nodeId: node.id,
                         positionX: node.position.x,
                         positionY: node.position.y
                       })
+                      .then(() => queryClient.invalidateQueries({ queryKey: ['brainstorm', brainstormId] }))
                       .catch((error: unknown) => toast.error(errorMessage(error)))
                   }}
                   fitView

@@ -251,7 +251,7 @@ describe('头脑风暴 v2.5 生成、追溯与编辑', () => {
     const beforeDelete = core.brainstorms.get(stormId).nodes.length
     core.brainstorms.deleteNode({ brainstormId: stormId, nodeId: acc.id }, ui())
     expect(core.brainstorms.get(stormId).nodes.length).toBe(beforeDelete - 1)
-    core.brainstorms.undo(stormId, ui())
+    core.brainstorms.undo({ brainstormId: stormId }, ui())
     expect(core.brainstorms.get(stormId).nodes.length).toBe(beforeDelete)
     const version = core.brainstorms.finalize({ brainstormId: stormId, acknowledgeWarnings: true }, ui())
     const generated = core.brainstorms.generateTasks({ brainstormId: stormId, versionId: version.id }, ui())
@@ -260,7 +260,7 @@ describe('头脑风暴 v2.5 生成、追溯与编辑', () => {
     expect(trace.totals.tasks).toBeGreaterThan(0)
     expect(trace.requirements.some((r) => r.nodeId === req.id && r.tasks.length > 0)).toBe(true)
     expect(core.tasks.detail(generated.createdTaskIds[1]!).brainstormSources?.length).toBeGreaterThan(0)
-    expect(errorCode(() => core.brainstorms.undo(stormId, ui()))).toBe('STATE_CONFLICT')
+    expect(errorCode(() => core.brainstorms.undo({ brainstormId: stormId }, ui()))).toBe('STATE_CONFLICT')
   })
 
   it('列表按 updatedAt 排序并提供总数计数', () => {

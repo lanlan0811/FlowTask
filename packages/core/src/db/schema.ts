@@ -293,12 +293,29 @@ export const brainstorms = sqliteTable(
       .default('active'),
     forkedFromVersionId: text('forked_from_version_id'),
     createdAt: text('created_at').notNull(),
-    updatedAt: text('updated_at').notNull()
+    updatedAt: text('updated_at').notNull(),
+    revision: integer('revision').notNull().default(0)
   },
   (table) => [
     index('brainstorms_status_idx').on(table.status),
     index('brainstorms_created_idx').on(table.createdAt),
     index('brainstorms_updated_idx').on(table.updatedAt, table.id)
+  ]
+)
+
+export const dshBridgeClients = sqliteTable(
+  'dsh_bridge_clients',
+  {
+    id: text('id').primaryKey(),
+    label: text('label').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    createdAt: text('created_at').notNull(),
+    lastSeenAt: text('last_seen_at'),
+    revokedAt: text('revoked_at')
+  },
+  (table) => [
+    uniqueIndex('dsh_bridge_clients_token_unique').on(table.tokenHash),
+    index('dsh_bridge_clients_created_idx').on(table.createdAt)
   ]
 )
 

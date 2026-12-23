@@ -89,10 +89,11 @@ export function BrainstormsPage() {
     }
   }
 
-  const toggleArchive = async (id: string, status: BrainstormStatus) => {
+  const toggleArchive = async (id: string, status: BrainstormStatus, expectedRevision: number) => {
     try {
       await window.flowtask.brainstorm.update({
         brainstormId: id,
+        expectedRevision,
         status: status === 'active' ? 'archived' : 'active'
       })
       await queryClient.invalidateQueries()
@@ -272,7 +273,7 @@ export function BrainstormsPage() {
                     <button
                       type="button"
                       className="ts-btn ts-btn--ghost ts-btn--sm"
-                      onClick={() => void toggleArchive(storm.id, storm.status)}
+                      onClick={() => void toggleArchive(storm.id, storm.status, storm.revision)}
                     >
                       {storm.status === 'active' ? (
                         <Archive className="ts-icon" />

@@ -48,7 +48,7 @@ function legacyDatabase() {
   return { dir, stormId, versionId, nodeIds: [n0, n1], taskId }
 }
 
-describe('头脑风暴 0007–0009 迁移', () => {
+describe('头脑风暴 0007–0010 迁移', () => {
   it('从 0006 升级备份并回填 sortOrder/默认字段，旧快照与旧链接可读', () => {
     const { dir, stormId, versionId } = legacyDatabase()
     const core = createCore({ dataDir: dir })
@@ -56,7 +56,7 @@ describe('头脑风暴 0007–0009 迁移', () => {
     expect(core.migrationBackupPath).not.toBeNull()
     expect(fs.existsSync(core.migrationBackupPath!)).toBe(true)
     const migrations = core.sqlite.prepare('SELECT id FROM __flowtask_migrations ORDER BY id').all() as Array<{ id: string }>
-    expect(migrations.at(-1)?.id).toBe('0009_brainstorm_traceability')
+    expect(migrations.at(-1)?.id).toBe('0010_dsh_brainstorm_bridge')
     const rows = core.sqlite.prepare('SELECT id, sort_order, vote_count, round_id, deleted_at, merged_into_id FROM brainstorm_nodes ORDER BY created_at,id').all() as Array<Record<string, unknown>>
     expect(rows.map((r) => r.sort_order)).toEqual([0, 0])
     expect(rows.every((r) => r.vote_count === 0 && r.round_id === null && r.deleted_at === null && r.merged_into_id === null)).toBe(true)
@@ -65,10 +65,11 @@ describe('头脑风暴 0007–0009 迁移', () => {
     expect(detail.versions[0]!.snapshot.nodes.every((n) => typeof n.sortOrder === 'number')).toBe(true)
     expect(detail.links[0]!.generationId).toBeNull()
     expect(detail.drift?.state).toBe('clean')
+    expect(detail.brainstorm.revision).toBe(0)
     expect(core.brainstorms.version(versionId).snapshot.nodes[1]?.sortOrder).toBe(0)
-    const table = core.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('brainstorm_rounds','brainstorm_generations','brainstorm_generation_tasks','brainstorm_undo') ORDER BY name").all() as Array<{ name: string }>
+    const table = core.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('brainstorm_rounds','brainstorm_generations','brainstorm_generation_tasks','brainstorm_undo','dsh_bridge_clients') ORDER BY name").all() as Array<{ name: string }>
     expect(new Set(table.map((r) => r.name))).toEqual(
-      new Set(['brainstorm_generations', 'brainstorm_generation_tasks', 'brainstorm_rounds', 'brainstorm_undo'])
+      new Set(['brainstorm_generations', 'brainstorm_generation_tasks', 'brainstorm_rounds', 'brainstorm_undo', 'dsh_bridge_clients'])
     )
   })
 
@@ -83,7 +84,10 @@ describe('头脑风暴 0007–0009 迁移', () => {
     expect(second.brainstorms.generatePreview({ brainstormId: stormId, versionId }).tasks).toHaveLength(1)
     const duplicate = (() => {
       try {
-        second.brainstorms.generateTasks({ brainstormId: stormId, versionId }, { source: 'ui', actor: 'u' })
+        second.brainstorms.generateTasks(
+          { brainstormId: stormId, versionId, expectedRevision: second.brainstorms.get(stormId).brainstorm.revision },
+          { source: 'ui', actor: 'u' }
+        )
         return null
       } catch (error) {
         return (error as { code?: string }).code ?? 'UNKNOWN'

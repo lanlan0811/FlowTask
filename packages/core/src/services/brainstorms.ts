@@ -8,6 +8,8 @@ import type {
   BrainstormGenerationOptions,
   BrainstormGenerationPreview,
   BrainstormGenerationResult,
+  BrainstormMergeNodesInput,
+  BrainstormMoveNodeInput,
   BrainstormNode,
   BrainstormNodeActionInput,
   BrainstormNodeType,
@@ -39,6 +41,7 @@ import type {
   StartBrainstormRoundInput,
   UpdateBrainstormInput,
   UpdateBrainstormNodeInput,
+  UndoBrainstormInput,
   WriteContext
 } from '@flowtask/contracts'
 import type { CoreContext } from '../context'
@@ -625,6 +628,20 @@ export class BrainstormsService {
     return storm
   }
 
+  private assertExpectedRevision(storm: StormRow, expectedRevision: number | undefined): void {
+    if (
+      expectedRevision === undefined ||
+      !Number.isInteger(expectedRevision) ||
+      expectedRevision < 0 ||
+      expectedRevision !== storm.revision
+    ) {
+      throw new FlowTaskError('STATE_CONFLICT', '头脑风暴已在其他界面更新，请刷新画布后重试', {
+        code: 'BRAINSTORM_REVISION_CONFLICT',
+        currentRevision: storm.revision
+      })
+    }
+  }
+
   private requireNode(brainstormId: string, nodeId: string): NodeRow {
     const node = this.ctx.db
       .select()
@@ -731,7 +748,7 @@ export class BrainstormsService {
   private touchStorm(brainstormId: string, now = this.ctx.nowIso()): void {
     this.ctx.db
       .update(brainstorms)
-      .set({ updatedAt: now })
+      .set({ updatedAt: now, revision: sql`${brainstorms.revision} + 1` })
       .where(eq(brainstorms.id, brainstormId))
       .run()
   }
@@ -967,7 +984,8 @@ export class BrainstormsService {
           status: 'active',
           forkedFromVersionId: null,
           createdAt: now,
-          updatedAt: now
+          updatedAt: now,
+          revision: 0
         })
         .run()
       this.ctx.db
@@ -1012,6 +1030,7 @@ export class BrainstormsService {
     assertUiOnly(wc, '头脑风暴只能由界面修改')
     return this.ctx.runWrite(() => {
       const storm = this.requireStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const isUnarchiveOnly =
         storm.status === 'archived' &&
         input.status === 'active' &&
@@ -1046,7 +1065,8 @@ export class BrainstormsService {
           seedIdea: input.seedIdea?.trim() ?? storm.seedIdea,
           stage: input.stage ?? storm.stage,
           status: input.status ?? storm.status,
-          updatedAt: now
+          updatedAt: now,
+          revision: sql`${brainstorms.revision} + 1`
         })
         .where(eq(brainstorms.id, storm.id))
         .run()
@@ -1070,6 +1090,7 @@ export class BrainstormsService {
     assertUiOnly(wc, '只有界面可以新建正式节点')
     return this.ctx.runWrite(() => {
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const before = this.allRows(storm.id)
       if (input.parentId) {
         const parent = this.requireNode(storm.id, input.parentId)
@@ -1154,6 +1175,7 @@ export class BrainstormsService {
         throw new FlowTaskError('VALIDATION_FAILED', '节点更新至少需要修改一个字段')
       }
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const beforeRows = this.allRows(storm.id)
       const node = this.requireNode(storm.id, input.nodeId)
       if (node.status === 'merged') {
@@ -1350,6 +1372,7 @@ export class BrainstormsService {
     assertUiOnly(wc, '只有界面可以采纳节点')
     return this.ctx.runWrite(() => {
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const beforeRows = this.allRows(storm.id)
       const node = this.requireNode(storm.id, input.nodeId)
       if (node.status !== 'proposed') throw new FlowTaskError('STATE_CONFLICT', '只有待处理的提议节点可以采纳')
@@ -1389,6 +1412,7 @@ export class BrainstormsService {
     assertUiOnly(wc, '只有界面可以采纳提议子树')
     return this.ctx.runWrite(() => {
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const beforeRows = this.allRows(storm.id)
       const root = this.requireNode(storm.id, input.nodeId)
       if (root.status !== 'proposed') throw new FlowTaskError('STATE_CONFLICT', '只有待处理的提议节点可以采纳子树')
@@ -1455,6 +1479,7 @@ export class BrainstormsService {
     assertUiOnly(wc, '只有界面可以拒绝节点')
     return this.ctx.runWrite(() => {
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const beforeRows = this.allRows(storm.id)
       const node = this.requireNode(storm.id, input.nodeId)
       if (node.status !== 'proposed') throw new FlowTaskError('STATE_CONFLICT', '只有待处理的提议节点可以拒绝')
@@ -1505,6 +1530,7 @@ export class BrainstormsService {
     assertUiOnly(wc, '只有界面可以开始主持轮次')
     return this.ctx.runWrite(() => {
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const open = this.ctx.db
         .select()
         .from(brainstormRounds)
@@ -1553,6 +1579,7 @@ export class BrainstormsService {
     assertUiOnly(wc, '只有界面可以结束主持轮次')
     return this.ctx.runWrite(() => {
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const round = this.requireRound(storm.id, input.roundId)
       if (round.closedAt) throw new FlowTaskError('STATE_CONFLICT', '该轮次已经关闭')
       const now = this.ctx.nowIso()
@@ -1589,6 +1616,7 @@ export class BrainstormsService {
     assertUiOnly(wc, '只有界面可以定稿')
     return this.ctx.runWrite(() => {
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const nodes = this.liveNodes(storm.id)
       const readiness = computeReadiness(nodes)
       if (!readiness.canFinalize) {
@@ -1630,7 +1658,7 @@ export class BrainstormsService {
       this.ctx.db.insert(brainstormVersions).values(version).run()
       this.ctx.db
         .update(brainstorms)
-        .set({ stage: 'finalized', updatedAt: now })
+        .set({ stage: 'finalized', updatedAt: now, revision: sql`${brainstorms.revision} + 1` })
         .where(eq(brainstorms.id, storm.id))
         .run()
       this.clearUndo(storm.id)
@@ -1672,7 +1700,8 @@ export class BrainstormsService {
           status: 'active',
           forkedFromVersionId: version.id,
           createdAt: now,
-          updatedAt: now
+          updatedAt: now,
+          revision: 0
         })
         .run()
       const sourceNodes = orderedNodes(normalized.snapshot.nodes.filter((n) => !n.deletedAt))
@@ -1799,6 +1828,7 @@ export class BrainstormsService {
     assertUiOnly(wc, '只有界面可以把头脑风暴生成任务')
     return this.ctx.runWrite(() => {
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const requestKey = input.requestKey?.trim() || null
       const plan = this.buildPlanForInput(input)
       const normalizedOptions = normalizeOptions(input.options)
@@ -1980,6 +2010,7 @@ export class BrainstormsService {
     assertUiOnly(wc, '只有界面可以投票')
     return this.ctx.runWrite(() => {
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const node = this.requireNode(storm.id, input.nodeId)
       if (node.status !== 'proposed' && node.status !== 'accepted') {
         throw new FlowTaskError('STATE_CONFLICT', '只能对存活且待处理/已采纳的节点投票')
@@ -2029,15 +2060,11 @@ export class BrainstormsService {
     return groups
   }
 
-  mergeNodes(input: {
-    brainstormId: string
-    targetNodeId: string
-    sourceNodeIds: string[]
-    content?: string
-  }, wc: WriteContext): BrainstormDetail {
+  mergeNodes(input: BrainstormMergeNodesInput, wc: WriteContext): BrainstormDetail {
     assertUiOnly(wc, '只有界面可以合并提议')
     return this.ctx.runWrite(() => {
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const beforeRows = this.allRows(storm.id)
       const target = this.requireNode(storm.id, input.targetNodeId)
       if (target.status !== 'proposed') throw new FlowTaskError('STATE_CONFLICT', '合并目标必须是待处理提议')
@@ -2104,15 +2131,11 @@ export class BrainstormsService {
     })
   }
 
-  moveNode(input: {
-    brainstormId: string
-    nodeId: string
-    parentId: string | null
-    sortOrder?: number
-  }, wc: WriteContext): BrainstormDetail {
+  moveNode(input: BrainstormMoveNodeInput, wc: WriteContext): BrainstormDetail {
     assertUiOnly(wc, '只有界面可以移动节点')
     return this.ctx.runWrite(() => {
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const beforeRows = this.allRows(storm.id)
       const node = this.requireNode(storm.id, input.nodeId)
       if (node.status !== 'accepted') throw new FlowTaskError('STATE_CONFLICT', '只能重挂已采纳节点')
@@ -2182,6 +2205,7 @@ export class BrainstormsService {
     assertUiOnly(wc, '只有界面可以删除节点')
     return this.ctx.runWrite(() => {
       const storm = this.requireWritableStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const beforeRows = this.allRows(storm.id)
       const root = this.requireNode(storm.id, input.nodeId)
       const all = this.liveRows(storm.id).map(rowToNode)
@@ -2226,10 +2250,12 @@ export class BrainstormsService {
     })
   }
 
-  undo(brainstormId: string, wc: WriteContext): BrainstormDetail {
+  undo(input: UndoBrainstormInput, wc: WriteContext): BrainstormDetail {
     assertUiOnly(wc, '只有界面可以撤销头脑风暴操作')
+    const brainstormId = input.brainstormId
     return this.ctx.runWrite(() => {
-      this.requireWritableStorm(brainstormId)
+      const storm = this.requireWritableStorm(brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
       const entry = this.ctx.db
         .select()
         .from(brainstormUndo)
