@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest'
+import {
+  ClipboardWriteTextInputSchema,
+  IPC_DOMAINS,
+  IPC_METHOD_INPUT_SCHEMAS
+} from './ipc'
+
+describe('桌面剪贴板 IPC 契约', () => {
+  it('仅暴露写入方法且接受普通文本', () => {
+    expect(IPC_DOMAINS.clipboard).toEqual(['writeText'])
+    expect(IPC_METHOD_INPUT_SCHEMAS['clipboard.writeText']).toBe(ClipboardWriteTextInputSchema)
+    expect(ClipboardWriteTextInputSchema.parse({ text: 'one-time-code' })).toEqual({
+      text: 'one-time-code'
+    })
+  })
+
+  it('拒绝空值、超长文本和额外字段', () => {
+    expect(ClipboardWriteTextInputSchema.safeParse({ text: '' }).success).toBe(false)
+    expect(
+      ClipboardWriteTextInputSchema.safeParse({ text: 'x'.repeat(256 * 1024 + 1) }).success
+    ).toBe(false)
+    expect(
+      ClipboardWriteTextInputSchema.safeParse({ text: 'ok', command: 'not-allowed' }).success
+    ).toBe(false)
+  })
+})

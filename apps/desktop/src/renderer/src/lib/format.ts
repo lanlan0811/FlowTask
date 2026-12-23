@@ -84,8 +84,17 @@ export function shortId(id: string, length = 8): string {
 }
 
 export async function copyText(text: string): Promise<boolean> {
+  if (!text) return false
+  if (typeof window !== 'undefined' && window.flowtask?.clipboard?.writeText) {
+    try {
+      await window.flowtask.clipboard.writeText({ text })
+      return true
+    } catch {
+      return false
+    }
+  }
   try {
-    if (navigator.clipboard && window.isSecureContext) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text)
       return true
     }

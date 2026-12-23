@@ -182,11 +182,20 @@ import {
 } from './task'
 import type { DomainEvent } from './common'
 
+const CLIPBOARD_TEXT_MAX_LENGTH = 256 * 1024
+
+/** 桌面端只写剪贴板：不开放读取，并限制单次写入量。 */
+export const ClipboardWriteTextInputSchema = z
+  .object({ text: z.string().min(1).max(CLIPBOARD_TEXT_MAX_LENGTH) })
+  .strict()
+export type ClipboardWriteTextInput = z.infer<typeof ClipboardWriteTextInputSchema>
+
 /**
  * 所有 IPC 方法都在这里白名单登记，并附上统一的输入 schema。
  * preload 只能按域暴露这些方法；main 侧对每个调用再做一次 Zod 校验。
  */
 export const IPC_METHOD_INPUT_SCHEMAS = {
+  'clipboard.writeText': ClipboardWriteTextInputSchema,
   'tasks.next': NextTaskInputSchema,
   'tasks.tree': TreeQuerySchema,
   'tasks.list': ListTasksInputSchema,
@@ -318,6 +327,9 @@ export interface SubmitAcceptanceResult {
 }
 
 export interface FlowTaskApi {
+  clipboard: {
+    writeText(input: ClipboardWriteTextInput): Promise<void>
+  }
   tasks: {
     next(input?: NextTaskInputSchemaInput): Promise<NextTaskResult>
     tree(input?: TreeQueryInput): Promise<TaskTreeNode[]>
@@ -589,6 +601,7 @@ type SubmitDeliveryManualReviewInputSchemaInput = IpcInput<'deliveryGate.manualR
 type DeliveryGateExecutionLogInputSchemaInput = IpcInput<'deliveryGate.executionLog'>
 
 export const IPC_DOMAINS = {
+  clipboard: ['writeText'],
   tasks: [
     'next',
     'tree',

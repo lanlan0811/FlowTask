@@ -221,7 +221,7 @@ export function McpConfigPage() {
   const copy = async (text: string, label: string) => {
     const ok = await copyText(text)
     if (ok) toast.success(`${label}已复制`)
-    else toast.error('复制失败，请手动选择文本复制')
+    else toast.error('复制失败，请重试')
   }
 
   const configureAgent = async (agent: McpAgentView) => {

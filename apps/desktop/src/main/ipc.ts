@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
-import { dialog, ipcMain, type BrowserWindow } from 'electron'
+import { clipboard, dialog, ipcMain, type BrowserWindow } from 'electron'
 import {
   IPC_INVOKE_CHANNEL,
   IPC_METHOD_INPUT_SCHEMAS,
@@ -135,6 +135,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   }
 
   const handlers: Record<IpcMethod, (input: any) => unknown | Promise<unknown>> = {
+    'clipboard.writeText': (input) => {
+      clipboard.writeText(input.text)
+    },
     'tasks.next': (input) => core.tasks.next(input),
     'tasks.tree': (input) => core.tasks.tree(input),
     'tasks.list': (input) => core.tasks.list(input),

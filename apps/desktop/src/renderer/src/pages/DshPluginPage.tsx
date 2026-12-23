@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, KeyRound, PlugZap, RefreshCw, ShieldCheck, Unplug } from 'lucide-react'
 import { toast } from 'sonner'
 import type { DshBridgePairingCode } from '@flowtask/contracts'
-import { formatDateTime } from '@/lib/format'
+import { copyText, formatDateTime } from '@/lib/format'
 
 function expiryLabel(value: string): string {
   return new Intl.DateTimeFormat('zh-CN', {
@@ -32,11 +32,10 @@ export function DshPluginPage() {
   }, [pairing])
 
   const copy = async (text: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(text)
+    if (await copyText(text)) {
       toast.success(`${label}已复制`)
-    } catch {
-      toast.error('复制失败，请手动选择文本复制')
+    } else {
+      toast.error('复制失败，请重试')
     }
   }
 
