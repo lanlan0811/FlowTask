@@ -1,145 +1,186 @@
-# 简程 FlowTask
+<p align="center">
+  <img src="apps/desktop/resources/icon.png" alt="简程 FlowTask 图标" width="112">
+</p>
 
-本地优先的 Vibe Coding 任务调度中心。用一个桌面应用管理“想法 → 需求 → 任务树 → 外部 AI 执行 → 双层验收 → 问题闭环”，所有数据保存在本机，不内置任何模型。
+<h1 align="center">简程 FlowTask</h1>
+
+<p align="center"><strong>本地优先的 Vibe Coding 任务调度中心</strong></p>
+
+<p align="center">
+  <a href="https://github.com/lanlan0811/FlowTask/actions/workflows/ci.yml"><img src="https://github.com/lanlan0811/FlowTask/actions/workflows/ci.yml/badge.svg" alt="CI 状态"></a>
+  <a href="https://github.com/lanlan0811/FlowTask/releases/latest"><img src="https://img.shields.io/github/v/release/lanlan0811/FlowTask?label=release" alt="最新版本"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6" alt="平台：Windows 10/11 x64">
+</p>
+
+简程 FlowTask 是一款本地优先的 Windows 桌面任务调度中心。它把「想法 → 需求 → 任务树 → 外部 AI 执行 → 双层验收 → 问题闭环 → 交付门禁」串成一条可审计、可回滚、可追溯的链路：你负责目标、决策与验收，Trae CN、DSH、Codex 等外部 AI 通过 MCP 获取任务、上报进度并提交结果。
+
+FlowTask 不内置模型、不依赖云端：业务数据保存在本机 SQLite，外部 AI 的每次写入都经过同一套领域规则、审计与调用日志；定稿、人工复核与交付策略等关键决定只留给桌面界面中的你。
+
+## 工作闭环
+
+```text
+想法
+  → 头脑风暴：提议 → 审阅 → 定稿 → 生成任务
+    → 任务树：需求 / 验收标准 / 依赖 / 顺序 / 进度 / 证据
+      → 外部 AI（Trae CN / DSH / Codex）：经 MCP 获取任务并上报
+        → 双层验收：任务级 + 问题级；失败自动生成问题并闭环
+          → FCVM 交付门禁：当前快照 + 真实命令 + 审查 + 人工审核
+```
 
 ## 核心能力
 
-- **任务树与调度**：同级任务只由 `position` 决定顺序；依赖未满足的任务及其子树跳过；`blockDeep` 先执行任务自身，再进入子任务。
-- **侧栏活动计数**：任务徽标只统计待办与进行中任务（完成、含 FCVM 验收完成以及取消都不计入），头脑风暴徽标只统计未归档风暴，认知徽标只统计未结束会话；数量为 0 时隐藏，新增、恢复或重开工作后实时显示。
-- **执行进度实时上报**：Agent 在执行过程中通过 `manage_tasks(action=report_progress)` 在每个可验证步骤上报进度，任务详情与任务树即时刷新；进度不参与调度或验收门禁，任务完成时自动置为 100%。
-- **双层验收**：任务级验收 + 问题级验收。验收失败按失败标准自动生成问题，问题全部解决后仍需重新提交任务级验收。
-- **人工边界由领域硬约束**：`requireManualReview` 的标准只能由界面标记通过；`fatal/serious` 问题禁止 AI 自验；REST / MCP 不能把外部的人工验收伪装成自验。
-- **头脑风暴画布**：种子想法 → 问题/回答 → 需求/验收要点，React Flow 画布 + dagre 自动布局；画布优先布局、可收放右侧栏、右侧阶段与漂移进度、Popover 筛选和画布说明让主要空间留给节点图。另有行为提示词轮次、完整提议审阅、定稿准备度、版本查看/差异与 Fork。外部 AI 只能提议，人采纳/编辑/合并后才进入正式内容；生成任务有持久批次、requestKey 幂等、重复保护和需求↔任务↔验收追溯。详见 [头脑风暴设计](docs/brainstorm.md)。
-- **FCVM 认知虚拟机**：任务树定义目标结构，内环是任务事实的只读认知投影（不推进任务），外环按 `PERCEIVE → EVALUATE → DECIDE → CONTROL → VERIFY` 持续感知、评估、写入认知建议并做写后一致性校验；Core 领域服务保证规则与事实可信。认知状态、周期、决策、信号与检查点可持久化、可恢复、可追溯；查询与控制只通过桌面 IPC 暴露，不改变任务状态机与人工验收边界。AI 通过 MCP 成功写入任务相关数据时，系统会自动为对应任务树创建并启动 FCVM 会话（无需手动添加、无需新增 MCP 工具）；设置页提供全局开关（默认开启），认知页显示手动/MCP 自动来源、触发工具与客户端并支持按来源筛选。用户暂停或终止的会话不会被自动恢复，已有手动会话不会被抢占。
-- **FCVM 交付门禁**：默认自动强制，无需手动启用策略或开始验证。系统为顶层根任务自动安装版本化开发默认策略，在任务事实达到完成条件时创建并开始验证；把当前代码/任务事实快照、真实受控 Runner 命令、结构化 AI 审查、人工审核、问题闭环与修复 attempt 绑在一起。只有当前快照上全部必检项有效通过，FCVM 才能将会话标记为完成（数据库触发器 fail-closed 兜底）；缺工作区、缺策略或旧 PASS 都会阻断。旧策略变更或代码/任务变化会让旧 PASS 立即失效。**Runner 仍只执行桌面用户显式配置的受信命令，以当前操作系统用户权限运行，不是 OS 沙箱。** 详见 [交付门禁](docs/delivery-gate.md)。
-- **外部 AI 接入**：内置 Fastify 本地 REST 服务与 MCP 服务（stdio + Streamable HTTP），固定 8 个粗粒度 MCP 工具；支持一键配置 Trae CN / DSH / Codex（ChatGPT）的 MCP 配置，并安装 `flowtask` Skill 让 AI 知道如何使用；同一套服务层、同一套审计与调用日志。
-- **模板与批量拆解**：任务子树可另存为模板；Markdown 列表/缩进大纲可预览后批量写入。
-- **证据与 Git 关联**：笔记、链接、文件附件时间线；任务树继承仓库绑定，只读 Git 命令记录提交元数据。
-- **审计与回滚**：所有写操作可审计；任务相关操作保存任务聚合快照，可在日志页预览差异并回滚。
-- **桌面运维**：托盘、到期提醒、令牌轮换、本地服务端口、MCP 配置生成、数据目录与备份。
-- **自动更新**：启动后自动检查、每 24 小时定期检查与设置页手动检查。并发探测 GitHub（境外源）与 GitCode（国内源）的 Release，取可达源中的最高稳定版本，按响应延迟优选下载源并在失败时回退；发现新版本弹窗展示该版本 Release 的完整更新日志，安装包只从白名单 HTTPS 域名下载并强制校验 SHA-256（双源哈希交叉核对），确认后退出应用并打开 NSIS 安装向导。设置页可切换更新源与关闭自动检查。
+### 任务树与调度
+
+- 任务树是唯一工作结构，同级顺序只由 `position` 决定；依赖未满足的任务及其子树会被跳过，`blockDeep` 先执行任务自身，再进入子任务。
+- 有验收标准的任务，需要标准全部通过且没有未关闭问题才能完成；只有进行中的任务可以上报 0–99 的实时进度，进度不参与调度与验收。
+- 支持从任务子树另存模板并应用，也支持 Markdown 列表 / 缩进大纲预览后批量拆解；解析失败不会写入任何任务。
+
+### 双层验收与人工边界
+
+- 任务级验收 + 问题级验收。提交失败会按失败标准自动生成问题；问题修复并验证后，仍需重新提交任务级验收。
+- 需要人工复核的标准只能由界面标记通过；`fatal` / `serious` 问题禁止 AI 自验；外部 REST / MCP 不能伪造人工验收。
+- 每次验收提交与问题验证都是不可变记录，并写入审计，失败与修复过程同样可追溯。
+
+### 头脑风暴工作台
+
+- 在 React Flow 画布与大纲中，把想法整理成需求、验收要点、约束和风险。四阶段（想法 → 澄清 → 结构化 → 已定稿）由人推进，与最新版本的「漂移」单独计算。
+- 支持轮次与可复制的阶段化提示词、提议审阅 / 编辑后采纳 / 拒绝理由、原子采纳子树、投票、相似合并、软删除与单步撤销、版本对比、Fork 和双向追溯。
+- 定稿前检查准备度，定稿快照不可变；生成任务按快照可复现，持久化批次与 `requestKey` 幂等，可从任务回跳来源风暴、从需求回看每个批次的任务状态。
+- 外部 AI 只能查询和提议，不能采纳、拒绝、编辑、定稿、投票、合并、移动、删除、撤销或生成任务。提示词由本地生成，不调用模型。
+
+### FCVM 认知与交付门禁
+
+- FCVM（FlowTask Cognitive Virtual Machine，简程循环认知虚拟机）：内环是任务事实的只读投影；外环按 `PERCEIVE → EVALUATE → DECIDE → CONTROL → VERIFY` 持续感知、评估并写入认知建议。状态、周期、决策、信号与检查点可持久化、恢复与追溯，不改变任务状态机与人工验收边界。
+- 设置中开启「AI 通过 MCP 操作任务时自动触发 FCVM」（默认开启）且根任务为自动模式时，成功的任务相关 MCP 写入会自动注册作业、创建或复用会话并异步启动首轮。暂停、终止、人工接管或人工模式不会被自动抢占或恢复。
+- 交付门禁默认自动强制：顶层根任务自动安装开发默认策略，任务达到完成条件后对当前代码 / 任务快照创建验证。任务树完整、验收与证据覆盖、问题闭环、AI 需求覆盖审查、AI 代码审查等必检项必须全部有效通过，bugfix 另需回归命令与回归报告。
+- 只有当前快照上的全部必检项通过，FCVM 才允许完成；代码、任务或策略变化会立即使旧 PASS 失效。缺少唯一工作区、未配置 Runner 命令、快照变化或旧 PASS 都会明确阻断，数据库触发器提供 fail-closed 兜底。
+- Runner 只执行桌面用户在策略中显式配置的受信命令：参数不经过 shell，工作目录必须位于绑定的工作区内，以当前操作系统用户权限运行。它是受控执行与验证，不是恶意代码沙箱，也不替代人工审核。
+
+详细规则见 [交付门禁](docs/delivery-gate.md)、[FCVM 架构](docs/fcvm-architecture.md) 与 [FCVM 自动触发 V2](docs/fcvm-auto-trigger-v2.md)。
+
+### 证据、Git 与审计回滚
+
+- 证据时间线支持笔记、链接与文件附件；附件只能通过桌面界面添加，单文件上限 25MB，复制到数据目录并记录 SHA-256、大小与 MIME。
+- 任务树继承 Git 仓库绑定，只通过 `execFile('git', ...)` 执行只读命令并记录提交元数据，不经过 shell。
+- 所有写操作都会审计来源（ui / rest / mcp）、操作者、动作、摘要与可选快照。任务相关操作保存聚合快照，可在日志页预览差异并回滚；与当前状态冲突的回滚会被拒绝。证据、Git、日志、验收提交与问题验证记录属于事实，不参与回滚。
+
+### 桌面体验与自动更新
+
+- 托盘、到期提醒、API 令牌查看 / 轮换、本地端口、数据目录与即时备份、侧栏活动计数；侧栏只统计待办 / 进行中任务、未归档风暴和未结束认知会话，数量为 0 时隐藏。
+- 自动更新：启动后及每 24 小时并发探测 GitHub 与 GitCode 的 Release，取可达源中的最高稳定版本，按响应延迟选择下载源并在失败时回退；下载与启动安装前均校验 SHA-256，并对双源哈希交叉核对。可在设置中切换更新源或关闭自动检查。
 
 ## 快速开始
 
-环境要求：Node.js >= 22.12、npm >= 10；Windows 为主要目标平台；Git 功能需要本机安装 `git`。
+### 安装 Windows 版
+
+Windows 10/11 x64。前往 [GitHub Releases](https://github.com/lanlan0811/FlowTask/releases/latest) 下载最新安装包 `FlowTask-<版本>-x64.exe`；[GitCode Release](https://gitcode.com/lan0811/flowtask/releases) 同步发布安装包、`.sha256` 与完整发布说明。
+
+运行安装向导并按需选择安装位置。可用同版本的 `.sha256` 文件核对安装包哈希。首次启动会在本机生成数据目录与 API 令牌；自动更新默认开启，可在「设置」中切换更新源或关闭。
+
+### 从源码运行
+
+环境要求：Node.js >= 22.12、npm >= 10、Windows 10/11；Git 关联功能需要本机安装 `git`。
 
 ```bash
 npm install
 npm run dev
 ```
 
-`npm install` 会准备 Electron 二进制，并检查 `better-sqlite3` 的 N-API 预构建二进制；这一步通过 `scripts/setup-native.cjs` 完成。
+`npm install` 会准备 Electron，并通过 `scripts/setup-native.cjs` 检查 `better-sqlite3` 的 N-API 预构建二进制；测试与开发统一使用 Electron 内置 Node 运行。
 
-开发完成后可以直接运行：
+## 接入外部 AI
 
-```bash
-npm run lint
-npm run typecheck
-npm test
-npm run test:e2e
-npm run build
-npm run package:win
-```
-
-`package:win` 生成 Windows NSIS 安装包，输出在 `apps/desktop/release/`，文件名为 `FlowTask-<版本>-x64.exe`。
-
-## 数据与安全
-
-- 数据目录默认是 Electron `userData`，可用 `FLOWTASK_DATA_DIR` 覆盖。
-- 新版只使用独立文件：`flowtask-v2.db`、`config.json`、`server.json`、`artifacts/`、`backups/`。旧版数据库与文件不读取、不写入、不迁移。
-- 本地 API 只监听 `127.0.0.1`。除 `GET /health` 外，`/api/*` 与 `/mcp` 都需要 `Authorization: Bearer <token>`（也兼容 `x-flowtask-token`）；令牌首次启动生成，可在设置页查看、复制、轮换。
-- Electron 启用 `contextIsolation`、`sandbox`、CSP，关闭 `nodeIntegration`；禁止任意导航和 webview 附加，外链只允许 http/https 并交给系统浏览器打开。
-- 所有跨边界输入（IPC、REST、MCP）使用 Zod 校验；IPC 方法有白名单与来源窗口校验；请求体/返回值与工具结果均有大小限制。
-- Git 只通过 `execFile('git', [...])` 执行 `rev-parse`、`log`、`show` 等只读命令，不经过 shell。
-- 附件会复制到数据目录 `artifacts/`，记录 SHA-256、大小与 MIME，限制单文件 25MB；删除证据或任务时清理无引用附件。
-- `stdio` MCP 配置不写令牌，桥进程根据 `FLOWTASK_DATA_DIR` 读取 `config.json`，再经本地 REST 调用主进程。Windows 安装、更新或卸载时，安装器会写入 `%LOCALAPPDATA%\flowtask-installer-stop.pid`（安装器 PID）；stdio 桥看到存活的安装器 PID 后退出，释放被占用的 `简程 FlowTask.exe`；正常退出或失效标记不会阻止桥启动。
-- 自动更新只访问 GitHub / GitCode 白名单 HTTPS 地址与预期 Release 路径；校验文件与安装包哈希不一致、两源哈希不一致或下载内容校验失败时拒绝更新并清理临时文件；启动安装向导前再次校验 SHA-256。
-
-## MCP 与 REST
-
-MCP 恰好提供 8 个工具：
+FlowTask 提供本地 REST 与 MCP（`stdio` / Streamable HTTP）。MCP 固定为 8 个工具：
 
 | 工具 | 用途 |
 | --- | --- |
-| `get_next_task` | 获取下一个可执行任务及路径 |
-| `query_tasks` | detail / tree / list 查询 |
-| `manage_tasks` | create / update / move / set_dependencies / update_criteria / report_progress |
-| `submit_acceptance` | 任务级验收，失败时自动生成问题 |
-| `manage_issues` | list / get / create / verify |
-| `record_evidence` | note / link / git_commit |
-| `manage_brainstorms` | list / get / propose_nodes（只能提议） |
-| `manage_delivery_gate` | get_request / start_validation / submit_check_result / submit_review / get_status（不能改策略、人工裁决或直接设置 PASS） |
+| `get_next_task` | 读取下一个可执行任务及路径（只读） |
+| `query_tasks` | `detail` / `tree` / `list` 查询 |
+| `manage_tasks` | `create` / `update` / `move` / `set_dependencies` / `update_criteria` / `report_progress` |
+| `submit_acceptance` | 提交任务级验收；失败时自动生成问题 |
+| `manage_issues` | `list` / `get` / `create` / `verify` |
+| `record_evidence` | `note` / `link` / `git_commit` |
+| `manage_brainstorms` | `list` / `get` / `propose_nodes`（外部只能提议） |
+| `manage_delivery_gate` | `get_request` / `start_validation` / `submit_check_result` / `submit_review` / `get_status`（只提交证据、读取状态） |
 
-推荐工作流与完整动作说明见 [docs/mcp-tools.md](docs/mcp-tools.md)。本地 REST 端点、错误格式与调用日志见 [docs/architecture.md](docs/architecture.md)。
+推荐调用顺序：`get_next_task` → 阅读任务详情与验收标准 → `manage_tasks(in_progress)` → 执行中持续 `report_progress` → `record_evidence` → `submit_acceptance`；失败生成的问题修复并验证后，重新提交验收。任务级完成后按回执中的 `deliveryGate` 继续交付验证，任务完成不等于交付完成。完整说明见 [MCP 工具参考](docs/mcp-tools.md)。
 
-AI 只需正常调用上述现有工具。当用户在设置页开启「AI 通过 MCP 操作任务时自动触发 FCVM」（默认开启）且任务树处于自动模式时，任务相关的 MCP 成功写入会在 Core 事务内写 outbox，提交后先注册 `created`/复用/跳过，首轮由桌面工作器异步启动；人工模式、人工接管、暂停、等待人工、终止与目标周期有显式状态，不抢占用户控制。只读、头脑风暴、失败/校验失败调用与普通 UI/REST 写入不自动触发，自动注册/执行失败不会改变已成功的 MCP 返回。详见 [FCVM 自动触发 V2](docs/fcvm-auto-trigger-v2.md)。
+在桌面端「MCP 配置」页可生成 `stdio` 与 Streamable HTTP 两种配置，并一键接入 Trae CN、DSH、Codex（ChatGPT）及其 `flowtask` Skill：
 
-在应用的「MCP 配置」页可以直接生成两种客户端配置（独立页面位于「设置」上方）：
+| Agent | MCP 配置 | Skill |
+| --- | --- | --- |
+| Trae CN | `%APPDATA%\Trae CN\User\mcp.json` | `%USERPROFILE%\.trae-cn\skills\flowtask\SKILL.md` |
+| DSH | `%DSH_HOME%\profiles\desktop\cordis.patch.yml`（`DSH_HOME` 默认 `%USERPROFILE%\.dsh`） | `%USERPROFILE%\.dsh\skills\flowtask\SKILL.md` |
+| Codex（ChatGPT） | `%CODEX_HOME%\config.toml`（默认 `%USERPROFILE%\.codex`） | `%CODEX_HOME%\skills\flowtask\SKILL.md` |
 
-- stdio：Electron 可执行文件 + `ELECTRON_RUN_AS_NODE=1` 启动单文件桥；
-- Streamable HTTP：`http://127.0.0.1:<实际端口>/mcp`，请求头携带令牌。
+一键接入只更新 FlowTask 自己的条目，保留其他 MCP 服务器与自定义配置；无法安全局部更新时会提示冲突而不写入。写入或安装后按页面提示新开对话，必要时完全退出并重启对应客户端。
 
-「MCP 配置」页还提供 Agent 一键接入，覆盖 Trae CN、DSH 与 Codex（ChatGPT）：
+- `stdio`：Electron 可执行文件 + `ELECTRON_RUN_AS_NODE=1` 启动桥进程。配置本身不写入令牌，桥按 `FLOWTASK_DATA_DIR` 读取 `config.json`，再通过本地 REST 调用主进程。
+- Streamable HTTP：`http://127.0.0.1:<实际端口>/mcp`，请求头携带 Bearer 令牌。实际端口以运行时为准，可在 `server.json` 或设置页查看。
 
-- Trae CN：MCP 写入 `%APPDATA%\Trae CN\User\mcp.json`，Skill 安装到 `%USERPROFILE%\.trae-cn\skills\flowtask\SKILL.md`；
-- DSH：MCP 写入 `%DSH_HOME%\profiles\desktop\cordis.patch.yml`（`DSH_HOME` 未设置时为 `%USERPROFILE%\.dsh`），Skill 安装到 `%USERPROFILE%\.dsh\skills\flowtask\SKILL.md`；
-- Codex（ChatGPT）：MCP 写入 `<codexHome>/config.toml`（Codex 原生 TOML），Skill 安装到 `<codexHome>/skills/flowtask/SKILL.md`；`<codexHome>` 遵循 `CODEX_HOME`，未设置时为 `%USERPROFILE%\.codex`，不写入 `.agents/skills`，也不改动 `.codex/skills/.system`。
+## 数据与安全
 
-Codex 的 MCP 一键配置只局部更新 `mcp_servers.flowtask` 的传输字段：stdio 写 `command` / `args` / `env`，Streamable HTTP 写 `url` / `http_headers.Authorization`；保留其他 MCP 服务器、顶层配置、注释与自定义选项，切换传输方式时清理旧传输字段；遇到无法安全局部更新的 TOML 写法会提示冲突而不写入。写入或安装后请按页面提示新开对话，未出现时重启 ChatGPT/Codex。写入只更新 FlowTask 自己的条目，不会覆盖其他 MCP、用户自建 Skill 或关联文件。
+- **数据留在本机**：数据目录默认是 Electron `userData`，可用 `FLOWTASK_DATA_DIR` 覆盖；新版只使用 `flowtask-v2.db`、`config.json`、`server.json`、`artifacts/`、`backups/`、`updates/`，旧版数据库与文件不读取、不写入、不迁移。启动时如有待应用迁移，会先做一致性备份再在事务中执行。
+- **本地接口需要鉴权**：REST / MCP 只监听 `127.0.0.1`；除 `GET /health` 外，`/api/*` 与 `/mcp` 都需要 `Authorization: Bearer <token>`（也兼容 `x-flowtask-token`）。令牌首次启动生成，可在设置页查看、复制、轮换；轮换后旧令牌立即失效。
+- **Electron 安全基线**：启用 `contextIsolation`、`sandbox` 与 CSP，关闭 `nodeIntegration`；只暴露白名单 IPC，校验参数 schema 与来源窗口；禁止任意导航和 webview 附加，外链只允许 http/https 并交给系统浏览器；拒绝渲染层权限请求。
+- **输入与执行边界**：IPC、REST、MCP 的跨边界输入统一使用 Zod 校验并限制请求 / 响应大小；Git 只以固定只读子命令调用；更新器只访问白名单 HTTPS 域名、预期 Release 路径与附件名，并在哈希不一致时拒绝安装。
+- **调用可观测**：所有写操作记审计；REST / MCP 调用记录来源、工具 / 路由、客户端、耗时与结果，日志页支持筛选与游标分页，日志中不记录请求头令牌。
+
+## 开发与测试
+
+| 命令 | 说明 |
+| --- | --- |
+| `npm run dev` | 构建工作区包并启动 Electron + Vite 开发环境 |
+| `npm run lint` | ESLint 全量检查（0 warning） |
+| `npm run typecheck` | 构建工作区类型后逐包严格类型检查 |
+| `npm test` | Vitest 领域 / 服务 / 契约测试（真实 SQLite、Git 与子进程） |
+| `npm run test:e2e` | 构建后运行 Playwright Electron E2E |
+| `npm run build` | 构建全部包与桌面端 |
+| `npm run package:win` | 构建并打包 Windows NSIS 安装包到 `apps/desktop/release/` |
+
+- 单测使用真实临时 SQLite、真实临时 Git 仓库与真实子进程 Runner，覆盖调度、验收、头脑风暴、审计回滚、FCVM、交付门禁与自动更新。
+- 契约测试使用 Fastify inject、官方 MCP SDK 客户端、Streamable HTTP 真连接，以及以 Electron 可执行文件启动的 stdio 子进程冒烟。
+- Electron E2E 走完整闭环：建树 → 批量拆解 → 模板 → 外部 REST / MCP 写入 → 验收与问题闭环 → 头脑风暴与生成 → FCVM / 交付门禁 → 自动更新 → MCP 一键配置。
+- CI 在每次推送 `main` 时依次执行 lint、typecheck、`npm audit --omit=dev --audit-level=high`、单测、Electron E2E 与 build。`npm run package:win` 生成 `FlowTask-<版本>-x64.exe`。
+
+详见 [开发与测试](docs/development.md)。
 
 ## 仓库结构
 
 ```text
-package.json                  # npm workspaces
-apps/desktop/                 # Electron main / preload / React renderer
-packages/contracts/           # Zod schema、DTO、IPC 通道、错误码
-packages/core/                # SQLite/Drizzle、领域服务、调度、审计回滚
-packages/api/                 # Fastify REST + 8 个 MCP 工具 + Streamable HTTP
-packages/mcp-stdio/           # stdio 桥接进程（单文件 CJS bundle）
-docs/                         # 架构、领域规则、MCP 参考、开发与测试
-e2e/                          # Playwright for Electron E2E
-release/                      # release-<版本>.md 发布说明
-.github/workflows/            # CI 与发布流程
+package.json                 # npm workspaces 与根脚本
+apps/desktop/                # Electron main / preload / React renderer
+packages/contracts/          # Zod 契约、DTO、IPC 通道、错误码
+packages/core/               # SQLite/Drizzle、领域服务、调度、审计回滚、门禁
+packages/api/                # Fastify REST、8 个 MCP 工具、Streamable HTTP
+packages/mcp-stdio/          # stdio 桥接进程（单文件 CJS）
+scripts/                     # 安装与发布辅助脚本
+docs/                        # 架构、领域规则与设计文档
+e2e/                         # Playwright for Electron E2E
+release/                     # release-<版本>.md 发布说明
+.github/workflows/           # CI 与 Release workflow
 ```
-
-## 技术栈
-
-Electron、electron-vite、React、TypeScript 严格模式、Tailwind CSS、shadcn 风格的 Radix 组件、React Router、TanStack Query、Zustand、React Hook Form + Zod、sonner、react-markdown、@xyflow/react + dagre、better-sqlite3、Drizzle ORM、Fastify、官方 `@modelcontextprotocol/sdk`。
-
-关键依赖固定版本；Electron 使用 45.8.2，`better-sqlite3` 使用 13.2.0（N-API 预构建二进制，跨 Node/Electron ABI），`@modelcontextprotocol/sdk` 使用 1.32.3。
-
-## 测试
-
-- 领域单测与集成：Vitest，使用真实临时 SQLite、真实临时 Git 仓库、真实子进程 Runner 与交付快照。
-- 契约与接口：Fastify inject、MCP SDK 客户端、真实 HTTP 的 stdio 子进程冒烟。
-- 桌面 E2E：Playwright for Electron，走完整闭环并模拟外部 REST/MCP 写入；交付门禁 E2E 真实启动 Electron，配置临时 workspace、执行真实命令、覆盖 AI 审查/人工审核/失败修复/缺命令阻断；自动更新 E2E 用本地模拟更新源验证双源探测、完整更新日志、SHA-256 校验与安装入口。
-- 打包：electron-builder Windows NSIS。
-
-详细测试入口与开发约定见 [docs/development.md](docs/development.md)。
-
-## 发布
-
-发布说明写在 `release/release-<版本>.md`。CI 通过后，release workflow 会校验说明文件、构建 Windows 安装包、生成 SHA-256 校验文件并创建 GitHub Release（安装包与 `.sha256` 一并上传），再通过仓库 Secret `GITCODE_TOKEN` 将安装包、SHA-256 与完整发布说明同步到 GitCode Release；GitCode 已有同摘要附件时跳过，缺失时补齐。详见 [docs/development.md](docs/development.md)。
 
 ## 文档
 
-- [架构说明](docs/architecture.md)
-- [领域规则](docs/domain-rules.md)
-- [MCP 工具参考](docs/mcp-tools.md)
-- [开发与测试](docs/development.md)
-- [交付门禁](docs/delivery-gate.md)
-- [v2.3.2 发布说明](release/release-2.3.2.md)
-- [v2.3.1 发布说明](release/release-2.3.1.md)
-- [v2.3.0 发布说明](release/release-2.3.0.md)
-- [v2.2.5 发布说明](release/release-2.2.5.md)
-- [v2.2.4 发布说明](release/release-2.2.4.md)
-- [v2.2.3 发布说明](release/release-2.2.3.md)
-- [v2.2.2 发布说明](release/release-2.2.2.md)
-- [v2.2.1 发布说明](release/release-2.2.1.md)
-- [v2.2.0 发布说明](release/release-2.2.0.md)
-- [v2.1.0 发布说明](release/release-2.1.0.md)
-- [v2.0.0 发布说明](release/release-2.0.0.md)
-- [FCVM 架构设计](docs/fcvm-architecture.md)
+| 文档 | 内容 |
+| --- | --- |
+| [架构说明](docs/architecture.md) | 进程与调用链、数据目录、外部接口、安全基线、自动更新 |
+| [领域规则](docs/domain-rules.md) | 任务树、状态机、验收、头脑风暴、证据、审计、门禁规则 |
+| [头脑风暴设计](docs/brainstorm.md) | 阶段、草稿与版本、轮次、提议工作台、生成与追溯 |
+| [MCP 工具参考](docs/mcp-tools.md) | 8 个工具、推荐工作流、传输、鉴权与错误 |
+| [FCVM 架构](docs/fcvm-architecture.md) | 双环架构、状态机、设计边界 |
+| [FCVM 自动触发 V2](docs/fcvm-auto-trigger-v2.md) | 自动编排、控制权、恢复、幂等与限制 |
+| [交付门禁](docs/delivery-gate.md) | 策略、检查项、快照、Runner、生命周期与验证 |
+| [DSH 插件与画布桥设计](docs/dsh-plugin-architecture.md) | DSH 插件扩展点与画布桥设计（2.5.2 设计记录） |
+| [开发与测试](docs/development.md) | 环境、脚本、测试分层、开发约定与发布流程 |
+
+完整发布说明见 [Releases](https://github.com/lanlan0811/FlowTask/releases)，每个版本的说明同时保存在仓库的 `release/` 目录。
+
+## 发布
+
+版本号统一在 `package.json` 与各工作区中维护；每次版本发布先在 `release/release-<版本>.md` 写入发布说明。CI 在推送 `main` 后运行，全部通过后由 `.github/workflows/release.yml` 校验发布说明、构建 Windows NSIS 安装包与 SHA-256 校验文件并创建 GitHub Release，同时将安装包、校验文件与完整说明同步到 GitCode Release。具体流程见 [开发与测试](docs/development.md)。
 
 ## License
 
