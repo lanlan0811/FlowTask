@@ -1471,16 +1471,13 @@ svg {
     .ft-backlink { display: inline-flex; align-items: center; gap: var(--ts-space-1); color: var(--ts-color-text-muted); font-size: var(--ts-fs-xs); text-decoration: none; }
     .ft-backlink:hover { color: var(--ts-color-action-primary); }
     .ft-backlink .ts-icon { width: var(--ts-size-icon-sm); height: var(--ts-size-icon-sm); }
-    .ft-stormhead { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ts-space-4); flex-wrap: wrap; }
-    .ft-stormhead-title { display: flex; align-items: center; gap: var(--ts-space-2); flex-wrap: wrap; margin-top: var(--ts-space-2); }
+    .ft-stormhead { display: flex; align-items: center; justify-content: space-between; gap: var(--ts-space-4); flex-wrap: wrap; }
+    .ft-stormhead-main { display: flex; align-items: center; gap: var(--ts-space-2) var(--ts-space-4); flex: 1 1 420px; min-width: 0; flex-wrap: wrap; }
+    .ft-stormhead-title { display: flex; align-items: center; gap: var(--ts-space-2); flex-wrap: wrap; min-width: 0; }
     .ft-stormhead-title h2 { margin: 0; font-size: var(--ts-fs-2xl); font-weight: var(--ts-weight-semibold); letter-spacing: var(--ts-tracking-tight); line-height: var(--ts-lh-tight); }
-    .ft-stormhead-desc { margin-top: var(--ts-space-1); max-width: 86ch; color: var(--ts-color-text-muted); font-size: var(--ts-fs-sm); line-height: var(--ts-lh-normal); }
-    .ft-stages2 { display: flex; align-items: center; gap: var(--ts-space-1); flex-wrap: wrap; padding: var(--ts-space-2); border: var(--ts-border-hairline) solid var(--ts-color-border-default); border-radius: var(--ts-radius-md); background: var(--ts-color-bg-surface); }
     .ft-stagepill { display: inline-flex; align-items: center; height: var(--ts-size-control-sm); padding: 0 var(--ts-space-3); border-radius: var(--ts-radius-sm); color: var(--ts-color-text-muted); font-size: var(--ts-fs-sm); }
     .ft-stagepill--done { color: var(--ts-color-text-secondary); }
     .ft-stagepill--active { background: var(--ts-color-action-primary); color: var(--ts-color-action-primary-text); font-weight: var(--ts-weight-medium); }
-    .ft-stages2 .ts-icon { width: var(--ts-size-icon-sm); height: var(--ts-size-icon-sm); color: var(--ts-color-text-muted); }
-    .ft-stage-note { margin-left: auto; padding: 0 var(--ts-space-2); color: var(--ts-color-text-muted); font-size: var(--ts-fs-xs); line-height: var(--ts-lh-snug); }
 
     .ft-stormbody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--ts-space-4); }
     .ft-graphscroll { min-width: 0; min-height: 0; overflow: auto; border: var(--ts-border-hairline) solid var(--ts-color-border-default); border-radius: var(--ts-radius-lg); background: var(--ts-color-bg-surface); display: flex; flex-direction: column; }
@@ -1508,6 +1505,20 @@ svg {
     .ft-graphfoot .ts-icon { width: var(--ts-size-icon-sm); height: var(--ts-size-icon-sm); }
 
     .ft-stormaside { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: var(--ts-border-hairline) solid var(--ts-color-border-default); border-radius: var(--ts-radius-lg); background: var(--ts-color-bg-surface); box-shadow: var(--ts-shadow-sm); }
+    .ft-progress { display: grid; gap: var(--ts-space-2); flex: none; padding: var(--ts-space-3) var(--ts-space-4); border-bottom: var(--ts-border-hairline) solid var(--ts-color-border-default); background: var(--ts-color-bg-canvas); }
+    .ft-progress-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ts-space-2); }
+    .ft-progress-kicker { color: var(--ts-color-text-secondary); font-size: var(--ts-fs-xs); font-weight: var(--ts-weight-medium); }
+    .ft-progress-readonly { padding: 0 var(--ts-space-2); border-radius: var(--ts-radius-full); background: var(--ts-color-bg-sunken); color: var(--ts-color-text-secondary); font-size: var(--ts-fs-xs); line-height: 1.6; }
+    .ft-progress-stages { display: flex; align-items: center; gap: 2px; min-width: 0; }
+    .ft-progress-stages .ft-stagepill { flex: 1 1 0; justify-content: center; min-width: 0; padding: 0 var(--ts-space-1); font-size: var(--ts-fs-xs); white-space: nowrap; }
+    .ft-progress-stages .ts-icon { flex: none; width: 14px; height: 14px; color: var(--ts-color-text-muted); }
+    .ft-progress-note { margin: 0; color: var(--ts-color-text-muted); font-size: var(--ts-fs-xs); line-height: var(--ts-lh-snug); }
+    .ft-progress-drift { display: flex; align-items: flex-start; gap: var(--ts-space-2); padding: var(--ts-space-2) var(--ts-space-3); border-radius: var(--ts-radius-md); background: var(--ts-color-status-info-bg); color: var(--ts-color-text-secondary); font-size: var(--ts-fs-xs); line-height: var(--ts-lh-normal); }
+    .ft-progress-drift--dirty { background: var(--ts-color-status-warning-bg); }
+    .ft-progress-drift .ts-icon { flex: none; width: var(--ts-size-icon-sm); height: var(--ts-size-icon-sm); margin-top: 2px; color: var(--ts-color-status-info); }
+    .ft-progress-drift--dirty .ts-icon { color: var(--ts-color-status-warning); }
+    .ft-progress-undo { justify-self: start; }
+    .ft-progress-undo .ts-icon { width: var(--ts-size-icon-sm); height: var(--ts-size-icon-sm); }
     .ft-asidetabs { display: flex; gap: 0; border-bottom: var(--ts-border-hairline) solid var(--ts-color-border-default); flex: none; }
     .ft-asidetabs .ts-tab { flex: 1; padding: var(--ts-space-3); font-size: var(--ts-fs-sm); }
     .ft-asidepanel { flex: 1; min-height: 0; overflow: auto; padding: var(--ts-space-4); }

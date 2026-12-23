@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import dagre from 'dagre'
@@ -43,7 +43,6 @@ import {
   Search,
   Trash2,
   TriangleAlert,
-  Undo2,
   User,
   X
 } from 'lucide-react'
@@ -78,8 +77,9 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { TaskSelect } from '@/components/common/TaskSelect'
+import { BrainstormProgressCard } from '@/components/brainstorms/BrainstormProgressCard'
 import { errorMessage, formatDateTime, formatShortTime, truncateText } from '@/lib/format'
-import { BRAINSTORM_STATUS_LABEL, NODE_STATUS_LABEL, NODE_TYPE_LABEL, STAGE_LABEL } from '@/lib/labels'
+import { BRAINSTORM_STATUS_LABEL, NODE_STATUS_LABEL, NODE_TYPE_LABEL } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 
 const NODE_ICON: Record<BrainstormNodeType, typeof Lightbulb> = {
@@ -90,15 +90,6 @@ const NODE_ICON: Record<BrainstormNodeType, typeof Lightbulb> = {
   acceptance: CheckSquare,
   constraint: Lock,
   risk: TriangleAlert
-}
-
-const STAGES: BrainstormStage[] = ['idea', 'clarify', 'structure', 'finalized']
-
-const STAGE_TONE: Record<BrainstormStage, CanvasTone> = {
-  idea: 'neutral',
-  clarify: 'warning',
-  structure: 'info',
-  finalized: 'success'
 }
 
 const NODE_TYPE_TONE: Record<BrainstormNodeType, CanvasTone> = {
@@ -1067,21 +1058,17 @@ export function BrainstormCanvasPage() {
     <div className="ft-content ft-content--flush h-full">
       <div className="ft-stormpage">
         <div className="ft-stormhead">
-          <div>
+          <div className="ft-stormhead-main">
             <Link to="/brainstorms" className="ft-backlink">
               <ArrowLeft className="ts-icon" />
               返回头脑风暴
             </Link>
             <div className="ft-stormhead-title">
               <h2>{storm.title}</h2>
-              <CanvasBadge tone={STAGE_TONE[storm.stage]}>{STAGE_LABEL[storm.stage]}</CanvasBadge>
               <CanvasBadge tone={storm.status === 'active' ? 'success' : 'neutral'}>
                 {BRAINSTORM_STATUS_LABEL[storm.status]}
               </CanvasBadge>
             </div>
-            <p className="ft-stormhead-desc">
-              {truncateText(storm.seedIdea, 240)} 外部 AI 只能提议，以下正式内容均由用户采纳。
-            </p>
           </div>
           <div className="ft-btnrow">
             <button
@@ -1123,50 +1110,6 @@ export function BrainstormCanvasPage() {
           </div>
         </div>
 
-        <div className="ft-stages2" aria-label="阶段：想法 → 澄清 → 结构化 → 定稿">
-          {STAGES.map((stage, index) => {
-            const active = storm.stage === stage
-            const passed = STAGES.indexOf(storm.stage) >= index
-            return (
-              <Fragment key={stage}>
-                <button
-                  type="button"
-                  className={cn(
-                    'ft-stagepill',
-                    active ? 'ft-stagepill--active' : passed ? 'ft-stagepill--done' : undefined
-                  )}
-                  aria-current={active ? 'step' : undefined}
-                  disabled={readOnly}
-                  onClick={() => void updateStage(stage)}
-                >
-                  {STAGE_LABEL[stage]}
-                </button>
-                {index < STAGES.length - 1 ? <ChevronRight className="ts-icon" /> : null}
-              </Fragment>
-            )
-          })}
-          <span className="ft-stage-note">
-            阶段由人推进，提示而非强制门禁；定稿会生成不可变版本 v
-            {(versions[0]?.versionNo ?? 0) + 1}。
-          </span>
-        </div>
-        <div className="ft-guide" data-testid="brainstorm-drift">
-          <Info className="ts-icon" />
-          <span>
-            {detail.drift.state === 'never_finalized'
-              ? '尚未定稿：当前草稿还没有版本基线。'
-              : detail.drift.state === 'clean'
-                ? `与最新版本 v${detail.drift.baseVersionNo} 一致。`
-                : `草稿已偏离 v${detail.drift.baseVersionNo}：新增 ${detail.drift.added} · 修改 ${detail.drift.modified} · 移除 ${detail.drift.removed}。旧版本保持不可变。`}
-            {readOnly ? ' 已归档：只读，恢复为进行中后才能编辑或生成任务。' : ''}
-          </span>
-          {detail.undo.available ? (
-            <button type="button" className="ts-btn ts-btn--ghost ts-btn--sm" disabled={readOnly} onClick={() => void undoLast()}>
-              <Undo2 className="ts-icon" />
-              撤销：{detail.undo.summary}
-            </button>
-          ) : null}
-        </div>
         <div className="ft-toolbar" aria-label="筛选头脑风暴节点">
           <span className="relative inline-flex items-center">
             <Search className="ts-icon absolute left-2" />
@@ -1251,6 +1194,15 @@ export function BrainstormCanvasPage() {
           </div>
 
           <aside className="ft-stormaside" style={{ display: 'flex' }} aria-label="提议、大纲与版本">
+            <BrainstormProgressCard
+              stage={storm.stage}
+              drift={detail.drift}
+              undo={detail.undo}
+              readOnly={readOnly}
+              nextVersionNo={(versions[0]?.versionNo ?? 0) + 1}
+              onStageChange={(stage) => void updateStage(stage)}
+              onUndo={() => void undoLast()}
+            />
             <div className="ts-tabs ft-asidetabs" role="tablist" aria-label="提议、大纲与版本">
               <button
                 type="button"
