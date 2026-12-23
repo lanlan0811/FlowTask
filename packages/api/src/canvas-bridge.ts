@@ -450,7 +450,7 @@ export class CanvasBridgeServer {
     const core = this.options.core
     const wc = { source: 'ui' as const, actor: `dsh:${client.label}` }
     let data: unknown
-    let brainstormId: string
+    let brainstormId = ''
     switch (command.type) {
       case 'brainstorm.create':
         data = core.brainstorms.create(command.input, wc)

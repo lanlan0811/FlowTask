@@ -474,8 +474,34 @@ function PreviewTree({ nodes, depth = 0 }: { nodes: BrainstormGenerationPreview[
   )
 }
 
+type WorkbenchBrainstormApi = Pick<
+  FlowTaskApi['brainstorm'],
+  | 'overview'
+  | 'traceability'
+  | 'similarGroups'
+  | 'version'
+  | 'versionDiff'
+  | 'update'
+  | 'createNode'
+  | 'updateNode'
+  | 'acceptNode'
+  | 'acceptSubtree'
+  | 'rejectNode'
+  | 'mergeNodes'
+  | 'vote'
+  | 'moveNode'
+  | 'deleteNode'
+  | 'undo'
+  | 'startRound'
+  | 'closeRound'
+  | 'finalize'
+  | 'fork'
+  | 'generatePreview'
+  | 'generateTasks'
+>
+
 export interface BrainstormWorkbenchAdapter {
-  brainstorm: FlowTaskApi['brainstorm']
+  brainstorm: WorkbenchBrainstormApi
   tasks: Pick<FlowTaskApi['tasks'], 'tree'>
 }
 

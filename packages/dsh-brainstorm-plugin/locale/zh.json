@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "FlowTask 头脑风暴",
+    "description": "在 DSH 中打开 FlowTask 的完整头脑风暴工作台，并与本机 FlowTask 桌面端同步画布。",
+    "detail": "docs/DETAIL.md"
+  }
+}

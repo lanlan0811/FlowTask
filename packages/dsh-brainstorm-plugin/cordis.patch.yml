@@ -1,0 +1,4 @@
+- insert:
+    - id: flowtask-brainstorm
+      name: flowtask-brainstorm-dsh
+      config: {}

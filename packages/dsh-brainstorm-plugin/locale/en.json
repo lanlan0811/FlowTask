@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "FlowTask brainstorming",
+    "description": "Open the complete FlowTask brainstorming workbench in DSH and sync canvas edits with the local FlowTask desktop app.",
+    "detail": "docs/DETAIL.md"
+  }
+}

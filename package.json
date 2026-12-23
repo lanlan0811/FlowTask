@@ -10,9 +10,10 @@
   ],
   "scripts": {
     "dev": "npm run build:packages && npm run dev -w apps/desktop",
-    "build": "npm run build:packages && npm run build -w apps/desktop",
+    "build": "npm run build:packages && npm run build -w apps/desktop && npm run build:dsh",
+    "build:dsh": "npm run build -w flowtask-brainstorm-dsh",
     "build:packages": "npm run build -w @flowtask/contracts && npm run build -w @flowtask/core && npm run build -w @flowtask/api && npm run build -w @flowtask/mcp-stdio",
-    "typecheck": "npm run build:packages && npm run typecheck -w @flowtask/contracts && npm run typecheck -w @flowtask/core && npm run typecheck -w @flowtask/api && npm run typecheck -w @flowtask/mcp-stdio && npm run typecheck -w apps/desktop",
+    "typecheck": "npm run build:packages && npm run typecheck -w @flowtask/contracts && npm run typecheck -w @flowtask/core && npm run typecheck -w @flowtask/api && npm run typecheck -w @flowtask/mcp-stdio && npm run typecheck -w apps/desktop && npm run typecheck -w flowtask-brainstorm-dsh",
     "lint": "eslint . --max-warnings=0",
     "test": "npm run build:packages && cross-env ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run",
     "test:unit": "cross-env ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run",
