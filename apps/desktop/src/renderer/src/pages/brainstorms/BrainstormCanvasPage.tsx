@@ -78,6 +78,11 @@ import {
 } from '@/components/ui/dialog'
 import { TaskSelect } from '@/components/common/TaskSelect'
 import { BrainstormProgressCard } from '@/components/brainstorms/BrainstormProgressCard'
+import {
+  BrainstormFilterPopover,
+  type BrainstormFilters
+} from '@/components/brainstorms/BrainstormFilterPopover'
+import { BrainstormCanvasHelpPopover } from '@/components/brainstorms/BrainstormCanvasHelpPopover'
 import { errorMessage, formatDateTime, formatShortTime, truncateText } from '@/lib/format'
 import { BRAINSTORM_STATUS_LABEL, NODE_STATUS_LABEL, NODE_TYPE_LABEL } from '@/lib/labels'
 import { cn } from '@/lib/utils'
@@ -1049,6 +1054,27 @@ export function BrainstormCanvasPage() {
   }
 
   const acceptedNodes = detail.nodes.filter((node) => node.status === 'accepted')
+  const activeFilterCount = [filterType, filterStatus, filterSource, filterRound].filter(
+    (value) => value !== 'all'
+  ).length
+  const hasActiveFilter =
+    Boolean(searchText) || filterType !== 'all' || filterStatus !== 'all' || filterSource !== 'all' || filterRound !== 'all'
+  const resetFilters = () => {
+    setFilterType('all')
+    setFilterStatus('all')
+    setFilterSource('all')
+    setFilterRound('all')
+  }
+  const clearAllFilters = () => {
+    setSearchText('')
+    resetFilters()
+  }
+  const changeFilters = (patch: Partial<BrainstormFilters>) => {
+    if (patch.type !== undefined) setFilterType(patch.type)
+    if (patch.status !== undefined) setFilterStatus(patch.status)
+    if (patch.source !== undefined) setFilterSource(patch.source)
+    if (patch.round !== undefined) setFilterRound(patch.round)
+  }
   const collapsedParent =
     nodeDialog?.mode === 'edit' && nodeDialog.node?.parentId
       ? detail.nodes.find((node) => node.id === nodeDialog.node?.parentId)?.content
@@ -1111,36 +1137,40 @@ export function BrainstormCanvasPage() {
         </div>
 
         <div className="ft-toolbar" aria-label="筛选头脑风暴节点">
-          <span className="relative inline-flex items-center">
-            <Search className="ts-icon absolute left-2" />
-            <Input
-              aria-label="搜索节点内容"
-              placeholder="搜索节点内容"
-              className="pl-7"
-              value={searchText}
-              onChange={(event) => setSearchText(event.target.value)}
+          <div className="ft-toolbar-group">
+            <span className="relative inline-flex items-center">
+              <Search className="ts-icon absolute left-2" aria-hidden="true" />
+              <Input
+                aria-label="搜索节点内容"
+                placeholder="搜索节点内容"
+                className="w-56 pl-7"
+                value={searchText}
+                onChange={(event) => setSearchText(event.target.value)}
+              />
+            </span>
+            <BrainstormFilterPopover
+              value={{ type: filterType, status: filterStatus, source: filterSource, round: filterRound }}
+              rounds={detail.rounds}
+              onChange={changeFilters}
+              onReset={resetFilters}
             />
-          </span>
-          <select aria-label="按节点类型筛选" className="ft-select" style={{ width: 130 }} value={filterType} onChange={(e) => setFilterType(e.target.value)}>
-            <option value="all">全部类型</option>
-            {(Object.keys(NODE_TYPE_LABEL) as BrainstormNodeType[]).map((type) => <option key={type} value={type}>{NODE_TYPE_LABEL[type]}</option>)}
-          </select>
-          <select aria-label="按节点状态筛选" className="ft-select" style={{ width: 120 }} value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
-            <option value="all">全部状态</option>
-            <option value="proposed">待处理</option><option value="accepted">已采纳</option><option value="rejected">已拒绝</option><option value="merged">已合并</option>
-          </select>
-          <select aria-label="按来源筛选" className="ft-select" style={{ width: 110 }} value={filterSource} onChange={(e) => setFilterSource(e.target.value)}>
-            <option value="all">全部来源</option><option value="user">用户</option><option value="external">外部 AI</option>
-          </select>
-          <select aria-label="按轮次筛选" className="ft-select" style={{ width: 130 }} value={filterRound} onChange={(e) => setFilterRound(e.target.value)}>
-            <option value="all">全部轮次</option>
-            {detail.rounds.map((round) => <option key={round.id} value={round.id}>第 {round.roundNo} 轮 · {round.title}</option>)}
-            <option value="__none__">未分轮</option>
-          </select>
-          <span className="ft-tiny ft-muted">显示 {visibleNodes.length} / {detail.nodes.length}</span>
-          {searchText || filterType !== 'all' || filterStatus !== 'all' || filterSource !== 'all' || filterRound !== 'all' ? (
-            <button type="button" className="ts-btn ts-btn--ghost ts-btn--sm" onClick={() => { setSearchText(''); setFilterType('all'); setFilterStatus('all'); setFilterSource('all'); setFilterRound('all') }}>清除筛选</button>
-          ) : null}
+            <span className="ft-tiny ft-muted" data-testid="brainstorm-visible-count">
+              显示 {visibleNodes.length} / {detail.nodes.length}
+            </span>
+            {hasActiveFilter ? (
+              <button type="button" className="ts-btn ts-btn--ghost ts-btn--sm" onClick={clearAllFilters}>
+                清除筛选
+              </button>
+            ) : null}
+            {activeFilterCount > 0 ? (
+              <span className="ft-tiny ft-muted" data-testid="brainstorm-active-filter-count">
+                已启用 {activeFilterCount} 项筛选
+              </span>
+            ) : null}
+          </div>
+          <div className="ft-toolbar-group">
+            <BrainstormCanvasHelpPopover />
+          </div>
         </div>
 
         {/* 画布设计在窄窗口会隐藏侧栏；这里保留 320px 侧栏，确保提议、大纲与版本操作始终可达。 */}
@@ -1184,12 +1214,6 @@ export function BrainstormCanvasPage() {
                   />
                 </ReactFlow>
               </div>
-            </div>
-            <div className="ft-graphfoot">
-              <Info className="ts-icon" />
-              <span>
-                虚线节点来自外部 AI 提议；采纳后才进入正式内容，拒绝会级联拒绝其提议后代。节点可拖拽，位置会自动保存。
-              </span>
             </div>
           </div>
 
