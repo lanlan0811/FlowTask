@@ -142,3 +142,21 @@ export const CanvasBridgeTaskOptionSchema = z.object({
   title: z.string()
 })
 export type CanvasBridgeTaskOption = z.infer<typeof CanvasBridgeTaskOptionSchema>
+
+export const DshBridgeRevokeClientInputSchema = z.object({ clientId: UUIDSchema })
+export type DshBridgeRevokeClientInput = z.infer<typeof DshBridgeRevokeClientInputSchema>
+
+export interface DshBridgePairingCode {
+  code: string
+  expiresAt: string
+}
+
+export interface DshBridgePluginInfo {
+  pluginDirectory: string
+  pluginVersion: string
+  enginesDsh: string
+  bridgeRunning: boolean
+  bridgeProtocolVersion: number
+  bridgeEndpoint: string | null
+  clients: CanvasBridgeClient[]
+}

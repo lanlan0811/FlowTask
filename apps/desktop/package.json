@@ -93,6 +93,18 @@
       {
         "from": "../../packages/mcp-stdio/dist/index.cjs",
         "to": "mcp-stdio/index.cjs"
+      },
+      {
+        "from": "../../packages/dsh-brainstorm-plugin",
+        "to": "resources/dsh-plugin",
+        "filter": [
+          "dist/**/*",
+          "locale/**/*",
+          "docs/**/*",
+          "cordis.patch.yml",
+          "icon.svg",
+          "package.json"
+        ]
       }
     ],
     "win": {

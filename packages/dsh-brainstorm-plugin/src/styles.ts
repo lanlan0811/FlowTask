@@ -51,11 +51,9 @@ export const SHARED_STYLE_APPENDIX = `
   --ts-color-action-primary-text: #ffffff;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-base);
-  color-scheme: light;
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  font-family: var(--dsh-font-family-sans, var(--dsw-alias-label-primary));
 }
 .flowtask-dsh-scope .ftwb-dsh-shell {
   height: 100%;

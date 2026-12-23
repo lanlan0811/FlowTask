@@ -6,6 +6,7 @@ import {
   Layers,
   ListTodo,
   MessageCircle,
+  PlugZap,
   Plus,
   RefreshCw,
   Settings,
@@ -45,6 +46,7 @@ const NAV_GROUPS = [
     label: '接入与配置',
     items: [
       { to: '/mcp', key: 'mcp', label: 'MCP 配置', icon: SquareTerminal },
+      { to: '/dsh-plugin', key: 'dsh-plugin', label: 'DSH 插件', icon: PlugZap },
       { to: '/settings', key: 'settings', label: '设置', icon: Settings }
     ]
   }

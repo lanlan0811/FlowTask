@@ -73,6 +73,11 @@ function resolveBridgePath(): string {
   return path.resolve(app.getAppPath(), '..', '..', 'packages', 'mcp-stdio', 'dist', 'index.cjs')
 }
 
+function resolveDshPluginPath(): string {
+  if (app.isPackaged) return resourcePath('dsh-plugin')
+  return path.resolve(app.getAppPath(), '..', '..', 'packages', 'dsh-brainstorm-plugin')
+}
+
 function showMainWindow(): void {
   if (!mainWindow) {
     createWindow()
@@ -419,6 +424,8 @@ async function bootstrap(): Promise<void> {
     getWindow: () => mainWindow,
     bridgePath,
     skillTemplatePath: resourcePath('skills', 'flowtask', 'SKILL.md'),
+    dshPluginPath: resolveDshPluginPath(),
+    getDshBridge: () => canvasBridge,
     updater
   })
   createTray()

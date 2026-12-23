@@ -1,16 +1,18 @@
 import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import { z } from 'zod'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import {
   IPC_INVOKE_CHANNEL,
   IPC_METHOD_INPUT_SCHEMAS,
   IpcInvokeRequestSchema,
+  CANVAS_BRIDGE_PROTOCOL_VERSION,
   type IpcMethod,
   type McpTransport,
   type WriteContext
 } from '@flowtask/contracts'
 import { FlowTaskError, isFlowTaskError, type ConfigStore, type FlowTaskCore } from '@flowtask/core'
-import type { LocalApiServer } from '@flowtask/api'
+import type { CanvasBridgeServer, LocalApiServer } from '@flowtask/api'
 import { buildMcpConfig } from './mcp-config'
 import { configureMcpAgent, listMcpAgents } from './mcp-agents'
 import { installAgentSkill, listAgentSkills } from './agent-skills'
@@ -24,6 +26,8 @@ export interface IpcDependencies {
   getWindow: () => BrowserWindow | null
   bridgePath: string
   skillTemplatePath: string
+  dshPluginPath: string
+  getDshBridge: () => CanvasBridgeServer | null
   updater: UpdaterManager
 }
 
@@ -62,7 +66,17 @@ function errorResponse(error: unknown): IpcResponse {
 }
 
 export function registerIpcHandlers(deps: IpcDependencies): void {
-  const { core, api, configStore, getWindow, bridgePath, skillTemplatePath, updater } = deps
+  const {
+    core,
+    api,
+    configStore,
+    getWindow,
+    bridgePath,
+    skillTemplatePath,
+    dshPluginPath,
+    getDshBridge,
+    updater
+  } = deps
   const wc: WriteContext = { source: 'ui', actor: 'user' }
   const fcvmWc: WriteContext = { source: 'fcvm', actor: 'user' }
   const mcpConfigOptions = (transport: McpTransport) => ({
@@ -78,6 +92,29 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return await readFile(skillTemplatePath, 'utf8')
     } catch {
       throw new FlowTaskError('INTERNAL_ERROR', '内置 FlowTask Skill 模板缺失，请重新安装 FlowTask')
+    }
+  }
+  const dshInfo = async () => {
+    let pluginVersion = '未构建'
+    let enginesDsh = '^0.3.0-rc.4'
+    try {
+      const manifest = JSON.parse(
+        await readFile(path.join(dshPluginPath, 'package.json'), 'utf8')
+      ) as { version?: string; engines?: { dsh?: string } }
+      pluginVersion = manifest.version ?? pluginVersion
+      enginesDsh = manifest.engines?.dsh ?? enginesDsh
+    } catch {
+      // 安装页会如实显示插件未构建，不伪造可安装性
+    }
+    const bridge = getDshBridge()
+    return {
+      pluginDirectory: dshPluginPath,
+      pluginVersion,
+      enginesDsh,
+      bridgeRunning: Boolean(bridge?.endpoint),
+      bridgeProtocolVersion: CANVAS_BRIDGE_PROTOCOL_VERSION,
+      bridgeEndpoint: bridge?.endpoint ?? null,
+      clients: bridge?.listClients() ?? []
     }
   }
 
@@ -218,6 +255,24 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'settings.agentSkills': async () => listAgentSkills(await loadSkillTemplate()),
     'settings.installAgentSkill': async (input) =>
       installAgentSkill(input.agent, await loadSkillTemplate()),
+    'dsh.info': () => dshInfo(),
+    'dsh.createPairing': () => {
+      const bridge = getDshBridge()
+      if (!bridge?.endpoint) {
+        throw new FlowTaskError('STATE_CONFLICT', 'FlowTask 画布桥尚未运行，无法生成配对码')
+      }
+      return bridge.createPairingCode()
+    },
+    'dsh.revokeClient': (input) => {
+      const bridge = getDshBridge()
+      if (!bridge?.endpoint) {
+        throw new FlowTaskError('STATE_CONFLICT', 'FlowTask 画布桥尚未运行')
+      }
+      if (!bridge.revokeClient(input.clientId)) {
+        throw new FlowTaskError('NOT_FOUND', '配对的 DSH 客户端不存在')
+      }
+      return { revoked: true }
+    },
     'updater.status': () => updater.getState(),
     'updater.check': () => withUpdaterErrors(() => updater.check('manual')),
     'updater.download': () => withUpdaterErrors(() => updater.download()),

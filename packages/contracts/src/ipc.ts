@@ -1,5 +1,10 @@
 import { z } from 'zod'
 import {
+  DshBridgeRevokeClientInputSchema,
+  type DshBridgePairingCode,
+  type DshBridgePluginInfo
+} from './dsh-bridge'
+import {
   AddCriterionInputSchema,
   DeleteCriterionInputSchema,
   ListAcceptanceSubmissionsInputSchema,
@@ -262,6 +267,9 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'settings.configureMcpAgent': ConfigureMcpAgentInputSchema,
   'settings.agentSkills': AgentSkillsInputSchema,
   'settings.installAgentSkill': InstallAgentSkillInputSchema,
+  'dsh.info': z.object({}).strict(),
+  'dsh.createPairing': z.object({}).strict(),
+  'dsh.revokeClient': DshBridgeRevokeClientInputSchema,
   'updater.status': UpdaterStatusInputSchema,
   'updater.check': UpdaterCheckInputSchema,
   'updater.download': UpdaterDownloadInputSchema,
@@ -399,6 +407,11 @@ export interface FlowTaskApi {
     rollbackPreview(input: AuditLogIdInputSchemaInput): Promise<RollbackPreview>
     rollback(input: AuditLogIdInputSchemaInput): Promise<RollbackResult>
   }
+  dsh: {
+    info(): Promise<DshBridgePluginInfo>
+    createPairing(): Promise<DshBridgePairingCode>
+    revokeClient(input: DshBridgeRevokeClientInputSchemaInput): Promise<{ revoked: boolean }>
+  }
   settings: {
     get(input?: SettingsGetInputSchemaInput): Promise<SettingsView>
     updatePreferences(input: UpdatePreferencesInputSchemaInput): Promise<SettingsView>
@@ -512,6 +525,7 @@ type RecordGitCommitInputSchemaInput = IpcInput<'git.recordCommit'>
 type GitRepoLogInputSchemaInput = IpcInput<'git.repoLog'>
 type GitShowInputSchemaInput = IpcInput<'git.show'>
 type ListBrainstormsInputSchemaInput = IpcInput<'brainstorm.list'>
+type DshBridgeRevokeClientInputSchemaInput = IpcInput<'dsh.revokeClient'>
 type BrainstormIdInputSchemaInput = IpcInput<'brainstorm.get'>
 type UndoBrainstormInputSchemaInput = IpcInput<'brainstorm.undo'>
 type CreateBrainstormInputSchemaInput = IpcInput<'brainstorm.create'>
@@ -635,6 +649,7 @@ export const IPC_DOMAINS = {
     'agentSkills',
     'installAgentSkill'
   ],
+  dsh: ['info', 'createPairing', 'revokeClient'],
   updater: ['status', 'check', 'download', 'install'],
   cognitive: [
     'list',

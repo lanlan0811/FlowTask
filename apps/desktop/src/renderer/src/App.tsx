@@ -14,6 +14,7 @@ import { TemplatesPage } from '@/pages/TemplatesPage'
 import { LogsPage } from '@/pages/LogsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { McpConfigPage } from '@/pages/McpConfigPage'
+import { DshPluginPage } from '@/pages/DshPluginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { CognitivePage } from '@/pages/CognitivePage'
 import { DeliveryGatePage } from '@/pages/DeliveryGatePage'
@@ -85,6 +86,7 @@ export default function App() {
             <Route path="/templates" element={<TemplatesPage />} />
             <Route path="/logs" element={<LogsPage />} />
             <Route path="/mcp" element={<McpConfigPage />} />
+            <Route path="/dsh-plugin" element={<DshPluginPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

@@ -37,6 +37,11 @@ const SECTIONS = [
     description: '把外部 Agent 接入本地 FlowTask'
   },
   {
+    prefix: '/dsh-plugin',
+    label: 'DSH 插件',
+    description: '安装 DSH 头脑风暴插件并管理本机配对的 DSH 客户端'
+  },
+  {
     prefix: '/settings',
     label: '设置',
     description: '本地服务、令牌、界面偏好、备份与数据目录'
