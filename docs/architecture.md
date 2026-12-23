@@ -163,10 +163,10 @@ Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webConten
 - FCVM 感知摘要包含只读 `deliveryGate` 并进入 facts 指纹；交付门禁默认自动强制，缺策略 fail-closed，watcher 自动安装/同步并自动开始验证，不再依赖用户启用或 AI 首次调用 start。强制门禁未通过时 decide 返回 wait 并以 `delivery_gate.changed` 唤醒，禁止 `complete`。唯一 `completeSession` 在同一事务内先补装默认策略并实时重验最新 run/快照/策略/人工，失败整体回滚；`0005_delivery_gate_auto_enforcement` 的 SQLite trigger 按顶层根解析策略，对直接 SQL 写 completed 且缺配置/无当前 PASS 兜底。策略与人工只通过桌面 IPC，外部只有 8 个 MCP 工具中的 `manage_delivery_gate` 与认证 REST `/api/delivery-gates/*` 的证据提交/状态查询，不提供人工、策略或强制通过端点。
 - 迁移自动备份后应用，旧库数据保留。Runner 是本地用户信任内的工程约束，**不是 OS 沙箱**；不可信代码需外部容器/最小权限隔离。
 
-## 11. DSH 头脑风暴插件（v2.5.2）
+## 11. DSH 头脑风暴插件（v2.5.3）
 
 - `packages/brainstorm-workbench` 承载共享头脑风暴工作台：桌面端以路由与 IPC 适配，DSH Client 以同源 Host 路由适配；业务校验和事务仍在 Core。
 - `packages/api/src/canvas-bridge.ts` 是独立于 REST/MCP 的 127.0.0.1 画布桥，使用仅本数据目录可发现的随机端口与独立配对凭据；`packages/core/src/services/dsh-canvas-bridge.ts` 保存客户端哈希、最后活动时间与撤销。普通 API/MCP 令牌不能访问桥，桥凭据也不能访问普通 API。
 - `packages/contracts/src/dsh-bridge.ts` 定义版本 1 的查询、命令、修订与事件协议；Core 的 `brainstorm.revision` 配合界面写入的 `expectedRevision` 做乐观并发，缺失或过期修订零写入。
 - `packages/dsh-brainstorm-plugin` 是随 Windows 安装包分发的 DSH bundle：Host 半边通过发现文件连接桥、用 DSH 凭据服务保存 grant，并提供同源鉴权路由；Client 半边向 DSH 注册全局面板并渲染共享工作台。构建脚本 `scripts/build-dsh-plugin.mjs` 生成自包含 Host 与 Client 产物，桌面 CSS 只在 `.flowtask-dsh-scope` 生效。
-- 安装包通过 extraResources 将自包含插件目录放到 `resources/dsh-plugin`。用户在“接入与配置 → DSH 插件”查看目录、生成配对码并管理客户端；实际安装由 DSH 的插件界面完成，不在 FlowTask 侧修改 DSH profile。完整设计及安全边界见 [DSH 插件与画布桥设计](dsh-plugin-architecture.md)。
+- 安装包通过 extraResources 将自包含插件目录放到 `resources/dsh-plugin`。用户在“接入与配置 → DSH 插件”一键安装或更新插件、生成配对码并管理客户端。一键操作由主进程调用 DSH Desktop 自带的官方 CLI，DSH 负责兼容性检查、profile 锁、失败回滚和启用；FlowTask 不直接改写 DSH profile，不绕过版本限制，也不把复制目录作为安装步骤。目标识别、状态回读、只写剪贴板 IPC 和配对边界见 [DSH 插件与画布桥设计](dsh-plugin-architecture.md)。

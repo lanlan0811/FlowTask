@@ -592,7 +592,7 @@ export interface ApiAppOptions {
 
 export function createApiApp(options: ApiAppOptions): FastifyInstance {
   const { core, configStore } = options
-    const version = options.version ?? '2.5.2'
+    const version = options.version ?? '2.5.3'
   const tools = createTools(core)
   const app = Fastify({
     logger: false,

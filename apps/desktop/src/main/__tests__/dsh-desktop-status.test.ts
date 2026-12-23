@@ -11,6 +11,12 @@ import {
   type DshDesktopSystemSnapshot
 } from '../dsh-desktop-status'
 
+// Electron-as-node treats any existing directory named *.asar as an archive.
+// This fixture builds a plain directory tree to stand in for the installed app.
+if (process.versions.electron) {
+  ;(process as NodeJS.Process & { noAsar?: boolean }).noAsar = true
+}
+
 const packageName = 'flowtask-brainstorm-dsh'
 const temporaryDirectories: string[] = []
 
@@ -84,7 +90,7 @@ async function createFixture(options: {
   })
   await writeJson(path.join(pluginDirectory, 'package.json'), {
     name: packageName,
-    version: options.pluginVersion ?? '2.5.2',
+    version: options.pluginVersion ?? '2.5.3',
     engines: { dsh: options.enginesDsh ?? '^0.3.0-rc.4' }
   })
   return {
@@ -144,7 +150,7 @@ async function createProfile(
   if (installed) {
     await writeJson(
       path.join(fixture.profileDir, 'node_modules', packageName, 'package.json'),
-      { name: packageName, version: options.installedVersion ?? '2.5.2' }
+      { name: packageName, version: options.installedVersion ?? '2.5.3' }
     )
   }
 }
@@ -365,7 +371,7 @@ describe('DSH Desktop 目标发现与只读状态', () => {
     await createProfile(fixture)
     expect((await inspect()).status).toMatchObject({ pluginState: 'missing', canInstall: true })
 
-    await createProfile(fixture, { installed: true, installedVersion: '2.5.2' })
+    await createProfile(fixture, { installed: true, installedVersion: '2.5.3' })
     expect((await inspect()).status).toMatchObject({ pluginState: 'current', canInstall: false })
 
     await createProfile(fixture, { installed: true, installedVersion: '2.5.1' })

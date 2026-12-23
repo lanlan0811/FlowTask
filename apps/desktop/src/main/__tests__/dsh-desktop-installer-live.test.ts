@@ -43,6 +43,11 @@ live('真实 DSH Desktop 官方 CLI 的一键安装', () => {
     await writeFile(path.join(profile, 'cordis.patch.yml'), '# isolated v2.5.3 live test\n')
     const snapshot: DshDesktopSystemSnapshot = { processes: [], installations: [installDir] }
     const pluginDirectory = path.join(process.cwd(), 'packages', 'dsh-brainstorm-plugin')
+    const pluginVersion = (
+      JSON.parse(await readFile(path.join(pluginDirectory, 'package.json'), 'utf8')) as {
+        version: string
+      }
+    ).version
     const status = new DshDesktopStatusService({
       pluginDirectory,
       env: { DSH_HOME: home },
@@ -62,7 +67,7 @@ live('真实 DSH Desktop 官方 CLI 的一键安装', () => {
       pluginState: 'current',
       canInstall: false
     })
-    expect(after.status.installedVersion).toBe('2.5.2')
+    expect(after.status.installedVersion).toBe(pluginVersion)
     const manifest = JSON.parse(await readFile(path.join(profile, 'package.json'), 'utf8')) as {
       dependencies: Record<string, string>
       dsh: { profile: { bundles: string[] } }
@@ -78,7 +83,7 @@ live('真实 DSH Desktop 官方 CLI 的一键安装', () => {
           )
         ) as { version: string }
       ).version
-    ).toBe('2.5.2')
+    ).toBe(pluginVersion)
 
     const again = await installer.install()
     expect(again.status).toMatchObject({ pluginState: 'current', canInstall: false })

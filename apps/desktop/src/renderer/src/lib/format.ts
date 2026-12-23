@@ -85,9 +85,12 @@ export function shortId(id: string, length = 8): string {
 
 export async function copyText(text: string): Promise<boolean> {
   if (!text) return false
-  if (typeof window !== 'undefined' && window.flowtask?.clipboard?.writeText) {
+  const bridge = (
+    globalThis as unknown as { flowtask?: Pick<FlowTaskApi, 'clipboard'> }
+  ).flowtask?.clipboard
+  if (bridge?.writeText) {
     try {
-      await window.flowtask.clipboard.writeText({ text })
+      await bridge.writeText({ text })
       return true
     } catch {
       return false
@@ -116,3 +119,4 @@ export async function copyText(text: string): Promise<boolean> {
     return false
   }
 }
+import type { FlowTaskApi } from '@flowtask/contracts'

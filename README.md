@@ -59,7 +59,7 @@ FlowTask 不内置模型、不依赖云端：业务数据保存在本机 SQLite�
 - 支持轮次与可复制的阶段化提示词、提议审阅 / 编辑后采纳 / 拒绝理由、原子采纳子树、投票、相似合并、软删除与单步撤销、版本对比、Fork 和双向追溯。
 - 定稿前检查准备度，定稿快照不可变；生成任务按快照可复现，持久化批次与 `requestKey` 幂等，可从任务回跳来源风暴、从需求回看每个批次的任务状态。
 - 外部 AI 只能查询和提议，不能采纳、拒绝、编辑、定稿、投票、合并、移动、删除、撤销或生成任务。提示词由本地生成，不调用模型。
-- 2.5.2 起可在「接入与配置 → DSH 插件」把随安装包附带的 DSH 插件安装到 DSH，再用一次性配对码连接。DSH 的「FlowTask 头脑风暴」面板复用完整画布工作台；桌面端与 DSH 端通过修订乐观并发和同源桥实时同步，断线或冲突都不静默覆盖。
+- 2.5.3 起可在「接入与配置 → DSH 插件」一键安装或更新随安装包附带的 DSH 插件，无需复制目录；安装由 DSH Desktop 官方插件 CLI 完成并回读核实。一次性配对码与设置页配置的复制按钮直接写入系统剪贴板，再用配对码连接。DSH 的「FlowTask 头脑风暴」面板复用完整画布工作台；桌面端与 DSH 端通过修订乐观并发和同源桥实时同步，断线或冲突都不静默覆盖。
 
 ### FCVM 认知与交付门禁
 
@@ -197,12 +197,11 @@ release/                     # release-<版本>.md 发布说明
 | [架构说明](docs/architecture.md) | 进程与调用链、数据目录、外部接口、安全基线、自动更新 |
 | [领域规则](docs/domain-rules.md) | 任务树、状态机、验收、头脑风暴、证据、审计、门禁规则 |
 | [头脑风暴设计](docs/brainstorm.md) | 阶段、草稿与版本、轮次、提议工作台、生成与追溯 |
-| [DSH 插件与画布桥设计](docs/dsh-plugin-architecture.md) | DSH 安装与配对、共享工作台、修订同步与安全边界 |
+| [DSH 插件与画布桥设计](docs/dsh-plugin-architecture.md) | 一键安装与配对、共享工作台、修订同步与安全边界 |
 | [MCP 工具参考](docs/mcp-tools.md) | 8 个工具、推荐工作流、传输、鉴权与错误 |
 | [FCVM 架构](docs/fcvm-architecture.md) | 双环架构、状态机、设计边界 |
 | [FCVM 自动触发 V2](docs/fcvm-auto-trigger-v2.md) | 自动编排、控制权、恢复、幂等与限制 |
 | [交付门禁](docs/delivery-gate.md) | 策略、检查项、快照、Runner、生命周期与验证 |
-| [DSH 插件与画布桥设计](docs/dsh-plugin-architecture.md) | DSH 插件扩展点与画布桥设计（2.5.2 设计记录） |
 | [开发与测试](docs/development.md) | 环境、脚本、测试分层、开发约定与发布流程 |
 
 完整发布说明见 [Releases](https://github.com/lanlan0811/FlowTask/releases)，每个版本的说明同时保存在仓库的 `release/` 目录。

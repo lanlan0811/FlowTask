@@ -25,7 +25,7 @@ async function setup(): Promise<BridgeTest> {
   const core = createCore({ dataDir: dir, now: () => new Date(current) })
   const server = new CanvasBridgeServer({
     core,
-    appVersion: '2.5.2-test',
+    appVersion: '2.5.3-test',
     discoveryPath: path.join(dir, 'canvas-bridge.json'),
     now: () => current
   })
@@ -158,7 +158,7 @@ describe('FlowTask 独立画布桥', () => {
     expect(stored.token_hash).not.toBe(data.credential)
     expect(JSON.stringify(test.server.listClients())).not.toContain(data.credential)
 
-    const app = createApiApp({ core: test.core, configStore: test.core.configStore, version: '2.5.2-test' })
+    const app = createApiApp({ core: test.core, configStore: test.core.configStore, version: '2.5.3-test' })
     try {
       const cross = await app.inject({
         method: 'GET',

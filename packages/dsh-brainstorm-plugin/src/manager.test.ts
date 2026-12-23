@@ -42,14 +42,14 @@ async function setup() {
   const core: FlowTaskCore = createCore({ dataDir: dir })
   const server = new CanvasBridgeServer({
     core,
-    appVersion: '2.5.2-test',
+    appVersion: '2.5.3-test',
     discoveryPath: path.join(dir, 'canvas-bridge.json')
   })
   await server.start()
   const credentials = new MemoryCredentials()
   const manager = new CanvasBridgeManager({
     credentials,
-    pluginVersion: '2.5.2-test',
+    pluginVersion: '2.5.3-test',
     discoveryPaths: [path.join(dir, 'canvas-bridge.json')]
   })
   await manager.start()
@@ -123,7 +123,7 @@ describe('DSH Host 画布管理器', () => {
     fs.writeFileSync(discovery, JSON.stringify({ service: 'flowtask-canvas-bridge', port: 1, protocolVersion: 99 }))
     const manager = new CanvasBridgeManager({
       credentials: new MemoryCredentials(),
-      pluginVersion: '2.5.2-test',
+      pluginVersion: '2.5.3-test',
       discoveryPaths: [discovery]
     })
     await manager.start()

@@ -102,7 +102,7 @@ function errorResult(code: string, message: string): CallToolResult {
 async function main(): Promise<void> {
   watchInstallerStop()
   const server = new Server(
-      { name: 'flowtask-stdio', version: '2.5.2' },
+      { name: 'flowtask-stdio', version: '2.5.3' },
     {
       capabilities: { tools: {} },
       instructions: INSTRUCTIONS

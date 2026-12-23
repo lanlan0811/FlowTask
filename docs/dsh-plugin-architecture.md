@@ -1,6 +1,6 @@
 # DSH 头脑风暴插件与画布桥设计
 
-本文记录 FlowTask 2.5.2 的 DSH 插件、共享画布和桌面桥接设计。DSH 插件是独立的本地 bundle，随 FlowTask Windows 安装包分发，由 DSH 自己的插件管理流程安装；不修改 DSH 安装目录或用户 profile。
+本文记录 FlowTask 2.5.3 的 DSH 插件、共享画布和桌面桥接设计。DSH 插件是独立的本地 bundle，随 FlowTask Windows 安装包分发；一键安装调用 DSH Desktop 自带的官方插件管理 CLI，由 DSH 自己校验兼容性、写入并启用。FlowTask 不修改 DSH 安装目录，也不直接改写用户 profile。
 
 ## 已实测的 DSH 扩展点
 
@@ -27,10 +27,13 @@ FlowTask 桌面另行启动画布桥回环服务。桥与现有 REST/MCP 服务�
 - **修订与同步**：`brainstorms.revision` 随每个界面成功写入在同一事务内递增。查询返回当前修订，界面写入携带 `expectedRevision`；缺失或过期时 Core 拒绝且不写入。表单打开时锁定打开时的修订，后续刷新背景数据不会升级旧表单的写入基线。提交后通过领域事件发送 `invalidate`；客户端收到通知后重取当前风暴。重连以快照为准，写请求不自动重试。
 - **DSH 界面**：Client 只使用 DSH 官方 slots（`sidebar.panellist` 与 `main`），共享的 `@flowtask/brainstorm-workbench` 由适配器接入同源 Host 路由。配对、选择/新建风暴、未运行、不兼容、断线和撤销都有独立状态；断线时卸载工作台而不允许写入。CSS 经 PostCSS 限定在 `.flowtask-dsh-scope`，深色主题通过 DSH 的 `data-ds-dark-theme` 切换 FlowTask dark token。
 - **构建与分发**：`scripts/build-dsh-plugin.mjs` 用 esbuild 生成自包含 Host 与 DSH Client 工厂（React/React DOM 由 DSH 模块表提供），把构建后的桌面与 sonner 样式作用域化后内联。产物包含 locale、SVG 图标、详情、`engines.dsh: ^0.3.0-rc.4`，由 FlowTask 安装包 `extraResources` 放到 `resources/dsh-plugin`，通过 DSH 的本地插件安装流程安装。
+- **一键安装与更新**：FlowTask 只把随包插件目录交给 DSH Desktop 安装自带的 `dsh-desktop-host/lib/cli.js`，以 `plugin --profile desktop add <插件目录>` 运行。该 CLI 只有 Desktop 安装载体能管理保留的 desktop profile；普通 PATH 上的 `dsh` 不具备该权限，也不会被选用。FlowTask 不构造命令行字符串、不经过 shell，参数来自已核对的安装与主进程插件目录，并使用显式目标 `DSH_HOME` 和最小环境白名单（不含 FlowTask API 令牌或桥凭据）。兼容性检查、profile 文件锁、失败回滚和 bundle 启用都仍由 DSH 完成；FlowTask 不授予版本豁免。
+- **目标与状态**：页面只读识别运行中的 DSH Desktop Host（安装可执行文件、当前 profile 与 DSH 版本须属于同一安装），无运行实例时仅接受卸载登记中唯一且在默认 `DSH_HOME` 中已初始化的目标。有多个运行实例时，仅当 FlowTask 进程的 `DSH_HOME` 精确匹配其中一个时选择它，否则返回目标不唯一。状态区分未安装、当前、待更新、已禁用、损坏、不兼容、随包源缺失及目标阻断；同一时间只允许一个安装操作。退出码为零后还要重新读取依赖、启用 bundle 和解析版本，只有回读为 `current` 才报告“已安装并启用”。热加载由 DSH 自己决定；FlowTask 不自动重启 DSH，也不自动生成或完成配对。
+- **桌面剪贴板**：配对码与配置复制走主进程 Electron `clipboard.writeText` 的只写 IPC，输入限定为非空、最长 256 KiB 并经严格 schema 校验；不提供读取面，不记录复制内容，也不放宽 Chromium 权限处理。DSH 页复用桌面共享复制函数，非 Electron 环境保留浏览器复制降级。该修复覆盖配对码、设置令牌、MCP 配置等复制入口。
 
 ## 兼容与限制
 
-- 需要 FlowTask 2.5.2 与 DSH 0.3.0-rc.4 同机运行；FlowTask 关闭时 DSH 保留凭据并等待重连。
+- 需要 FlowTask 2.5.3 与 DSH Desktop 0.3.0-rc.4 同机运行；FlowTask 关闭时 DSH 保留凭据并等待重连。一键安装/更新仅在 Windows 上提供。
 - 同步的是头脑风暴的持久数据；搜索、筛选、标签页、画布视口、选中项和未提交的表单不跨端共享。
 - 任务详情页不进入 DSH；画布中的任务链接显示为不可跳转。生成任务、定稿、Fork、审阅等画布操作仍通过共享工作台完成。
 - MCP 仍只有 8 个工具，外部 AI 仍只能提议；DSH 插件不注册 Agent Tool。

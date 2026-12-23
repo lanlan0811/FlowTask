@@ -174,7 +174,7 @@ describe('DSH 一键安装编排', () => {
 
   it('当前已安装返回原状态，已禁用、不兼容与随包缺失不自动改配置', async () => {
     const runner = vi.fn<DshCliRunner>()
-    const current = readyContext('current', '2.5.2')
+    const current = readyContext('current', '2.5.3')
     expect(await installerWith(statusOf(current), runner).install()).toBe(current)
     for (const [state, reason] of [
       ['disabled', 'DSH_ALREADY_DISABLED'],
@@ -189,7 +189,7 @@ describe('DSH 一键安装编排', () => {
 
   it('缺失或旧版通过 DSH Desktop 官方 CLI 安装，按已核对的目标和环境调用', async () => {
     for (const state of ['missing', 'outdated', 'broken'] as const) {
-      const status = statusOf(readyContext(state, state === 'missing' ? null : '2.5.1'), readyContext('current', '2.5.2'))
+      const status = statusOf(readyContext(state, state === 'missing' ? null : '2.5.1'), readyContext('current', '2.5.3'))
       const captured: { request?: Parameters<DshCliRunner>[0] } = {}
       const runner: DshCliRunner = async (input) => {
         captured.request = input
@@ -220,7 +220,7 @@ describe('DSH 一键安装编排', () => {
           pending.resolveRun = resolve
         })
     )
-    const status = statusOf(readyContext('missing'), readyContext('current', '2.5.2'))
+    const status = statusOf(readyContext('missing'), readyContext('current', '2.5.3'))
     const installer = installerWith(status, runner)
     const first = installer.install()
     const second = installer.install()
