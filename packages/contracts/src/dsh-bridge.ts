@@ -160,3 +160,29 @@ export interface DshBridgePluginInfo {
   bridgeEndpoint: string | null
   clients: CanvasBridgeClient[]
 }
+
+export type DshDesktopState =
+  | 'ready'
+  | 'not-found'
+  | 'ambiguous'
+  | 'unsupported'
+  | 'uninitialized'
+  | 'error'
+
+export type DshDesktopPluginState =
+  | 'missing'
+  | 'current'
+  | 'outdated'
+  | 'disabled'
+  | 'broken'
+  | 'incompatible'
+  | 'source-missing'
+
+export interface DshDesktopStatus {
+  state: DshDesktopState
+  desktopVersion: string | null
+  installedVersion: string | null
+  pluginState: DshDesktopPluginState | null
+  canInstall: boolean
+  reason: string | null
+}
