@@ -264,15 +264,24 @@ describe('DSH Desktop 目标发现与只读状态', () => {
     expect(initialized.target?.source).toBe('installed')
   })
 
-  it('多个运行 Profile 或多个安装时不猜测目标', async () => {
+  it('多个运行 Profile 或多个安装且无 DSH_HOME 可匹配时不猜测目标', async () => {
     const fixture = await createFixture()
     const secondProfile = path.join(fixture.root, 'other-home', 'profiles', 'desktop')
-    const twoProfiles = await serviceOf(fixture, {
-      processes: [
-        runningProcess(fixture),
-        { ...runningProcess(fixture), pid: 4322, commandLine: runningProcess(fixture, secondProfile).commandLine }
-      ],
-      installations: []
+    const twoProfiles = await new DshDesktopStatusService({
+      pluginDirectory: fixture.pluginDirectory,
+      homeDir: fixture.root,
+      env: { DSH_HOME: path.join(fixture.root, 'mismatched-home') },
+      probe: probeOf({
+        processes: [
+          runningProcess(fixture),
+          {
+            ...runningProcess(fixture),
+            pid: 4322,
+            commandLine: runningProcess(fixture, secondProfile).commandLine
+          }
+        ],
+        installations: []
+      })
     }).inspect()
     expect(twoProfiles.status).toMatchObject({ state: 'ambiguous', canInstall: false })
 
@@ -282,6 +291,36 @@ describe('DSH Desktop 目标发现与只读状态', () => {
       installations: [fixture.installDir, secondRoot.installDir]
     }).inspect()
     expect(twoInstalls.status).toMatchObject({ state: 'ambiguous', canInstall: false })
+  })
+
+  it('多个运行 Profile 时只在 FlowTask 的 DSH_HOME 精确匹配唯一目标时选择它', async () => {
+    const fixture = await createFixture()
+    const otherHome = path.join(fixture.root, 'other-home')
+    const otherProfile = path.join(otherHome, 'profiles', 'desktop')
+    await writeJson(path.join(otherProfile, 'package.json'), {
+      name: 'dsh-profile-desktop',
+      private: true,
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base'] } },
+      dependencies: {}
+    })
+    const context = await new DshDesktopStatusService({
+      pluginDirectory: fixture.pluginDirectory,
+      homeDir: fixture.root,
+      env: { DSH_HOME: otherHome },
+      probe: probeOf({
+        processes: [
+          runningProcess(fixture),
+          {
+            ...runningProcess(fixture),
+            pid: 4322,
+            commandLine: runningProcess(fixture, otherProfile).commandLine
+          }
+        ],
+        installations: []
+      })
+    }).inspect()
+    expect(context.status).toMatchObject({ state: 'ready', pluginState: 'missing' })
+    expect(context.target?.profileDir).toBe(otherProfile)
   })
 
   it('同一 profile 的重复 Host 记录去重，安装器 cli.js 子进程不被误认为 Host', async () => {

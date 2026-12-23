@@ -589,15 +589,25 @@ export class DshDesktopStatusService {
     }
     let target: DshDesktopTarget | null = null
     if (uniqueHosts.size > 1) {
-      return statusWithoutPlugin('ambiguous', null, '检测到多个 DSH Desktop 目标，请只保留一个正在使用的实例后重试。')
-    }
-    if (uniqueHosts.size === 1) {
-      target = [...uniqueHosts.values()][0] ?? null
-      if (invalidHost) {
-        return statusWithoutPlugin('unsupported', target?.desktopVersion ?? null, '检测到无法识别的 DSH Desktop 实例，请更新 DSH 或改用 DSH 自身的插件页。')
+      const preferredProfile = path.join(
+        resolveDefaultDshHome(this.options),
+        'profiles',
+        DESKTOP_PROFILE
+      )
+      const matching = [...uniqueHosts.values()].filter((candidate) =>
+        pathsEqual(candidate.profileDir, preferredProfile)
+      )
+      if (matching.length === 1) target = matching[0] ?? null
+      else {
+        return statusWithoutPlugin('ambiguous', null, '检测到多个 DSH Desktop 目标，请只保留一个正在使用的实例后重试。')
       }
+    } else if (uniqueHosts.size === 1) {
+      target = [...uniqueHosts.values()][0] ?? null
     } else if (invalidHost) {
       return statusWithoutPlugin('unsupported', null, '当前 DSH Desktop 的启动结构不受支持，请更新 DSH 或改用 DSH 自身的插件页。')
+    }
+    if (target && invalidHost) {
+      return statusWithoutPlugin('unsupported', target.desktopVersion, '检测到无法识别的 DSH Desktop 实例，请更新 DSH 或改用 DSH 自身的插件页。')
     }
 
     if (!target) {
