@@ -62,6 +62,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - V2 最终源码树本地验收：`npm run lint`、`npm run typecheck`、`npm test`（44 个测试文件通过、1 个既有 live 测试跳过；319 项通过、1 项跳过）、`npm run build`、`npm run test:e2e`（全量 17 项 Electron E2E 全通过；随后的重试耗尽恢复边界修复后定向重跑认知/侧栏 4 项再次通过，最终 CI 再跑全量）。
 - 2.4.6 发布：FCVM 自动触发 V2 正式进入安装包；版本号/锁文件/运行时回退统一 2.4.6，发布说明 `release/release-2.4.6.md`。最终源码树复验 lint/typecheck/audit（0 vulnerabilities）、单测 319 passed/1 skipped、全量 E2E 17 passed、`package:win` 生成 FlowTask-2.4.6-x64.exe（132,412,504 字节，SHA-256 3A264235…AEA4）；win-unpacked 隔离数据目录 `/health` 返回 version=2.4.6。
 - 2.5.0 头脑风暴三批增强：新增 `brainstorms-v25.test.ts`（10 项：drift/快照权威/归档只读、准备度、轮次、编辑后采纳/子树/拒绝理由、生成幂等/重复保护、可调生成与约束风险描述、版本 diff、投票/合并/移动/软删/撤销/追溯、updatedAt 分页计数）与 `brainstorm-migration-v25.test.ts`（2 项：0006→0009 备份/回填、旧快照/旧 links 可读、重复打开幂等）；新增 `e2e/brainstorm-v25.spec.ts`。设计细节见 [头脑风暴设计](brainstorm.md)。
+- 2.5.1 头脑风暴画布优先界面：页头移除重复种子摘要，阶段/说明/漂移/归档只读/单步撤销迁入右侧“阶段与进度”区，四类筛选收进 Popover，底部常驻说明改为“画布说明”，右侧栏可收放并在 1280px 以下无偏好时默认收起；收起后仍可从“阶段与进展”Popover 使用同一组阶段与撤销操作。新增 `e2e/brainstorm-v251.spec.ts`（3 项：1366×705 页头去重与右侧阶段/漂移/撤销/归档只读、筛选/画布说明/侧栏/Esc 焦点与状态保持、1180×720 默认收起与长标题长种子）。本版本只改桌面端呈现，不改数据模型、契约、MCP、REST 或 FCVM。
 - 任务进度：仅进行中任务可上报、完成自动置 100、重开清空、审计回滚、旧快照缺少进度字段兼容。
 
 使用真实临时 SQLite；Git 用例创建真实临时仓库。
