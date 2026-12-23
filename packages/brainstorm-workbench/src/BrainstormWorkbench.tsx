@@ -610,9 +610,26 @@ export function BrainstormWorkbench({
     enabled: Boolean(brainstormId)
   })
   const detail = detailQuery.data
-  const expectedRevision = detail?.brainstorm.revision ?? -1
-  const revisionRef = useRef(expectedRevision)
-  revisionRef.current = expectedRevision
+  const currentRevision = detail?.brainstorm.revision ?? -1
+  const hasOpenDialog = Boolean(
+    nodeDialog ||
+      finalizeOpen ||
+      acceptEditNode ||
+      rejectDialogNode ||
+      moveDialogNode ||
+      deleteDialogNode ||
+      mergeGroup
+  )
+  // 表单打开时锁定其基础修订：远端刷新可更新背景数据，但旧表单提交必须冲突而非覆盖。
+  const dialogBaseRevision = useRef<number | null>(null)
+  if (hasOpenDialog) {
+    if (dialogBaseRevision.current === null) dialogBaseRevision.current = currentRevision
+  } else {
+    dialogBaseRevision.current = null
+  }
+  const expectedRevision = dialogBaseRevision.current ?? currentRevision
+  const revisionRef = useRef(currentRevision)
+  revisionRef.current = currentRevision
   const versions = detail?.versionSummaries ?? []
   const tasksTree: TaskTreeNode[] = treeQuery.data ?? []
   const readOnly = detail?.brainstorm.status === 'archived'

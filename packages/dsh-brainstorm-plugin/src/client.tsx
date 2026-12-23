@@ -368,6 +368,7 @@ function PanelBody() {
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [refreshToken, setRefreshToken] = React.useState(0)
   const [portalContainer, setPortalContainer] = React.useState<HTMLDivElement | null>(null)
+  const [dark, setDark] = React.useState(() => document.body.hasAttribute('data-ds-dark-theme'))
   const seqRef = React.useRef(0)
 
   const refreshStatus = React.useCallback(async (): Promise<void> => {
@@ -383,6 +384,14 @@ function PanelBody() {
     const timer = setInterval(() => void refreshStatus(), 3000)
     return () => clearInterval(timer)
   }, [refreshStatus])
+
+  React.useEffect(() => {
+    const syncTheme = (): void => setDark(document.body.hasAttribute('data-ds-dark-theme'))
+    syncTheme()
+    const observer = new MutationObserver(syncTheme)
+    observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
+    return () => observer.disconnect()
+  }, [])
 
   React.useEffect(() => {
     const controller = new AbortController()
@@ -440,7 +449,7 @@ function PanelBody() {
 
   return (
     <div className="flowtask-dsh-scope" data-flowtask-brainstorm-panel>
-      <div className="ftwb-dsh-shell">
+      <div className={dark ? 'ftwb-dsh-shell dark' : 'ftwb-dsh-shell'}>
         {state === 'online' ? (
           selectedId ? (
             <div className="ftwb-dsh-workbench">
