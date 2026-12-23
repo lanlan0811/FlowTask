@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { connectMcp, launchApp, rest } from './app-context'
+import { connectMcp, ensureBrainstormAsideOpen, launchApp, rest } from './app-context'
 
 type StormDetail = {
   brainstorm: { stage: string }
@@ -323,8 +323,8 @@ test('v2.5.1：1180×720 无偏好默认收起，长标题与长种子不挤压�
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
     await expect(page.getByTestId('brainstorm-aside-toggle')).toHaveAttribute('aria-expanded', 'false')
 
-    await page.getByTestId('brainstorm-aside-toggle').click()
-    await expect(page.locator('#brainstorm-aside')).toBeVisible()
+    await ensureBrainstormAsideOpen(page)
+    await expect(page.getByTestId('brainstorm-aside-toggle')).toHaveAttribute('aria-expanded', 'true')
     await expect(page.getByRole('tab', { name: '提议箱' })).toBeVisible()
     await page.reload()
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()

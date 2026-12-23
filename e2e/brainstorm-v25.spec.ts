@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { connectMcp, launchApp, parseTextResult, rest } from './app-context'
+import { connectMcp, ensureBrainstormAsideOpen, launchApp, parseTextResult, rest } from './app-context'
 
 test('头脑风暴 v2.5：轮次、提议审阅、漂移、快照/生成血缘与追溯', async () => {
   const context = await launchApp()
@@ -12,6 +12,7 @@ test('头脑风暴 v2.5：轮次、提议审阅、漂移、快照/生成血缘�
     await page.locator('#storm-seed').fill('验证可信头脑风暴闭环')
     await page.getByRole('button', { name: '创建并打开画布' }).click()
     await expect(page.getByRole('heading', { name: 'v2.5 流程' })).toBeVisible()
+    await ensureBrainstormAsideOpen(page)
     const stormId = page.url().match(/#\/brainstorms\/([0-9a-f-]+)/)?.[1]
     expect(stormId).toBeTruthy()
 

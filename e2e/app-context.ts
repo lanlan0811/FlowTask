@@ -131,3 +131,10 @@ export function parseTextResult<T>(result: unknown): T {
   const text = content?.find((item) => item.type === 'text')?.text ?? 'null'
   return JSON.parse(text) as T
 }
+
+export async function ensureBrainstormAsideOpen(page: Page): Promise<void> {
+  const toggle = page.getByTestId('brainstorm-aside-toggle')
+  await toggle.waitFor()
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+  await page.locator('#brainstorm-aside').waitFor({ state: 'visible' })
+}
