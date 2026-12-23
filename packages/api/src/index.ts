@@ -14,3 +14,4 @@ export {
 } from './tool-registry'
 export { createMcpServer, MCP_INSTRUCTIONS } from './mcp-server'
 export { errorEnvelope, parse, statusForCode } from './errors'
+export { CanvasBridgeServer, type CanvasBridgeOptions } from './canvas-bridge'

@@ -10,6 +10,7 @@ import { AcceptanceService } from './services/acceptance'
 import { BrainstormsService } from './services/brainstorms'
 import { CognitiveService } from './services/cognitive'
 import { DeliveryGateService } from './services/delivery-gate'
+import { DshCanvasBridgeService } from './services/dsh-canvas-bridge'
 import { EvidenceService } from './services/evidence'
 import { GitService } from './services/git'
 import { IssuesService } from './services/issues'
@@ -47,6 +48,7 @@ export class FlowTaskCore {
   readonly notifications: NotificationsService
   readonly cognitive: CognitiveService
   readonly deliveryGate: DeliveryGateService
+  readonly dshBridge: DshCanvasBridgeService
   private closed = false
 
   constructor(options: CoreOptions) {
@@ -86,6 +88,7 @@ export class FlowTaskCore {
     )
     this.notifications = new NotificationsService(this.context)
     this.deliveryGate = new DeliveryGateService(this.context)
+    this.dshBridge = new DshCanvasBridgeService(this.context)
     this.cognitive = new CognitiveService(this.context, this.configStore, this.deliveryGate)
     this.context.setAfterCommitHook((events) => this.cognitive.onAfterCommit(events))
     this.deliveryGate.start()
@@ -126,6 +129,7 @@ export {
   isUnfinishedCognitiveStatus
 } from './services/cognitive/automation'
 export { DeliveryGateService } from './services/delivery-gate'
+export { DshCanvasBridgeService, type IssuedCanvasBridgeClient } from './services/dsh-canvas-bridge'
 export { MAX_RETAINED_CYCLES_PER_SESSION } from './services/cognitive'
 export {
   DEFAULT_COGNITIVE_POLICY,

@@ -26,7 +26,7 @@ import {
   resolveDataDir,
   type ConfigStore
 } from '@flowtask/core'
-import { LocalApiServer } from '@flowtask/api'
+import { CanvasBridgeServer, LocalApiServer } from '@flowtask/api'
 import { registerIpcHandlers } from './ipc'
 import { CognitiveRuntime } from './cognitive-runtime'
 import {
@@ -45,6 +45,7 @@ let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let core: FlowTaskCore | null = null
 let api: LocalApiServer | null = null
+let canvasBridge: CanvasBridgeServer | null = null
 let configStore: ConfigStore | null = null
 let isQuitting = false
 let isShuttingDown = false
@@ -320,6 +321,12 @@ async function shutdown(): Promise<void> {
   }
   api = null
   try {
+    await canvasBridge?.stop()
+  } catch {
+    // 忽略画布桥关闭错误
+  }
+  canvasBridge = null
+  try {
     core?.close()
   } catch {
     // 忽略数据库关闭错误
@@ -340,6 +347,17 @@ async function bootstrap(): Promise<void> {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     dialog.showErrorBox('本地服务启动失败', message)
+  }
+  canvasBridge = new CanvasBridgeServer({
+    core,
+    appVersion: app.getVersion(),
+    discoveryPath: path.join(dataDir, 'canvas-bridge.json')
+  })
+  try {
+    await canvasBridge.start()
+  } catch (error) {
+    canvasBridge = null
+    console.error('[flowtask] 画布桥启动失败:', error instanceof Error ? error.message : String(error))
   }
   bridgePath = resolveBridgePath()
 
