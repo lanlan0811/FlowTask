@@ -1482,6 +1482,7 @@ svg {
     .ft-stagepill--active { background: var(--ts-color-action-primary); color: var(--ts-color-action-primary-text); font-weight: var(--ts-weight-medium); }
 
     .ft-stormbody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--ts-space-4); }
+    .ft-stormbody--aside-collapsed { grid-template-columns: minmax(0, 1fr); }
     .ft-graphscroll { min-width: 0; min-height: 0; overflow: auto; border: var(--ts-border-hairline) solid var(--ts-color-border-default); border-radius: var(--ts-radius-lg); background: var(--ts-color-bg-surface); display: flex; flex-direction: column; }
     .ft-graphwrap { flex: 1; min-height: 0; overflow: auto; display: flex; }
     .ft-graph { position: relative; flex: none; width: 800px; height: 580px; margin: 0 auto; background-color: var(--ts-color-bg-canvas); background-image: radial-gradient(circle, var(--ts-color-border-default) 1px, transparent 1px); background-size: 24px 24px; }
@@ -1504,6 +1505,7 @@ svg {
     .ft-n-risk { left: 8%; top: 76%; }
     .ft-n-acc { left: 46%; top: 76%; width: 246px; }
     .ft-stormaside { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: var(--ts-border-hairline) solid var(--ts-color-border-default); border-radius: var(--ts-radius-lg); background: var(--ts-color-bg-surface); box-shadow: var(--ts-shadow-sm); }
+    .ft-stormaside[hidden] { display: none; }
     .ft-filter-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 var(--ts-space-1); border-radius: var(--ts-radius-full); background: var(--ts-color-action-primary); color: var(--ts-color-action-primary-text); font-size: var(--ts-fs-xs); font-weight: var(--ts-weight-medium); }
     .ft-filter-head { display: grid; gap: var(--ts-space-1); }
     .ft-filter-head strong { color: var(--ts-color-text-primary); font-size: var(--ts-fs-sm); font-weight: var(--ts-weight-medium); }
@@ -1516,6 +1518,7 @@ svg {
     .ft-help-head .ts-icon { width: var(--ts-size-icon-sm); height: var(--ts-size-icon-sm); color: var(--ts-color-status-info); }
     .ft-help p { margin: 0; color: var(--ts-color-text-secondary); font-size: var(--ts-fs-sm); line-height: var(--ts-lh-normal); }
     .ft-progress { display: grid; gap: var(--ts-space-2); flex: none; padding: var(--ts-space-3) var(--ts-space-4); border-bottom: var(--ts-border-hairline) solid var(--ts-color-border-default); background: var(--ts-color-bg-canvas); }
+    .ft-progress--popover { border-bottom: 0; border-radius: var(--ts-radius-lg); }
     .ft-progress-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ts-space-2); }
     .ft-progress-kicker { color: var(--ts-color-text-secondary); font-size: var(--ts-fs-xs); font-weight: var(--ts-weight-medium); }
     .ft-progress-readonly { padding: 0 var(--ts-space-2); border-radius: var(--ts-radius-full); background: var(--ts-color-bg-sunken); color: var(--ts-color-text-secondary); font-size: var(--ts-fs-xs); line-height: 1.6; }
@@ -1529,6 +1532,7 @@ svg {
     .ft-progress-drift--dirty .ts-icon { color: var(--ts-color-status-warning); }
     .ft-progress-undo { justify-self: start; }
     .ft-progress-undo .ts-icon { width: var(--ts-size-icon-sm); height: var(--ts-size-icon-sm); }
+    .ft-progress-trigger-meta { color: var(--ts-color-text-muted); }
     .ft-asidetabs { display: flex; gap: 0; border-bottom: var(--ts-border-hairline) solid var(--ts-color-border-default); flex: none; }
     .ft-asidetabs .ts-tab { flex: 1; padding: var(--ts-space-3); font-size: var(--ts-fs-sm); }
     .ft-asidepanel { flex: 1; min-height: 0; overflow: auto; padding: var(--ts-space-4); }

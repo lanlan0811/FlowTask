@@ -36,6 +36,8 @@ import {
   Lock,
   MessageCircle,
   MessageSquare,
+  PanelRightClose,
+  PanelRightOpen,
   Copy,
   Pencil,
   Plus,
@@ -78,6 +80,7 @@ import {
 } from '@/components/ui/dialog'
 import { TaskSelect } from '@/components/common/TaskSelect'
 import { BrainstormProgressCard } from '@/components/brainstorms/BrainstormProgressCard'
+import { BrainstormProgressPopover } from '@/components/brainstorms/BrainstormProgressPopover'
 import {
   BrainstormFilterPopover,
   type BrainstormFilters
@@ -128,6 +131,18 @@ const ROUND_LENSES: Array<{ value: BrainstormRoundLens; label: string }> = [
 
 const PRIORITY_OPTIONS = ['low', 'medium', 'high', 'urgent'] as const
 const PRIORITY_TEXT: Record<string, string> = { low: '低', medium: '中', high: '高', urgent: '紧急' }
+const ASIDE_PREFERENCE_KEY = 'flowtask.brainstormAsideCollapsed'
+
+function initialAsideCollapsed(): boolean {
+  try {
+    const stored = window.localStorage.getItem(ASIDE_PREFERENCE_KEY)
+    if (stored === 'true') return true
+    if (stored === 'false') return false
+  } catch {
+    // localStorage 不可用时仍按当前窗口宽度给出安全默认值。
+  }
+  return window.innerWidth < 1280
+}
 
 type GenerationAdjustmentDraft = {
   include: boolean
@@ -459,6 +474,7 @@ export function BrainstormCanvasPage() {
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [sidebarTab, setSidebarTab] = useState<'proposals' | 'outline' | 'versions' | 'rounds' | 'trace'>('proposals')
+  const [asideCollapsed, setAsideCollapsed] = useState<boolean>(initialAsideCollapsed)
   const [collapsedOutline, setCollapsedOutline] = useState<Set<string>>(new Set())
   const [nodeDialog, setNodeDialog] = useState<{
     mode: 'create' | 'edit'
@@ -1075,6 +1091,14 @@ export function BrainstormCanvasPage() {
     if (patch.source !== undefined) setFilterSource(patch.source)
     if (patch.round !== undefined) setFilterRound(patch.round)
   }
+  const updateAsideCollapsed = (collapsed: boolean) => {
+    setAsideCollapsed(collapsed)
+    try {
+      window.localStorage.setItem(ASIDE_PREFERENCE_KEY, String(collapsed))
+    } catch {
+      // 偏好写入失败不阻断本次收放。
+    }
+  }
   const collapsedParent =
     nodeDialog?.mode === 'edit' && nodeDialog.node?.parentId
       ? detail.nodes.find((node) => node.id === nodeDialog.node?.parentId)?.content
@@ -1169,15 +1193,40 @@ export function BrainstormCanvasPage() {
             ) : null}
           </div>
           <div className="ft-toolbar-group">
+            {asideCollapsed ? (
+              <BrainstormProgressPopover
+                stage={storm.stage}
+                drift={detail.drift}
+                undo={detail.undo}
+                readOnly={readOnly}
+                nextVersionNo={(versions[0]?.versionNo ?? 0) + 1}
+                onStageChange={(stage) => void updateStage(stage)}
+                onUndo={() => void undoLast()}
+              />
+            ) : null}
             <BrainstormCanvasHelpPopover />
+            <button
+              type="button"
+              className="ts-btn ts-btn--secondary ts-btn--sm"
+              data-testid="brainstorm-aside-toggle"
+              aria-expanded={!asideCollapsed}
+              aria-controls="brainstorm-aside"
+              onClick={() => updateAsideCollapsed(!asideCollapsed)}
+            >
+              {asideCollapsed ? (
+                <PanelRightOpen className="ts-icon" aria-hidden="true" />
+              ) : (
+                <PanelRightClose className="ts-icon" aria-hidden="true" />
+              )}
+              {asideCollapsed ? '展开侧栏' : '收起侧栏'}
+            </button>
           </div>
         </div>
 
-        {/* 画布设计在窄窗口会隐藏侧栏；这里保留 320px 侧栏，确保提议、大纲与版本操作始终可达。 */}
-        <div className="ft-stormbody" style={{ gridTemplateColumns: 'minmax(0, 1fr) 320px' }}>
+        <div className={cn('ft-stormbody', asideCollapsed && 'ft-stormbody--aside-collapsed')}>
           <div className="ft-graphscroll">
             <div className="ft-graphwrap">
-              <div className="relative min-h-0 min-w-0 flex-1">
+              <div className="relative min-h-0 min-w-0 flex-1" data-testid="brainstorm-canvas-viewport">
                 <ReactFlow
                   nodes={nodes}
                   edges={edges}
@@ -1217,16 +1266,23 @@ export function BrainstormCanvasPage() {
             </div>
           </div>
 
-          <aside className="ft-stormaside" style={{ display: 'flex' }} aria-label="提议、大纲与版本">
-            <BrainstormProgressCard
-              stage={storm.stage}
-              drift={detail.drift}
-              undo={detail.undo}
-              readOnly={readOnly}
-              nextVersionNo={(versions[0]?.versionNo ?? 0) + 1}
-              onStageChange={(stage) => void updateStage(stage)}
-              onUndo={() => void undoLast()}
-            />
+          <aside
+            id="brainstorm-aside"
+            className="ft-stormaside"
+            hidden={asideCollapsed}
+            aria-label="提议、大纲与版本"
+          >
+            {!asideCollapsed ? (
+              <BrainstormProgressCard
+                stage={storm.stage}
+                drift={detail.drift}
+                undo={detail.undo}
+                readOnly={readOnly}
+                nextVersionNo={(versions[0]?.versionNo ?? 0) + 1}
+                onStageChange={(stage) => void updateStage(stage)}
+                onUndo={() => void undoLast()}
+              />
+            ) : null}
             <div className="ts-tabs ft-asidetabs" role="tablist" aria-label="提议、大纲与版本">
               <button
                 type="button"

@@ -6,12 +6,13 @@ import { cn } from '@/lib/utils'
 
 const STAGES: BrainstormStage[] = ['idea', 'clarify', 'structure', 'finalized']
 
-interface BrainstormProgressCardProps {
+export interface BrainstormProgressCardProps {
   stage: BrainstormStage
   drift: BrainstormDrift
   undo: BrainstormUndoState
   readOnly: boolean
   nextVersionNo: number
+  className?: string
   onStageChange: (stage: BrainstormStage) => void
   onUndo: () => void
 }
@@ -22,6 +23,7 @@ export function BrainstormProgressCard({
   undo,
   readOnly,
   nextVersionNo,
+  className,
   onStageChange,
   onUndo
 }: BrainstormProgressCardProps) {
@@ -33,7 +35,7 @@ export function BrainstormProgressCard({
         : `草稿已偏离 v${drift.baseVersionNo}：新增 ${drift.added} · 修改 ${drift.modified} · 移除 ${drift.removed}。旧版本保持不可变。`
 
   return (
-    <section className="ft-progress" aria-label="阶段与进度">
+    <section className={cn('ft-progress', className)} aria-label="阶段与进度">
       <div className="ft-progress-head">
         <span className="ft-progress-kicker">阶段与进度</span>
         {readOnly ? <span className="ft-progress-readonly">只读</span> : null}
