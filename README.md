@@ -11,6 +11,17 @@
   <a href="https://github.com/lanlan0811/FlowTask/releases/latest"><img src="https://img.shields.io/github/v/release/lanlan0811/FlowTask?label=release" alt="最新版本"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6" alt="平台：Windows 10/11 x64">
+  <br>
+  <img src="https://img.shields.io/badge/Electron-45.8.2-47848F?logo=electron&logoColor=white" alt="Electron 45.8.2">
+  <img src="https://img.shields.io/badge/TypeScript-5.9.3-3178C6?logo=typescript&logoColor=white" alt="TypeScript 5.9.3">
+  <img src="https://img.shields.io/badge/React-19.3.1-61DAFB?logo=react&logoColor=20232A" alt="React 19.3.1">
+  <img src="https://img.shields.io/badge/Vite-8.4.4-646CFF?logo=vite&logoColor=white" alt="Vite 8.4.4">
+  <br>
+  <img src="https://img.shields.io/badge/Tailwind%20CSS-4.3.5-06B6D4?logo=tailwindcss&logoColor=white" alt="Tailwind CSS 4.3.5">
+  <img src="https://img.shields.io/badge/React%20Flow-13.1.0-FF0072" alt="React Flow 13.1.0">
+  <img src="https://img.shields.io/badge/better--sqlite3-13.2.0-003B57?logo=sqlite&logoColor=white" alt="better-sqlite3 13.2.0">
+  <img src="https://img.shields.io/badge/Drizzle%20ORM-0.45.4-C5F74F?logo=drizzle&logoColor=black" alt="Drizzle ORM 0.45.4">
+  <img src="https://img.shields.io/badge/Fastify-5.12.10-000000?logo=fastify&logoColor=white" alt="Fastify 5.12.10">
 </p>
 
 简程 FlowTask 是一款本地优先的 Windows 桌面任务调度中心。它把「想法 → 需求 → 任务树 → 外部 AI 执行 → 双层验收 → 问题闭环 → 交付门禁」串成一条可审计、可回滚、可追溯的链路：你负责目标、决策与验收，Trae CN、DSH、Codex 等外部 AI 通过 MCP 获取任务、上报进度并提交结果。
