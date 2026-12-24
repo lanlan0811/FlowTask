@@ -12,7 +12,7 @@
 - **配色**：内置 6 套预设，默认海蓝；浅色/深色各一套，随主题切换。成功/警告/危险语义色不参与换肤。不做任意自定义主色。
 - **默认外观**：第一次启动和旧配置升级后默认第一张内置壁纸、毛玻璃开启、16px、海蓝配色。
 - **格式**：PNG、JPEG、WebP、AVIF、GIF、BMP、ICO、TIFF、HEIC、SVG。统一校验并转为安全静态 WebP；GIF/APNG/动态 WebP/动态 AVIF 只显示静态画面；视频、损坏、超限、危险 SVG 拒绝。
-- **非目标**：视频/动画壁纸、任意自定义主色、DSH 插件换肤、新增 REST/MCP 能力、数据库迁移。本功能**暂不发布新版本**，版本保持 2.5.4。
+- **非目标**：视频/动画壁纸、任意自定义主色、DSH 插件换肤、新增 REST/MCP 能力、数据库迁移。本功能随 v2.5.5 发布。
 
 ## 2. 改前基线（2026-12-24）
 
@@ -98,7 +98,7 @@
 - 偏好仅保存在本机 `config.json`，不新增数据库表/迁移；旧配置由 Zod 默认值补齐。
 - 主进程负责选择文件（原生对话框）、解码、规范化、缓存、清单和受控协议 `flowtask-wallpaper://`；渲染层只接收不透明 ID/元数据和受控 URL，不接收绝对路径，也不直接访问文件系统。
 - 导入成功后由设置页自动选中并应用；失败/取消不改变当前壁纸。删除导入项需确认：删除当前项回退第一张内置，无内置则 `none`。缓存/清单损坏可恢复，缺失/损坏选择安全回退。
-- 本功能暂不发布：保持 2.5.4，不写新版本发布说明、不打新 tag、不发布新 Release；提交到 `main` 并推送三远端后只允许现有 CI 与“同版本已存在则跳过”的发布检查运行。
+- 本功能随 v2.5.5 发布：版本号由 2.5.4 升至 2.5.5，新增 `release/release-2.5.5.md`；由 `main` 上 CI 成功触发的 Release workflow 构建安装包、生成 SHA-256 并创建 GitHub/GitCode Release。
 - 验收包括 lint、typecheck、全量单测、build、Electron E2E、Windows 打包态隔离冒烟。E2E 必须验证实际图片加载/计算样式/像素，而非只断言 class；视觉结果需用户人工确认。
 
 ## 7. 自动验证记录（2026-12-24）
@@ -107,4 +107,4 @@
 - 真实 Electron 外观 E2E 10 项通过（5.0 分钟，单 worker）：`appearance-runtime`、`appearance-settings`、`appearance-slider`、`appearance-rollback`、`appearance-service`、`appearance-persistence`（3 项）、`appearance-contrast`、`appearance-pages`。覆盖真实图片 `naturalWidth`、计算样式/令牌、审计只增一次、重启、空库、缺失回退、系统主题实时变化、1180×720 与 1440×920。
 - 最坏壁纸截图对比度（按实际截图像素中位数估背景）：浅色玻璃 + 纯黑壁纸下页面标题 5.15:1、说明 4.69:1、卡片标题 13.53:1、卡片提示 12.32:1；深色环境对应 14.79/6.75/11.89/5.43:1。6 套配色焦点环对最坏页面玻璃底 ≥3:1（单元测试约束）。截图在 `.dsh/evidence/appearance-final/`（不随源码提交，供人工复核）。
 - `npm run package:win` exit 0，生成 `FlowTask-2.5.4-x64.exe`（2.5.4）。隔离 `FLOWTASK_DATA_DIR`/user data 启动 `win-unpacked`：内置 2 张 1672×941 可加载，HEIC 导入并预览 1280×854，删除选中项回退成功，无 console error；`resources/wallpaper` 与 `app.asar.unpacked` 中 worker、解码依赖俱全。
-- 该轮开发只进行本地同版本打包验证，不创建/推送 tag，不覆盖 Release，不写新版本发布说明。
+- 2.5.5 正式安装包、文件大小与 SHA-256 由 Release workflow 生成；开发期本地 `npm run package:win` 的 2.5.4 样本只用于 win-unpacked 隔离验证，其哈希不对应 2.5.5 发行物。
