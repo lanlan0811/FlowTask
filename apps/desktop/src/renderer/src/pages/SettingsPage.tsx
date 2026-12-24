@@ -11,6 +11,7 @@ import {
   Info,
   KeyRound,
   Lock,
+  Palette,
   RefreshCw,
   Server,
   Sun
@@ -26,7 +27,7 @@ import { CanvasBadge, type CanvasTone } from '@/components/common/CanvasBadges'
 import { LoadingState, ErrorState } from '@/components/common/EmptyState'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { ThemeSegmentedSelect } from '@/components/settings/ThemeSegmentedSelect'
+import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
 import { useSettings } from '@/hooks/useSettings'
 import { useUpdater } from '@/hooks/useUpdater'
 import { copyText, errorMessage, formatDateTime } from '@/lib/format'
@@ -38,9 +39,10 @@ const UPDATE_SOURCE_LABELS: Record<UpdateSourceId, string> = {
 }
 
 const SECTION_NAV = [
+  { id: 'appearance', label: '外观', icon: Palette },
   { id: 'service', label: '本地服务', icon: Server },
   { id: 'token', label: 'API 令牌', icon: KeyRound },
-  { id: 'preferences', label: '界面与托盘', icon: Sun },
+  { id: 'preferences', label: '通知与托盘', icon: Sun },
   { id: 'fcvm', label: 'FCVM 自动触发', icon: Activity },
   { id: 'data', label: '数据与备份', icon: Database },
   { id: 'update', label: '自动更新', icon: RefreshCw },
@@ -80,7 +82,7 @@ export function SettingsPage() {
   const settings = useSettings()
   const { state: updaterState, check: checkUpdate, reopen: reopenUpdate } = useUpdater()
   const contentRef = useRef<HTMLDivElement>(null)
-  const [activeSection, setActiveSection] = useState('service')
+  const [activeSection, setActiveSection] = useState('appearance')
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [revealToken, setRevealToken] = useState(false)
   const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false)
@@ -277,6 +279,8 @@ export function SettingsPage() {
           </nav>
 
           <div className="ft-setbody">
+            <AppearanceSettings />
+
             <section className="ft-card" id="service">
               <div className="ft-card-head">
                 <h3>本地 API 服务</h3>
@@ -419,19 +423,10 @@ export function SettingsPage() {
 
               <section className="ft-card" id="preferences">
                 <div className="ft-card-head">
-                  <h3>界面与托盘</h3>
+                  <h3>通知与托盘</h3>
                   <CanvasBadge>本机偏好</CanvasBadge>
                 </div>
                 <div className="ft-cardbody">
-                  <div className="ft-field">
-                    <span className="ft-label">主题</span>
-                    <ThemeSegmentedSelect
-                      value={data.preferences.theme}
-                      disabled={preferenceBusy}
-                      onValueChange={(theme) => void updatePreferences({ theme })}
-                    />
-                    <span className="ft-hint">跟随系统时，系统主题变化会即时切换界面。</span>
-                  </div>
                   <div className="ft-switchrows">
                     <div className="ft-switchrow">
                       <div className="ft-switchtext">

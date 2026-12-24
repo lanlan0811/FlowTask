@@ -1,7 +1,13 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
-import { clipboard, dialog, ipcMain, type BrowserWindow } from 'electron'
+import {
+  clipboard,
+  dialog,
+  ipcMain,
+  type BrowserWindow,
+  type OpenDialogOptions
+} from 'electron'
 import {
   IPC_INVOKE_CHANNEL,
   IPC_METHOD_INPUT_SCHEMAS,
@@ -19,6 +25,7 @@ import { installAgentSkill, listAgentSkills } from './agent-skills'
 import { createDshDesktopController, type DshDesktopController } from './dsh-desktop-controller'
 import type { UpdaterManager } from './updater'
 import { UpdaterCoreError } from './updater-core'
+import type { WallpaperService } from './appearance/wallpaper-service'
 
 export interface IpcDependencies {
   core: FlowTaskCore
@@ -31,6 +38,7 @@ export interface IpcDependencies {
   getDshBridge: () => CanvasBridgeServer | null
   updater: UpdaterManager
   dshDesktop?: DshDesktopController
+  wallpaperService: WallpaperService
 }
 
 interface IpcError {
@@ -78,7 +86,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     dshPluginPath,
     getDshBridge,
     updater,
-    dshDesktop
+    dshDesktop,
+    wallpaperService
   } = deps
   const wc: WriteContext = { source: 'ui', actor: 'user' }
   const fcvmWc: WriteContext = { source: 'fcvm', actor: 'user' }
@@ -226,6 +235,74 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'logs.notifications': (input) => core.logs.notifications(input),
     'logs.rollbackPreview': (input) => core.logs.previewRollback(input.logId),
     'logs.rollback': (input) => core.logs.rollback(input.logId, wc),
+    'appearance.catalog': () =>
+      wallpaperService.catalog(configStore.get().preferences.wallpaper),
+    'appearance.importWallpaper': async () => {
+      const window = getWindow()
+      const options: OpenDialogOptions = {
+        title: '选择壁纸图片',
+        properties: ['openFile'],
+        filters: [
+          {
+            name: '图片文件',
+            extensions: [
+              'png',
+              'jpg',
+              'jpeg',
+              'webp',
+              'avif',
+              'gif',
+              'bmp',
+              'ico',
+              'tif',
+              'tiff',
+              'heic',
+              'heif',
+              'svg'
+            ]
+          },
+          { name: '所有文件', extensions: ['*'] }
+        ]
+      }
+      const result = await (window
+        ? dialog.showOpenDialog(window, options)
+        : dialog.showOpenDialog(options))
+      if (result.canceled || result.filePaths.length === 0) {
+        return {
+          cancelled: true,
+          imported: null,
+          catalog: await wallpaperService.catalog(configStore.get().preferences.wallpaper)
+        }
+      }
+      const filePath = result.filePaths[0]
+      if (!filePath) {
+        return {
+          cancelled: true,
+          imported: null,
+          catalog: await wallpaperService.catalog(configStore.get().preferences.wallpaper)
+        }
+      }
+      const imported = await wallpaperService.importFromPath(filePath)
+      const updated = core.settings.updatePreferences(
+        { wallpaper: { source: 'imported', id: imported.id } },
+        wc
+      )
+      const catalog = await wallpaperService.catalog(updated.preferences.wallpaper)
+      return { cancelled: false, imported, catalog }
+    },
+    'appearance.deleteWallpaper': async (input) => {
+      const before = configStore.get().preferences.wallpaper
+      const wasSelected =
+        before.source === 'imported' && before.id === input.wallpaperId
+      await wallpaperService.deleteImported(input.wallpaperId)
+      if (!wasSelected) return wallpaperService.catalog(before)
+      const probe = await wallpaperService.catalog(before)
+      const nextSelection = probe.defaultId
+        ? ({ source: 'bundled', id: null } as const)
+        : ({ source: 'none' } as const)
+      core.settings.updatePreferences({ wallpaper: nextSelection }, wc)
+      return wallpaperService.catalog(nextSelection)
+    },
     'settings.get': () => view(),
     'settings.updatePreferences': (input) => {
       const updated = core.settings.updatePreferences(input, wc)

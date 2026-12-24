@@ -19,13 +19,15 @@ export function BrainstormCanvasPage() {
   )
   return (
     <BrainstormWorkbenchAdapterProvider adapter={adapter}>
-      <BrainstormWorkbench
-        brainstormId={brainstormId ?? ''}
-        focusNodeId={searchParams.get('node')}
-        onBack={() => navigate('/brainstorms')}
-        onOpenBrainstorm={(id) => navigate(`/brainstorms/${id}`)}
-        onOpenTask={(id) => navigate(`/tasks/${id}`)}
-      />
+      <div className="ft-appearance-island" data-appearance-island="true">
+        <BrainstormWorkbench
+          brainstormId={brainstormId ?? ''}
+          focusNodeId={searchParams.get('node')}
+          onBack={() => navigate('/brainstorms')}
+          onOpenBrainstorm={(id) => navigate(`/brainstorms/${id}`)}
+          onOpenTask={(id) => navigate(`/tasks/${id}`)}
+        />
+      </div>
     </BrainstormWorkbenchAdapterProvider>
   )
 }

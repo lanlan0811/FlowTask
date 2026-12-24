@@ -51,6 +51,12 @@ Idea
 - A task with acceptance criteria can be completed only when all criteria pass and no open issues remain; only in-progress tasks can report live progress from 0–99, and progress does not affect scheduling or acceptance.
 - You can also save a task subtree as a template and apply it, or preview Markdown lists / indented outlines and batch-decompose them into tasks; a parse failure writes no tasks.
 
+### Appearance and wallpaper
+
+- Settings → Appearance switches between system, light, and dark themes and six built-in palettes. Glass works in both themes, can be disabled, and offers 0–32px blur (default 16px).
+- In light mode you can pick a bundled wallpaper from `wallpaper/` or import a local image. Imports keep only a normalized copy and never modify the original. PNG, JPEG, WebP, AVIF, GIF, BMP, ICO, TIFF, HEIC, and SVG are accepted; animated images show their static first frame and video is not supported. Damaged, oversized, or unsafe SVG files are rejected.
+- Wallpapers apply only in light mode and the selection is preserved when switching to dark. The shared brainstorming canvas keeps its paper/charcoal surfaces and existing geometry. Preferences live only in the local `config.json`; see [Desktop appearance](docs/appearance.md).
+
 ### Two-tier acceptance and human boundaries
 
 - Task-level acceptance and issue-level acceptance. A failed submission automatically creates an issue for each failed criterion; after issues are fixed and verified, task-level acceptance must be submitted again.
@@ -207,6 +213,7 @@ release/                     # release-<version>.md release notes
 | [FCVM Architecture](docs/fcvm-architecture.md) | Dual-loop architecture, state machines, and design boundaries |
 | [FCVM Auto-Trigger V2](docs/fcvm-auto-trigger-v2.md) | Automatic orchestration, control ownership, recovery, idempotency, and limitations |
 | [Delivery Gate](docs/delivery-gate.md) | Policies, checks, snapshots, Runner, lifecycle, and validation |
+| [Desktop Appearance](docs/appearance.md) | Wallpaper, glass, palettes, format matrix, storage, and verification |
 | [Development and Testing](docs/development.md) | Environment, scripts, test layers, development conventions, and release process |
 
 Full release notes are available on [Releases](https://github.com/lanlan0811/FlowTask/releases), and each version's notes are also stored in the repository's `release/` directory.

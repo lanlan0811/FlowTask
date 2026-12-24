@@ -8,7 +8,7 @@ const PRODUCTION_CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: flowtask-wallpaper:",
   "font-src 'self' data:",
   "connect-src 'self'",
   "object-src 'none'",
@@ -20,7 +20,7 @@ const DEVELOPMENT_CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: flowtask-wallpaper:",
   "font-src 'self' data:",
   "connect-src 'self' ws: http://localhost:* http://127.0.0.1:*",
   "object-src 'none'",
@@ -46,7 +46,14 @@ export default defineConfig({
   main: {
     build: {
       rollupOptions: {
-        external: ['better-sqlite3']
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          'wallpaper-decode-worker': resolve(
+            __dirname,
+            'src/main/appearance/decode-worker.ts'
+          )
+        },
+        external: ['better-sqlite3', '@napi-rs/image', 'gifuct-js', 'heic-decode']
       }
     }
   },

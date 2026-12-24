@@ -1,6 +1,14 @@
 import { z } from 'zod'
 import { ISODateTimeSchema } from './common'
 import { UpdateSourcePreferenceSchema } from './updater'
+import {
+  ColorPaletteIdSchema,
+  DEFAULT_WALLPAPER_SELECTION,
+  GLASS_BLUR_DEFAULT,
+  GLASS_BLUR_MAX,
+  GLASS_BLUR_MIN,
+  WallpaperSelectionSchema
+} from './appearance'
 
 export const ThemePreferenceSchema = z.enum(['system', 'light', 'dark'])
 export type ThemePreference = z.infer<typeof ThemePreferenceSchema>
@@ -11,7 +19,11 @@ export const AppPreferencesSchema = z.object({
   closeToTray: z.boolean(),
   autoCheckUpdates: z.boolean().default(true),
   updateSource: UpdateSourcePreferenceSchema.default('auto'),
-  fcvmAutoTriggerOnMcp: z.boolean().default(true)
+  fcvmAutoTriggerOnMcp: z.boolean().default(true),
+  colorPalette: ColorPaletteIdSchema.default('ocean'),
+  glassEnabled: z.boolean().default(true),
+  glassBlurPx: z.number().int().min(GLASS_BLUR_MIN).max(GLASS_BLUR_MAX).default(GLASS_BLUR_DEFAULT),
+  wallpaper: WallpaperSelectionSchema.default(DEFAULT_WALLPAPER_SELECTION)
 })
 export type AppPreferences = z.infer<typeof AppPreferencesSchema>
 
@@ -21,7 +33,11 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   closeToTray: true,
   autoCheckUpdates: true,
   updateSource: 'auto',
-  fcvmAutoTriggerOnMcp: true
+  fcvmAutoTriggerOnMcp: true,
+  colorPalette: 'ocean',
+  glassEnabled: true,
+  glassBlurPx: GLASS_BLUR_DEFAULT,
+  wallpaper: DEFAULT_WALLPAPER_SELECTION
 }
 
 export const AppConfigSchema = z.object({
@@ -66,8 +82,13 @@ export const UpdatePreferencesInputSchema = z
     closeToTray: z.boolean().optional(),
     autoCheckUpdates: z.boolean().optional(),
     updateSource: UpdateSourcePreferenceSchema.optional(),
-    fcvmAutoTriggerOnMcp: z.boolean().optional()
+    fcvmAutoTriggerOnMcp: z.boolean().optional(),
+    colorPalette: ColorPaletteIdSchema.optional(),
+    glassEnabled: z.boolean().optional(),
+    glassBlurPx: z.number().int().min(GLASS_BLUR_MIN).max(GLASS_BLUR_MAX).optional(),
+    wallpaper: WallpaperSelectionSchema.optional()
   })
+  .strict()
   .refine((value) => Object.keys(value).length > 0, { message: '至少需要修改一个偏好' })
 export type UpdatePreferencesInput = z.infer<typeof UpdatePreferencesInputSchema>
 

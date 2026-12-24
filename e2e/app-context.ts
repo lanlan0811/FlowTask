@@ -19,6 +19,11 @@ export interface AppContext {
 
 export interface LaunchAppOptions {
   env?: Record<string, string>
+  /** Reuse an existing isolated data directory (for restart/persistence tests). */
+  dataDir?: string
+  userDataDir?: string
+  /** Keep the temp dirs after close, so the caller can relaunch against them. */
+  keepData?: boolean
 }
 
 function sleep(ms: number): Promise<void> {
@@ -37,8 +42,13 @@ async function waitForFile(filePath: string, timeoutMs: number): Promise<void> {
 
 export async function launchApp(options: LaunchAppOptions = {}): Promise<AppContext> {
   const root = process.cwd()
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-data-'))
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-userdata-'))
+  const dataDir =
+    options.dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-data-'))
+  const userDataDir =
+    options.userDataDir ??
+    fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-userdata-'))
+  fs.mkdirSync(dataDir, { recursive: true })
+  fs.mkdirSync(userDataDir, { recursive: true })
   const app = await electron.launch({
     args: [
       '--disable-gpu',
@@ -80,6 +90,7 @@ export async function launchApp(options: LaunchAppOptions = {}): Promise<AppCont
     close: async () => {
       await app.close().catch(() => undefined)
       await sleep(200)
+      if (options.keepData) return
       for (const dir of [dataDir, userDataDir]) {
         try {
           fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })

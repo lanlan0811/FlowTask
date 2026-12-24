@@ -1,0 +1,207 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode
+} from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import {
+  DEFAULT_PREFERENCES,
+  type AppPreferences,
+  type AppearanceCatalog,
+  type WallpaperItem
+} from '@flowtask/contracts'
+import { useSettings } from '@/hooks/useSettings'
+import { getAppearanceTokens, resolveThemePreference, type ResolvedTheme } from './tokens'
+
+export type WallpaperDisplayStatus =
+  | 'active'
+  | 'loading'
+  | 'inactive'
+  | 'none'
+  | 'unavailable'
+
+export type AppearancePreview = Partial<
+  Pick<AppPreferences, 'theme' | 'colorPalette' | 'glassEnabled' | 'glassBlurPx'>
+>
+
+interface AppearanceContextValue {
+  preferences: AppPreferences
+  resolvedTheme: ResolvedTheme
+  catalog: AppearanceCatalog | null
+  catalogLoading: boolean
+  catalogError: boolean
+  wallpaper: WallpaperItem | null
+  wallpaperStatus: WallpaperDisplayStatus
+  preview: AppearancePreview | null
+  setPreview: (patch: AppearancePreview) => void
+  clearPreview: (keys?: Array<keyof AppearancePreview>) => void
+}
+
+const AppearanceContext = createContext<AppearanceContextValue | null>(null)
+
+function subscribeSystemTheme(callback: () => void): () => void {
+  const media = window.matchMedia('(prefers-color-scheme: dark)')
+  media.addEventListener('change', callback)
+  return () => media.removeEventListener('change', callback)
+}
+
+function getSystemDark(): boolean {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches
+}
+
+export function AppearanceProvider({ children }: { children: ReactNode }) {
+  const settings = useSettings()
+  const systemDark = useSyncExternalStore(subscribeSystemTheme, getSystemDark, () => false)
+  const [preview, setPreviewState] = useState<AppearancePreview | null>(null)
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+
+  const saved = settings.data?.preferences ?? DEFAULT_PREFERENCES
+  const preferences = useMemo<AppPreferences>(
+    () => ({ ...saved, ...(preview ?? {}) }),
+    [saved, preview]
+  )
+  const resolvedTheme = resolveThemePreference(preferences.theme, systemDark)
+  const wallpaperKey =
+    saved.wallpaper.source === 'none'
+      ? 'none'
+      : `${saved.wallpaper.source}:${saved.wallpaper.id ?? 'default'}`
+  const catalogQuery = useQuery({
+    queryKey: ['appearance', 'catalog', wallpaperKey],
+    queryFn: () => window.flowtask.appearance.catalog({}),
+    enabled: !settings.isLoading,
+    placeholderData: keepPreviousData,
+    staleTime: 10_000
+  })
+  const catalog = catalogQuery.data ?? null
+  const wallpaper =
+    resolvedTheme === 'light' ? (catalog?.effective.wallpaper ?? null) : null
+  const wallpaperUrl = wallpaper?.imageUrl ?? null
+  const wallpaperStatus: WallpaperDisplayStatus = (() => {
+    if (resolvedTheme !== 'light') return 'inactive'
+    if (catalogQuery.isError && !catalog) return 'unavailable'
+    if (!catalog) return catalogQuery.isLoading ? 'loading' : 'none'
+    if (!wallpaper) return 'none'
+    if (failedUrl === wallpaperUrl) return 'unavailable'
+    if (loadedUrl === wallpaperUrl) return 'active'
+    return 'loading'
+  })()
+
+  useEffect(() => {
+    setLoadedUrl(null)
+    setFailedUrl(null)
+  }, [wallpaperUrl])
+
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('dark', resolvedTheme === 'dark')
+    root.dataset.theme = resolvedTheme
+    root.dataset.palette = preferences.colorPalette
+    root.dataset.glass = preferences.glassEnabled ? 'on' : 'off'
+    root.style.setProperty('--ft-glass-blur', `${preferences.glassBlurPx}px`)
+    const tokens = getAppearanceTokens(preferences.colorPalette, resolvedTheme)
+    for (const [name, value] of Object.entries(tokens)) {
+      root.style.setProperty(name, value)
+    }
+  }, [
+    resolvedTheme,
+    preferences.colorPalette,
+    preferences.glassEnabled,
+    preferences.glassBlurPx
+  ])
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.wallpaper = wallpaperStatus
+  }, [wallpaperStatus])
+
+  const setPreview = useCallback((patch: AppearancePreview) => {
+    setPreviewState((current) => ({ ...(current ?? {}), ...patch }))
+  }, [])
+  const clearPreview = useCallback((keys?: Array<keyof AppearancePreview>) => {
+    setPreviewState((current) => {
+      if (!current) return null
+      if (!keys) return null
+      const next = { ...current }
+      for (const key of keys) delete next[key]
+      return Object.keys(next).length > 0 ? next : null
+    })
+  }, [])
+
+  const value = useMemo<AppearanceContextValue>(
+    () => ({
+      preferences,
+      resolvedTheme,
+      catalog,
+      catalogLoading: catalogQuery.isLoading || settings.isLoading,
+      catalogError: catalogQuery.isError,
+      wallpaper,
+      wallpaperStatus,
+      preview,
+      setPreview,
+      clearPreview
+    }),
+    [
+      preferences,
+      resolvedTheme,
+      catalog,
+      catalogQuery.isLoading,
+      catalogQuery.isError,
+      settings.isLoading,
+      wallpaper,
+      wallpaperStatus,
+      preview,
+      setPreview,
+      clearPreview
+    ]
+  )
+
+  const showWallpaperImage =
+    resolvedTheme === 'light' && wallpaper && failedUrl !== wallpaper.imageUrl
+
+  return (
+    <AppearanceContext.Provider value={value}>
+      <div className="ft-ambient" aria-hidden="true" data-testid="appearance-ambient" />
+      {showWallpaperImage ? (
+        <div
+          className="ft-wallpaper-layer"
+          aria-hidden="true"
+          data-testid="appearance-wallpaper"
+        >
+          <img
+            key={wallpaper.imageUrl}
+            className="ft-wallpaper-image"
+            data-testid="appearance-wallpaper-image"
+            src={wallpaper.imageUrl}
+            alt=""
+            draggable={false}
+            decoding="async"
+            onLoad={() => setLoadedUrl(wallpaper.imageUrl)}
+            onError={() => setFailedUrl(wallpaper.imageUrl)}
+          />
+        </div>
+      ) : null}
+      {preferences.glassEnabled ? (
+        <div
+          className="ft-glass-plate"
+          aria-hidden="true"
+          data-testid="appearance-glass-plate"
+        />
+      ) : null}
+      {children}
+    </AppearanceContext.Provider>
+  )
+}
+
+export function useAppearance(): AppearanceContextValue {
+  const value = useContext(AppearanceContext)
+  if (!value) {
+    throw new Error('useAppearance 必须在 AppearanceProvider 内使用')
+  }
+  return value
+}

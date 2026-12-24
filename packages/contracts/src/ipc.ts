@@ -16,6 +16,12 @@ import {
   type AcceptanceSubmission
 } from './acceptance'
 import {
+  AppearanceEmptyInputSchema,
+  DeleteWallpaperInputSchema,
+  type AppearanceCatalog,
+  type AppearanceImportResult
+} from './appearance'
+import {
   AcceptBrainstormNodeInputSchema,
   BrainstormIdInputSchema,
   BrainstormMergeNodesInputSchema,
@@ -267,6 +273,9 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'logs.notifications': ListNotificationLogsInputSchema,
   'logs.rollbackPreview': AuditLogIdInputSchema,
   'logs.rollback': AuditLogIdInputSchema,
+  'appearance.catalog': AppearanceEmptyInputSchema,
+  'appearance.importWallpaper': AppearanceEmptyInputSchema,
+  'appearance.deleteWallpaper': DeleteWallpaperInputSchema,
   'settings.get': SettingsGetInputSchema,
   'settings.updatePreferences': UpdatePreferencesInputSchema,
   'settings.rotateToken': RotateTokenInputSchema,
@@ -422,6 +431,11 @@ export interface FlowTaskApi {
     rollbackPreview(input: AuditLogIdInputSchemaInput): Promise<RollbackPreview>
     rollback(input: AuditLogIdInputSchemaInput): Promise<RollbackResult>
   }
+  appearance: {
+    catalog(input?: Record<string, never>): Promise<AppearanceCatalog>
+    importWallpaper(input?: Record<string, never>): Promise<AppearanceImportResult>
+    deleteWallpaper(input: DeleteWallpaperInputSchemaInput): Promise<AppearanceCatalog>
+  }
   dsh: {
     info(): Promise<DshBridgePluginInfo>
     desktopStatus(): Promise<DshDesktopStatus>
@@ -572,6 +586,7 @@ type ListAuditLogsInputSchemaInput = IpcInput<'logs.audit'>
 type AuditLogIdInputSchemaInput = IpcInput<'logs.auditDetail'>
 type ListIntegrationLogsInputSchemaInput = IpcInput<'logs.integrations'>
 type ListNotificationLogsInputSchemaInput = IpcInput<'logs.notifications'>
+type DeleteWallpaperInputSchemaInput = IpcInput<'appearance.deleteWallpaper'>
 type SettingsGetInputSchemaInput = IpcInput<'settings.get'>
 type UpdatePreferencesInputSchemaInput = IpcInput<'settings.updatePreferences'>
 type RotateTokenInputSchemaInput = IpcInput<'settings.rotateToken'>
@@ -655,6 +670,7 @@ export const IPC_DOMAINS = {
   ],
   templates: ['list', 'get', 'createFromTask', 'update', 'delete', 'apply'],
   logs: ['audit', 'auditDetail', 'integrations', 'notifications', 'rollbackPreview', 'rollback'],
+  appearance: ['catalog', 'importWallpaper', 'deleteWallpaper'],
   settings: [
     'get',
     'updatePreferences',

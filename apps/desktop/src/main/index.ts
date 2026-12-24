@@ -41,6 +41,17 @@ import {
   type UpdateSources,
   type UpdaterFetch
 } from './updater-core'
+import { normalizeWallpaperInWorker } from './appearance/wallpaper-worker-client'
+import {
+  installWallpaperProtocolHandler,
+  registerWallpaperScheme
+} from './appearance/wallpaper-protocol'
+import {
+  WallpaperService,
+  resolveBuiltinWallpaperDir
+} from './appearance/wallpaper-service'
+
+registerWallpaperScheme()
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -77,6 +88,29 @@ function resolveBridgePath(): string {
 function resolveDshPluginPath(): string {
   if (app.isPackaged) return resourcePath('dsh-plugin')
   return path.resolve(app.getAppPath(), '..', '..', 'packages', 'dsh-brainstorm-plugin')
+}
+
+function resolveWallpaperWorkerPath(): string {
+  const bundled = path.join(__dirname, 'wallpaper-decode-worker.js')
+  if (!app.isPackaged) return bundled
+  return bundled.replace(
+    `${path.sep}app.asar${path.sep}`,
+    `${path.sep}app.asar.unpacked${path.sep}`
+  )
+}
+
+function createWallpaperService(desktopCore: FlowTaskCore): WallpaperService {
+  const testWallpaperDir = !app.isPackaged
+    ? process.env.FLOWTASK_WALLPAPER_TEST_DIR?.trim()
+    : undefined
+  return new WallpaperService({
+    builtinDir: testWallpaperDir
+      ? path.resolve(testWallpaperDir)
+      : resolveBuiltinWallpaperDir(app.getAppPath(), process.resourcesPath, app.isPackaged),
+    dataDir: desktopCore.dataDir,
+    normalize: (input) =>
+      normalizeWallpaperInWorker(input, { workerPath: resolveWallpaperWorkerPath() })
+  })
 }
 
 function showMainWindow(): void {
@@ -366,6 +400,8 @@ async function bootstrap(): Promise<void> {
     console.error('[flowtask] 画布桥启动失败:', error instanceof Error ? error.message : String(error))
   }
   bridgePath = resolveBridgePath()
+  const wallpaperService = createWallpaperService(core)
+  installWallpaperProtocolHandler(wallpaperService)
 
   hardenContents()
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
@@ -432,6 +468,7 @@ async function bootstrap(): Promise<void> {
     dshPluginPath,
     getDshBridge: () => canvasBridge,
     updater,
+    wallpaperService,
     ...(dshDesktopTestController ? { dshDesktop: dshDesktopTestController } : {})
   })
   createTray()

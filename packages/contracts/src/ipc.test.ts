@@ -42,3 +42,27 @@ describe('DSH 安装 IPC 契约', () => {
     }
   })
 })
+
+describe('桌面外观 IPC 契约', () => {
+  it('目录与导入入口不接收路径，删除只接收不透明 ID', () => {
+    expect(IPC_DOMAINS.appearance).toEqual(['catalog', 'importWallpaper', 'deleteWallpaper'])
+    expect(IPC_METHOD_INPUT_SCHEMAS['appearance.catalog'].safeParse({}).success).toBe(true)
+    expect(IPC_METHOD_INPUT_SCHEMAS['appearance.importWallpaper'].safeParse({}).success).toBe(true)
+    expect(
+      IPC_METHOD_INPUT_SCHEMAS['appearance.catalog'].safeParse({ path: 'C:/wall.png' }).success
+    ).toBe(false)
+    expect(
+      IPC_METHOD_INPUT_SCHEMAS['appearance.importWallpaper'].safeParse({ url: 'file:///x' }).success
+    ).toBe(false)
+    expect(
+      IPC_METHOD_INPUT_SCHEMAS['appearance.deleteWallpaper'].safeParse({
+        wallpaperId: 'i_1234567890'
+      }).success
+    ).toBe(true)
+    expect(
+      IPC_METHOD_INPUT_SCHEMAS['appearance.deleteWallpaper'].safeParse({
+        wallpaperId: '../wallpaper'
+      }).success
+    ).toBe(false)
+  })
+})

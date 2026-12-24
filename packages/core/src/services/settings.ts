@@ -55,6 +55,10 @@ export class SettingsService {
     if (input.fcvmAutoTriggerOnMcp !== undefined) {
       patch.fcvmAutoTriggerOnMcp = input.fcvmAutoTriggerOnMcp
     }
+    if (input.colorPalette !== undefined) patch.colorPalette = input.colorPalette
+    if (input.glassEnabled !== undefined) patch.glassEnabled = input.glassEnabled
+    if (input.glassBlurPx !== undefined) patch.glassBlurPx = input.glassBlurPx
+    if (input.wallpaper !== undefined) patch.wallpaper = input.wallpaper
     if (Object.keys(patch).length === 0) {
       throw new FlowTaskError('VALIDATION_FAILED', '至少需要修改一个偏好')
     }

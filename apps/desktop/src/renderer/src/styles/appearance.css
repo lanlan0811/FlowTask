@@ -1,0 +1,532 @@
+/*
+ * Desktop-only appearance layer. Imported after canvas.css so it can map the
+ * two legacy token families without touching generated page rules.
+ */
+
+:root {
+  --ft-glass-blur: 16px;
+}
+
+body {
+  background: var(--ft-base-bg, var(--ts-color-bg-canvas));
+}
+
+.ft-ambient {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: var(--ft-base-bg, var(--ts-color-bg-canvas));
+  background-image:
+    radial-gradient(900px 640px at 5% -12%, var(--ft-ambient-a, transparent), transparent 70%),
+    radial-gradient(820px 680px at 102% 8%, var(--ft-ambient-b, transparent), transparent 72%);
+  background-repeat: no-repeat;
+}
+
+.ft-wallpaper-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--ft-base-bg, var(--ts-color-bg-canvas));
+}
+
+.ft-wallpaper-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  user-select: none;
+  pointer-events: none;
+}
+
+.ft-glass-plate {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--ft-glass-plate);
+  -webkit-backdrop-filter: blur(var(--ft-glass-blur)) saturate(1.18);
+  backdrop-filter: blur(var(--ft-glass-blur)) saturate(1.18);
+}
+
+.ft-app {
+  position: relative;
+  z-index: 3;
+  background: transparent !important;
+}
+
+.ft-main {
+  background: transparent !important;
+}
+
+/*
+ * Light and dark materials are deliberately opaque enough for text on the
+ * worst-case (black) wallpaper. The shared plate blurs; cards only tint.
+ */
+html[data-glass='on']:not(.dark) {
+  --ft-glass-plate: rgba(248, 250, 252, 0.58);
+  --ft-glass-card: rgba(255, 255, 255, 0.76);
+  --ft-glass-sidebar: rgba(252, 253, 255, 0.66);
+  --ft-glass-topbar: rgba(252, 253, 255, 0.7);
+  --ft-glass-sunken: rgba(243, 246, 250, 0.74);
+  --ft-glass-raised: rgba(255, 255, 255, 0.955);
+  --ft-glass-border: color-mix(in srgb, var(--ts-color-border-default) 55%, transparent);
+  --ft-glass-border-subtle: color-mix(in srgb, var(--ts-color-border-subtle) 62%, transparent);
+  --ft-glass-highlight: rgba(255, 255, 255, 0.62);
+  --ft-glass-shadow:
+    0 10px 30px rgba(31, 46, 75, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --ft-glass-modal-shadow:
+    0 18px 54px rgba(31, 46, 75, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  /* On the shared plate (worst case #909192) the legacy muted greys are too
+     light. Keep them AA even when a rich, dark wallpaper is behind the glass. */
+  --ts-color-text-secondary: #24292f;
+  --ts-color-text-muted: #24292f;
+  --muted-foreground: #24292f;
+  --card: var(--ft-glass-card);
+  --popover: var(--ft-glass-raised);
+  --sidebar: var(--ft-glass-sidebar);
+}
+
+html[data-glass='on'].dark {
+  --ft-glass-plate: rgba(10, 13, 19, 0.7);
+  --ft-glass-card: rgba(38, 41, 47, 0.84);
+  --ft-glass-sidebar: rgba(23, 26, 32, 0.7);
+  --ft-glass-topbar: rgba(23, 26, 32, 0.74);
+  --ft-glass-sunken: rgba(53, 57, 66, 0.64);
+  --ft-glass-raised: rgba(42, 45, 52, 0.96);
+  --ft-glass-border: color-mix(in srgb, var(--ts-color-border-default) 68%, transparent);
+  --ft-glass-border-subtle: color-mix(in srgb, var(--ts-color-border-subtle) 76%, transparent);
+  --ft-glass-highlight: rgba(255, 255, 255, 0.07);
+  --ft-glass-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --ft-glass-modal-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --card: var(--ft-glass-card);
+  --popover: var(--ft-glass-raised);
+  --sidebar: var(--ft-glass-sidebar);
+}
+
+html[data-glass='on'] .ft-app .ft-sidebar {
+  background: var(--ft-glass-sidebar);
+  border-right-color: var(--ft-glass-border);
+  box-shadow: inset -1px 0 0 var(--ft-glass-highlight);
+}
+
+html[data-glass='on'] .ft-app .ft-topbar {
+  background: var(--ft-glass-topbar);
+  border-bottom-color: var(--ft-glass-border-subtle);
+  box-shadow: inset 0 1px 0 var(--ft-glass-highlight);
+}
+
+html[data-glass='on'] .ft-mobilebar,
+html[data-glass='on'] .ft-mobilenav {
+  background: var(--ft-glass-topbar);
+  border-color: var(--ft-glass-border-subtle);
+}
+
+html[data-glass='on'] .ft-app .ft-card {
+  background: var(--ft-glass-card);
+  border-color: var(--ft-glass-border);
+  box-shadow: var(--ft-glass-shadow);
+}
+
+html[data-glass='on'] .ft-app .ft-tree {
+  background: var(--ft-glass-card);
+  border-right-color: var(--ft-glass-border);
+  box-shadow: inset -1px 0 0 var(--ft-glass-highlight);
+}
+
+html[data-glass='on'] .ft-app
+  :is(
+    .ft-sidebar-foot,
+    .ft-gate,
+    .ft-section-note,
+    .ft-path,
+    .ft-tokenbox,
+    .ft-themeseg,
+    .ft-endnote,
+    .ft-codenote,
+    .ft-skill-state,
+    .ft-service
+  ) {
+  background-color: var(--ft-glass-sunken);
+  border-color: var(--ft-glass-border-subtle);
+}
+
+html[data-glass='on'] .ft-modal {
+  background: var(--ft-glass-raised);
+  border-color: var(--ft-glass-border);
+  box-shadow: var(--ft-glass-modal-shadow);
+  -webkit-backdrop-filter: blur(calc(var(--ft-glass-blur) * 0.8)) saturate(1.12);
+  backdrop-filter: blur(calc(var(--ft-glass-blur) * 0.8)) saturate(1.12);
+}
+
+html[data-glass='on'] .ft-modal-foot {
+  background: transparent;
+  border-top-color: var(--ft-glass-border-subtle);
+}
+
+html[data-glass='on'] [role='dialog'],
+html[data-glass='on'] [role='alertdialog'] {
+  background-color: var(--ft-glass-raised);
+  border-color: var(--ft-glass-border);
+  box-shadow: var(--ft-glass-modal-shadow);
+  -webkit-backdrop-filter: blur(calc(var(--ft-glass-blur) * 0.8)) saturate(1.12);
+  backdrop-filter: blur(calc(var(--ft-glass-blur) * 0.8)) saturate(1.12);
+}
+
+/*
+ * The shared mind-map workbench stays an opaque, geometry-stable island inside
+ * the desktop app. It also keeps the same surfaces when DSH hosts the package.
+ */
+.ft-appearance-island {
+  height: 100%;
+  min-height: 0;
+  background: var(--ts-color-bg-canvas);
+  --ft-glass-card: var(--ts-color-bg-surface);
+  --ft-glass-raised: var(--ts-color-bg-surface);
+  --ft-glass-sunken: var(--ts-color-bg-canvas);
+  --ft-glass-sidebar: var(--ts-color-bg-surface);
+  --ft-glass-topbar: var(--ts-color-bg-surface);
+  --ft-glass-border: var(--ts-color-border-default);
+  --ft-glass-border-subtle: var(--ts-color-border-subtle);
+  --ft-glass-highlight: transparent;
+  --ft-glass-shadow: var(--ts-shadow-sm);
+  --card: var(--ts-color-bg-surface);
+  --popover: var(--ts-color-bg-surface);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-glass='on']:not(.dark) {
+    --ft-glass-card: var(--ts-color-bg-surface);
+    --ft-glass-sidebar: var(--ts-color-bg-surface);
+    --ft-glass-topbar: var(--ts-color-bg-surface);
+    --ft-glass-sunken: var(--ts-color-bg-canvas);
+    --ft-glass-raised: var(--ts-color-bg-surface);
+    --card: var(--ts-color-bg-surface);
+    --popover: var(--ts-color-bg-surface);
+  }
+
+  html[data-glass='on'].dark {
+    --ft-glass-card: var(--ts-color-bg-surface);
+    --ft-glass-sidebar: var(--ts-color-bg-surface);
+    --ft-glass-topbar: var(--ts-color-bg-surface);
+    --ft-glass-sunken: var(--ts-color-bg-canvas);
+    --ft-glass-raised: var(--ts-color-bg-surface);
+    --card: var(--ts-color-bg-surface);
+    --popover: var(--ts-color-bg-surface);
+  }
+
+  .ft-glass-plate {
+    display: none;
+  }
+
+  html[data-glass='on'] .ft-modal,
+  html[data-glass='on'] [role='dialog'],
+  html[data-glass='on'] [role='alertdialog'] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ft-ambient,
+  .ft-wallpaper-image,
+  .ft-glass-plate {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ---------- Settings: appearance panel ---------- */
+
+.ft-appearance-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ts-space-5);
+}
+
+.ft-appearance-labelrow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.ft-appearance-labelrow .ft-hint {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.ft-appearance-radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.ft-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.ft-palette-option,
+.ft-wallpaper-pick {
+  position: relative;
+  border: 1px solid var(--ts-color-border-default);
+  background: color-mix(in srgb, var(--ts-color-bg-surface) 72%, transparent);
+  transition:
+    border-color var(--ts-motion-fast) var(--ts-motion-easing),
+    background var(--ts-motion-fast) var(--ts-motion-easing),
+    box-shadow var(--ts-motion-fast) var(--ts-motion-easing);
+}
+
+.ft-palette-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--ts-radius-lg);
+  cursor: pointer;
+}
+
+.ft-palette-option:hover,
+.ft-wallpaper-pick:hover {
+  border-color: var(--ts-color-brand-300);
+}
+
+.ft-palette-option--selected,
+.ft-wallpaper-pick--selected {
+  border-color: var(--ts-color-border-focus);
+  background: color-mix(in srgb, var(--ts-color-status-info-bg) 72%, transparent);
+  box-shadow: 0 0 0 1px var(--ts-color-border-focus);
+}
+
+.ft-palette-option:has(.ft-appearance-radio:focus-visible),
+.ft-wallpaper-pick:has(.ft-appearance-radio:focus-visible) {
+  outline: 2px solid var(--ts-color-border-focus);
+  outline-offset: 2px;
+}
+
+.ft-palette-option:has(.ft-appearance-radio:disabled),
+.ft-wallpaper-pick:has(.ft-appearance-radio:disabled) {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.ft-palette-swatch {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: var(--ts-radius-full);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.45),
+    0 1px 4px rgba(20, 30, 50, 0.2);
+}
+
+.ft-palette-text,
+.ft-wallpaper-text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  text-align: left;
+}
+
+.ft-palette-text strong,
+.ft-wallpaper-text strong {
+  overflow: hidden;
+  font-size: var(--ts-fs-md);
+  font-weight: var(--ts-weight-medium);
+  line-height: var(--ts-lh-snug);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ft-palette-text span,
+.ft-wallpaper-text small {
+  overflow: hidden;
+  color: var(--ts-color-text-muted);
+  font-size: var(--ts-fs-xs);
+  line-height: var(--ts-lh-snug);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ft-choice-check {
+  flex: none;
+  color: var(--ts-color-action-primary);
+}
+
+.ft-palette-option .ft-choice-check {
+  margin-left: auto;
+}
+
+.ft-wallpaper-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.ft-wallpaper-tile {
+  position: relative;
+  min-width: 0;
+}
+
+.ft-wallpaper-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  height: 100%;
+  padding: 8px;
+  border-radius: var(--ts-radius-lg);
+  cursor: pointer;
+}
+
+.ft-wallpaper-thumb {
+  display: grid;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--ts-radius-md);
+  background: color-mix(in srgb, var(--ts-color-bg-sunken) 82%, transparent);
+  color: var(--ts-color-text-muted);
+}
+
+.ft-wallpaper-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ft-wallpaper-thumb--none {
+  background:
+    linear-gradient(135deg, transparent 0 48%, color-mix(in srgb, var(--ts-color-border-subtle) 50%, transparent) 48% 52%, transparent 52%),
+    color-mix(in srgb, var(--ts-color-bg-sunken) 76%, transparent);
+}
+
+.ft-wallpaper-pick .ft-choice-check {
+  position: absolute;
+  top: 14px;
+  right: 12px;
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  border-radius: var(--ts-radius-full);
+  background: var(--ts-color-bg-surface);
+  box-shadow: var(--ts-shadow-sm);
+}
+
+.ft-wallpaper-delete {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  left: 10px;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--ts-color-border-subtle);
+  border-radius: var(--ts-radius-full);
+  background: var(--ts-color-bg-surface);
+  color: var(--ts-color-action-danger);
+  box-shadow: var(--ts-shadow-sm);
+}
+
+.ft-wallpaper-delete:hover:not(:disabled) {
+  border-color: var(--ts-color-action-danger);
+}
+
+.ft-wallpaper-delete:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ft-appearance-actions {
+  margin-top: 12px;
+}
+
+.ft-appearance-state {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--ts-color-border-default);
+  border-radius: var(--ts-radius-md);
+  color: var(--ts-color-text-secondary);
+  font-size: var(--ts-fs-sm);
+}
+
+.ft-appearance-state--error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-color: var(--ts-color-status-danger);
+  color: var(--ts-color-status-danger);
+}
+
+.ft-appearance-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--ts-color-status-warning);
+  border-radius: var(--ts-radius-md);
+  background: color-mix(in srgb, var(--ts-color-status-warning-bg) 80%, transparent);
+  color: var(--ts-color-text-primary);
+  font-size: var(--ts-fs-sm);
+}
+
+.ft-blur-control {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.ft-blur-control .ft-label {
+  flex: none;
+  margin: 0;
+}
+
+.ft-blur-range {
+  flex: 1 1 auto;
+  min-width: 120px;
+  height: 24px;
+  accent-color: var(--ts-color-action-primary);
+  cursor: pointer;
+}
+
+.ft-blur-range:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.ft-blur-output {
+  flex: none;
+  min-width: 48px;
+  text-align: right;
+  color: var(--ts-color-text-secondary);
+  font-size: var(--ts-fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1320px) {
+  .ft-wallpaper-grid {
+    grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  }
+}

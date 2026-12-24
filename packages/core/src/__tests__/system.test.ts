@@ -224,7 +224,11 @@ describe('迁移、备份与配置', () => {
       closeToTray: true,
       autoCheckUpdates: true,
       updateSource: 'auto',
-      fcvmAutoTriggerOnMcp: true
+      fcvmAutoTriggerOnMcp: true,
+      colorPalette: 'ocean',
+      glassEnabled: true,
+      glassBlurPx: 16,
+      wallpaper: { source: 'bundled', id: null }
     })
     const view = core.settings.updatePreferences(
       { updateSource: 'gitcode', autoCheckUpdates: false, fcvmAutoTriggerOnMcp: false },
@@ -233,6 +237,25 @@ describe('迁移、备份与配置', () => {
     expect(view.preferences.updateSource).toBe('gitcode')
     expect(view.preferences.autoCheckUpdates).toBe(false)
     expect(view.preferences.fcvmAutoTriggerOnMcp).toBe(false)
+    expect(view.preferences.glassEnabled).toBe(true)
+    expect(view.preferences.glassBlurPx).toBe(16)
+    expect(view.preferences.colorPalette).toBe('ocean')
+    expect(view.preferences.wallpaper).toEqual({ source: 'bundled', id: null })
+    const appearanceView = core.settings.updatePreferences(
+      {
+        colorPalette: 'jade',
+        glassEnabled: false,
+        glassBlurPx: 24,
+        wallpaper: { source: 'imported', id: 'i_1234567890' }
+      },
+      ui()
+    )
+    expect(appearanceView.preferences).toMatchObject({
+      colorPalette: 'jade',
+      glassEnabled: false,
+      glassBlurPx: 24,
+      wallpaper: { source: 'imported', id: 'i_1234567890' }
+    })
     const persisted = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')) as {
       preferences: Record<string, unknown>
     }
@@ -240,12 +263,22 @@ describe('迁移、备份与配置', () => {
       theme: 'dark',
       updateSource: 'gitcode',
       autoCheckUpdates: false,
-      fcvmAutoTriggerOnMcp: false
+      fcvmAutoTriggerOnMcp: false,
+      colorPalette: 'jade',
+      glassEnabled: false,
+      glassBlurPx: 24,
+      wallpaper: { source: 'imported', id: 'i_1234567890' }
     })
     core.close()
     const restarted = createCore({ dataDir: dir })
     cleanups.push(() => restarted.close())
     expect(restarted.configStore.get().preferences.fcvmAutoTriggerOnMcp).toBe(false)
+    expect(restarted.configStore.get().preferences.colorPalette).toBe('jade')
+    expect(restarted.configStore.get().preferences.glassBlurPx).toBe(24)
+    expect(restarted.configStore.get().preferences.wallpaper).toEqual({
+      source: 'imported',
+      id: 'i_1234567890'
+    })
   })
 
   it('从 0001_cognitive 旧库升级：备份并应用 0002_task_progress，旧任务进度为空', () => {

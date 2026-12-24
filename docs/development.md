@@ -109,6 +109,14 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - `scripts/__tests__` 使用本地 HTTP 模拟 GitCode API / OBS 与 GitHub 资产下载，覆盖 SHA-256 生成、Release 创建/更新、附件上传与幂等、缺令牌、摘要冲突、接口失败与泄漏防护。
 - `e2e/auto-update.spec.ts` 通过环境变量（仅未打包态生效）把更新源指向本地模拟服务：GitHub 不可达、GitCode 提供 v9.9.9，验证偏好持久化、探测结果显示、完整 Release 更新日志弹窗与 HTML 清理、下载 SHA-256 校验、并记录“安装向导”启动路径。
 
+### 桌面外观与壁纸测试
+
+- 主进程：`apps/desktop/src/main/__tests__/wallpaper-codec.test.ts` 用真实字节验证 PNG/JPEG/WebP/AVIF/GIF/BMP/ICO/TIFF/HEIC/SVG 规范化、首帧、EXIF 方向、透明、元数据清除和拒绝矩阵；`wallpaper-service.test.ts` 验证内置/导入、ID 哈希去重、删除、缓存与元数据恢复、缺失回退、并发、容量和路径约束；`wallpaper-worker-client.test.ts` 验证隔离解码超时终止。
+- 渲染层：`apps/desktop/src/renderer/src/appearance/tokens.test.ts` 校验 6 套配色的浅/深令牌、最坏合成玻璃底对比度（正文/链接 ≥4.5:1、焦点环 ≥3:1）。`e2e/appearance-*.spec.ts` 使用真实 Electron 覆盖默认外观、系统主题实时切换与深色不请求壁纸、滑杆拖动仅预览/松手一次落盘、写入失败回滚、导入/取消/视频拒绝/重复/删除回退、空库与缺失选择、重启持久化、全页面截图、共享工作台实色孤岛及极端黑/白壁纸对比度。
+- 外观偏好字段（`theme` 已有，新增 `colorPalette`、`glassEnabled`、`glassBlurPx`、`wallpaper`）只写 `config.json`；旧配置由 Zod 默认值补齐，不新增数据库迁移，也不新增 REST/MCP 入口。规范化壁纸与元数据存于 `<dataDir>/appearance/`。
+- 仅未打包态可用 `FLOWTASK_WALLPAPER_TEST_DIR` 指向空的测试内置壁纸目录（用于空库 E2E），不会进入安装版行为。打包态验证必须以隔离 `FLOWTASK_DATA_DIR` / user data 启动 `win-unpacked`，不能使用真实用户数据。
+- 外观改动暂不发布新版本：版本保持 2.5.4，不写 `release/release-<新版本>.md`、不打新 tag、不发布新 Release。推送到 main 后若 CI 通过，发布工作流因远端 `v2.5.4` 已存在而跳过发布。
+
 ## 约定
 
 - 项目只在 `main` 分支开发、提交与推送，不创建其他分支。
@@ -121,6 +129,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 不引入内置模型、Project 实体、SSE 传输、0.0.0.0 监听或旧数据迁移。
 - 自动更新只由桌面 main 访问白名单内的 GitHub / GitCode HTTPS 源，不新增 MCP 工具或 REST 更新控制端点；新增 `updater.*` IPC 必须加入 `packages/contracts/src/ipc.ts` 白名单并保持 Zod schema 校验。安装包只有通过 Release SHA-256 校验（双源哈希交叉核对、下载完成后与启动安装前各校验一次）才能交给 NSIS 安装向导。
 - 更新偏好 `autoCheckUpdates` 与 `updateSource`（`auto` / `github` / `gitcode`），以及 `fcvmAutoTriggerOnMcp` 写入 `config.json` 的 `preferences`；读取旧配置时必须靠 schema 默认值补齐（前两者分别为 `true`、`auto`，FCVM 自动触发默认 `true`），不得让应用启动失败。
+- 外观偏好与壁纸选择同样只写入 `config.json` 的 `preferences`；`glassBlurPx` 必须是 0–32 的整数，`wallpaper` 只接受 none / bundled / imported 三种来源。主进程只通过原生对话框接收文件，渲染层不得获得任意路径；壁纸协议只服务规范化 WebP。
 
 ## 依赖安全
 

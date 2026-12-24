@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { AppTopbar } from '@/components/layout/AppTopbar'
-import { useSettings } from '@/hooks/useSettings'
+import { AppearanceProvider } from '@/appearance/AppearanceProvider'
 import { TasksLayout } from '@/pages/tasks/TasksLayout'
 import { TasksOverview } from '@/pages/tasks/TasksOverview'
 import { TaskDetailPage } from '@/pages/tasks/TaskDetailPage'
@@ -23,32 +23,10 @@ import { TaskFormDialog } from '@/components/tasks/TaskFormDialog'
 
 let eventsBound = false
 
-function applyTheme(preference: 'system' | 'light' | 'dark' | undefined): void {
-  const root = document.documentElement
-  const media = window.matchMedia('(prefers-color-scheme: dark)')
-  const apply = () => {
-    const dark = preference === 'dark' || ((!preference || preference === 'system') && media.matches)
-    root.classList.toggle('dark', dark)
-  }
-  apply()
-}
-
-export default function App() {
+function AppShell() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const settings = useSettings()
   const [newTask, setNewTask] = useState<{ parentId: string | null } | null>(null)
-
-  useEffect(() => {
-    const preference = settings.data?.preferences.theme
-    applyTheme(preference)
-    if (!preference || preference === 'system') {
-      const media = window.matchMedia('(prefers-color-scheme: dark)')
-      const listener = () => applyTheme('system')
-      media.addEventListener('change', listener)
-      return () => media.removeEventListener('change', listener)
-    }
-  }, [settings.data?.preferences.theme])
 
   useEffect(() => {
     if (eventsBound) return
@@ -112,5 +90,13 @@ export default function App() {
       />
       <UpdateDialog />
     </div>
+  )
+}
+
+export default function App() {
+  return (
+    <AppearanceProvider>
+      <AppShell />
+    </AppearanceProvider>
   )
 }
