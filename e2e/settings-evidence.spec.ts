@@ -54,6 +54,7 @@ test('MCP 配置、设置、令牌轮换、日志、附件与 Git 只读关联',
     await page.getByTestId('nav-settings').click()
     await expect(page.getByRole('heading', { name: '设置' })).toBeVisible()
     await expect(page.getByText('MCP 接入配置')).toHaveCount(0)
+    await page.getByRole('tab', { name: 'API 令牌' }).click()
     await page.getByRole('button', { name: '显示令牌' }).click()
     await expect(page.getByText(originalToken).first()).toBeVisible()
     await page.getByRole('button', { name: '轮换令牌' }).click()
@@ -76,8 +77,8 @@ test('MCP 配置、设置、令牌轮换、日志、附件与 Git 只读关联',
     context.token = newToken
 
     // 3. 主题切换立即生效
-    await page.getByRole('combobox').first().click()
-    await page.getByRole('option', { name: '深色' }).click()
+    await page.getByRole('tab', { name: '外观' }).click()
+    await page.getByRole('radio', { name: '黑色' }).click()
     await expect(page.getByText('偏好已更新')).toBeVisible()
     await expect(page.locator('html')).toHaveClass(/dark/)
 

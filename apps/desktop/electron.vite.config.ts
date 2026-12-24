@@ -10,7 +10,7 @@ const PRODUCTION_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: flowtask-wallpaper:",
   "font-src 'self' data:",
-  "connect-src 'self'",
+  "connect-src 'self' flowtask-wallpaper:",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'"
@@ -22,7 +22,7 @@ const DEVELOPMENT_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: flowtask-wallpaper:",
   "font-src 'self' data:",
-  "connect-src 'self' ws: http://localhost:* http://127.0.0.1:*",
+  "connect-src 'self' flowtask-wallpaper: ws: http://localhost:* http://127.0.0.1:*",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'"
@@ -48,6 +48,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
+          backend: resolve(__dirname, 'src/main/backend-entry.ts'),
           'wallpaper-decode-worker': resolve(
             __dirname,
             'src/main/appearance/decode-worker.ts'

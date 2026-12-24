@@ -22,14 +22,11 @@ import {
 } from '@flowtask/contracts'
 import {
   FlowTaskCore,
-  createCore,
   resolveDataDir,
   type ConfigStore
 } from '@flowtask/core'
-import { CanvasBridgeServer, LocalApiServer } from '@flowtask/api'
 import { registerIpcHandlers } from './ipc'
 import { createDshDesktopTestController } from './dsh-desktop-test-controller'
-import { CognitiveRuntime } from './cognitive-runtime'
 import {
   buildCognitiveEscalationNotice,
   shouldNotifyCognitiveEscalation
@@ -50,15 +47,23 @@ import {
   WallpaperService,
   resolveBuiltinWallpaperDir
 } from './appearance/wallpaper-service'
+import {
+  BackendHost,
+  createRemoteApi,
+  createRemoteBridge,
+  createRemoteConfigStore,
+  createRemoteCore
+} from './backend-host'
+import { WallpaperRotationScheduler } from './appearance/wallpaper-rotation'
+import { MemoryManager } from './memory-manager'
 
 registerWallpaperScheme()
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let core: FlowTaskCore | null = null
-let api: LocalApiServer | null = null
-let canvasBridge: CanvasBridgeServer | null = null
 let configStore: ConfigStore | null = null
+let backend: BackendHost | null = null
 let isQuitting = false
 let isShuttingDown = false
 let reminderTimer: NodeJS.Timeout | null = null
@@ -66,8 +71,9 @@ let trayDueCount = 0
 let pendingOpenTaskId: string | null = null
 let pendingOpenCognitiveId: string | null = null
 let bridgePath = ''
-let cognitiveRuntime: CognitiveRuntime | null = null
 let updater: UpdaterManager | null = null
+let wallpaperRotation: WallpaperRotationScheduler | null = null
+let memoryManager: MemoryManager | null = null
 
 const isDev = !app.isPackaged
 
@@ -149,7 +155,7 @@ function openCognitiveSession(sessionId: string): void {
   }
 }
 
-function maybeNotifyCognitiveEscalation(event: DomainEvent): void {
+async function maybeNotifyCognitiveEscalation(event: DomainEvent): Promise<void> {
   if (!core || !configStore) return
   if (
     !shouldNotifyCognitiveEscalation(
@@ -163,7 +169,7 @@ function maybeNotifyCognitiveEscalation(event: DomainEvent): void {
   const sessionId = event.entityId
   if (!sessionId) return
   try {
-    const session = core.cognitive.getSession(sessionId)
+    const session = await core.cognitive.getSession(sessionId)
     const notice = buildCognitiveEscalationNotice(session)
     const notification = new Notification({ title: notice.title, body: notice.body })
     notification.on('click', () => openCognitiveSession(sessionId))
@@ -217,7 +223,7 @@ function updateTrayMenu(): void {
 async function refreshTrayDueCount(): Promise<void> {
   if (!core || !tray) return
   try {
-    trayDueCount = core.tasks.dueCount(new Date().toISOString())
+    trayDueCount = await core.tasks.dueCount(new Date().toISOString())
     tray.setToolTip(`简程 FlowTask · 待到期 ${trayDueCount}`)
     updateTrayMenu()
   } catch {
@@ -230,7 +236,7 @@ async function checkDueReminders(): Promise<void> {
   try {
     await refreshTrayDueCount()
     if (!configStore.get().preferences.notificationsEnabled) return
-    const fired = core.notifications.fireDueNotifications(new Date())
+    const fired = await core.notifications.fireDueNotifications(new Date())
     if (fired.length === 0 || !Notification.isSupported()) return
     for (const item of fired) {
       const notification = new Notification({
@@ -348,60 +354,68 @@ async function shutdown(): Promise<void> {
     clearInterval(reminderTimer)
     reminderTimer = null
   }
-  cognitiveRuntime?.stop()
-  cognitiveRuntime = null
   updater?.stop()
   updater = null
+  wallpaperRotation?.stop()
+  wallpaperRotation = null
+  memoryManager?.stop()
+  memoryManager = null
   tray?.destroy()
   tray = null
+  const shuttingBackend = backend
+  backend = null
   try {
-    await api?.stop()
+    await shuttingBackend?.stop()
   } catch {
-    // 忽略服务关闭错误
-  }
-  api = null
-  try {
-    await canvasBridge?.stop()
-  } catch {
-    // 忽略画布桥关闭错误
-  }
-  canvasBridge = null
-  try {
-    core?.close()
-  } catch {
-    // 忽略数据库关闭错误
+    // 后台可能已经退出；shutdown 不得阻塞应用退出
   }
   core = null
+  configStore = null
 }
 
 async function bootstrap(): Promise<void> {
   const dataDir = resolveDataDir(app.getPath('userData'))
-  core = createCore({
+  const host = new BackendHost({
+    entryPath: path.join(__dirname, 'backend.js'),
     dataDir,
     appVersion: app.getVersion()
   })
-  configStore = core.configStore
-  api = new LocalApiServer(core, configStore, { version: app.getVersion() })
-  try {
-    await api.start()
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    dialog.showErrorBox('本地服务启动失败', message)
-  }
-  canvasBridge = new CanvasBridgeServer({
-    core,
-    appVersion: app.getVersion(),
-    discoveryPath: path.join(dataDir, 'canvas-bridge.json')
-  })
-  try {
-    await canvasBridge.start()
-  } catch (error) {
-    canvasBridge = null
-    console.error('[flowtask] 画布桥启动失败:', error instanceof Error ? error.message : String(error))
-  }
+  backend = host
+  host.start()
+  core = createRemoteCore(host)
+  configStore = createRemoteConfigStore(host)
+  const remoteApi = createRemoteApi(host)
+  const remoteBridge = createRemoteBridge(host)
   bridgePath = resolveBridgePath()
   const wallpaperService = createWallpaperService(core)
   installWallpaperProtocolHandler(wallpaperService)
+  const rotationScheduler = new WallpaperRotationScheduler({
+    statePath: path.join(dataDir, 'appearance', 'wallpaper-rotation.json'),
+    getPreferences: () => configStore!.get().preferences,
+    getCatalog: () => wallpaperService.catalog(configStore!.get().preferences.wallpaper),
+    applySelection: async (wallpaper) => {
+      await core!.settings.applyWallpaperRotation(wallpaper)
+    },
+    onError: (error) => {
+      console.error(
+        '[flowtask] 壁纸轮换失败:',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  })
+  wallpaperRotation = rotationScheduler
+  const memory = new MemoryManager({
+    getAutoEnabled: () => configStore?.get().preferences.memoryAutoOptimize === true,
+    getWindow: () => mainWindow,
+    clearCaches: async () => {
+      try {
+        await session.defaultSession.clearCodeCaches({})
+      } catch {
+        // 代码缓存清理失败不影响主流程
+      }
+    }
+  })
+  memoryManager = memory
 
   hardenContents()
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
@@ -410,7 +424,6 @@ async function bootstrap(): Promise<void> {
   session.defaultSession.setPermissionCheckHandler(() => false)
   Menu.setApplicationMenu(null)
 
-  createWindow()
   const updatesDir = path.join(app.getPath('userData'), 'updates')
   const installMarkerPath = !app.isPackaged
     ? process.env.FLOWTASK_UPDATER_TEST_INSTALL_MARKER?.trim()
@@ -460,23 +473,56 @@ async function bootstrap(): Promise<void> {
     : null
   registerIpcHandlers({
     core,
-    api,
+    api: remoteApi,
     configStore,
     getWindow: () => mainWindow,
     bridgePath,
     skillTemplatePath: resourcePath('skills', 'flowtask', 'SKILL.md'),
     dshPluginPath,
-    getDshBridge: () => canvasBridge,
+    getDshBridge: () => (host.bridgeEndpoint ? remoteBridge : null),
     updater,
     wallpaperService,
+    wallpaperRotation: rotationScheduler,
+    memoryManager: memory,
     ...(dshDesktopTestController ? { dshDesktop: dshDesktopTestController } : {})
   })
   createTray()
   core.onDomainEvent(sendEvent)
-  // 在 CognitiveRuntime.start() 之前注册，保证启动恢复触发的 escalate 也提醒。
-  core.onDomainEvent(maybeNotifyCognitiveEscalation)
-  cognitiveRuntime = new CognitiveRuntime(core)
-  cognitiveRuntime.start()
+  // 后台进程内完成 FCVM 启动恢复；主进程只消费事件并负责桌面通知。
+  core.onDomainEvent((event) => {
+    void maybeNotifyCognitiveEscalation(event).catch((error) => {
+      console.error(
+        '[flowtask] 认知升级通知失败:',
+        error instanceof Error ? error.message : error
+      )
+    })
+  })
+  core.onDomainEvent((event) => {
+    if (event.type === 'settings.changed') void rotationScheduler.refresh()
+  })
+  let hasBeenReady = false
+  host.on('ready', () => {
+    updater?.refreshPreferences()
+    void refreshTrayDueCount()
+    void checkDueReminders()
+    if (hasBeenReady) {
+      // 后台恢复后让当前页面重新取数；真实写入结果仍以数据库为准。
+      sendEvent({
+        id: `backend-ready-${Date.now()}`,
+        type: 'tasks.changed',
+        action: 'backend.ready',
+        source: 'ui',
+        createdAt: new Date().toISOString()
+      })
+    }
+    hasBeenReady = true
+  })
+  host.on('failed', (message: string) => {
+    console.error('[flowtask] 后台服务不可用:', message)
+  })
+  createWindow()
+  rotationScheduler.start()
+  memory.start()
   reminderTimer = setInterval(() => {
     void checkDueReminders()
   }, 30_000)

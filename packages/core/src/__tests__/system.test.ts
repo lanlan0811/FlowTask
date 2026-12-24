@@ -228,7 +228,15 @@ describe('迁移、备份与配置', () => {
       colorPalette: 'ocean',
       glassEnabled: true,
       glassBlurPx: 16,
-      wallpaper: { source: 'bundled', id: null }
+      wallpaper: { source: 'bundled', id: null },
+      wallpaperFit: 'contain',
+      wallpaperRotation: {
+        mode: 'off',
+        order: 'sequential',
+        intervalMinutes: 60,
+        dailyTimes: ['09:00']
+      },
+      memoryAutoOptimize: true
     })
     const view = core.settings.updatePreferences(
       { updateSource: 'gitcode', autoCheckUpdates: false, fcvmAutoTriggerOnMcp: false },

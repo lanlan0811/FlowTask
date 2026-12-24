@@ -11,6 +11,7 @@ export function registerWallpaperScheme(): void {
         standard: true,
         secure: true,
         supportFetchAPI: true,
+        corsEnabled: true,
         stream: true
       }
     }
@@ -48,11 +49,12 @@ export function installWallpaperProtocolHandler(service: WallpaperService): void
     return new Response(new Uint8Array(bytes), {
       status: 200,
       headers: {
-        'Content-Type': 'image/webp',
+        'Content-Type': parsed.variant === 'animation' ? 'image/gif' : 'image/webp',
         'Content-Length': String(bytes.length),
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; sandbox",
         'Cross-Origin-Resource-Policy': 'cross-origin',
+        'Access-Control-Allow-Origin': '*',
         'Cache-Control': 'public, max-age=31536000, immutable'
       }
     })

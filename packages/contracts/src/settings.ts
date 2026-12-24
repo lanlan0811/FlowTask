@@ -4,9 +4,12 @@ import { UpdateSourcePreferenceSchema } from './updater'
 import {
   ColorPaletteIdSchema,
   DEFAULT_WALLPAPER_SELECTION,
+  DEFAULT_WALLPAPER_ROTATION,
   GLASS_BLUR_DEFAULT,
   GLASS_BLUR_MAX,
   GLASS_BLUR_MIN,
+  WallpaperFitSchema,
+  WallpaperRotationPreferencesSchema,
   WallpaperSelectionSchema
 } from './appearance'
 
@@ -23,7 +26,10 @@ export const AppPreferencesSchema = z.object({
   colorPalette: ColorPaletteIdSchema.default('ocean'),
   glassEnabled: z.boolean().default(true),
   glassBlurPx: z.number().int().min(GLASS_BLUR_MIN).max(GLASS_BLUR_MAX).default(GLASS_BLUR_DEFAULT),
-  wallpaper: WallpaperSelectionSchema.default(DEFAULT_WALLPAPER_SELECTION)
+  wallpaper: WallpaperSelectionSchema.default(DEFAULT_WALLPAPER_SELECTION),
+  wallpaperFit: WallpaperFitSchema.default('contain'),
+  wallpaperRotation: WallpaperRotationPreferencesSchema.default(DEFAULT_WALLPAPER_ROTATION),
+  memoryAutoOptimize: z.boolean().default(true)
 })
 export type AppPreferences = z.infer<typeof AppPreferencesSchema>
 
@@ -37,7 +43,10 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   colorPalette: 'ocean',
   glassEnabled: true,
   glassBlurPx: GLASS_BLUR_DEFAULT,
-  wallpaper: DEFAULT_WALLPAPER_SELECTION
+  wallpaper: DEFAULT_WALLPAPER_SELECTION,
+  wallpaperFit: 'contain',
+  wallpaperRotation: DEFAULT_WALLPAPER_ROTATION,
+  memoryAutoOptimize: true
 }
 
 export const AppConfigSchema = z.object({
@@ -86,7 +95,10 @@ export const UpdatePreferencesInputSchema = z
     colorPalette: ColorPaletteIdSchema.optional(),
     glassEnabled: z.boolean().optional(),
     glassBlurPx: z.number().int().min(GLASS_BLUR_MIN).max(GLASS_BLUR_MAX).optional(),
-    wallpaper: WallpaperSelectionSchema.optional()
+    wallpaper: WallpaperSelectionSchema.optional(),
+    wallpaperFit: WallpaperFitSchema.optional(),
+    wallpaperRotation: WallpaperRotationPreferencesSchema.optional(),
+    memoryAutoOptimize: z.boolean().optional()
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, { message: '至少需要修改一个偏好' })

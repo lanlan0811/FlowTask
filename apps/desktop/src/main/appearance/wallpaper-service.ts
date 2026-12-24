@@ -23,7 +23,7 @@ import {
 
 export const WALLPAPER_PROTOCOL = 'flowtask-wallpaper'
 export const MAX_CATALOG_ITEMS = 500
-export type WallpaperVariant = 'full' | 'thumb'
+export type WallpaperVariant = 'full' | 'thumb' | 'animation'
 
 export interface WallpaperServiceOptions {
   builtinDir: string
@@ -48,6 +48,9 @@ interface ImportedMeta {
   height: number
   sizeBytes: number
   importedAt: string
+  animated?: boolean
+  frameCount?: number
+  durationMs?: number
 }
 
 const LOCAL_ID_PATTERN = /^[bi]_[0-9a-f]{32}$/
@@ -212,6 +215,10 @@ export class WallpaperService {
     return path.join(this.importedDir, `${id}.webp`)
   }
 
+  private importedAnimationPath(id: string): string {
+    return path.join(this.importedDir, `${id}.gif`)
+  }
+
   private importedMetaPath(id: string): string {
     return path.join(this.importedDir, `${id}.json`)
   }
@@ -238,6 +245,22 @@ export class WallpaperService {
         const header = Buffer.alloc(12)
         const { bytesRead } = await file.read(header, 0, 12, 0)
         return bytesRead === 12 && hasWebpSignature(header)
+      } finally {
+        await file.close()
+      }
+    } catch {
+      return false
+    }
+  }
+
+  private async isValidGifFile(filePath: string): Promise<boolean> {
+    try {
+      const file = await fs.open(filePath, 'r')
+      try {
+        const header = Buffer.alloc(6)
+        const { bytesRead } = await file.read(header, 0, 6, 0)
+        const magic = header.subarray(0, 6).toString('latin1')
+        return bytesRead === 6 && (magic === 'GIF87a' || magic === 'GIF89a')
       } finally {
         await file.close()
       }
@@ -294,6 +317,7 @@ export class WallpaperService {
   }
 
   private importedItem(record: ImportedMeta): WallpaperItem {
+    const animated = record.animated === true && record.format === 'gif'
     return {
       id: record.id,
       source: 'imported',
@@ -302,7 +326,10 @@ export class WallpaperService {
       width: record.width,
       height: record.height,
       sizeBytes: record.sizeBytes,
-      imageUrl: wallpaperAssetUrl(record.id, 'full'),
+      imageUrl: wallpaperAssetUrl(record.id, animated ? 'animation' : 'full'),
+      ...(animated
+        ? { animated: true, posterUrl: wallpaperAssetUrl(record.id, 'full') }
+        : {}),
       thumbnailUrl: wallpaperAssetUrl(record.id, 'thumb'),
       importedAt: record.importedAt
     }
@@ -389,6 +416,7 @@ export class WallpaperService {
       ) {
         return null
       }
+      if (meta.animated !== undefined && typeof meta.animated !== 'boolean') return null
       return meta as ImportedMeta
     } catch {
       return null
@@ -457,6 +485,11 @@ export class WallpaperService {
         } catch {
           continue
         }
+      }
+      if (meta.animated && !(await this.isValidGifFile(this.importedAnimationPath(id)))) {
+        // Keep the safe static poster readable; never advertise a missing
+        // animation payload as a playable GIF.
+        meta = { ...meta, animated: false }
       }
       items.push(this.importedItem(meta))
     }
@@ -527,7 +560,9 @@ export class WallpaperService {
       if (
         existingItem &&
         (await this.isValidWebpFile(this.importedPath(id))) &&
-        (await this.isValidWebpFile(this.thumbnailPath(id)))
+        (await this.isValidWebpFile(this.thumbnailPath(id))) &&
+        (!existingItem.animated ||
+          (await this.isValidGifFile(this.importedAnimationPath(id))))
       ) {
         return existingItem
       }
@@ -560,16 +595,27 @@ export class WallpaperService {
         width: normalized.width,
         height: normalized.height,
         sizeBytes: bytes.length,
-        importedAt: this.now().toISOString()
+        importedAt: this.now().toISOString(),
+        ...(normalized.format === 'gif' && normalized.animation
+          ? {
+              animated: true,
+              frameCount: normalized.animation.frames,
+              durationMs: normalized.animation.durationMs
+            }
+          : {})
       }
       try {
         await this.writeAtomic(this.importedPath(id), normalized.webp)
         await this.writeAtomic(this.thumbnailPath(id), normalized.thumbnail)
+        if (record.animated) {
+          await this.writeAtomic(this.importedAnimationPath(id), bytes)
+        }
         await this.writeAtomic(this.importedMetaPath(id), JSON.stringify(record))
       } catch {
         await Promise.all([
           fs.rm(this.importedPath(id), { force: true }).catch(() => undefined),
           fs.rm(this.thumbnailPath(id), { force: true }).catch(() => undefined),
+          fs.rm(this.importedAnimationPath(id), { force: true }).catch(() => undefined),
           fs.rm(this.importedMetaPath(id), { force: true }).catch(() => undefined)
         ])
         throw new FlowTaskError('INTERNAL_ERROR', '保存导入壁纸失败，请检查数据目录权限')
@@ -592,6 +638,7 @@ export class WallpaperService {
       try {
         await fs.rm(this.importedPath(id), { force: true })
         await fs.rm(this.thumbnailPath(id), { force: true })
+        await fs.rm(this.importedAnimationPath(id), { force: true })
         await fs.rm(this.importedMetaPath(id), { force: true })
       } catch {
         throw new FlowTaskError('INTERNAL_ERROR', '删除导入壁纸失败，请稍后重试')
@@ -605,12 +652,22 @@ export class WallpaperService {
    * format are mapped to normalized WebP files. No request string becomes a path.
    */
   async getAssetPath(id: string, variant: WallpaperVariant): Promise<string | null> {
-    if (!LOCAL_ID_PATTERN.test(id) || (variant !== 'full' && variant !== 'thumb')) return null
+    if (
+      !LOCAL_ID_PATTERN.test(id) ||
+      (variant !== 'full' && variant !== 'thumb' && variant !== 'animation')
+    ) {
+      return null
+    }
     if (!this.publishedItems) {
       await this.catalog({ source: 'none' })
     }
     const item = this.publishedItems?.find((candidate) => candidate.id === id)
     if (!item) return null
+    if (variant === 'animation') {
+      if (!item.animated) return null
+      const animationFile = this.importedAnimationPath(id)
+      return (await this.isValidGifFile(animationFile)) ? animationFile : null
+    }
     const filePath =
       variant === 'thumb'
         ? this.thumbnailPath(id)

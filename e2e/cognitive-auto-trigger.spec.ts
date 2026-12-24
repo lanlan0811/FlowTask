@@ -45,6 +45,7 @@ test('FCVM 自动触发 V2：设置、显式授权、接管/交还、重新启�
     // 全局开关默认开启、带说明，切换后即时持久化
     await page.getByTestId('nav-settings').click()
     await expect(page.getByRole('heading', { name: '设置' })).toBeVisible()
+    await page.getByRole('tab', { name: 'FCVM 自动触发' }).click()
     const toggle = page.getByRole('switch', {
       name: 'AI 通过 MCP 操作任务时自动触发 FCVM'
     })

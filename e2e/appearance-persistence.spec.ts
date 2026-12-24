@@ -42,7 +42,7 @@ test('appearance preferences and imported files survive a restart', async () => 
     await secondPage.locator('#appearance').scrollIntoViewIfNeeded()
     await expect(secondPage.getByRole('radio', { name: '暮紫配色' })).toBeChecked()
     await expect(secondPage.getByRole('slider', { name: '模糊度' })).toHaveValue('20')
-    await expect(secondPage.getByRole('radio', { name: /壁纸：2（内置）/ })).toBeChecked()
+    await expect(secondPage.getByRole('radio', { name: /^第 2 张壁纸（内置/ })).toBeChecked()
     await expect(secondPage.getByRole('radio', { name: '青岚配色' })).not.toBeChecked()
     expect(second.consoleErrors).toEqual([])
   } finally {
@@ -63,7 +63,7 @@ test('empty library and imported-only fallback states are actionable', async () 
     await page.locator('#appearance').scrollIntoViewIfNeeded()
     await expect(page.getByTestId('wallpaper-empty')).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'none')
-    await expect(page.getByRole('radio', { name: /壁纸：/ })).toHaveCount(0)
+    await expect(page.getByRole('radio', { name: /^第 \d+ 张壁纸/ })).toHaveCount(0)
 
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] })

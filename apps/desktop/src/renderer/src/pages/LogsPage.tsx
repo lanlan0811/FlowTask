@@ -265,6 +265,7 @@ function AuditPanel({
       }
       return window.flowtask.logs.audit(input)
     },
+    enabled: !hidden,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined
   })
@@ -462,6 +463,7 @@ function IntegrationPanel({
       }
       return window.flowtask.logs.integrations(input)
     },
+    enabled: !hidden,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined
   })
@@ -632,7 +634,8 @@ function NotificationPanel({
   const [appliedTaskId, setAppliedTaskId] = useState('')
   const tree = useQuery({
     queryKey: ['tasks', 'tree'],
-    queryFn: () => window.flowtask.tasks.tree({ maxDepth: 100 })
+    queryFn: () => window.flowtask.tasks.tree({ maxDepth: 100 }),
+    enabled: !hidden
   })
   const titleById = useMemo(() => {
     const map = new Map<string, string>()
@@ -653,6 +656,7 @@ function NotificationPanel({
         ...(appliedTaskId ? { taskId: appliedTaskId } : {}),
         ...(pageParam ? { cursor: pageParam as string } : {})
       }),
+    enabled: !hidden,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined
   })

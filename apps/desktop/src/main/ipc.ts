@@ -26,6 +26,8 @@ import { createDshDesktopController, type DshDesktopController } from './dsh-des
 import type { UpdaterManager } from './updater'
 import { UpdaterCoreError } from './updater-core'
 import type { WallpaperService } from './appearance/wallpaper-service'
+import type { WallpaperRotationScheduler } from './appearance/wallpaper-rotation'
+import type { MemoryManager } from './memory-manager'
 
 export interface IpcDependencies {
   core: FlowTaskCore
@@ -39,6 +41,8 @@ export interface IpcDependencies {
   updater: UpdaterManager
   dshDesktop?: DshDesktopController
   wallpaperService: WallpaperService
+  wallpaperRotation?: WallpaperRotationScheduler
+  memoryManager: MemoryManager
 }
 
 interface IpcError {
@@ -87,7 +91,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     getDshBridge,
     updater,
     dshDesktop,
-    wallpaperService
+    wallpaperService,
+    wallpaperRotation,
+    memoryManager
   } = deps
   const wc: WriteContext = { source: 'ui', actor: 'user' }
   const fcvmWc: WriteContext = { source: 'fcvm', actor: 'user' }
@@ -120,6 +126,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       // 安装页会如实显示插件未构建，不伪造可安装性
     }
     const bridge = getDshBridge()
+    const clients = bridge ? await bridge.listClients() : []
     return {
       pluginDirectory: dshPluginPath,
       pluginVersion,
@@ -127,7 +134,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       bridgeRunning: Boolean(bridge?.endpoint),
       bridgeProtocolVersion: CANVAS_BRIDGE_PROTOCOL_VERSION,
       bridgeEndpoint: bridge?.endpoint ?? null,
-      clients: bridge?.listClients() ?? []
+      clients
     }
   }
 
@@ -136,6 +143,16 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       actualPort: api.port,
       serverRunning: api.isRunning
     })
+  const catalogWithRotation = async (selection: Parameters<WallpaperService['catalog']>[0]) => {
+    const catalog = await wallpaperService.catalog(selection)
+    return {
+      ...catalog,
+      rotation: wallpaperRotation?.status(catalog.items.length) ?? {
+        nextChangeAt: null,
+        eligibleCount: catalog.items.length
+      }
+    }
+  }
   const withUpdaterErrors = async <T>(action: () => Promise<T> | T): Promise<T> => {
     try {
       return await action()
@@ -236,7 +253,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'logs.rollbackPreview': (input) => core.logs.previewRollback(input.logId),
     'logs.rollback': (input) => core.logs.rollback(input.logId, wc),
     'appearance.catalog': () =>
-      wallpaperService.catalog(configStore.get().preferences.wallpaper),
+      catalogWithRotation(configStore.get().preferences.wallpaper),
     'appearance.importWallpaper': async () => {
       const window = getWindow()
       const options: OpenDialogOptions = {
@@ -271,7 +288,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
         return {
           cancelled: true,
           imported: null,
-          catalog: await wallpaperService.catalog(configStore.get().preferences.wallpaper)
+          catalog: await catalogWithRotation(configStore.get().preferences.wallpaper)
         }
       }
       const filePath = result.filePaths[0]
@@ -279,15 +296,16 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
         return {
           cancelled: true,
           imported: null,
-          catalog: await wallpaperService.catalog(configStore.get().preferences.wallpaper)
+          catalog: await catalogWithRotation(configStore.get().preferences.wallpaper)
         }
       }
       const imported = await wallpaperService.importFromPath(filePath)
-      const updated = core.settings.updatePreferences(
+      const updated = await core.settings.updatePreferences(
         { wallpaper: { source: 'imported', id: imported.id } },
         wc
       )
-      const catalog = await wallpaperService.catalog(updated.preferences.wallpaper)
+      await wallpaperRotation?.refresh()
+      const catalog = await catalogWithRotation(updated.preferences.wallpaper)
       return { cancelled: false, imported, catalog }
     },
     'appearance.deleteWallpaper': async (input) => {
@@ -295,18 +313,25 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       const wasSelected =
         before.source === 'imported' && before.id === input.wallpaperId
       await wallpaperService.deleteImported(input.wallpaperId)
-      if (!wasSelected) return wallpaperService.catalog(before)
+      if (!wasSelected) {
+        await wallpaperRotation?.refresh()
+        return catalogWithRotation(before)
+      }
       const probe = await wallpaperService.catalog(before)
       const nextSelection = probe.defaultId
         ? ({ source: 'bundled', id: null } as const)
         : ({ source: 'none' } as const)
       core.settings.updatePreferences({ wallpaper: nextSelection }, wc)
-      return wallpaperService.catalog(nextSelection)
+      await wallpaperRotation?.refresh()
+      return catalogWithRotation(nextSelection)
     },
     'settings.get': () => view(),
-    'settings.updatePreferences': (input) => {
+    'settings.updatePreferences': async (input) => {
       const updated = core.settings.updatePreferences(input, wc)
       updater.refreshPreferences()
+      if (input.wallpaper !== undefined || input.wallpaperRotation !== undefined) {
+        await wallpaperRotation?.refresh()
+      }
       return updated
     },
     'settings.rotateToken': () => {
@@ -349,12 +374,12 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       }
       return bridge.createPairingCode()
     },
-    'dsh.revokeClient': (input) => {
+    'dsh.revokeClient': async (input) => {
       const bridge = getDshBridge()
       if (!bridge?.endpoint) {
         throw new FlowTaskError('STATE_CONFLICT', 'FlowTask 画布桥尚未运行')
       }
-      if (!bridge.revokeClient(input.clientId)) {
+      if (!(await bridge.revokeClient(input.clientId))) {
         throw new FlowTaskError('NOT_FOUND', '配对的 DSH 客户端不存在')
       }
       return { revoked: true }
@@ -414,7 +439,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
         ? dialog.showOpenDialog(window, { title: '选择 Runner 可执行文件', properties: ['openFile'] })
         : dialog.showOpenDialog({ title: '选择 Runner 可执行文件', properties: ['openFile'] }))
       return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0] ?? null
-    }
+    },
+    'memory.status': () => memoryManager.status(),
+    'memory.optimize': () => memoryManager.optimize('manual')
   }
 
   ipcMain.handle(IPC_INVOKE_CHANNEL, async (event, rawRequest: unknown): Promise<IpcResponse> => {

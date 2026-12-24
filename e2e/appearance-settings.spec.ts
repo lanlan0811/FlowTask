@@ -44,16 +44,14 @@ test('appearance settings panel visual and interactions', async () => {
     await expect.poll(() => readPreferences(context.dataDir).colorPalette).toBe('jade')
 
     // theme: dark hides wallpaper, light restores it
-    await page.getByRole('combobox', { name: '主题' }).click()
-    await page.getByRole('option', { name: '深色' }).click()
+    await page.getByRole('radio', { name: '黑色' }).click()
     await expect(page.locator('html')).toHaveClass(/dark/)
     await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'inactive')
     await expect(page.getByTestId('wallpaper-dark-hint')).toBeVisible()
     await expect(page.getByTestId('appearance-wallpaper')).toHaveCount(0)
     await page.waitForTimeout(300)
     await page.screenshot({ path: path.join(out, 'settings-1440-dark.png') })
-    await page.getByRole('combobox', { name: '主题' }).click()
-    await page.getByRole('option', { name: '浅色' }).click()
+    await page.getByRole('radio', { name: '浅色' }).click()
     await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'active')
     await expect
       .poll(() => page.getByTestId('appearance-wallpaper-image').evaluate((el) => (el as HTMLImageElement).naturalWidth))
@@ -95,7 +93,7 @@ test('appearance settings panel visual and interactions', async () => {
     await page.screenshot({ path: path.join(out, 'settings-1440-glass32.png') })
 
     // wallpaper selection, none, reset
-    const wallpaperTwo = page.getByRole('radio', { name: /壁纸：2（内置）/ })
+    const wallpaperTwo = page.getByRole('radio', { name: /^第 2 张壁纸（内置/ })
     await wallpaperTwo.click()
     await expect
       .poll(() => readPreferences(context.dataDir).wallpaper)

@@ -3,11 +3,13 @@ import {
   IPC_DOMAINS,
   IPC_EVENT_CHANNEL,
   IPC_INVOKE_CHANNEL,
+  IPC_MEMORY_CHANNEL,
   IPC_OPEN_COGNITIVE_CHANNEL,
   IPC_OPEN_TASK_CHANNEL,
   IPC_UPDATER_CHANNEL,
   type DomainEvent,
   type FlowTaskApi,
+  type MemoryOptimizationEvent,
   type UpdaterState
 } from '@flowtask/contracts'
 
@@ -64,6 +66,11 @@ api.events = {
   onUpdaterState(callback: (state: UpdaterState) => void): void {
     ipcRenderer.on(IPC_UPDATER_CHANNEL, (_event, state) => {
       if (state && typeof state === 'object') callback(state as UpdaterState)
+    })
+  },
+  onMemoryOptimize(callback: (event: MemoryOptimizationEvent) => void): void {
+    ipcRenderer.on(IPC_MEMORY_CHANNEL, (_event, payload) => {
+      if (payload && typeof payload === 'object') callback(payload)
     })
   }
 }

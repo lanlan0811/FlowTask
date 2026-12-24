@@ -21,6 +21,6 @@ export function parseWallpaperAssetRequest(rawUrl: string): WallpaperAssetReques
   const id = url.pathname.slice(1)
   if (!/^[bi]_[0-9a-f]{32}$/.test(id)) return null
   const variant = url.searchParams.get('variant')
-  if (variant !== 'full' && variant !== 'thumb') return null
+  if (variant !== 'full' && variant !== 'thumb' && variant !== 'animation') return null
   return { id, variant }
 }

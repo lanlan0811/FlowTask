@@ -6,7 +6,7 @@ import {
   type BridgeCredentialStore
 } from './manager'
 
-const PLUGIN_VERSION = '2.5.5'
+const PLUGIN_VERSION = '2.5.6'
 const BODY_LIMIT = 1024 * 1024
 const API_PREFIX = '/flowtask-brainstorm/api'
 
@@ -148,3 +148,4 @@ export function apply(ctx: PluginContext): void {
 }
 
 export type { BridgeCredentialRecord }
+

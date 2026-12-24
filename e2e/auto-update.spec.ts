@@ -148,6 +148,7 @@ test('自动更新：双源网络探测、完整更新日志弹窗、下载校�
   try {
     await page.getByTestId('nav-settings').click()
     await expect(page.getByRole('heading', { name: '设置' })).toBeVisible()
+    await page.getByRole('tab', { name: '自动更新' }).click()
 
     // 偏好持久化：关闭/开启自动检查、切换更新源，兼容旧字段
     const autoCheck = page.getByTestId('update-auto-check')

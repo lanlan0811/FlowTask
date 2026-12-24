@@ -147,7 +147,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 ## 发布流程
 
-- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.5.5）。
+- 版本号在根 `package.json` 与各工作区 `package.json` 中保持一致（当前 2.5.6；2.5.6 变更见 `release/release-2.5.6.md`）。
 - 2.5.0 最终源码树验收：`npm run lint` 通过、`npm run typecheck` 全包通过、`npm audit --omit=dev --audit-level=high` 为 0 vulnerabilities、`npm test` 46 个测试文件通过/1 个既有 live 测试跳过（331 项通过/1 项跳过）、`npm run test:e2e` 18 passed（约 3.7 分钟）、`npm run package:win` 生成 `FlowTask-2.5.0-x64.exe`（132,428,555 字节，SHA-256 `D341ADD0…E28AE`）；win-unpacked 隔离数据目录 `/health` 返回 `version=2.5.0`，FileVersion=2.5.0、ProductVersion=2.5.0.0。
 - 2.5.1 最终源码树验收：`npm run lint` 通过（0 warning）、`npm run typecheck` 全包通过、`npm audit --omit=dev --audit-level=high` 为 0 vulnerabilities、`npm test` 46 个测试文件通过/1 个既有 live 测试跳过（331 项通过/1 项跳过）、`npm run test:e2e` **21 passed（约 6.7 分钟）**、`npm run package:win` 生成 `FlowTask-2.5.1-x64.exe`（130,949,192 字节，SHA-256 `D437F34BD0BE52D9B02B7A5924CBD8C502FCD1C1E59113D747B1CB9BEB442B17`，FileVersion=2.5.1、安装包 ProductVersion=2.5.1、win-unpacked ProductVersion=2.5.1.0）；win-unpacked 隔离数据目录 `/health` 返回 `status=ok`、`name=FlowTask`、`version=2.5.1`。
 - 2.5.2 最终源码树验收：`npm run lint` 通过（0 warning）、`npm run typecheck`（含 flowtask-brainstorm-dsh）全通过、`npm audit --omit=dev --audit-level=high` 为 0 vulnerabilities、`npm test` **49 个测试文件通过 / 1 个既有 live 测试 skipped（50 个）；340 项通过 / 1 项 skipped（341 项，约 7 分钟）**、`npm run test:e2e` **22 passed（约 6.2 分钟）**、`npm run package:win` 生成 `FlowTask-2.5.2-x64.exe`（132,719,875 字节，SHA-256 `0E786AEBACDFB73F828C06026C445AF2629B3BAD79865A20CBFBD86ADB2BCEA1`，FileVersion=2.5.2、win-unpacked ProductVersion=2.5.2.0）；NSIS 安装包包含 9 个 `resources\resources\dsh-plugin` 文件；win-unpacked 隔离数据目录 `/health` 返回 `version=2.5.2`，DSH 插件页读到打包目录与插件版本 2.5.2。真实 Electron 与隔离真实 DSH 的双向同步、旧表单 409 零覆盖、撤销重配、桌面重启重连通过。`npm test` 将 Vitest 并发上限设为 4，避免真实子进程计时测试在本机高负载下误伤。
@@ -160,3 +160,4 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 同一 workflow 的 `gitcode` job 在 `release` 成功后运行：`scripts/publish-gitcode-release.mjs` 从 GitHub Release 下载 `FlowTask-<版本>-x64.exe` 与 `.sha256`，确认两者一致后调用 `scripts/sync-gitcode-release.mjs`。历史版本（v2.2.2 及更早）的 GitHub Release 没有 `.sha256` 资产时，脚本仅在明确收到 HTTP 404 时从下载到的安装包计算 SHA-256 并补传到 GitCode，校验文件格式非法或哈希不一致会直接中止。`sync-gitcode-release.mjs` 通过 GitCode API v5（`Authorization: Bearer`，令牌只从仓库 Secret `GITCODE_TOKEN` 读取，不写入 URL）创建或更新 Release 名称与完整发布说明，上传缺失的安装包与 SHA-256 附件，并在上传后核对附件名称与摘要；已存在且摘要一致的附件跳过。缺少 `GITCODE_TOKEN` 时该 job 明确失败并提示配置 Secret。
 - GitCode 同步失败时 GitHub Release 已经创建，修复问题（例如补配 Secret）后可在 Actions 重新运行失败的 `gitcode` job：同版本 tag 已存在时 `release` job 会跳过构建，而 `gitcode` job 仍会从 GitHub Release 下载资产补齐 GitCode。
 - 未通过 CI 的提交不会进入发布流程。
+

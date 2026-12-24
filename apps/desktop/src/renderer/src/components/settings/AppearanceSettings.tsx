@@ -11,6 +11,7 @@ import type {
 import { CanvasBadge } from '@/components/common/CanvasBadges'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { ThemeSegmentedSelect } from '@/components/settings/ThemeSegmentedSelect'
+import { WallpaperRotationSettings } from '@/components/settings/WallpaperRotationSettings'
 import {
   useAppearance,
   type AppearancePreview
@@ -246,7 +247,7 @@ export function AppearanceSettings() {
   const fallbackWarning =
     effective?.fallbackReason === 'missing-wallpaper'
       ? effective.wallpaper
-        ? `所选壁纸不可用，当前临时显示「${effective.wallpaper.name}」。`
+        ? '所选壁纸不可用，当前临时显示默认壁纸。'
         : '所选壁纸不可用，且没有内置壁纸可回退，当前不显示壁纸。'
       : null
   const isEmptyLibrary =
@@ -335,7 +336,7 @@ export function AppearanceSettings() {
               壁纸
             </span>
             <span className="ft-hint">
-              壁纸仅在浅色主题显示；导入仅保存规范化副本，不修改原图。支持常见图片格式，不支持视频。
+              壁纸仅在浅色主题显示；支持静态图片与 GIF 动画，不支持视频。导入不会修改原图。
             </span>
           </div>
           {resolvedTheme === 'dark' && (
@@ -420,8 +421,9 @@ export function AppearanceSettings() {
                     )}
                   </label>
                 </div>
-                {(catalog?.items ?? []).map((item) => {
+                {(catalog?.items ?? []).map((item, index) => {
                   const selected = selectedId === item.id && !noneSelected
+                  const ordinal = index + 1
                   return (
                     <div className="ft-wallpaper-tile" key={item.id}>
                       <label
@@ -437,22 +439,16 @@ export function AppearanceSettings() {
                           value={item.id}
                           checked={selected}
                           disabled={controlsDisabled}
-                          aria-label={`壁纸：${item.name}（${sourceLabel(item)}）`}
+                          aria-label={`第 ${ordinal} 张壁纸（${sourceLabel(item)}${item.animated ? '，GIF 动画' : ''}）`}
                           onChange={() =>
                             void saveWallpaper(
                               wallpaperSelectionFor(item),
-                              `已切换为「${item.name}」`
+                              item.animated ? '已切换为 GIF 动态壁纸' : '壁纸已切换'
                             )
                           }
                           data-testid={`wallpaper-option-${item.id}`}
                         />
                         <WallpaperPreview item={item} />
-                        <span className="ft-wallpaper-text">
-                          <strong title={item.name}>{item.name}</strong>
-                          <small>
-                            {sourceLabel(item)} · {item.width}×{item.height}
-                          </small>
-                        </span>
                         {selected && (
                           <Check className="ts-icon ft-choice-check" aria-hidden="true" />
                         )}
@@ -461,7 +457,7 @@ export function AppearanceSettings() {
                         <button
                           type="button"
                           className="ts-icon-btn ft-wallpaper-delete"
-                          aria-label={`删除导入壁纸 ${item.name}`}
+                          aria-label={`删除第 ${ordinal} 张壁纸（已导入）`}
                           title="删除导入壁纸"
                           disabled={controlsDisabled}
                           onClick={() => setDeleteTarget(item)}
@@ -476,6 +472,57 @@ export function AppearanceSettings() {
               </div>
             </>
           )}
+          <div className="ft-field">
+            <span className="ft-label" id="appearance-fit-label">
+              显示方式
+            </span>
+            <div
+              className="ft-rotation-segmented ft-fit-options"
+              role="radiogroup"
+              aria-labelledby="appearance-fit-label"
+            >
+              {(
+                [
+                  ['contain', '完整显示'],
+                  ['cover', '填充裁切']
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={preferences.wallpaperFit === value}
+                  aria-label={label}
+                  className={cn(
+                    'ft-rotation-segmented-option',
+                    preferences.wallpaperFit === value &&
+                      'ft-rotation-segmented-option--selected'
+                  )}
+                  disabled={controlsDisabled}
+                  onClick={() =>
+                    void applyPreviewPatch(
+                      { wallpaperFit: value },
+                      value === 'contain' ? '壁纸已完整显示' : '壁纸已填充裁切'
+                    )
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <span className="ft-hint">
+              完整显示不会裁掉画面；多出的区域由柔和背景补足。窗口变化时自动适配。
+            </span>
+          </div>
+          <WallpaperRotationSettings
+            rotation={preferences.wallpaperRotation}
+            nextChangeAt={catalog?.rotation?.nextChangeAt ?? null}
+            eligibleCount={catalog?.rotation?.eligibleCount ?? catalog?.items.length ?? 0}
+            disabled={controlsDisabled || blurSaving}
+            onSave={(wallpaperRotation) =>
+              applyPreviewPatch({ wallpaperRotation }, '壁纸轮换设置已更新')
+            }
+          />
           <div className="ft-btnrow ft-appearance-actions">
             <button
               type="button"
@@ -565,7 +612,7 @@ export function AppearanceSettings() {
           if (!open && !deleteBusy) setDeleteTarget(null)
         }}
         title="删除导入的壁纸"
-        description={`将从 FlowTask 的数据目录中删除导入的「${deleteTarget?.name ?? ''}」。原始图片不会被删除；如果正在使用，会改用回退壁纸。`}
+        description="将从 FlowTask 的数据目录中删除这张导入壁纸。原始图片不会被删除；如果正在使用，会改用回退壁纸。"
         confirmLabel={deleteBusy ? '删除中…' : '确认删除'}
         destructive
         disabled={deleteBusy}

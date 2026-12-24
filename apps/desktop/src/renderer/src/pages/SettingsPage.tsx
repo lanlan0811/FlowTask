@@ -1,4 +1,5 @@
-import { useRef, useState, type MouseEvent } from 'react'
+import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
@@ -28,6 +29,7 @@ import { LoadingState, ErrorState } from '@/components/common/EmptyState'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
+import { MemorySettings } from '@/components/settings/MemorySettings'
 import { useSettings } from '@/hooks/useSettings'
 import { useUpdater } from '@/hooks/useUpdater'
 import { copyText, errorMessage, formatDateTime } from '@/lib/format'
@@ -40,6 +42,7 @@ const UPDATE_SOURCE_LABELS: Record<UpdateSourceId, string> = {
 
 const SECTION_NAV = [
   { id: 'appearance', label: '外观', icon: Palette },
+  { id: 'memory', label: '内存与性能', icon: Activity },
   { id: 'service', label: '本地服务', icon: Server },
   { id: 'token', label: 'API 令牌', icon: KeyRound },
   { id: 'preferences', label: '通知与托盘', icon: Sun },
@@ -81,8 +84,11 @@ export function SettingsPage() {
   const queryClient = useQueryClient()
   const settings = useSettings()
   const { state: updaterState, check: checkUpdate, reopen: reopenUpdate } = useUpdater()
-  const contentRef = useRef<HTMLDivElement>(null)
-  const [activeSection, setActiveSection] = useState('appearance')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedSection = searchParams.get('section')
+  const activeSection = SECTION_NAV.some((item) => item.id === requestedSection)
+    ? (requestedSection as string)
+    : 'appearance'
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [revealToken, setRevealToken] = useState(false)
   const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false)
@@ -112,24 +118,12 @@ export function SettingsPage() {
   const data = settings.data
   const portValue = portInput || String(data.configuredPort)
 
-  const scrollToSection = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
-    event.preventDefault()
-    setActiveSection(id)
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-
-  const handleContentScroll = () => {
-    const container = contentRef.current
-    if (!container) return
-    const containerTop = container.getBoundingClientRect().top
-    let current = SECTION_NAV[0].id
-    for (const item of SECTION_NAV) {
-      const section = document.getElementById(item.id)
-      if (section && section.getBoundingClientRect().top - containerTop <= 96) {
-        current = item.id
-      }
-    }
-    setActiveSection(current)
+  const selectSection = (id: string) => {
+    if (id === activeSection) return
+    const next = new URLSearchParams(searchParams)
+    if (id === 'appearance') next.delete('section')
+    else next.set('section', id)
+    setSearchParams(next, { replace: true })
   }
 
   const copy = async (text: string, label: string) => {
@@ -242,7 +236,7 @@ export function SettingsPage() {
 
   return (
     <>
-      <div className="ft-content h-full" ref={contentRef} onScroll={handleContentScroll}>
+      <div className="ft-content h-full">
         <div className="ft-page-head">
           <div>
             <h2>设置</h2>
@@ -259,28 +253,32 @@ export function SettingsPage() {
         </div>
 
         <div className="ft-set-layout">
-          <nav className="ft-card ft-setnav" aria-label="设置分区">
+          <nav className="ft-card ft-setnav" aria-label="设置分区" role="tablist" aria-orientation="vertical">
             {SECTION_NAV.map((item) => {
               const Icon = item.icon
               const active = activeSection === item.id
               return (
-                <a
+                <button
                   key={item.id}
-                  href={`#${item.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls={`settings-panel-${item.id}`}
                   className={cn(active && 'ft-setnav--active')}
-                  aria-current={active ? 'true' : undefined}
-                  onClick={(event) => scrollToSection(event, item.id)}
+                  onClick={() => selectSection(item.id)}
                 >
                   <Icon className="ts-icon" />
                   {item.label}
-                </a>
+                </button>
               )
             })}
           </nav>
 
           <div className="ft-setbody">
-            <AppearanceSettings />
+            {activeSection === 'appearance' ? <AppearanceSettings /> : null}
+            {activeSection === 'memory' ? <MemorySettings /> : null}
 
+            {activeSection === 'service' ? (
             <section className="ft-card" id="service">
               <div className="ft-card-head">
                 <h3>本地 API 服务</h3>
@@ -350,8 +348,10 @@ export function SettingsPage() {
                 </p>
               </div>
             </section>
+            ) : null}
 
             <div className="ft-setrow">
+              {activeSection === 'token' ? (
               <section className="ft-card" id="token">
                 <div className="ft-card-head">
                   <h3>API 访问令牌</h3>
@@ -420,7 +420,9 @@ export function SettingsPage() {
                   </p>
                 </div>
               </section>
+              ) : null}
 
+              {activeSection === 'preferences' ? (
               <section className="ft-card" id="preferences">
                 <div className="ft-card-head">
                   <h3>通知与托盘</h3>
@@ -467,8 +469,10 @@ export function SettingsPage() {
                   </div>
                 </div>
               </section>
+              ) : null}
             </div>
 
+            {activeSection === 'fcvm' ? (
             <section className="ft-card" id="fcvm">
               <div className="ft-card-head">
                 <h3>FCVM 自动触发</h3>
@@ -509,7 +513,9 @@ export function SettingsPage() {
                 </p>
               </div>
             </section>
+            ) : null}
 
+            {activeSection === 'data' ? (
             <section className="ft-card" id="data">
               <div className="ft-card-head">
                 <h3>数据目录与备份</h3>
@@ -580,7 +586,9 @@ export function SettingsPage() {
                 </div>
               </div>
             </section>
+            ) : null}
 
+            {activeSection === 'update' ? (
             <section className="ft-card" id="update">
               <div className="ft-card-head">
                 <h3>自动更新</h3>
@@ -735,7 +743,9 @@ export function SettingsPage() {
                 </div>
               </div>
             </section>
+            ) : null}
 
+            {activeSection === 'about' ? (
             <section className="ft-card" id="about">
               <div className="ft-card-head">
                 <h3>关于</h3>
@@ -760,6 +770,7 @@ export function SettingsPage() {
                 </div>
               </div>
             </section>
+            ) : null}
           </div>
         </div>
       </div>

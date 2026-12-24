@@ -158,6 +158,12 @@ import {
   type UpdaterState
 } from './updater'
 import {
+  MemoryOptimizeInputSchema,
+  MemoryStatusInputSchema,
+  type MemoryOptimizationEvent,
+  type MemoryStatus
+} from './memory'
+import {
   ApplyOutlineInputSchema,
   ApplyTemplateInputSchema,
   CreateTemplateFromTaskInputSchema,
@@ -326,7 +332,9 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'deliveryGate.manualReview': SubmitDeliveryManualReviewInputSchema,
   'deliveryGate.executionLog': DeliveryGateExecutionLogInputSchema,
   'deliveryGate.pickWorkspace': z.object({}).strict(),
-  'deliveryGate.pickExecutable': z.object({}).strict()
+  'deliveryGate.pickExecutable': z.object({}).strict(),
+  'memory.status': MemoryStatusInputSchema,
+  'memory.optimize': MemoryOptimizeInputSchema
 } as const
 
 export type IpcMethod = keyof typeof IPC_METHOD_INPUT_SCHEMAS
@@ -515,11 +523,16 @@ export interface FlowTaskApi {
     download(input?: UpdaterDownloadInputSchemaInput): Promise<UpdaterState>
     install(input?: UpdaterInstallInputSchemaInput): Promise<UpdaterState>
   }
+  memory: {
+    status(input?: MemoryStatusInputSchemaInput): Promise<MemoryStatus>
+    optimize(input?: MemoryOptimizeInputSchemaInput): Promise<MemoryStatus>
+  }
   events: {
     on(callback: (event: DomainEvent) => void): void
     onOpenTask(callback: (taskId: string) => void): void
     onOpenCognitive(callback: (sessionId: string) => void): void
     onUpdaterState(callback: (state: UpdaterState) => void): void
+    onMemoryOptimize(callback: (event: MemoryOptimizationEvent) => void): void
   }
 }
 
@@ -610,6 +623,8 @@ type UpdaterStatusInputSchemaInput = IpcInput<'updater.status'>
 type UpdaterCheckInputSchemaInput = IpcInput<'updater.check'>
 type UpdaterDownloadInputSchemaInput = IpcInput<'updater.download'>
 type UpdaterInstallInputSchemaInput = IpcInput<'updater.install'>
+type MemoryStatusInputSchemaInput = IpcInput<'memory.status'>
+type MemoryOptimizeInputSchemaInput = IpcInput<'memory.optimize'>
 type DeliveryGateOverviewInputSchemaInput = IpcInput<'deliveryGate.overview'>
 type ListDeliveryGateRunsInputSchemaInput = IpcInput<'deliveryGate.history'>
 type DeliveryGateRunIdInputSchemaInput = IpcInput<'deliveryGate.run'>
@@ -685,6 +700,7 @@ export const IPC_DOMAINS = {
   ],
   dsh: ['info', 'desktopStatus', 'installPlugin', 'createPairing', 'revokeClient'],
   updater: ['status', 'check', 'download', 'install'],
+  memory: ['status', 'optimize'],
   cognitive: [
     'list',
     'get',
@@ -728,6 +744,7 @@ export const IPC_EVENT_CHANNEL = 'flowtask:event'
 export const IPC_OPEN_TASK_CHANNEL = 'flowtask:open-task'
 export const IPC_OPEN_COGNITIVE_CHANNEL = 'flowtask:open-cognitive'
 export const IPC_UPDATER_CHANNEL = 'flowtask:updater-state'
+export const IPC_MEMORY_CHANNEL = 'flowtask:memory-status'
 
 export const IpcInvokeRequestSchema = z.object({
   method: z.string().min(1).max(100),

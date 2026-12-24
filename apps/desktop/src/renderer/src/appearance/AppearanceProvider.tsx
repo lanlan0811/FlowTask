@@ -18,6 +18,7 @@ import {
 } from '@flowtask/contracts'
 import { useSettings } from '@/hooks/useSettings'
 import { getAppearanceTokens, resolveThemePreference, type ResolvedTheme } from './tokens'
+import { AnimatedWallpaper } from './AnimatedWallpaper'
 
 export type WallpaperDisplayStatus =
   | 'active'
@@ -27,7 +28,16 @@ export type WallpaperDisplayStatus =
   | 'unavailable'
 
 export type AppearancePreview = Partial<
-  Pick<AppPreferences, 'theme' | 'colorPalette' | 'glassEnabled' | 'glassBlurPx'>
+  Pick<
+    AppPreferences,
+    | 'theme'
+    | 'colorPalette'
+    | 'glassEnabled'
+    | 'glassBlurPx'
+    | 'wallpaperFit'
+    | 'wallpaperRotation'
+    | 'memoryAutoOptimize'
+  >
 >
 
 interface AppearanceContextValue {
@@ -83,13 +93,14 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const wallpaper =
     resolvedTheme === 'light' ? (catalog?.effective.wallpaper ?? null) : null
   const wallpaperUrl = wallpaper?.imageUrl ?? null
+  const posterUrl = wallpaper ? (wallpaper.animated ? (wallpaper.posterUrl ?? null) : wallpaper.imageUrl) : null
   const wallpaperStatus: WallpaperDisplayStatus = (() => {
     if (resolvedTheme !== 'light') return 'inactive'
     if (catalogQuery.isError && !catalog) return 'unavailable'
     if (!catalog) return catalogQuery.isLoading ? 'loading' : 'none'
     if (!wallpaper) return 'none'
-    if (failedUrl === wallpaperUrl) return 'unavailable'
-    if (loadedUrl === wallpaperUrl) return 'active'
+    if (failedUrl === (posterUrl ?? wallpaperUrl)) return 'unavailable'
+    if (loadedUrl === (posterUrl ?? wallpaperUrl)) return 'active'
     return 'loading'
   })()
 
@@ -104,6 +115,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     root.dataset.theme = resolvedTheme
     root.dataset.palette = preferences.colorPalette
     root.dataset.glass = preferences.glassEnabled ? 'on' : 'off'
+    root.dataset.wallpaperFit = preferences.wallpaperFit
     root.style.setProperty('--ft-glass-blur', `${preferences.glassBlurPx}px`)
     const tokens = getAppearanceTokens(preferences.colorPalette, resolvedTheme)
     for (const [name, value] of Object.entries(tokens)) {
@@ -113,7 +125,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     resolvedTheme,
     preferences.colorPalette,
     preferences.glassEnabled,
-    preferences.glassBlurPx
+    preferences.glassBlurPx,
+    preferences.wallpaperFit
   ])
 
   useLayoutEffect(() => {
@@ -162,7 +175,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   )
 
   const showWallpaperImage =
-    resolvedTheme === 'light' && wallpaper && failedUrl !== wallpaper.imageUrl
+    resolvedTheme === 'light' && wallpaper && posterUrl && failedUrl !== posterUrl
 
   return (
     <AppearanceContext.Provider value={value}>
@@ -174,16 +187,30 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
           data-testid="appearance-wallpaper"
         >
           <img
-            key={wallpaper.imageUrl}
+            key={posterUrl}
             className="ft-wallpaper-image"
             data-testid="appearance-wallpaper-image"
-            src={wallpaper.imageUrl}
+            src={posterUrl ?? undefined}
             alt=""
             draggable={false}
             decoding="async"
-            onLoad={() => setLoadedUrl(wallpaper.imageUrl)}
-            onError={() => setFailedUrl(wallpaper.imageUrl)}
+            style={wallpaper.animated ? { display: 'none' } : undefined}
+            onLoad={() => setLoadedUrl(posterUrl ?? wallpaperUrl)}
+            onError={() => setFailedUrl(posterUrl ?? wallpaperUrl)}
           />
+          {wallpaper.animated && loadedUrl === posterUrl ? (
+            <AnimatedWallpaper
+              url={wallpaper.imageUrl}
+              posterUrl={posterUrl}
+            />
+          ) : null}
+          {preferences.wallpaperFit === 'contain' ? (
+            <div
+              className="ft-wallpaper-backdrop"
+              aria-hidden="true"
+              style={{ backgroundImage: `url("${wallpaper.thumbnailUrl}")` }}
+            />
+          ) : null}
         </div>
       ) : null}
       {preferences.glassEnabled ? (

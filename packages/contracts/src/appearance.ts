@@ -27,6 +27,56 @@ export const DEFAULT_WALLPAPER_SELECTION: WallpaperSelection = {
   id: null
 }
 
+export const WALLPAPER_FIT_MODES = ['contain', 'cover'] as const
+export const WallpaperFitSchema = z.enum(WALLPAPER_FIT_MODES)
+export type WallpaperFit = z.infer<typeof WallpaperFitSchema>
+
+export const WALLPAPER_ROTATION_MODES = ['off', 'interval', 'daily'] as const
+export const WallpaperRotationModeSchema = z.enum(WALLPAPER_ROTATION_MODES)
+export type WallpaperRotationMode = z.infer<typeof WallpaperRotationModeSchema>
+
+export const WALLPAPER_ROTATION_ORDERS = ['sequential', 'random'] as const
+export const WallpaperRotationOrderSchema = z.enum(WALLPAPER_ROTATION_ORDERS)
+export type WallpaperRotationOrder = z.infer<typeof WallpaperRotationOrderSchema>
+
+export const WALLPAPER_ROTATION_MIN_INTERVAL_MINUTES = 5
+export const WALLPAPER_ROTATION_MAX_INTERVAL_MINUTES = 10080
+
+export const WallpaperTimeOfDaySchema = z
+  .string()
+  .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, '定时时间必须是 HH:mm')
+
+export const WallpaperRotationPreferencesSchema = z
+  .object({
+    mode: WallpaperRotationModeSchema.default('off'),
+    order: WallpaperRotationOrderSchema.default('sequential'),
+    intervalMinutes: z
+      .number()
+      .int()
+      .min(WALLPAPER_ROTATION_MIN_INTERVAL_MINUTES)
+      .max(WALLPAPER_ROTATION_MAX_INTERVAL_MINUTES)
+      .default(60),
+    dailyTimes: z
+      .array(WallpaperTimeOfDaySchema)
+      .min(1)
+      .max(12)
+      .default(['09:00'])
+      .refine((times) => new Set(times).size === times.length, '定时时间不能重复')
+  })
+  .strict()
+export type WallpaperRotationPreferences = z.infer<typeof WallpaperRotationPreferencesSchema>
+
+export const DEFAULT_WALLPAPER_ROTATION: WallpaperRotationPreferences =
+  WallpaperRotationPreferencesSchema.parse({})
+
+export const WallpaperRotationStatusSchema = z
+  .object({
+    nextChangeAt: ISODateTimeSchema.nullable(),
+    eligibleCount: z.number().int().nonnegative()
+  })
+  .strict()
+export type WallpaperRotationStatus = z.infer<typeof WallpaperRotationStatusSchema>
+
 export const WALLPAPER_FORMATS = [
   'png',
   'jpeg',
@@ -57,6 +107,10 @@ export const WallpaperItemSchema = z
     /** Only the app's controlled flowtask-wallpaper:// protocol URL. */
     imageUrl: z.string().min(1).max(2048),
     thumbnailUrl: z.string().min(1).max(2048),
+    /** Present for animated GIFs that can be played as a real animation. */
+    animated: z.boolean().optional(),
+    /** Static fallback used in dark/hidden/reduced-motion contexts. */
+    posterUrl: z.string().min(1).max(2048).optional(),
     importedAt: ISODateTimeSchema.optional()
   })
   .strict()
@@ -85,7 +139,8 @@ export const AppearanceCatalogSchema = z
   .object({
     items: z.array(WallpaperItemSchema).max(500),
     effective: WallpaperResolutionSchema,
-    defaultId: WallpaperIdSchema.nullable()
+    defaultId: WallpaperIdSchema.nullable(),
+    rotation: WallpaperRotationStatusSchema.optional()
   })
   .strict()
 export type AppearanceCatalog = z.infer<typeof AppearanceCatalogSchema>

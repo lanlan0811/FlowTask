@@ -1,0 +1,132 @@
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Gauge, RefreshCw } from 'lucide-react'
+import { toast } from 'sonner'
+import type { MemoryStatus } from '@flowtask/contracts'
+import { CanvasBadge } from '@/components/common/CanvasBadges'
+import { useSettings } from '@/hooks/useSettings'
+import { errorMessage, formatDateTime } from '@/lib/format'
+
+function formatMiB(bytes: number): string {
+  return `${Math.round(bytes / (1024 * 1024))} MB`
+}
+
+export function MemorySettings() {
+  const queryClient = useQueryClient()
+  const settings = useSettings()
+  const [busy, setBusy] = useState(false)
+  const [optimizing, setOptimizing] = useState(false)
+  const statusQuery = useQuery({
+    queryKey: ['memory', 'status'],
+    queryFn: () => window.flowtask.memory.status({}),
+    refetchInterval: 15_000
+  })
+  const status = statusQuery.data
+  const auto = settings.data?.preferences.memoryAutoOptimize ?? true
+
+  const toggleAuto = async (enabled: boolean) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await window.flowtask.settings.updatePreferences({ memoryAutoOptimize: enabled })
+      await queryClient.invalidateQueries({ queryKey: ['settings'] })
+      await queryClient.invalidateQueries({ queryKey: ['memory'] })
+      toast.success(enabled ? '已开启自动内存优化' : '已关闭自动内存优化')
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const optimizeNow = async () => {
+    if (optimizing) return
+    setOptimizing(true)
+    try {
+      const next: MemoryStatus = await window.flowtask.memory.optimize({})
+      queryClient.setQueryData(['memory', 'status'], next)
+      toast.success('内存优化已完成')
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      setOptimizing(false)
+    }
+  }
+
+  return (
+    <section className="ft-card" id="memory" data-testid="memory-settings-section">
+      <div className="ft-card-head">
+        <h3>内存与性能</h3>
+        <CanvasBadge tone={status?.lowMemoryTier ? 'info' : 'neutral'}>
+          {status?.lowMemoryTier ? '低内存档位（2GB 优先）' : '标准档位'}
+        </CanvasBadge>
+      </div>
+      <div className="ft-cardbody">
+        <div className="ft-switchrow">
+          <div className="ft-switchtext">
+            <strong>自动内存优化</strong>
+            <span>
+              默认开启。内存超过阈值且已过冷却时间时，自动释放非当前页面的缓存、暂停动画壁纸解码并清理代码缓存；不会结束进程或打断写入。
+            </span>
+          </div>
+          <input
+            className="ft-toggle"
+            type="checkbox"
+            role="switch"
+            aria-label="自动内存优化"
+            checked={auto}
+            disabled={busy}
+            onChange={(event) => void toggleAuto(event.target.checked)}
+            data-testid="memory-auto-optimize-switch"
+          />
+        </div>
+
+        <div className="ft-kvrows" style={{ marginTop: 12 }}>
+          <div className="ft-kvrow">
+            <span>当前应用私有内存</span>
+            <strong>{status ? formatMiB(status.privateBytes) : '读取中…'}</strong>
+          </div>
+          <div className="ft-kvrow">
+            <span>当前工作集</span>
+            <strong>{status ? formatMiB(status.workingSetBytes) : '—'}</strong>
+          </div>
+          <div className="ft-kvrow">
+            <span>自动优化阈值</span>
+            <strong>{status ? formatMiB(status.thresholdBytes) : '—'}</strong>
+          </div>
+          <div className="ft-kvrow">
+            <span>上次优化</span>
+            <strong>
+              {status?.lastOptimizationAt ? formatDateTime(status.lastOptimizationAt) : '尚未执行'}
+              {status?.lastReason === 'auto'
+                ? '（自动）'
+                : status?.lastReason === 'manual'
+                  ? '（手动）'
+                  : ''}
+            </strong>
+          </div>
+        </div>
+
+        <div className="ft-btnrow" style={{ marginTop: 12 }}>
+          <button
+            type="button"
+            className="ts-btn ts-btn--secondary"
+            onClick={() => void optimizeNow()}
+            disabled={optimizing}
+            data-testid="memory-optimize-now"
+          >
+            {optimizing ? (
+              <RefreshCw className="ts-icon animate-spin" />
+            ) : (
+              <Gauge className="ts-icon" />
+            )}
+            {optimizing ? '正在优化…' : '立即优化'}
+          </button>
+          <span className="ft-hint">
+            优化只回收可重建缓存；未保存的表单、正在进行的写入与当前页面不受影响。
+          </span>
+        </div>
+      </div>
+    </section>
+  )
+}

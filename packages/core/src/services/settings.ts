@@ -4,6 +4,7 @@ import type {
   BackupResult,
   SettingsView,
   UpdatePreferencesInput,
+  WallpaperSelection,
   WriteContext
 } from '@flowtask/contracts'
 import type { CoreContext } from '../context'
@@ -59,6 +60,14 @@ export class SettingsService {
     if (input.glassEnabled !== undefined) patch.glassEnabled = input.glassEnabled
     if (input.glassBlurPx !== undefined) patch.glassBlurPx = input.glassBlurPx
     if (input.wallpaper !== undefined) patch.wallpaper = input.wallpaper
+    if (input.wallpaperFit !== undefined) patch.wallpaperFit = input.wallpaperFit
+    if (input.wallpaperRotation !== undefined) {
+      const times = [...input.wallpaperRotation.dailyTimes].sort()
+      patch.wallpaperRotation = { ...input.wallpaperRotation, dailyTimes: times }
+    }
+    if (input.memoryAutoOptimize !== undefined) {
+      patch.memoryAutoOptimize = input.memoryAutoOptimize
+    }
     if (Object.keys(patch).length === 0) {
       throw new FlowTaskError('VALIDATION_FAILED', '至少需要修改一个偏好')
     }
@@ -73,6 +82,16 @@ export class SettingsService {
     )
     this.ctx.emitEvent('settings.changed', 'settings.preferences', wc.source, 'config')
     return this.view()
+  }
+
+  /**
+   * 定时轮换只改当前选择，不产生每次切换一条的审计噪声；轮换配置本身仍走
+   * updatePreferences 并正常审计。调用方只有在与当前配置比较确认有效时才写。
+   */
+  applyWallpaperRotation(selection: WallpaperSelection): AppPreferences {
+    const updated = this.configStore.updatePreferences({ wallpaper: selection })
+    this.ctx.emitEvent('settings.changed', 'settings.wallpaper.rotation', 'ui', 'config')
+    return updated.preferences
   }
 
   rotateToken(wc: WriteContext): SettingsView {

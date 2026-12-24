@@ -1,25 +1,54 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Route, Routes, useNavigate, Navigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { AppTopbar } from '@/components/layout/AppTopbar'
 import { AppearanceProvider } from '@/appearance/AppearanceProvider'
-import { TasksLayout } from '@/pages/tasks/TasksLayout'
-import { TasksOverview } from '@/pages/tasks/TasksOverview'
-import { TaskDetailPage } from '@/pages/tasks/TaskDetailPage'
-import { BrainstormsPage } from '@/pages/brainstorms/BrainstormsPage'
-import { BrainstormCanvasPage } from '@/pages/brainstorms/BrainstormCanvasPage'
-import { TemplatesPage } from '@/pages/TemplatesPage'
-import { LogsPage } from '@/pages/LogsPage'
-import { SettingsPage } from '@/pages/SettingsPage'
-import { McpConfigPage } from '@/pages/McpConfigPage'
-import { DshPluginPage } from '@/pages/DshPluginPage'
-import { NotFoundPage } from '@/pages/NotFoundPage'
-import { CognitivePage } from '@/pages/CognitivePage'
-import { DeliveryGatePage } from '@/pages/DeliveryGatePage'
+import { LoadingState } from '@/components/common/EmptyState'
 import { UpdateDialog } from '@/components/updater/UpdateDialog'
 import { TaskFormDialog } from '@/components/tasks/TaskFormDialog'
+import { createDomainEventInvalidator } from '@/lib/domain-events'
+
+const TasksLayout = lazy(() =>
+  import('@/pages/tasks/TasksLayout').then((m) => ({ default: m.TasksLayout }))
+)
+const TasksOverview = lazy(() =>
+  import('@/pages/tasks/TasksOverview').then((m) => ({ default: m.TasksOverview }))
+)
+const TaskDetailPage = lazy(() =>
+  import('@/pages/tasks/TaskDetailPage').then((m) => ({ default: m.TaskDetailPage }))
+)
+const BrainstormsPage = lazy(() =>
+  import('@/pages/brainstorms/BrainstormsPage').then((m) => ({ default: m.BrainstormsPage }))
+)
+const BrainstormCanvasPage = lazy(() =>
+  import('@/pages/brainstorms/BrainstormCanvasPage').then((m) => ({
+    default: m.BrainstormCanvasPage
+  }))
+)
+const TemplatesPage = lazy(() =>
+  import('@/pages/TemplatesPage').then((m) => ({ default: m.TemplatesPage }))
+)
+const LogsPage = lazy(() => import('@/pages/LogsPage').then((m) => ({ default: m.LogsPage })))
+const SettingsPage = lazy(() =>
+  import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+)
+const McpConfigPage = lazy(() =>
+  import('@/pages/McpConfigPage').then((m) => ({ default: m.McpConfigPage }))
+)
+const DshPluginPage = lazy(() =>
+  import('@/pages/DshPluginPage').then((m) => ({ default: m.DshPluginPage }))
+)
+const NotFoundPage = lazy(() =>
+  import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
+)
+const CognitivePage = lazy(() =>
+  import('@/pages/CognitivePage').then((m) => ({ default: m.CognitivePage }))
+)
+const DeliveryGatePage = lazy(() =>
+  import('@/pages/DeliveryGatePage').then((m) => ({ default: m.DeliveryGatePage }))
+)
 
 let eventsBound = false
 
@@ -27,13 +56,25 @@ function AppShell() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [newTask, setNewTask] = useState<{ parentId: string | null } | null>(null)
+  const invalidatorRef = useRef<ReturnType<typeof createDomainEventInvalidator> | null>(null)
 
   useEffect(() => {
     if (eventsBound) return
     eventsBound = true
-    window.flowtask.events.on(() => {
-      void queryClient.invalidateQueries()
-    })
+    const invalidator = createDomainEventInvalidator(queryClient)
+    invalidatorRef.current = invalidator
+    window.flowtask.events.on((event) => invalidator.push(event))
+    if (typeof window.flowtask.events.onMemoryOptimize === 'function') {
+      window.flowtask.events.onMemoryOptimize((event) => {
+        if (event.phase !== 'requested') return
+        window.dispatchEvent(new Event('flowtask:memory-pressure'))
+        queryClient.removeQueries({
+          predicate: (query) =>
+            query.getObserversCount() === 0 &&
+            query.state.fetchStatus !== 'fetching'
+        })
+      })
+    }
     window.flowtask.events.onOpenTask((taskId) => {
       navigate(`/tasks/${taskId}`)
     })
@@ -48,6 +89,13 @@ function AppShell() {
       <main className="ft-main">
         <AppTopbar />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <Suspense
+            fallback={
+              <div className="ft-content h-full">
+                <LoadingState label="正在打开页面…" />
+              </div>
+            }
+          >
           <Routes>
             <Route path="/" element={<Navigate to="/tasks" replace />} />
             <Route
@@ -68,6 +116,7 @@ function AppShell() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
+          </Suspense>
         </div>
       </main>
       <TaskFormDialog

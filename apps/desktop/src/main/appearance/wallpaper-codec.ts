@@ -1,5 +1,5 @@
 import { ResizeFilterType, ResizeFit, Transformer } from '@napi-rs/image'
-import { decompressFrames, parseGIF, type ParsedFrame } from 'gifuct-js'
+import { decompressFrame, parseGIF } from 'gifuct-js'
 import heicDecode from 'heic-decode'
 
 export const MAX_WALLPAPER_BYTES = 64 * 1024 * 1024
@@ -10,6 +10,9 @@ export const WALLPAPER_WEBP_QUALITY = 82
 export const WALLPAPER_THUMB_QUALITY = 76
 export const WALLPAPER_PIPELINE_VERSION = 1
 export const WALLPAPER_DECODE_TIMEOUT_MS = 20_000
+export const MAX_ANIMATED_GIF_FRAMES = 300
+export const MAX_ANIMATED_GIF_DURATION_MS = 120_000
+export const MAX_ANIMATED_GIF_PIXELS = 500_000_000
 
 export type WallpaperFormat =
   | 'png'
@@ -51,6 +54,12 @@ export interface NormalizedWallpaper {
   height: number
   webp: Uint8Array
   thumbnail: Uint8Array
+  /** Present only when the source GIF has more than one usable frame. The
+   * original validated GIF bytes are stored separately as the playback asset. */
+  animation?: {
+    frames: number
+    durationMs: number
+  }
 }
 
 const HEIC_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx'])
@@ -249,10 +258,11 @@ async function encodeThumbnail(
     .webp(WALLPAPER_THUMB_QUALITY)
 }
 
-function firstGifFrame(bytes: Uint8Array): {
+function analyzeGif(bytes: Uint8Array): {
   width: number
   height: number
   pixels: Uint8Array
+  animation?: { frames: number; durationMs: number }
 } {
   let gif: ReturnType<typeof parseGIF>
   try {
@@ -266,39 +276,94 @@ function firstGifFrame(bytes: Uint8Array): {
     throw new WallpaperCodecError('invalid-image', 'GIF 尺寸无效')
   }
   assertWallpaperDimensions(width, height)
-  let frame: ParsedFrame | undefined
-  try {
-    frame = decompressFrames(gif, true)[0]
-  } catch {
-    throw new WallpaperCodecError('invalid-image', 'GIF 图片损坏或无法解码')
-  }
-  if (!frame || !frame.patch || frame.patch.length < 4) {
+  type GifFrameLike = { gce?: { delay?: number }; image?: { descriptor?: unknown } }
+  const rawFrames = (Array.isArray(gif.frames) ? gif.frames : []) as unknown as GifFrameLike[]
+  const imageFrames = rawFrames.filter(
+    (frame) => frame && typeof frame === 'object' && frame.image && frame.image.descriptor
+  )
+  if (imageFrames.length === 0) {
     throw new WallpaperCodecError('invalid-image', 'GIF 没有可用的首帧')
   }
-  const { dims, patch } = frame
-  if (
-    dims.width <= 0 ||
-    dims.height <= 0 ||
-    dims.left < 0 ||
-    dims.top < 0 ||
-    dims.left + dims.width > width ||
-    dims.top + dims.height > height ||
-    patch.length < dims.width * dims.height * 4
-  ) {
-    throw new WallpaperCodecError('invalid-image', 'GIF 首帧尺寸无效')
+  if (imageFrames.length > MAX_ANIMATED_GIF_FRAMES) {
+    throw new WallpaperCodecError(
+      'too-many-pixels',
+      `GIF 动画超过 ${MAX_ANIMATED_GIF_FRAMES} 帧上限，已拒绝`
+    )
   }
-  const pixels = new Uint8Array(width * height * 4)
-  for (let y = 0; y < dims.height; y += 1) {
-    for (let x = 0; x < dims.width; x += 1) {
-      const from = (y * dims.width + x) * 4
-      const to = ((dims.top + y) * width + dims.left + x) * 4
-      pixels[to] = patch[from]
-      pixels[to + 1] = patch[from + 1]
-      pixels[to + 2] = patch[from + 2]
-      pixels[to + 3] = patch[from + 3]
+  let pixels: Uint8Array | null = null
+  let totalPixels = 0
+  let durationMs = 0
+  let usableFrames = 0
+  try {
+    for (const frame of imageFrames) {
+      // Decompress one frame at a time. Retaining all decoded patches would
+      // multiply memory by frame count before the caps could even be enforced.
+      const decoded = decompressFrame(
+        frame as unknown as Parameters<typeof decompressFrame>[0],
+        gif.gct,
+        true
+      )
+      if (!decoded || !decoded.patch || decoded.patch.length < 4) {
+        throw new WallpaperCodecError('invalid-image', 'GIF 图片损坏或无法解码')
+      }
+      const { dims, patch } = decoded
+      if (
+        dims.width <= 0 ||
+        dims.height <= 0 ||
+        dims.left < 0 ||
+        dims.top < 0 ||
+        dims.left + dims.width > width ||
+        dims.top + dims.height > height ||
+        patch.length < dims.width * dims.height * 4
+      ) {
+        throw new WallpaperCodecError('invalid-image', 'GIF 帧尺寸无效')
+      }
+      totalPixels += dims.width * dims.height
+      if (totalPixels > MAX_ANIMATED_GIF_PIXELS) {
+        throw new WallpaperCodecError(
+          'too-many-pixels',
+          'GIF 动画解码像素总量超过上限，已拒绝'
+        )
+      }
+      const rawDelay = Number(frame.gce?.delay)
+      durationMs += Math.max(
+        20,
+        Number.isFinite(rawDelay) && rawDelay > 0 ? rawDelay * 10 : 100
+      )
+      if (durationMs > MAX_ANIMATED_GIF_DURATION_MS) {
+        throw new WallpaperCodecError(
+          'too-large',
+          `GIF 动画超过 ${MAX_ANIMATED_GIF_DURATION_MS / 1000} 秒上限，已拒绝`
+        )
+      }
+      if (!pixels) {
+        pixels = new Uint8Array(width * height * 4)
+        for (let y = 0; y < dims.height; y += 1) {
+          for (let x = 0; x < dims.width; x += 1) {
+            const from = (y * dims.width + x) * 4
+            const to = ((dims.top + y) * width + dims.left + x) * 4
+            pixels[to] = patch[from]
+            pixels[to + 1] = patch[from + 1]
+            pixels[to + 2] = patch[from + 2]
+            pixels[to + 3] = patch[from + 3]
+          }
+        }
+      }
+      usableFrames += 1
     }
+  } catch (error) {
+    if (error instanceof WallpaperCodecError) throw error
+    throw new WallpaperCodecError('invalid-image', 'GIF 图片损坏或无法解码')
   }
-  return { width, height, pixels }
+  if (!pixels) {
+    throw new WallpaperCodecError('invalid-image', 'GIF 没有可用的首帧')
+  }
+  return {
+    width,
+    height,
+    pixels,
+    ...(usableFrames > 1 ? { animation: { frames: usableFrames, durationMs } } : {})
+  }
 }
 
 /**
@@ -343,7 +408,7 @@ export async function normalizeWallpaperBytes(input: Uint8Array): Promise<Normal
   }
 
   if (ascii(bytes, 0, 6) === 'GIF87a' || ascii(bytes, 0, 6) === 'GIF89a') {
-    const frame = firstGifFrame(bytes)
+    const frame = analyzeGif(bytes)
     try {
       const source = Transformer.fromRgbaPixels(frame.pixels, frame.width, frame.height)
       const full = await source.webp(WALLPAPER_WEBP_QUALITY)
@@ -357,7 +422,8 @@ export async function normalizeWallpaperBytes(input: Uint8Array): Promise<Normal
         width: frame.width,
         height: frame.height,
         webp: new Uint8Array(full),
-        thumbnail: new Uint8Array(thumb)
+        thumbnail: new Uint8Array(thumb),
+        ...(frame.animation ? { animation: frame.animation } : {})
       }
     } catch {
       throw new WallpaperCodecError('invalid-image', 'GIF 图片损坏或无法解码')

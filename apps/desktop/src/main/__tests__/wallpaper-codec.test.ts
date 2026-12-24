@@ -54,6 +54,17 @@ describe('壁纸图片规范化', () => {
     }
   })
 
+  it('多帧 GIF 返回动画元数据，单帧 GIF 不标记为动画', async () => {
+    const animated = await normalizeWallpaperBytes(await fixture('animated.gif'))
+    expect(animated.format).toBe('gif')
+    expect(animated.animation?.frames).toBeGreaterThanOrEqual(2)
+    expect(animated.animation?.durationMs).toBeGreaterThan(0)
+    const first = await new Transformer(animated.webp).rawPixels()
+    expect(first[0]).toBeGreaterThan(150)
+    // 首帧仍然是稳定的静态海报（浏览器回退/减少动态效果时使用）
+    expect(await hasWebpSignature(animated.webp)).toBe(true)
+  })
+
   it('应用 EXIF 方向并保留透明通道', async () => {
     const rotated = await normalizeWallpaperBytes(await fixture('oriented.jpg'))
     expect([rotated.width, rotated.height]).toEqual([2, 4])
