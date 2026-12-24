@@ -153,12 +153,13 @@ try {
   async function queryCount(label) {
     const c = await page.evaluate(() => {
       const qc = window.__flowtaskQueryClient
+      if (!qc) return null
       return {
         all: qc.getQueryCache().getAll().length,
         observed: qc.getQueryCache().getAll().filter((q) => q.getObserversCount() > 0).length
       }
     })
-    qCounts.push({ label, ...c })
+    qCounts.push({ label, ...(c ?? { all: null, observed: null }) })
     return c
   }
 
@@ -183,7 +184,9 @@ try {
   const tail = await page.evaluate(() => ({
     longTasks: window.__v256.longTasks,
     eventTimings: window.__v256.eventTimings,
-    queryCacheKeys: window.__flowtaskQueryClient.getQueryCache().getAll().map((q) => q.queryKey)
+    queryCacheKeys: window.__flowtaskQueryClient
+      ? window.__flowtaskQueryClient.getQueryCache().getAll().map((q) => q.queryKey)
+      : null
   }))
   await page.waitForTimeout(300)
   const finalLongTasks = await page.evaluate(() => window.__v256.longTasks)
