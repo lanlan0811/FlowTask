@@ -267,7 +267,8 @@ function AuditPanel({
     },
     enabled: !hidden,
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    maxPages: 3
   })
   const items = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data])
 
@@ -465,7 +466,8 @@ function IntegrationPanel({
     },
     enabled: !hidden,
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    maxPages: 3
   })
   const items = useMemo(
     () => query.data?.pages.flatMap((page) => page.items) ?? [],
@@ -658,7 +660,8 @@ function NotificationPanel({
       }),
     enabled: !hidden,
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    maxPages: 3
   })
   const items = useMemo(
     () => query.data?.pages.flatMap((page) => page.items) ?? [],
@@ -756,3 +759,4 @@ function NotificationPanel({
     </div>
   )
 }
+
