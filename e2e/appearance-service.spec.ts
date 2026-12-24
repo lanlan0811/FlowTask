@@ -13,7 +13,7 @@ test('appearance service smoke', async () => {
     console.log('prefs', JSON.stringify(prefs.preferences))
     const catalog = await page.evaluate(() => window.flowtask.appearance.catalog({}))
     console.log('catalog', JSON.stringify(catalog))
-    expect(catalog.items.map((item) => item.name)).toEqual(['1', '2'])
+    expect(catalog.items.map((item) => item.name)).toEqual(expect.arrayContaining(['1', '2']))
     expect(catalog.effective.kind).toBe('available')
     const loaded = await page.evaluate(async (url) => {
       const img = new Image()

@@ -7,6 +7,7 @@
  */
 import { createCore } from '@flowtask/core'
 import { CanvasBridgeServer, LocalApiServer } from '@flowtask/api'
+import { ERROR_CODES } from '@flowtask/contracts'
 import { CognitiveRuntime } from './cognitive-runtime'
 import type {
   BackendChildMessage,
@@ -56,9 +57,12 @@ function messageOf(error: unknown): string {
 function serializedError(error: unknown): BackendSerializedError {
   if (error instanceof Error) {
     const candidate = error as Error & { code?: unknown; details?: unknown }
+    const rawCode = typeof candidate.code === 'string' ? candidate.code : 'INTERNAL_ERROR'
+    const known = (ERROR_CODES as readonly string[]).includes(rawCode)
     return {
-      code: typeof candidate.code === 'string' ? candidate.code : 'INTERNAL_ERROR',
-      message: error.message,
+      // 非业务错误（如 fs 的 EISDIR）不能把内部路径/系统错误原文暴露到界面
+      code: known ? rawCode : 'INTERNAL_ERROR',
+      message: known ? error.message : '操作失败，请稍后重试',
       ...(candidate.details === undefined ? {} : { details: candidate.details })
     }
   }

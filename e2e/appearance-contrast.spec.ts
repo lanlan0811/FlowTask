@@ -25,10 +25,22 @@ function contrast(foreground: string, background: [number, number, number]): num
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
 }
 
-function medianColor(pixels: Uint8Array, width: number, x: number, y: number, w: number, h: number) {
+function medianColor(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+) {
   const colors: Array<[number, number, number]> = []
-  for (let yy = Math.ceil(y); yy < Math.floor(y + h); yy += 2) {
-    for (let xx = Math.ceil(x); xx < Math.floor(x + w); xx += 2) {
+  // Clamp to the visible screenshot: a tall card can extend below the viewport
+  // and those pixels do not exist in the captured image.
+  const yEnd = Math.min(height, Math.floor(y + h))
+  const xEnd = Math.min(width, Math.floor(x + w))
+  for (let yy = Math.max(0, Math.ceil(y)); yy < yEnd; yy += 2) {
+    for (let xx = Math.max(0, Math.ceil(x)); xx < xEnd; xx += 2) {
       const index = (yy * width + xx) * 4
       colors.push([pixels[index], pixels[index + 1], pixels[index + 2]])
     }
@@ -101,7 +113,7 @@ test('worst-case wallpaper contrast audit', async () => {
         const s = info.surface
         // Use a mid-height strip of the surface excluding its border; median rejects text pixels.
         const pad = 10
-        const bg = medianColor(pixels, width, s.x * ratio + pad, s.y * ratio + pad, s.width * ratio - pad * 2, s.height * ratio - pad * 2)
+        const bg = medianColor(pixels, width, meta.height, s.x * ratio + pad, s.y * ratio + pad, s.width * ratio - pad * 2, s.height * ratio - pad * 2)
         results.push({
           name: candidate.name,
           color: info.color,

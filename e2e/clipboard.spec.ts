@@ -10,6 +10,7 @@ test('桌面剪贴板：设置令牌与 MCP 配置复制均通过主进程写入
       window.location.hash = '#/settings'
     })
     await expect(page.getByRole('heading', { name: '设置', exact: true }).first()).toBeVisible()
+    await page.getByRole('tab', { name: 'API 令牌' }).click()
     await page.getByRole('button', { name: '复制令牌', exact: true }).click()
     await expect(page.getByText('令牌已复制', { exact: true })).toBeVisible()
     expect(await context.app.evaluate(({ clipboard }) => clipboard.readText())).toBe(context.token)

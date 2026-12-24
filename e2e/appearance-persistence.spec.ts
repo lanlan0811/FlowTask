@@ -109,7 +109,7 @@ test('missing imported selection falls back with an actionable warning', async (
     await page.getByTestId('nav-settings').click()
     await page.locator('#appearance').scrollIntoViewIfNeeded()
     await expect(page.getByTestId('wallpaper-fallback')).toBeVisible()
-    await expect(page.getByTestId('wallpaper-fallback')).toContainText('当前临时显示「1」')
+    await expect(page.getByTestId('wallpaper-fallback')).toContainText('当前临时显示默认壁纸')
     await page.getByRole('button', { name: '使用回退壁纸' }).click()
     await expect(page.getByTestId('wallpaper-fallback')).toHaveCount(0)
     const prefs = await page.evaluate(() => window.flowtask.settings.get())

@@ -18,7 +18,7 @@ export function queryPrefixesForEvent(event: DomainEvent): string[] {
     case 'git.changed':
       return ['git', 'tasks', 'task', 'logs', 'deliveryGate']
     case 'brainstorms.changed':
-      return ['brainstorms', 'logs']
+      return ['brainstorms', 'brainstorm', 'logs']
     case 'templates.changed':
       return ['templates', 'logs']
     case 'logs.changed':
