@@ -7,6 +7,10 @@
 <p align="center"><strong>本地优先的 Vibe Coding 任务调度中心</strong></p>
 
 <p align="center">
+  <strong>简体中文</strong> | <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/lanlan0811/FlowTask/actions/workflows/ci.yml"><img src="https://github.com/lanlan0811/FlowTask/actions/workflows/ci.yml/badge.svg" alt="CI 状态"></a>
   <a href="https://github.com/lanlan0811/FlowTask/releases/latest"><img src="https://img.shields.io/github/v/release/lanlan0811/FlowTask?label=release" alt="最新版本"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
