@@ -92,13 +92,13 @@ For detailed rules, see [Delivery Gate](docs/delivery-gate.md), [FCVM Architectu
 ### FCVM Cognitive Virtual Machine
 
 <p align="center">
-  <a href="docs/diagrams/fcvm-mindmap.svg"><img src="docs/diagrams/fcvm-mindmap.svg" alt="FCVM Cognitive Virtual Machine mind map: positioning, read-only inner-loop projection, five-stage outer loop, auto-trigger V2, state and persistence, hard boundaries" width="100%"></a>
+  <a href="docs/diagrams/fcvm-mindmap.en.svg"><img src="docs/diagrams/fcvm-mindmap.en.svg" alt="FCVM Cognitive Virtual Machine mind map: positioning, read-only inner-loop projection, five-stage outer loop, auto-trigger V2, state and persistence, hard boundaries" width="100%"></a>
 </p>
 
 ### FCVM Delivery Gate
 
 <p align="center">
-  <a href="docs/diagrams/fcvm-delivery-gate-mindmap.svg"><img src="docs/diagrams/fcvm-delivery-gate-mindmap.svg" alt="FCVM Delivery Gate mind map: positioning, policy, checks, snapshots and invalidation, lifecycle, evidence and remediation loop" width="100%"></a>
+  <a href="docs/diagrams/fcvm-delivery-gate-mindmap.en.svg"><img src="docs/diagrams/fcvm-delivery-gate-mindmap.en.svg" alt="FCVM Delivery Gate mind map: positioning, policy, checks, snapshots and invalidation, lifecycle, evidence and remediation loop" width="100%"></a>
 </p>
 
 Click an image to view the original SVG. For the complete rules, see [FCVM Architecture](docs/fcvm-architecture.md), [FCVM Auto-Trigger V2](docs/fcvm-auto-trigger-v2.md), and [Delivery Gate](docs/delivery-gate.md).
