@@ -239,7 +239,11 @@ parentPort.on('message', (event) => {
           kind: 'response',
           id: 0,
           ok: false,
-          error: serializedError(error),
+          // 详细原因只进主进程日志；界面显示可操作提示而不是内部路径/系统错误。
+          error: {
+            code: 'INTERNAL_ERROR',
+            message: 'FlowTask 后台初始化失败，请检查数据目录或数据库文件后重试'
+          },
           snapshot: null
         })
         setImmediate(() => process.exit(1))

@@ -19,6 +19,9 @@ const queryClient = new QueryClient({
   }
 })
 
+// 只读诊断句柄：供本机验收脚本读取查询缓存规模（不暴露 IPC、不接受写操作）。
+;(window as unknown as { __flowtaskQueryClient?: QueryClient }).__flowtaskQueryClient = queryClient
+
 const root = document.getElementById('root')
 if (!root) throw new Error('未找到渲染根节点')
 

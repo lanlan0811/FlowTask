@@ -270,6 +270,23 @@ function createTray(): void {
   updateTrayMenu()
 }
 
+function rendererLoadFailureHtml(errorCode: number): string {
+  const code = Number.isFinite(errorCode) ? Math.trunc(errorCode) : 0
+  return [
+    '<!doctype html>',
+    '<html lang="zh-CN"><head><meta charset="utf-8" />',
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'" />',
+    '<title>简程 FlowTask - 界面加载失败</title>',
+    '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1020;color:#e5edff;font-family:"Microsoft YaHei",system-ui,sans-serif}main{max-width:520px;padding:32px;border:1px solid #33415c;border-radius:14px;background:#141b31}h1{margin:0 0 12px;font-size:22px}p{line-height:1.7;color:#a9b8d6}button{margin-top:16px;padding:8px 16px;border-radius:8px;border:1px solid #4d76d8;background:#2451b8;color:white;font-size:14px;cursor:pointer}code{color:#9fc0ff}</style>',
+    '</head><body><main>',
+    '<h1>界面加载失败</h1>',
+    `<p>页面资源未能加载（错误代码 <code>${code}</code>）。请先完全退出 FlowTask 后重新启动。</p>`,
+    '<p>如果多次出现，请检查安装文件是否完整，或备份数据目录后重新安装应用。</p>',
+    '<button type="button" onclick="window.close()">退出应用</button>',
+    '</main></body></html>'
+  ].join('')
+}
+
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1440,
@@ -314,9 +331,27 @@ function createWindow(): BrowserWindow {
       pendingOpenCognitiveId = null
     }
   })
-  window.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
-    console.error(`[flowtask] 渲染层加载失败 ${errorCode}: ${errorDescription}`)
-  })
+  let rendererLoadRetries = 0
+  window.webContents.on(
+    'did-fail-load',
+    (_event, errorCode, errorDescription, _validatedURL, isMainFrame) => {
+      if (isMainFrame === false || errorCode === -3) return
+      console.error(`[flowtask] 渲染层加载失败 ${errorCode}: ${errorDescription}`)
+      if (rendererLoadRetries === 0) {
+        // 单次自动重试；仍失败时显示本地错误页，而不是无限停在空白窗口。
+        rendererLoadRetries += 1
+        setTimeout(() => {
+          if (!window.isDestroyed()) loadRenderer()
+        }, 300)
+        return
+      }
+      if (!window.isDestroyed()) {
+        void window.loadURL(
+          `data:text/html;charset=utf-8,${encodeURIComponent(rendererLoadFailureHtml(errorCode))}`
+        )
+      }
+    }
+  )
   window.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && input.key === 'F12' && isDev) {
       window.webContents.toggleDevTools()
@@ -324,11 +359,14 @@ function createWindow(): BrowserWindow {
     }
   })
 
-  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
-    void window.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    void window.loadFile(path.join(__dirname, '../renderer/index.html'))
+  const loadRenderer = (): void => {
+    if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
+      void window.loadURL(process.env.ELECTRON_RENDERER_URL)
+    } else {
+      void window.loadFile(path.join(__dirname, '../renderer/index.html'))
+    }
   }
+  loadRenderer()
   return window
 }
 

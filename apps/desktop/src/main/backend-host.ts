@@ -120,6 +120,14 @@ export class BackendHost extends EventEmitter {
 
   async waitUntilReady(): Promise<void> {
     if (!this.started) this.start()
+    // 初始化失败（例如数据库文件损坏）不自动循环重启；用户下一次点“重试”会
+    // 触发一次新的启动尝试，按阶段错误文案提示用户修复数据目录或数据库。
+    if (this.initFailed && !this.child && !this.stopping) {
+      this.restartAttempts = 0
+      this.initFailed = false
+      this.lastBackendError = null
+      this.spawn()
+    }
     if (!this.ready) {
       throw new FlowTaskError('INTERNAL_ERROR', 'FlowTask 后台服务未运行，请稍后重试')
     }
