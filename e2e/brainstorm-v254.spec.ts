@@ -86,6 +86,22 @@ test('v2.5.4：31 节点在共享画布上左右展开、无重叠且首屏聚�
     await expect(page.locator('.ft-mind-node')).toHaveCount(31)
     await expect(page.locator('.react-flow__edge')).toHaveCount(30)
     await expect(page.locator('.react-flow__edge path')).not.toHaveCount(0)
+    // 首次聚焦由两个 requestAnimationFrame 异步设置；等根节点进入画布后再冻结几何。
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const root = document.querySelector('.ft-mind-node[data-branch="root"]')?.getBoundingClientRect()
+          const canvas = document.querySelector('.react-flow')?.getBoundingClientRect()
+          if (!root || !canvas) return false
+          return (
+            root.right > canvas.x + 32 &&
+            root.x < canvas.right - 32 &&
+            root.bottom > canvas.y + 32 &&
+            root.y < canvas.bottom - 32
+          )
+        })
+      )
+      .toBe(true)
     const geometry = await page.evaluate(() => {
       const rect = (element: Element) => {
         const box = element.getBoundingClientRect()
@@ -236,7 +252,8 @@ test('v2.5.4：搜索图标不压字、筛选不重排、浅深画布为中性�
       .poll(() =>
         page.evaluate(() => getComputedStyle(document.querySelector('.ft-searchbox__input')!).borderColor)
       )
-      .toBe('rgb(26, 115, 232)')
+      // 外观对比度基线：浅色焦点环使用加深的品牌焦点色，而不是旧的 brand 500。
+      .toBe('rgb(14, 54, 113)')
     const remaining = await page.locator('.react-flow__node').evaluateAll((nodes) =>
       Object.fromEntries(nodes.map((node) => [node.getAttribute('data-id'), (node as HTMLElement).style.transform]))
     )

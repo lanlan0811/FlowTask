@@ -21,6 +21,7 @@ test('dragging the blur slider previews continuously and persists once', async (
     await page.getByTestId('nav-settings').click()
     await page.locator('#appearance').scrollIntoViewIfNeeded()
     const slider = page.getByRole('slider', { name: '模糊度' })
+    await expect(slider).toBeEnabled()
     const box = (await slider.boundingBox())!
     const y = box.y + box.height / 2
     await page.mouse.move(box.x + box.width * 0.5, y)
