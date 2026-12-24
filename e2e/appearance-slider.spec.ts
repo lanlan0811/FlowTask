@@ -17,11 +17,16 @@ test('dragging the blur slider previews continuously and persists once', async (
     })
   try {
     await page.getByRole('heading', { name: '任务' }).waitFor()
+    await context.app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(1180, 720)
+    })
     const before = await countPreferenceAudits()
     await page.getByTestId('nav-settings').click()
     await page.locator('#appearance').scrollIntoViewIfNeeded()
     const slider = page.getByRole('slider', { name: '模糊度' })
     await expect(slider).toBeEnabled()
+    // 外观卡片可能比首屏高：直接滚动到滑杆，避免在较小 CI 屏幕上鼠标坐标落到视口外。
+    await slider.scrollIntoViewIfNeeded()
     const box = (await slider.boundingBox())!
     const y = box.y + box.height / 2
     await page.mouse.move(box.x + box.width * 0.5, y)
