@@ -43,6 +43,9 @@ jobs:
       - name: Unit and contract tests
         run: npm test
 
+      - name: E2E budget and no-skip guard
+        run: npm run test:e2e:budget
+
       - name: Electron E2E
         run: npm run test:e2e
         env:

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { connectMcp, ensureBrainstormAsideOpen, launchApp, parseTextResult, rest } from './app-context'
 
-test('头脑风暴 v2.5：轮次、提议审阅、漂移、快照/生成血缘与追溯', async () => {
+test('journey 2：头脑风暴审阅、定稿、生成、追溯与来源标记', async () => {
   const context = await launchApp()
   const { page } = context
   try {

@@ -18,6 +18,7 @@
     "test": "npm run build:packages && cross-env ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run --maxWorkers=4",
     "test:unit": "cross-env ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run",
     "test:e2e": "npm run build && playwright test",
+    "test:e2e:budget": "node scripts/check-e2e-budget.mjs",
     "package:win": "npm run build && npm run package:win -w apps/desktop",
     "db:generate": "npm run db:generate -w @flowtask/core",
     "postinstall": "node scripts/setup-native.cjs"
@@ -28,12 +29,15 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/node": "24.19.5",
     "better-sqlite3": "13.2.0",
     "cross-env": "10.1.0",
     "electron": "45.8.2",
     "eslint": "10.17.0",
     "globals": "17.15.0",
+    "jsdom": "^31.3.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.76.0",
     "vitest": "5.1.2"
