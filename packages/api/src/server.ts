@@ -634,13 +634,11 @@ export function createApiApp(options: ApiAppOptions): FastifyInstance {
         path.startsWith('/api/') || (path === '/mcp' && request.method === 'POST')
       if (!shouldGate) return
       const aborter = new AbortController()
-      let acquired = false
-      request.raw.once('close', () => {
-        aborter.abort()
-        if (acquired) release(request)
-      })
+      // IncomingMessage emits "close" once the request body is complete on
+      // modern Node versions, so it must not be treated as an abort. "aborted"
+      // only fires when the client really disconnects before the body ends.
+      request.raw.once('aborted', () => aborter.abort())
       const done = await backgroundGate.acquire(`${request.method} ${path}`, aborter.signal)
-      acquired = true
       if (aborter.signal.aborted) {
         done()
         return
