@@ -11,6 +11,16 @@ function formatMiB(bytes: number): string {
   return `${Math.round(bytes / (1024 * 1024))} MB`
 }
 
+function reasonLabel(reason: string | null | undefined): string {
+  if (!reason) return ''
+  if (reason === 'manual') return '手动'
+  if (reason === 'auto' || reason === 'auto:memory-threshold') return '内存超过阈值'
+  if (reason === 'auto:low-memory-threshold') return '低内存档位超过阈值'
+  if (reason === 'auto:hidden-window') return '窗口隐藏时回收'
+  if (reason === 'auto:background-pressure') return '后台压力升高'
+  return reason.startsWith('auto') ? '自动' : reason
+}
+
 export function MemorySettings() {
   const queryClient = useQueryClient()
   const settings = useSettings()
@@ -67,6 +77,7 @@ export function MemorySettings() {
             <strong>自动内存优化</strong>
             <span>
               默认开启。内存超过阈值且已过冷却时间时，自动释放非当前页面的缓存、暂停动画壁纸解码并清理代码缓存；不会结束进程或打断写入。
+              低内存档位还会缩短查询缓存寿命并降低动画解码尺寸。
             </span>
           </div>
           <input
@@ -95,14 +106,14 @@ export function MemorySettings() {
             <strong>{status ? formatMiB(status.thresholdBytes) : '—'}</strong>
           </div>
           <div className="ft-kvrow">
+            <span>回落复位阈值</span>
+            <strong>{status ? formatMiB(status.lowThresholdBytes) : '—'}</strong>
+          </div>
+          <div className="ft-kvrow">
             <span>上次优化</span>
             <strong>
               {status?.lastOptimizationAt ? formatDateTime(status.lastOptimizationAt) : '尚未执行'}
-              {status?.lastReason === 'auto'
-                ? '（自动）'
-                : status?.lastReason === 'manual'
-                  ? '（手动）'
-                  : ''}
+              {status?.lastReason ? `（${reasonLabel(status.lastReason)}）` : ''}
             </strong>
           </div>
         </div>

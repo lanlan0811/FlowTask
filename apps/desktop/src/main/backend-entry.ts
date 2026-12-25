@@ -240,6 +240,11 @@ async function handleRequest(id: number, method: string, params: unknown): Promi
       }
     } else if (method === 'api.stop') {
       await api?.stop()
+    } else if (method === 'maintenance.releaseMemory') {
+      // better-sqlite3 keeps page cache memory until asked to shrink. This is
+      // safe between transactions and does not close the database.
+      core.sqlite.pragma('shrink_memory')
+      data = true
     } else if (method === 'ping') {
       data = true
     } else {

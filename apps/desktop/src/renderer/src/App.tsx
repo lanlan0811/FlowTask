@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Route, Routes, useLocation, useNavigate, Navigate } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { AppTopbar } from '@/components/layout/AppTopbar'
@@ -11,6 +11,7 @@ import { TaskFormDialog } from '@/components/tasks/TaskFormDialog'
 import { createDomainEventInvalidator } from '@/lib/domain-events'
 import { lazyRoute } from '@/lib/lazy-route'
 import { RouteErrorBoundary } from '@/components/common/RouteErrorBoundary'
+import { applyMemoryTier, trimQueryCache } from '@/lib/memory-tier'
 import { BackendGate } from '@/components/common/BackendGate'
 
 const TasksLayout = lazyRoute(() =>
@@ -59,8 +60,18 @@ function AppShell() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const location = useLocation()
+  const memoryStatus = useQuery({
+    queryKey: ['memory', 'status'],
+    queryFn: () => window.flowtask.memory.status({}),
+    staleTime: 30_000,
+    refetchInterval: 60_000
+  })
   const [newTask, setNewTask] = useState<{ parentId: string | null } | null>(null)
   const invalidatorRef = useRef<ReturnType<typeof createDomainEventInvalidator> | null>(null)
+
+  useEffect(() => {
+    applyMemoryTier(queryClient, memoryStatus.data?.lowMemoryTier === true)
+  }, [queryClient, memoryStatus.data?.lowMemoryTier])
 
   useEffect(() => {
     if (eventsBound) return
@@ -77,6 +88,7 @@ function AppShell() {
             query.getObserversCount() === 0 &&
             query.state.fetchStatus !== 'fetching'
         })
+        trimQueryCache(queryClient)
       })
     }
     window.flowtask.events.onOpenTask((taskId) => {

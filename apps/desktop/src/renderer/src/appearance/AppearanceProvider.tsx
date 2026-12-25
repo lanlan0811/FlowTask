@@ -51,6 +51,7 @@ interface AppearanceContextValue {
   preview: AppearancePreview | null
   setPreview: (patch: AppearancePreview) => void
   clearPreview: (keys?: Array<keyof AppearancePreview>) => void
+  lowMemoryTier: boolean
 }
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null)
@@ -67,10 +68,29 @@ function getSystemDark(): boolean {
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const settings = useSettings()
+  const memoryStatus = useQuery({
+    queryKey: ['memory', 'status'],
+    queryFn: () => window.flowtask.memory.status({}),
+    staleTime: 30_000,
+    refetchInterval: 60_000
+  })
+  const lowMemoryTier = memoryStatus.data?.lowMemoryTier === true
   const systemDark = useSyncExternalStore(subscribeSystemTheme, getSystemDark, () => false)
   const [preview, setPreviewState] = useState<AppearancePreview | null>(null)
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const [documentVisible, setDocumentVisible] = useState(
+    () => document.visibilityState !== 'hidden'
+  )
+
+  useEffect(() => {
+    const onVisibilityChange = (): void => {
+      setDocumentVisible(document.visibilityState !== 'hidden')
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.flowtask.events.onWindowVisibility((visible) => setDocumentVisible(visible))
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange)
+  }, [])
 
   const saved = settings.data?.preferences ?? DEFAULT_PREFERENCES
   const preferences = useMemo<AppPreferences>(
@@ -157,7 +177,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       wallpaperStatus,
       preview,
       setPreview,
-      clearPreview
+      clearPreview,
+      lowMemoryTier
     }),
     [
       preferences,
@@ -170,12 +191,13 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       wallpaperStatus,
       preview,
       setPreview,
-      clearPreview
+      clearPreview,
+      lowMemoryTier
     ]
   )
 
   const showWallpaperImage =
-    resolvedTheme === 'light' && wallpaper && posterUrl && failedUrl !== posterUrl
+    documentVisible && resolvedTheme === 'light' && wallpaper && posterUrl && failedUrl !== posterUrl
 
   return (
     <AppearanceContext.Provider value={value}>
@@ -202,6 +224,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
             <AnimatedWallpaper
               url={wallpaper.imageUrl}
               posterUrl={posterUrl}
+              maxDecodeEdge={lowMemoryTier ? 1024 : undefined}
             />
           ) : null}
           {preferences.wallpaperFit === 'contain' ? (

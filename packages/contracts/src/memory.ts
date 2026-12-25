@@ -9,6 +9,9 @@ export const MemoryStatusSchema = z
     privateBytes: z.number().int().nonnegative(),
     workingSetBytes: z.number().int().nonnegative(),
     thresholdBytes: z.number().int().nonnegative(),
+    /** Re-arm point for hysteresis after an automatic optimization. */
+    lowThresholdBytes: z.number().int().nonnegative(),
+    hysteresisArmed: z.boolean(),
     lastOptimizationAt: ISODateTimeSchema.nullable(),
     optimizationCount: z.number().int().nonnegative(),
     lastReason: z.string().nullable()

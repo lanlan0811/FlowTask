@@ -14,11 +14,18 @@ export interface MemorySample {
 export interface MemoryManagerOptions {
   getAutoEnabled: () => boolean
   getWindow: () => BrowserWindow | null
+  /** Whether the renderer window is currently visible. */
+  getVisible?: () => boolean
+  /** Do not start an optimization while a write/query is in flight. */
+  getBusy?: () => boolean
+  /** Pending background work (queue pressure) used as an earlier trigger. */
+  getBackgroundPressure?: () => number
   now?: () => Date
   intervalMs?: number
   cooldownMs?: number
   lowMemoryThresholdBytes?: number
   standardThresholdBytes?: number
+  lowWatermarkBytes?: number
   sample?: () => MemorySample
   clearCaches?: () => Promise<void>
 }
@@ -50,6 +57,7 @@ function defaultSample(): MemorySample {
 export class MemoryManager {
   private timer: NodeJS.Timeout | null = null
   private busy = false
+  private armed = true
   private lastOptimizationAt: string | null = null
   private optimizationCount = 0
   private lastReason: string | null = null
@@ -61,6 +69,7 @@ export class MemoryManager {
   readonly totalSystemBytes: number
   readonly lowMemoryTier: boolean
   readonly thresholdBytes: number
+  readonly lowWatermarkBytes: number
 
   constructor(private readonly options: MemoryManagerOptions) {
     this.now = options.now ?? (() => new Date())
@@ -75,6 +84,8 @@ export class MemoryManager {
     this.thresholdBytes =
       options.lowMemoryThresholdBytes ??
       (this.lowMemoryTier ? LOW_MEMORY_THRESHOLD_BYTES : (options.standardThresholdBytes ?? STANDARD_THRESHOLD_BYTES))
+    this.lowWatermarkBytes =
+      options.lowWatermarkBytes ?? Math.floor(this.thresholdBytes * 0.85)
   }
 
   start(): void {
@@ -97,6 +108,8 @@ export class MemoryManager {
       privateBytes: current.privateBytes,
       workingSetBytes: current.workingSetBytes,
       thresholdBytes: this.thresholdBytes,
+      lowThresholdBytes: this.lowWatermarkBytes,
+      hysteresisArmed: this.armed,
       lastOptimizationAt: this.lastOptimizationAt,
       optimizationCount: this.optimizationCount,
       lastReason: this.lastReason
@@ -106,12 +119,32 @@ export class MemoryManager {
   async evaluate(): Promise<void> {
     if (this.busy || !this.options.getAutoEnabled()) return
     const current = this.sample()
-    if (current.privateBytes < this.thresholdBytes) return
+    // Hysteresis: after an automatic optimization, wait until memory falls
+    // back below the low watermark before allowing another one. Cooldown
+    // remains an independent second guard against thrashing.
+    if (current.privateBytes <= this.lowWatermarkBytes) {
+      this.armed = true
+      return
+    }
+    if (!this.armed) return
+    if (this.options.getBusy?.()) return
     if (this.lastOptimizationAt) {
       const elapsed = this.now().getTime() - Date.parse(this.lastOptimizationAt)
       if (elapsed < this.cooldownMs) return
     }
-    await this.optimize('auto')
+    const visible = this.options.getVisible?.() ?? true
+    const pressure = this.options.getBackgroundPressure?.() ?? 0
+    let reason: string | null = null
+    if (current.privateBytes >= this.thresholdBytes) {
+      reason = this.lowMemoryTier ? 'auto:low-memory-threshold' : 'auto:memory-threshold'
+    } else if (!visible) {
+      reason = 'auto:hidden-window'
+    } else if (pressure > 0) {
+      reason = 'auto:background-pressure'
+    }
+    if (!reason) return
+    this.armed = false
+    await this.optimize(reason)
   }
 
   async optimize(reason: string): Promise<MemoryStatus> {
@@ -131,6 +164,7 @@ export class MemoryManager {
       // Give the renderer a moment to release non-visible caches before sampling.
       await new Promise((resolve) => setTimeout(resolve, 250))
       const after = this.sample()
+      if (after.privateBytes <= this.lowWatermarkBytes) this.armed = true
       this.lastOptimizationAt = this.now().toISOString()
       this.optimizationCount += 1
       this.lastReason = reason

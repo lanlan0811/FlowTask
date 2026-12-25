@@ -27,10 +27,13 @@ function getImageDecoder(): ImageDecoderCtor | null {
 export function AnimatedWallpaper({
   url,
   posterUrl,
+  maxDecodeEdge,
   onFrame
 }: {
   url: string
   posterUrl: string | null
+  /** Limit the canvas decode target in the 2GB/low-memory tier. */
+  maxDecodeEdge?: number
   onFrame?: () => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -110,11 +113,26 @@ export function AnimatedWallpaper({
           }
           const width = Number(frame.displayWidth ?? frame.codedWidth) || 0
           const height = Number(frame.displayHeight ?? frame.codedHeight) || 0
-          if (width > 0 && height > 0 && (canvas.width !== width || canvas.height !== height)) {
-            canvas.width = width
-            canvas.height = height
+          const edge = Math.max(width, height)
+          const scale =
+            maxDecodeEdge && edge > maxDecodeEdge ? maxDecodeEdge / edge : 1
+          const targetWidth = Math.max(1, Math.round(width * scale))
+          const targetHeight = Math.max(1, Math.round(height * scale))
+          if (
+            width > 0 &&
+            height > 0 &&
+            (canvas.width !== targetWidth || canvas.height !== targetHeight)
+          ) {
+            canvas.width = targetWidth
+            canvas.height = targetHeight
           }
-          context.drawImage(image as unknown as CanvasImageSource, 0, 0, canvas.width, canvas.height)
+          context.drawImage(
+            image as unknown as CanvasImageSource,
+            0,
+            0,
+            canvas.width,
+            canvas.height
+          )
           const durationMs = image.duration && image.duration > 0 ? image.duration / 1000 : 100
           image.close()
           setPlaying(true)
@@ -142,7 +160,7 @@ export function AnimatedWallpaper({
         // already closed
       }
     }
-  }, [url, reducedMotion, visible, pressure, failed, onFrame])
+  }, [url, reducedMotion, visible, pressure, failed, onFrame, maxDecodeEdge])
 
   if (reducedMotion || !visible || pressure || failed || !getImageDecoder()) {
     return posterUrl ? (

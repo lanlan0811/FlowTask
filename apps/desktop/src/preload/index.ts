@@ -8,6 +8,7 @@ import {
   IPC_OPEN_COGNITIVE_CHANNEL,
   IPC_OPEN_TASK_CHANNEL,
   IPC_UPDATER_CHANNEL,
+  IPC_WINDOW_VISIBILITY_CHANNEL,
   type DomainEvent,
   type BackendStatus,
   type FlowTaskApi,
@@ -84,6 +85,11 @@ api.events = {
   onBackendStatus(callback: (status: BackendStatus) => void): void {
     ipcRenderer.on(IPC_BACKEND_STATUS_CHANNEL, (_event, payload) => {
       if (payload && typeof payload === 'object') callback(payload as BackendStatus)
+    })
+  },
+  onWindowVisibility(callback: (visible: boolean) => void): void {
+    ipcRenderer.on(IPC_WINDOW_VISIBILITY_CHANNEL, (_event, visible) => {
+      if (typeof visible === 'boolean') callback(visible)
     })
   }
 }

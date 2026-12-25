@@ -8,15 +8,16 @@ import './styles/canvas.css'
 import './styles/appearance.css'
 import App from './App'
 import { UpdaterProvider } from './hooks/useUpdater'
+import { NORMAL_QUERY_CACHE_POLICY } from './lib/memory-tier'
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 4000,
+      staleTime: NORMAL_QUERY_CACHE_POLICY.staleTime,
       // Keep queried route data around for back-navigation so returning to a
       // page shows the cached content immediately while a background refresh
       // runs. Garbage collection still bounds the cache.
-      gcTime: 30 * 60_000,
+      gcTime: NORMAL_QUERY_CACHE_POLICY.gcTime,
       retry: 1,
       refetchOnWindowFocus: false
     }

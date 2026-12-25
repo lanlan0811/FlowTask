@@ -26,7 +26,14 @@ interface Harness {
 }
 
 function createHarness(
-  overrides: Partial<{ intervalMs: number; cooldownMs: number; afterDropBytes: number }> = {}
+  overrides: Partial<{
+    intervalMs: number
+    cooldownMs: number
+    afterDropBytes: number
+    getVisible: () => boolean
+    getBusy: () => boolean
+    getBackgroundPressure: () => number
+  }> = {}
 ): Harness {
   const state: Harness['state'] = {
     sample: { privateBytes: 0, workingSetBytes: 0 },
@@ -49,6 +56,11 @@ function createHarness(
     intervalMs: overrides.intervalMs ?? 30_000,
     cooldownMs: overrides.cooldownMs ?? 60_000,
     sample: () => ({ ...state.sample }),
+    ...(overrides.getVisible ? { getVisible: overrides.getVisible } : {}),
+    ...(overrides.getBusy ? { getBusy: overrides.getBusy } : {}),
+    ...(overrides.getBackgroundPressure
+      ? { getBackgroundPressure: overrides.getBackgroundPressure }
+      : {}),
     clearCaches: async () => {
       state.cleared += 1
       const drop = overrides.afterDropBytes ?? 0
@@ -85,7 +97,7 @@ describe('MemoryManager 阈值、冷却与关闭策略', () => {
     await p1
     expect(state.cleared).toBe(1)
     expect(manager.status().optimizationCount).toBe(1)
-    expect(manager.status().lastReason).toBe('auto')
+    expect(manager.status().lastReason).toBe('auto:memory-threshold')
     expect(manager.status().lastOptimizationAt).toBe(new Date(BASE_TIME).toISOString())
 
     // 清理后仍高于阈值，但 60s 冷却未过，不得再次优化。
@@ -103,6 +115,87 @@ describe('MemoryManager 阈值、冷却与关闭策略', () => {
     await p3
     expect(state.cleared).toBe(2)
     expect(manager.status().optimizationCount).toBe(2)
+  })
+
+  it('迟滞：优化后未回落到低水位，即使冷却结束也不再自动触发；回落后重新布防', async () => {
+    vi.useFakeTimers()
+    const { manager, state } = createHarness({ afterDropBytes: 100 * MB })
+    state.sample = { privateBytes: 1201 * MB, workingSetBytes: 1300 * MB }
+    const first = manager.evaluate()
+    await vi.advanceTimersByTimeAsync(300)
+    await first
+    expect(state.cleared).toBe(1)
+    expect(manager.status().hysteresisArmed).toBe(false)
+    expect(manager.status().lowThresholdBytes).toBe(Math.floor(1200 * 0.85 * MB))
+
+    state.now = BASE_TIME + 120_000
+    const stillHigh = manager.evaluate()
+    await vi.advanceTimersByTimeAsync(300)
+    await stillHigh
+    expect(state.cleared).toBe(1)
+
+    state.sample = { privateBytes: 1000 * MB, workingSetBytes: 1300 * MB }
+    const rearm = manager.evaluate()
+    await vi.advanceTimersByTimeAsync(300)
+    await rearm
+    expect(manager.status().hysteresisArmed).toBe(true)
+    expect(state.cleared).toBe(1)
+
+    state.sample = { privateBytes: 1201 * MB, workingSetBytes: 1300 * MB }
+    const second = manager.evaluate()
+    await vi.advanceTimersByTimeAsync(300)
+    await second
+    expect(state.cleared).toBe(2)
+  })
+
+  it('窗口隐藏时在低水位以上提前回收；正在忙时暂缓自动优化', async () => {
+    vi.useFakeTimers()
+    let visible = true
+    let busy = true
+    const { manager, state } = createHarness({
+      getVisible: () => visible,
+      getBusy: () => busy,
+      getBackgroundPressure: () => 0
+    })
+    state.sample = { privateBytes: 1050 * MB, workingSetBytes: 1100 * MB }
+    const visibleAndBusy = manager.evaluate()
+    await vi.advanceTimersByTimeAsync(300)
+    await visibleAndBusy
+    expect(state.cleared).toBe(0)
+
+    busy = false
+    const visibleOnly = manager.evaluate()
+    await vi.advanceTimersByTimeAsync(300)
+    await visibleOnly
+    expect(state.cleared).toBe(0)
+
+    visible = false
+    const hidden = manager.evaluate()
+    await vi.advanceTimersByTimeAsync(300)
+    await hidden
+    expect(state.cleared).toBe(1)
+    expect(manager.status().lastReason).toBe('auto:hidden-window')
+  })
+
+  it('后台压力升高时在低水位以上触发，原因可追溯', async () => {
+    vi.useFakeTimers()
+    let pressure = 0
+    const { manager, state } = createHarness({
+      getVisible: () => true,
+      getBusy: () => false,
+      getBackgroundPressure: () => pressure
+    })
+    state.sample = { privateBytes: 1050 * MB, workingSetBytes: 1100 * MB }
+    const idle = manager.evaluate()
+    await vi.advanceTimersByTimeAsync(300)
+    await idle
+    expect(state.cleared).toBe(0)
+    pressure = 1
+    const stressed = manager.evaluate()
+    await vi.advanceTimersByTimeAsync(300)
+    await stressed
+    expect(state.cleared).toBe(1)
+    expect(manager.status().lastReason).toBe('auto:background-pressure')
   })
 
   it('自动优化关闭时 evaluate 不清理；手动 optimize 仍可执行', async () => {

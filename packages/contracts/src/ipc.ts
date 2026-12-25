@@ -545,6 +545,7 @@ export interface FlowTaskApi {
     onUpdaterState(callback: (state: UpdaterState) => void): void
     onMemoryOptimize(callback: (event: MemoryOptimizationEvent) => void): void
     onBackendStatus(callback: (status: BackendStatus) => void): void
+    onWindowVisibility(callback: (visible: boolean) => void): void
   }
 }
 
@@ -760,6 +761,7 @@ export const IPC_OPEN_TASK_CHANNEL = 'flowtask:open-task'
 export const IPC_OPEN_COGNITIVE_CHANNEL = 'flowtask:open-cognitive'
 export const IPC_UPDATER_CHANNEL = 'flowtask:updater-state'
 export const IPC_MEMORY_CHANNEL = 'flowtask:memory-status'
+export const IPC_WINDOW_VISIBILITY_CHANNEL = 'flowtask:window-visibility'
 
 export const IpcInvokeRequestSchema = z.object({
   method: z.string().min(1).max(100),

@@ -19,6 +19,7 @@ import {
   IPC_OPEN_COGNITIVE_CHANNEL,
   IPC_OPEN_TASK_CHANNEL,
   IPC_UPDATER_CHANNEL,
+  IPC_WINDOW_VISIBILITY_CHANNEL,
   type BackendStatus,
   type DomainEvent
 } from '@flowtask/contracts'
@@ -335,8 +336,20 @@ function createWindow(): BrowserWindow {
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null
   })
+  const sendVisibility = (): void => {
+    if (window.isDestroyed()) return
+    window.webContents.send(
+      IPC_WINDOW_VISIBILITY_CHANNEL,
+      window.isVisible() && !window.isMinimized()
+    )
+  }
+  window.on('show', sendVisibility)
+  window.on('hide', sendVisibility)
+  window.on('minimize', sendVisibility)
+  window.on('restore', sendVisibility)
   window.webContents.on('did-finish-load', () => {
     if (backend) window.webContents.send(IPC_BACKEND_STATUS_CHANNEL, backend.getStatus())
+    sendVisibility()
     if (pendingOpenTaskId) {
       window.webContents.send(IPC_OPEN_TASK_CHANNEL, pendingOpenTaskId)
       pendingOpenTaskId = null
@@ -463,7 +476,20 @@ async function bootstrap(): Promise<void> {
   const memory = new MemoryManager({
     getAutoEnabled: () => configStore?.get().preferences.memoryAutoOptimize === true,
     getWindow: () => mainWindow,
+    getVisible: () => mainWindow?.isVisible() ?? false,
+    getBusy: () =>
+      host.pendingCount > 0 || (host.getState()?.scheduler.queuedBackground ?? 0) > 0,
+    getBackgroundPressure: () => {
+      const scheduler = host.getState()?.scheduler
+      if (!scheduler) return 0
+      return scheduler.queuedBackground + (scheduler.activePriority === 'background' ? 1 : 0)
+    },
     clearCaches: async () => {
+      try {
+        await host.call('maintenance.releaseMemory')
+      } catch {
+        // SQLite page-cache release is best effort.
+      }
       try {
         await session.defaultSession.clearCodeCaches({})
       } catch {
