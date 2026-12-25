@@ -250,6 +250,10 @@ html[data-glass='on'] [role='alertdialog'] {
     display: none;
   }
 
+  .ft-liquid-layer {
+    display: none;
+  }
+
   html[data-glass='on'] .ft-modal,
   html[data-glass='on'] [role='dialog'],
   html[data-glass='on'] [role='alertdialog'] {
@@ -924,4 +928,216 @@ html[data-glass='on'] .ft-select-content {
   flex-wrap: wrap;
   gap: 10px;
   margin: 18px 0 12px;
+}
+
+/* ---------- v2.6.0 lightweight liquid glass ----------
+ * The backdrop blur stays on the single shared plate. The animated light
+ * layer and the static surface highlights sit above that plate and below the
+ * content, so the text never moves and cards do not create extra blur stacks.
+ */
+
+html[data-glass='on']:not(.dark) {
+  --ft-liquid-sheen: rgba(255, 255, 255, 0.72);
+  --ft-liquid-rim: rgba(255, 255, 255, 0.95);
+  --ft-liquid-glow-a: color-mix(in srgb, var(--ts-color-brand-300) 34%, transparent);
+  --ft-liquid-glow-b: rgba(177, 220, 255, 0.24);
+  --ft-liquid-border: color-mix(in srgb, var(--ts-color-border-default) 48%, white);
+  --ft-liquid-control: rgba(255, 255, 255, 0.7);
+  --ft-liquid-surface-image:
+    linear-gradient(
+      132deg,
+      rgba(255, 255, 255, 0.42) 0%,
+      rgba(255, 255, 255, 0) 19%,
+      rgba(255, 255, 255, 0) 75%,
+      color-mix(in srgb, var(--ts-color-brand-300) 18%, transparent) 100%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, transparent 30%);
+  --ft-liquid-shadow:
+    0 14px 34px rgba(31, 46, 75, 0.11),
+    0 2px 6px rgba(37, 50, 77, 0.05),
+    inset 0 1px 0 var(--ft-liquid-rim),
+    inset 0 -1px 0 rgba(31, 46, 75, 0.08),
+    inset 0 0 24px rgba(255, 255, 255, 0.12);
+  --ft-liquid-control-image: linear-gradient(
+    142deg,
+    rgba(255, 255, 255, 0.52) 0%,
+    rgba(255, 255, 255, 0) 46%,
+    color-mix(in srgb, var(--ts-color-brand-300) 12%, transparent) 100%
+  );
+}
+
+html[data-glass='on'].dark {
+  --ft-liquid-sheen: rgba(255, 255, 255, 0.12);
+  --ft-liquid-rim: rgba(255, 255, 255, 0.24);
+  --ft-liquid-glow-a: color-mix(in srgb, var(--ts-color-brand-300) 24%, transparent);
+  --ft-liquid-glow-b: rgba(117, 142, 218, 0.18);
+  --ft-liquid-border: color-mix(in srgb, var(--ts-color-border-default) 66%, white);
+  --ft-liquid-control: rgba(56, 62, 75, 0.7);
+  --ft-liquid-surface-image:
+    linear-gradient(
+      132deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0) 22%,
+      rgba(255, 255, 255, 0) 74%,
+      color-mix(in srgb, var(--ts-color-brand-300) 16%, transparent) 100%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, transparent 32%);
+  --ft-liquid-shadow:
+    0 16px 38px rgba(0, 0, 0, 0.34),
+    0 2px 8px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 var(--ft-liquid-rim),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.36),
+    inset 0 0 28px rgba(255, 255, 255, 0.035);
+  --ft-liquid-control-image: linear-gradient(
+    142deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0) 48%,
+    color-mix(in srgb, var(--ts-color-brand-300) 11%, transparent) 100%
+  );
+}
+
+@keyframes ft-liquid-drift-a {
+  from {
+    transform: translate3d(-8%, -5%, 0) rotate(-10deg) scale(0.94);
+  }
+  to {
+    transform: translate3d(18%, 12%, 0) rotate(8deg) scale(1.08);
+  }
+}
+
+@keyframes ft-liquid-drift-b {
+  from {
+    transform: translate3d(10%, 8%, 0) rotate(10deg) scale(1.06);
+  }
+  to {
+    transform: translate3d(-14%, -10%, 0) rotate(-8deg) scale(0.94);
+  }
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ft-liquid-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .ft-liquid-layer::before,
+  .ft-liquid-layer::after {
+    position: absolute;
+    display: block;
+    width: 64vw;
+    height: 54vw;
+    border-radius: 48%;
+    content: '';
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .ft-liquid-layer::before {
+    top: -26vw;
+    left: -18vw;
+    background: radial-gradient(closest-side, var(--ft-liquid-glow-a), transparent 72%);
+    opacity: 0.78;
+    animation: ft-liquid-drift-a 24s ease-in-out infinite alternate;
+  }
+
+  .ft-liquid-layer::after {
+    right: -23vw;
+    bottom: -29vw;
+    background: radial-gradient(closest-side, var(--ft-liquid-glow-b), transparent 72%);
+    opacity: 0.9;
+    animation: ft-liquid-drift-b 31s ease-in-out infinite alternate;
+  }
+
+  html[data-glass='on'] .ft-app .ft-card {
+    background-color: var(--ft-glass-card);
+    background-image: var(--ft-liquid-surface-image);
+    border-color: var(--ft-liquid-border);
+    box-shadow: var(--ft-liquid-shadow);
+  }
+
+  html[data-glass='on'] .ft-app .ft-sidebar,
+  html[data-glass='on'] .ft-app .ft-tree {
+    background-color: var(--ft-glass-sidebar);
+    background-image: var(--ft-liquid-surface-image);
+    border-color: var(--ft-liquid-border);
+    box-shadow:
+      inset -1px 0 0 var(--ft-liquid-rim),
+      10px 0 34px rgba(31, 46, 75, 0.09);
+  }
+
+  html[data-glass='on'] .ft-app .ft-topbar {
+    background-color: var(--ft-glass-topbar);
+    background-image: var(--ft-liquid-surface-image);
+    border-color: var(--ft-liquid-border);
+    box-shadow:
+      inset 0 1px 0 var(--ft-liquid-rim),
+      0 6px 22px rgba(31, 46, 75, 0.08);
+  }
+
+  html[data-glass='on'] :is(.ft-modal, [role='dialog'], [role='alertdialog'], .ft-select-content) {
+    background-color: var(--ft-glass-raised);
+    background-image: var(--ft-liquid-surface-image);
+    border-color: var(--ft-liquid-border);
+    box-shadow: var(--ft-glass-modal-shadow), inset 0 1px 0 var(--ft-liquid-rim);
+  }
+
+  html[data-glass='on'] .ft-app :is(.ts-btn--secondary, .ts-btn--ghost) {
+    background-color: var(--ft-liquid-control);
+    background-image: var(--ft-liquid-control-image);
+    border-color: var(--ft-liquid-border);
+    box-shadow:
+      inset 0 1px 0 var(--ft-liquid-rim),
+      0 3px 10px rgba(31, 46, 75, 0.08);
+  }
+
+  html[data-glass='on'] .ft-app .ts-btn--primary {
+    border-color: color-mix(in srgb, var(--ts-color-action-primary) 64%, white);
+    box-shadow:
+      0 8px 20px color-mix(in srgb, var(--ts-color-brand-500) 24%, transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.3),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.1);
+  }
+
+  html[data-glass='on'] .ft-app :is(.ts-input, .ts-select, .ft-select-trigger) {
+    background-color: var(--ft-liquid-control);
+    background-image: var(--ft-liquid-control-image);
+    border-color: var(--ft-liquid-border);
+    box-shadow: inset 0 1px 0 var(--ft-liquid-rim);
+  }
+
+  html[data-glass='on'] .ft-app :is(.ts-btn, .ts-icon-btn) {
+    transition:
+      transform var(--ts-motion-fast) var(--ts-motion-easing),
+      box-shadow var(--ts-motion-fast) var(--ts-motion-easing),
+      background-color var(--ts-motion-fast) var(--ts-motion-easing),
+      border-color var(--ts-motion-fast) var(--ts-motion-easing);
+  }
+
+  html[data-glass='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+
+  html[data-glass='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(:disabled):active {
+    transform: translateY(0) scale(0.985);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ft-liquid-layer::before,
+  .ft-liquid-layer::after {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  html[data-glass='on'] .ft-app :is(.ts-btn, .ts-icon-btn) {
+    transition: none !important;
+  }
+
+  html[data-glass='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(:disabled):hover,
+  html[data-glass='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(:disabled):active {
+    transform: none !important;
+  }
 }

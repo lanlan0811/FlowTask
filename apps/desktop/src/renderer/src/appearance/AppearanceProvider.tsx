@@ -244,11 +244,18 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
         </div>
       ) : null}
       {preferences.glassEnabled ? (
-        <div
-          className="ft-glass-plate"
-          aria-hidden="true"
-          data-testid="appearance-glass-plate"
-        />
+        <>
+          <div
+            className="ft-glass-plate"
+            aria-hidden="true"
+            data-testid="appearance-glass-plate"
+          />
+          <div
+            className="ft-liquid-layer"
+            aria-hidden="true"
+            data-testid="appearance-liquid-layer"
+          />
+        </>
       ) : null}
       {children}
     </AppearanceContext.Provider>
