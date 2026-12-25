@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   IPC_BACKEND_STATUS_CHANNEL,
   IPC_DOMAINS,
@@ -82,10 +82,12 @@ api.events = {
       if (payload && typeof payload === 'object') callback(payload)
     })
   },
-  onBackendStatus(callback: (status: BackendStatus) => void): void {
-    ipcRenderer.on(IPC_BACKEND_STATUS_CHANNEL, (_event, payload) => {
+  onBackendStatus(callback: (status: BackendStatus) => void): () => void {
+    const listener = (_event: IpcRendererEvent, payload: unknown): void => {
       if (payload && typeof payload === 'object') callback(payload as BackendStatus)
-    })
+    }
+    ipcRenderer.on(IPC_BACKEND_STATUS_CHANNEL, listener)
+    return () => ipcRenderer.removeListener(IPC_BACKEND_STATUS_CHANNEL, listener)
   },
   onWindowVisibility(callback: (visible: boolean) => void): void {
     ipcRenderer.on(IPC_WINDOW_VISIBILITY_CHANNEL, (_event, visible) => {

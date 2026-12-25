@@ -62,3 +62,133 @@ test('后台初始化失败显示统一错误与重试，修复数据库后可�
     fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   }
 })
+
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+test('一次退出后的慢恢复不会被单个调用等待超时误判为全局失败', async () => {
+  const root = process.cwd()
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-slow-recovery-data-'))
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-slow-recovery-userdata-'))
+  const app = await electron.launch({
+    args: ['--disable-gpu', `--user-data-dir=${userDataDir}`, path.join(root, 'apps', 'desktop')],
+    cwd: root,
+    env: {
+      ...process.env,
+      FLOWTASK_DATA_DIR: dataDir,
+      ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
+      FLOWTASK_BACKEND_TEST_FAULT: JSON.stringify([
+        { generation: 1, exitAfterMs: 150, exitCode: 17 },
+        { generation: 2, delayCoreMs: 30_000 }
+      ])
+    }
+  })
+  try {
+    const page = await app.firstWindow({ timeout: 60_000 })
+    await page.getByTestId('backend-gate').waitFor({ timeout: 30_000 })
+    await page.waitForFunction(
+      async () => {
+        const status = await window.flowtask.backend.status({})
+        return status.attempt === 1 && status.phase === 'starting-core'
+      },
+      undefined,
+      { timeout: 20_000 }
+    )
+
+    // This request reaches its own 20-second wait limit during the slow
+    // recovery. It must fail only itself, not rewrite the shared backend state.
+    const callResult = await page.evaluate(async () => {
+      try {
+        await window.flowtask.tasks.list({})
+        return 'ok'
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error)
+      }
+    })
+    expect(callResult).toContain('启动超时')
+    const afterWaitTimeout = await page.evaluate(() => window.flowtask.backend.status({}))
+    expect(afterWaitTimeout.phase).not.toBe('failed')
+    expect(afterWaitTimeout.phase).not.toBe('blocked')
+    expect(afterWaitTimeout.attempt).toBe(1)
+    expect(afterWaitTimeout.lastError).toBeNull()
+    await expect(page.getByTestId('backend-gate')).not.toHaveAttribute('data-phase', 'failed')
+
+    await page.getByRole('heading', { name: '任务总览' }).waitFor({ timeout: 60_000 })
+    const ready = await page.evaluate(() => window.flowtask.backend.status({}))
+    expect(ready).toMatchObject({ phase: 'ready', generation: 2 })
+  } finally {
+    await app.close().catch(() => undefined)
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  }
+})
+
+test('旧后台不响应关闭时并发重试只安全回收一次并只创建一个新后台', async () => {
+  const root = process.cwd()
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-retry-data-'))
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-retry-userdata-'))
+  const app = await electron.launch({
+    args: ['--disable-gpu', `--user-data-dir=${userDataDir}`, path.join(root, 'apps', 'desktop')],
+    cwd: root,
+    env: {
+      ...process.env,
+      FLOWTASK_DATA_DIR: dataDir,
+      ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
+      FLOWTASK_BACKEND_TEST_FAULT: JSON.stringify([
+        { generation: 1, delayCoreMs: 60_000, ignoreShutdownMs: 60_000 }
+      ])
+    }
+  })
+  try {
+    const page = await app.firstWindow({ timeout: 60_000 })
+    await page.getByTestId('backend-gate').waitFor({ timeout: 30_000 })
+    await page.waitForFunction(
+      async () => {
+        const status = await window.flowtask.backend.status({})
+        return status.phase === 'starting-core' && typeof status.pid === 'number'
+      },
+      undefined,
+      { timeout: 20_000 }
+    )
+    const oldStatus = await page.evaluate(() => window.flowtask.backend.status({}))
+    expect(oldStatus.generation).toBe(1)
+    expect(oldStatus.pid).not.toBeNull()
+    expect(processIsAlive(oldStatus.pid!)).toBe(true)
+
+    const statuses = await page.evaluate(async () => {
+      return await Promise.all([
+        window.flowtask.backend.retry({}),
+        window.flowtask.backend.retry({})
+      ])
+    })
+    expect(statuses[0].generation).toBe(2)
+    expect(statuses[1].generation).toBe(2)
+    expect(statuses[0].phase).not.toBe('blocked')
+
+    await page.getByRole('heading', { name: '任务总览' }).waitFor({ timeout: 60_000 })
+    const ready = await page.evaluate(() => window.flowtask.backend.status({}))
+    expect(ready).toMatchObject({ phase: 'ready', generation: 2 })
+    expect(ready.pid).not.toBe(oldStatus.pid)
+    expect(processIsAlive(oldStatus.pid!)).toBe(false)
+
+    const logPath = path.join(dataDir, 'logs', 'backend-runtime.log')
+    const entries = fs
+      .readFileSync(logPath, 'utf8')
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => JSON.parse(line) as { event?: string; generation?: number })
+    const spawns = entries.filter((entry) => entry.event === 'backend.spawn')
+    expect(spawns.filter((entry) => entry.generation === 2)).toHaveLength(1)
+    expect(spawns.some((entry) => (entry.generation ?? 0) > 2)).toBe(false)
+  } finally {
+    await app.close().catch(() => undefined)
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  }
+})

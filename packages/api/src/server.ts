@@ -747,6 +747,44 @@ function isPortFree(port: number): Promise<boolean> {
   })
 }
 
+function startupAbortReason(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new Error('本地服务启动已取消')
+}
+
+type ListenOutcome =
+  | { kind: 'listened' }
+  | { kind: 'error'; error: unknown }
+  | { kind: 'aborted' }
+
+async function listenOrAbort(
+  app: FastifyInstance,
+  port: number,
+  signal?: AbortSignal
+): Promise<ListenOutcome> {
+  if (signal?.aborted) return { kind: 'aborted' }
+  let onAbort: (() => void) | null = null
+  const listenResult = app.listen({ host: '127.0.0.1', port }).then(
+    () => ({ kind: 'listened' as const }),
+    (error: unknown) => ({ kind: 'error' as const, error })
+  )
+  if (!signal) return listenResult
+  const aborted = new Promise<ListenOutcome>((resolve) => {
+    onAbort = () => resolve({ kind: 'aborted' })
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  const outcome = await Promise.race([listenResult, aborted])
+  if (onAbort) signal.removeEventListener('abort', onAbort)
+  if (outcome.kind === 'aborted') {
+    // Do not report cancellation until the underlying listen has settled and
+    // any socket it created has been closed. The parent can still kill a
+    // process that is unable to settle this operation.
+    await listenResult
+    await app.close().catch(() => undefined)
+    return { kind: 'aborted' }
+  }
+  return outcome
+}
+
 export interface LocalApiServerOptions {
   version?: string
   maxPortAttempts?: number
@@ -772,13 +810,15 @@ export class LocalApiServer {
     return this.running
   }
 
-  async start(): Promise<number> {
+  async start(signal?: AbortSignal): Promise<number> {
     if (this.running && this._port) return this._port
+    signal?.throwIfAborted()
     const configured = this.configStore.get().port
     const attempts = this.options.maxPortAttempts ?? 20
     for (let offset = 0; offset < attempts; offset += 1) {
       const port = configured + offset
       if (port > 65535) break
+      signal?.throwIfAborted()
       if (!(await isPortFree(port))) continue
       const app = createApiApp({
         core: this.core,
@@ -788,22 +828,27 @@ export class LocalApiServer {
           ? { backgroundGate: this.options.backgroundGate }
           : {})
       })
-      try {
-        await app.listen({ host: '127.0.0.1', port })
-        const address = app.server.address() as AddressInfo | null
-        const actualPort = address?.port ?? port
-        this.app = app
-        this._port = actualPort
-        this.running = true
-        this.configStore.writeServerRuntime({
-          port: actualPort,
-          pid: process.pid,
-          startedAt: new Date().toISOString()
-        })
-        return actualPort
-      } catch {
+      const outcome = await listenOrAbort(app, port, signal)
+      if (outcome.kind === 'aborted') throw startupAbortReason(signal!)
+      if (outcome.kind === 'error') {
         await app.close().catch(() => undefined)
+        continue
       }
+      if (signal?.aborted) {
+        await app.close().catch(() => undefined)
+        throw startupAbortReason(signal)
+      }
+      const address = app.server.address() as AddressInfo | null
+      const actualPort = address?.port ?? port
+      this.app = app
+      this._port = actualPort
+      this.running = true
+      this.configStore.writeServerRuntime({
+        port: actualPort,
+        pid: process.pid,
+        startedAt: new Date().toISOString()
+      })
+      return actualPort
     }
     throw new FlowTaskError('INTERNAL_ERROR', '无法在配置端口附近找到可用的本地端口')
   }

@@ -169,18 +169,51 @@ export class CanvasBridgeServer {
     return this.port === null ? null : `http://127.0.0.1:${this.port}`
   }
 
-  async start(): Promise<number> {
+  async start(signal?: AbortSignal): Promise<number> {
     if (this.server && this.port !== null) return this.port
+    signal?.throwIfAborted()
     this.startedAt = new Date(this.now()).toISOString()
     const server = createServer((request, response) => {
       void this.handleRequest(request, response).catch((error: unknown) => sendError(response, error))
     })
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject)
-      server.listen(0, '127.0.0.1', () => resolve())
+    const closeServer = (): Promise<void> =>
+      new Promise<void>((resolve) => server.close(() => resolve()))
+    const listenResult = new Promise<
+      { kind: 'listened' } | { kind: 'error'; error: unknown }
+    >((resolve) => {
+      server.once('error', (error) => resolve({ kind: 'error', error }))
+      server.listen(0, '127.0.0.1', () => resolve({ kind: 'listened' }))
     })
+    let outcome: { kind: 'listened' } | { kind: 'error'; error: unknown } | { kind: 'aborted' }
+    if (signal) {
+      let onAbort: (() => void) | null = null
+      const aborted = new Promise<{ kind: 'aborted' }>((resolve) => {
+        onAbort = () => resolve({ kind: 'aborted' })
+        if (signal.aborted) onAbort()
+        else signal.addEventListener('abort', onAbort, { once: true })
+      })
+      outcome = await Promise.race([listenResult, aborted])
+      if (onAbort) signal.removeEventListener('abort', onAbort)
+    } else {
+      outcome = await listenResult
+    }
+    if (outcome.kind === 'aborted') {
+      // Wait for the pending listen attempt, then close any server it created.
+      // The parent still has a hard watchdog for a process that cannot settle.
+      const settled = await listenResult
+      if (settled.kind === 'listened') await closeServer()
+      throw signal?.reason instanceof Error ? signal.reason : new Error('画布桥启动已取消')
+    }
+    if (outcome.kind === 'error') throw outcome.error
+    if (signal?.aborted) {
+      await closeServer()
+      throw signal.reason instanceof Error ? signal.reason : new Error('画布桥启动已取消')
+    }
     const address = server.address() as AddressInfo | null
-    if (!address) throw new Error('画布桥无法取得监听端口')
+    if (!address) {
+      await closeServer()
+      throw new Error('画布桥无法取得监听端口')
+    }
     this.server = server
     this.port = address.port
     this.writeDiscovery()

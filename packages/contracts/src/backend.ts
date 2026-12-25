@@ -8,6 +8,8 @@ export const BACKEND_PHASES = [
   'starting-bridge',
   'ready',
   'recovering',
+  'restarting',
+  'blocked',
   'failed',
   'stopped'
 ] as const
@@ -22,7 +24,13 @@ export const BackendStatusSchema = z
     attempt: z.number().int().nonnegative(),
     maxAttempts: z.number().int().positive(),
     lastError: z.string().max(2000).nullable(),
-    changedAt: ISODateTimeSchema
+    changedAt: ISODateTimeSchema,
+    /** Monotonic across the main process lifetime; snapshots/events use it to reject stale UI updates. */
+    revision: z.number().int().nonnegative(),
+    /** Increments only for a new backend process, never for a phase change. */
+    generation: z.number().int().nonnegative(),
+    /** PID of the active process; the last known PID while a blocked process is being handled. */
+    pid: z.number().int().positive().nullable()
   })
   .strict()
 export type BackendStatus = z.infer<typeof BackendStatusSchema>

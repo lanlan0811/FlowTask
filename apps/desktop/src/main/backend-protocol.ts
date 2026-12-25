@@ -27,8 +27,23 @@ export interface BackendSerializedError {
   details?: unknown
 }
 
+/** Fault injection is only accepted by an unpackaged main process for E2E. */
+export interface BackendGenerationFault {
+  generation: number
+  delayCoreMs?: number
+  exitAfterMs?: number
+  exitCode?: number
+  ignoreShutdownMs?: number
+}
+
 export type BackendParentMessage =
-  | { kind: 'init'; protocolVersion: number; dataDir: string; appVersion: string }
+  | {
+      kind: 'init'
+      protocolVersion: number
+      dataDir: string
+      appVersion: string
+      fault?: BackendGenerationFault
+    }
   | { kind: 'request'; id: number; method: string; params?: unknown }
   | { kind: 'cancel'; id: number }
   | { kind: 'shutdown' }

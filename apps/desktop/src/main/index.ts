@@ -58,6 +58,7 @@ import {
   createRemoteConfigStore,
   createRemoteCore
 } from './backend-host'
+import { parseBackendTestFaults } from './backend-test-faults'
 import { WallpaperRotationScheduler } from './appearance/wallpaper-rotation'
 import { MemoryManager } from './memory-manager'
 import {
@@ -447,7 +448,11 @@ async function bootstrap(): Promise<void> {
   const host = new BackendHost({
     entryPath: path.join(__dirname, 'backend.js'),
     dataDir,
-    appVersion: app.getVersion()
+    appVersion: app.getVersion(),
+    // Startup fault injection exists only in the unpackaged dev/E2E build.
+    ...(isDev
+      ? { testFaults: parseBackendTestFaults(process.env.FLOWTASK_BACKEND_TEST_FAULT) }
+      : {})
   })
   backend = host
   host.on('status', sendBackendStatus)

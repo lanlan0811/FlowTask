@@ -544,7 +544,7 @@ export interface FlowTaskApi {
     onOpenCognitive(callback: (sessionId: string) => void): void
     onUpdaterState(callback: (state: UpdaterState) => void): void
     onMemoryOptimize(callback: (event: MemoryOptimizationEvent) => void): void
-    onBackendStatus(callback: (status: BackendStatus) => void): void
+    onBackendStatus(callback: (status: BackendStatus) => void): () => void
     onWindowVisibility(callback: (visible: boolean) => void): void
   }
 }
