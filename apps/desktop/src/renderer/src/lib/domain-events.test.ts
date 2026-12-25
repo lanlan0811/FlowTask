@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { DomainEvent } from '@flowtask/contracts'
-import { queryPrefixesForEvent } from './domain-events'
+import type { QueryClient } from '@tanstack/react-query'
+import {
+  invalidateQueryFamilies,
+  QUERY_FAMILY_SETS,
+  queryPrefixesForEvent
+} from './domain-events'
 
 const base: Omit<DomainEvent, 'type'> = {
   id: 'event-1',
@@ -24,5 +29,25 @@ describe('领域事件到查询族的映射', () => {
   it('未知事件只回退到任务族，绝不返回整库刷新', () => {
     const prefixes = queryPrefixesForEvent({ ...base, type: 'unknown.family' as DomainEvent['type'] })
     expect(prefixes).toEqual(['tasks', 'task'])
+  })
+})
+
+describe('写后定向失效', () => {
+  it('任务写入只按任务族前缀失效且永不传空 queryKey', async () => {
+    const calls: Array<{ queryKey: unknown[]; options: unknown }> = []
+    const client = {
+      invalidateQueries: vi.fn(async (filters: { queryKey: unknown[] }, options: unknown) => {
+        calls.push({ queryKey: filters.queryKey, options })
+      })
+    } as unknown as QueryClient
+    await invalidateQueryFamilies(client, QUERY_FAMILY_SETS.taskWrite)
+    expect(calls.map((call) => call.queryKey)).toEqual([
+      ['tasks'],
+      ['task'],
+      ['logs'],
+      ['deliveryGate']
+    ])
+    expect(calls.every((call) => call.queryKey.length === 1)).toBe(true)
+    expect(calls.every((call) => (call.options as { cancelRefetch?: boolean }).cancelRefetch === false)).toBe(true)
   })
 })

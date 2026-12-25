@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { AcceptanceMode, IssueDetail, IssueSeverity } from '@flowtask/contracts'
@@ -90,7 +91,7 @@ export function IssueFormDialog({
         })
         toast.success('问题已创建')
       }
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       onOpenChange(false)
     } catch (error) {
       toast.error(errorMessage(error))

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { toast } from 'sonner'
 import type { AcceptanceCriterion } from '@flowtask/contracts'
 import {
@@ -61,7 +62,7 @@ export function CriterionDialog({
         })
         toast.success('验收标准已添加')
       }
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       onOpenChange(false)
     } catch (error) {
       toast.error(errorMessage(error))

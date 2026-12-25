@@ -14,6 +14,7 @@ import {
   type MemoryOptimizationEvent,
   type UpdaterState
 } from '@flowtask/contracts'
+import { createConcurrencyLimiter } from './ipc-limiter'
 
 interface IpcSuccess {
   ok: true
@@ -27,18 +28,23 @@ interface IpcFailure {
 
 type IpcEnvelope = IpcSuccess | IpcFailure
 
+const MAX_IN_FLIGHT_IPC = 8
+const limitIpc = createConcurrencyLimiter(MAX_IN_FLIGHT_IPC)
+
 async function invoke(method: string, input?: unknown): Promise<unknown> {
-  const envelope = (await ipcRenderer.invoke(IPC_INVOKE_CHANNEL, {
-    method,
-    input: input ?? {}
-  })) as IpcEnvelope
-  if (!envelope.ok) {
-    const error = new Error(envelope.error.message)
-    ;(error as Error & { code?: string; details?: unknown }).code = envelope.error.code
-    ;(error as Error & { code?: string; details?: unknown }).details = envelope.error.details
-    throw error
-  }
-  return envelope.data
+  return limitIpc(async () => {
+    const envelope = (await ipcRenderer.invoke(IPC_INVOKE_CHANNEL, {
+      method,
+      input: input ?? {}
+    })) as IpcEnvelope
+    if (!envelope.ok) {
+      const error = new Error(envelope.error.message)
+      ;(error as Error & { code?: string; details?: unknown }).code = envelope.error.code
+      ;(error as Error & { code?: string; details?: unknown }).details = envelope.error.details
+      throw error
+    }
+    return envelope.data
+  })
 }
 
 const api: Record<string, unknown> = {}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { CircleAlert, ListTree } from 'lucide-react'
 import { toast } from 'sonner'
 import type { OutlineNode, OutlinePreview, TaskTreeNode } from '@flowtask/contracts'
@@ -86,7 +87,7 @@ export function OutlineDialog({
     setApplying(true)
     try {
       const result = await window.flowtask.tasks.outlineApply({ text, parentTaskId: parentId })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success(`已批量新建 ${result.createdTaskIds.length} 个任务`)
       onOpenChange(false)
     } catch (error) {

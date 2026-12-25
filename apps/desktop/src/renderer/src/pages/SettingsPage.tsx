@@ -33,6 +33,7 @@ import { MemorySettings } from '@/components/settings/MemorySettings'
 import { useSettings } from '@/hooks/useSettings'
 import { useUpdater } from '@/hooks/useUpdater'
 import { copyText, errorMessage, formatDateTime } from '@/lib/format'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { cn } from '@/lib/utils'
 
 const UPDATE_SOURCE_LABELS: Record<UpdateSourceId, string> = {
@@ -136,7 +137,7 @@ export function SettingsPage() {
     setRotating(true)
     try {
       await window.flowtask.settings.rotateToken({})
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.settingsWrite)
       setRevealToken(true)
       toast.success('令牌已轮换，旧令牌立即失效')
       setRotateConfirmOpen(false)
@@ -157,7 +158,7 @@ export function SettingsPage() {
     setSavingPort(true)
     try {
       await window.flowtask.settings.setPort({ port: parsed })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.settingsOnly)
       setPortInput('')
       toast.success('本地服务端口已更新并重启服务')
     } catch (error) {
@@ -178,7 +179,7 @@ export function SettingsPage() {
     setPreferenceBusy(true)
     try {
       await window.flowtask.settings.updatePreferences(patch)
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.settingsWrite)
       toast.success('偏好已更新')
     } catch (error) {
       toast.error(errorMessage(error))
@@ -209,7 +210,7 @@ export function SettingsPage() {
     setBackingUp(true)
     try {
       const result = await window.flowtask.settings.backupNow({})
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.settingsOnly)
       toast.success(`备份完成：${result.path}`)
     } catch (error) {
       toast.error(errorMessage(error))

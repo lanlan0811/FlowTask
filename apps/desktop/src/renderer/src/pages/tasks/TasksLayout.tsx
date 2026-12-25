@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Outlet, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { Check, Filter, ListTree, Plus, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Task, TaskPriority, TaskStatus, TaskTreeNode } from '@flowtask/contracts'
@@ -144,7 +145,7 @@ export function TasksLayout({ onNewTask }: { onNewTask: (parentId: string | null
         parentId: parent?.id ?? null,
         position: targetPosition
       })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
     } catch (error) {
       toast.error(errorMessage(error))
     }
@@ -156,7 +157,7 @@ export function TasksLayout({ onNewTask }: { onNewTask: (parentId: string | null
     try {
       const cascade = deleteTask.children.length > 0
       await window.flowtask.tasks.delete({ taskId: deleteTask.id, cascade })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success(cascade ? '任务及子树已删除' : '任务已删除')
       if (taskId && (taskId === deleteTask.id || findPath(tree, taskId).some((item) => item.id === deleteTask.id))) {
         navigate('/tasks')

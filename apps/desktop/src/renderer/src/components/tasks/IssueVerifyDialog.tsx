@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { toast } from 'sonner'
 import type {
   AcceptanceMode,
@@ -92,7 +93,7 @@ export function IssueVerifyDialog({
         notes: notes.trim() || undefined,
         results: criteriaResults
       })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success(passed ? '问题验收已通过' : '问题验收未通过')
       onOpenChange(false)
     } catch (error) {

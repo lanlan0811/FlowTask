@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { toast } from 'sonner'
 import type { AcceptanceCriterion, IssueDetail } from '@flowtask/contracts'
 import {
@@ -70,7 +71,7 @@ export function EvidenceDialog({
         ...(issueId !== NONE ? { issueId } : {}),
         ...(criterionId !== NONE ? { criterionId } : {})
       })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success('证据已添加')
       onOpenChange(false)
     } catch (error) {

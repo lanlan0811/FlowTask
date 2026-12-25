@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import {
   ArrowRight,
   Ban,
@@ -235,7 +236,7 @@ export function TaskDetailPage() {
     setStatusBusy(true)
     try {
       await window.flowtask.tasks.update({ taskId: task.id, status })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success(`任务状态已更新为「${TASK_STATUS_LABEL[status]}」`)
     } catch (error) {
       toast.error(errorMessage(error))
@@ -249,7 +250,7 @@ export function TaskDetailPage() {
     try {
       const cascade = detail.children.length > 0
       await window.flowtask.tasks.delete({ taskId: task.id, cascade })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success(cascade ? '任务及子树已删除' : '任务已删除')
       setDeleteOpen(false)
       navigate(parentNode ? `/tasks/${parentNode.id}` : '/tasks')
@@ -264,7 +265,7 @@ export function TaskDetailPage() {
     if (!deleteCriterion) return
     try {
       await window.flowtask.acceptance.deleteCriterion({ taskId: task.id, criterionId: deleteCriterion.id })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success('验收标准已删除')
       setDeleteCriterion(null)
     } catch (error) {
@@ -276,7 +277,7 @@ export function TaskDetailPage() {
     if (!evidenceToDelete) return
     try {
       await window.flowtask.evidence.delete({ evidenceId: evidenceToDelete.id })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success('证据已删除')
       setEvidenceToDelete(null)
     } catch (error) {
@@ -288,7 +289,7 @@ export function TaskDetailPage() {
     setUploading(true)
     try {
       await window.flowtask.evidence.uploadFile({ taskId: task.id })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success('附件已上传')
     } catch (error) {
       toast.error(errorMessage(error))
@@ -305,7 +306,7 @@ export function TaskDetailPage() {
     setGitBusy(true)
     try {
       await window.flowtask.git.bind({ taskId: task.id, path: gitRepoPath.trim() })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success('Git 仓库已绑定')
     } catch (error) {
       toast.error(errorMessage(error))
@@ -322,7 +323,7 @@ export function TaskDetailPage() {
     setGitBusy(true)
     try {
       await window.flowtask.git.recordCommit({ taskId: task.id, sha: sha.trim() })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success('提交已关联')
     } catch (error) {
       toast.error(errorMessage(error))

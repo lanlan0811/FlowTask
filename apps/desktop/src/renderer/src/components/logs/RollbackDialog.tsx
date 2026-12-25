@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { AlertTriangle, CheckCircle2, History, Info } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -44,7 +45,7 @@ export function RollbackDialog({
     setRollingBack(true)
     try {
       const result = await window.flowtask.logs.rollback({ logId })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.rollbackWrite)
       toast.success(
         `回滚完成：恢复 ${result.restoredTaskIds.length} 个任务，删除 ${result.deletedTaskIds.length} 个新建任务`
       )

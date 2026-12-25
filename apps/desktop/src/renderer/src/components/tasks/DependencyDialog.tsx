@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { Search } from 'lucide-react'
 import { toast } from 'sonner'
 import type { TaskTreeNode } from '@flowtask/contracts'
@@ -64,7 +65,7 @@ export function DependencyDialog({
         taskId,
         dependsOnTaskIds: [...selected]
       })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success('依赖已更新')
       onOpenChange(false)
     } catch (error) {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { Archive, ArrowLeft, ArrowRight, Info, Lightbulb, LoaderCircle, Plus, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import type { BrainstormStage, BrainstormStatus } from '@flowtask/contracts'
@@ -78,7 +79,7 @@ export function BrainstormsPage() {
     setSaving(true)
     try {
       const detail = await window.flowtask.brainstorm.create({ title, seedIdea })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.brainstormWrite)
       toast.success('头脑风暴已创建')
       setCreateOpen(false)
       navigate(`/brainstorms/${detail.brainstorm.id}`)
@@ -96,7 +97,7 @@ export function BrainstormsPage() {
         expectedRevision,
         status: status === 'active' ? 'archived' : 'active'
       })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.brainstormWrite)
       toast.success(status === 'active' ? '已归档' : '已恢复为进行中')
     } catch (error) {
       toast.error(errorMessage(error))

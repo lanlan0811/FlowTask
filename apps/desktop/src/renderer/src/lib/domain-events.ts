@@ -41,6 +41,30 @@ export interface DomainEventInvalidator {
 }
 
 /**
+ * Query families used after local mutations. These intentionally mirror the
+ * domain-event mapping above instead of invalidating the entire cache.
+ */
+export const QUERY_FAMILY_SETS = {
+  taskWrite: ['tasks', 'task', 'logs', 'deliveryGate'],
+  templateWrite: ['templates', 'logs'],
+  brainstormWrite: ['brainstorms', 'logs'],
+  settingsWrite: ['settings', 'appearance'],
+  settingsOnly: ['settings'],
+  rollbackWrite: ['tasks', 'task', 'logs', 'deliveryGate', 'templates', 'brainstorms']
+} as const satisfies Record<string, readonly string[]>
+
+export async function invalidateQueryFamilies(
+  queryClient: QueryClient,
+  families: readonly string[]
+): Promise<void> {
+  await Promise.all(
+    [...new Set(families)].map((prefix) =>
+      queryClient.invalidateQueries({ queryKey: [prefix] }, { cancelRefetch: false })
+    )
+  )
+}
+
+/**
  * Coalesce bursts (e.g. an MCP batch write or a whole outline import) into one
  * invalidation per query family. Returns an object kept for the lifetime of
  * the app shell.

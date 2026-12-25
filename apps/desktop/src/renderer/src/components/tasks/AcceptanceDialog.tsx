@@ -2,6 +2,7 @@ import { useEffect, useState, type ComponentType } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import * as SelectPrimitive from '@radix-ui/react-select'
 import { useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import {
   CheckCircle2,
   ChevronDown,
@@ -102,7 +103,7 @@ export function AcceptanceDialog({
         notes: notes.trim() || undefined,
         criteriaResults
       })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       if (result.submission.passed) {
         toast.success('任务验收已通过')
       } else {

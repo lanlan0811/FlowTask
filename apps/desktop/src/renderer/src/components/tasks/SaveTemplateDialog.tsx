@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { toast } from 'sonner'
 import type { Task } from '@flowtask/contracts'
 import {
@@ -49,7 +50,7 @@ export function SaveTemplateDialog({
         name,
         description
       })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.templateWrite)
       toast.success('模板已保存')
       onOpenChange(false)
     } catch (error) {

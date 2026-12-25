@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { toast } from 'sonner'
 import type { TaskTreeNode } from '@flowtask/contracts'
 import {
@@ -52,7 +53,7 @@ export function MoveTaskDialog({
         parentId,
         ...(parsedPosition !== undefined ? { position: parsedPosition } : {})
       })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success('任务已移动')
       onOpenChange(false)
     } catch (error) {

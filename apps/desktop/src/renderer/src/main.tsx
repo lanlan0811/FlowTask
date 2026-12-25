@@ -13,6 +13,10 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 4000,
+      // Keep queried route data around for back-navigation so returning to a
+      // page shows the cached content immediately while a background refresh
+      // runs. Garbage collection still bounds the cache.
+      gcTime: 30 * 60_000,
       retry: 1,
       refetchOnWindowFocus: false
     }

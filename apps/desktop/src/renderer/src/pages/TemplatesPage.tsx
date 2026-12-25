@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import {
   ArrowRight,
   CheckCircle2,
@@ -102,7 +103,7 @@ export function TemplatesPage() {
         name: editName,
         description: editDescription
       })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.templateWrite)
       toast.success('模板已更新')
       setEditTemplate(null)
     } catch (error) {
@@ -116,7 +117,7 @@ export function TemplatesPage() {
     if (!deleteTemplate) return
     try {
       await window.flowtask.templates.delete({ templateId: deleteTemplate.id })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.templateWrite)
       toast.success('模板已删除')
       setDeleteTemplate(null)
     } catch (error) {

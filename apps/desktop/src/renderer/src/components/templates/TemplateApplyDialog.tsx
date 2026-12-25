@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import { toast } from 'sonner'
 import type { TaskTreeNode } from '@flowtask/contracts'
 import {
@@ -51,7 +52,7 @@ export function TemplateApplyDialog({
     setApplying(true)
     try {
       const result = await window.flowtask.templates.apply({ templateId, parentTaskId: parentId })
-      await queryClient.invalidateQueries()
+      await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.taskWrite)
       toast.success(`模板已应用，新建 ${result.createdTaskIds.length} 个任务`)
       onOpenChange(false)
     } catch (error) {

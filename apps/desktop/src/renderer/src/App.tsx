@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Route, Routes, useNavigate, Navigate } from 'react-router-dom'
+import { Suspense, useEffect, useRef, useState } from 'react'
+import { Route, Routes, useLocation, useNavigate, Navigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { Sidebar } from '@/components/layout/Sidebar'
@@ -9,45 +9,47 @@ import { LoadingState } from '@/components/common/EmptyState'
 import { UpdateDialog } from '@/components/updater/UpdateDialog'
 import { TaskFormDialog } from '@/components/tasks/TaskFormDialog'
 import { createDomainEventInvalidator } from '@/lib/domain-events'
+import { lazyRoute } from '@/lib/lazy-route'
+import { RouteErrorBoundary } from '@/components/common/RouteErrorBoundary'
 import { BackendGate } from '@/components/common/BackendGate'
 
-const TasksLayout = lazy(() =>
+const TasksLayout = lazyRoute(() =>
   import('@/pages/tasks/TasksLayout').then((m) => ({ default: m.TasksLayout }))
 )
-const TasksOverview = lazy(() =>
+const TasksOverview = lazyRoute(() =>
   import('@/pages/tasks/TasksOverview').then((m) => ({ default: m.TasksOverview }))
 )
-const TaskDetailPage = lazy(() =>
+const TaskDetailPage = lazyRoute(() =>
   import('@/pages/tasks/TaskDetailPage').then((m) => ({ default: m.TaskDetailPage }))
 )
-const BrainstormsPage = lazy(() =>
+const BrainstormsPage = lazyRoute(() =>
   import('@/pages/brainstorms/BrainstormsPage').then((m) => ({ default: m.BrainstormsPage }))
 )
-const BrainstormCanvasPage = lazy(() =>
+const BrainstormCanvasPage = lazyRoute(() =>
   import('@/pages/brainstorms/BrainstormCanvasPage').then((m) => ({
     default: m.BrainstormCanvasPage
   }))
 )
-const TemplatesPage = lazy(() =>
+const TemplatesPage = lazyRoute(() =>
   import('@/pages/TemplatesPage').then((m) => ({ default: m.TemplatesPage }))
 )
-const LogsPage = lazy(() => import('@/pages/LogsPage').then((m) => ({ default: m.LogsPage })))
-const SettingsPage = lazy(() =>
+const LogsPage = lazyRoute(() => import('@/pages/LogsPage').then((m) => ({ default: m.LogsPage })))
+const SettingsPage = lazyRoute(() =>
   import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 )
-const McpConfigPage = lazy(() =>
+const McpConfigPage = lazyRoute(() =>
   import('@/pages/McpConfigPage').then((m) => ({ default: m.McpConfigPage }))
 )
-const DshPluginPage = lazy(() =>
+const DshPluginPage = lazyRoute(() =>
   import('@/pages/DshPluginPage').then((m) => ({ default: m.DshPluginPage }))
 )
-const NotFoundPage = lazy(() =>
+const NotFoundPage = lazyRoute(() =>
   import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
 )
-const CognitivePage = lazy(() =>
+const CognitivePage = lazyRoute(() =>
   import('@/pages/CognitivePage').then((m) => ({ default: m.CognitivePage }))
 )
-const DeliveryGatePage = lazy(() =>
+const DeliveryGatePage = lazyRoute(() =>
   import('@/pages/DeliveryGatePage').then((m) => ({ default: m.DeliveryGatePage }))
 )
 
@@ -56,6 +58,7 @@ let eventsBound = false
 function AppShell() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const location = useLocation()
   const [newTask, setNewTask] = useState<{ parentId: string | null } | null>(null)
   const invalidatorRef = useRef<ReturnType<typeof createDomainEventInvalidator> | null>(null)
 
@@ -90,6 +93,7 @@ function AppShell() {
       <main className="ft-main">
         <AppTopbar />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <RouteErrorBoundary resetKey={`${location.pathname}${location.search}`}>
           <Suspense
             fallback={
               <div className="ft-content h-full">
@@ -118,6 +122,7 @@ function AppShell() {
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
           </Suspense>
+          </RouteErrorBoundary>
         </div>
       </main>
       <TaskFormDialog
