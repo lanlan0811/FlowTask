@@ -104,6 +104,11 @@ test('journey 3：液态外观、壁纸与模糊偏好的真实渲染和重启�
       await expect(page.locator('html')).toHaveAttribute('data-glass', 'on')
       await expect(page.getByTestId('appearance-glass-plate')).toHaveCount(1)
       await expect(page.getByTestId('appearance-liquid-layer')).toHaveCount(1)
+      await expect
+        .poll(() => readPreferences(first.dataDir).glassEnabled, { timeout: 15_000 })
+        .toBe(true)
+      await expect(page.getByRole('switch', { name: '毛玻璃效果' })).toBeChecked()
+      await page.waitForTimeout(250)
 
       const slider = page.getByRole('slider', { name: '模糊度' })
       await slider.focus()
