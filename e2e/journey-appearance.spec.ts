@@ -13,25 +13,37 @@ function readPreferences(dataDir: string): Record<string, unknown> {
 test('journey 3：液态外观、壁纸与模糊偏好的真实渲染和重启保持', async () => {
   const first = await launchApp({ keepData: true })
   let second: Awaited<ReturnType<typeof launchApp>> | null = null
+  let third: Awaited<ReturnType<typeof launchApp>> | null = null
   try {
     await test.step('默认外观与设置交互', async () => {
       const { page } = first
       await page.getByRole('heading', { name: '任务' }).waitFor()
       await expect(page.locator('html')).toHaveAttribute('data-glass', 'on')
       await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'active')
+      await expect(page.locator('html')).toHaveAttribute('data-liquid', 'on')
       await expect(page.getByTestId('appearance-liquid-layer')).toHaveCount(1)
       const liquid = await page.evaluate(() => {
         const layer = document.querySelector('.ft-liquid-layer') as HTMLElement
         const card = document.querySelector('.ft-card') as HTMLElement
         return {
-          beforeAnimation: getComputedStyle(layer, '::before').animationName,
+          layerBackground: getComputedStyle(layer).backgroundColor,
+          bloomAnimation: getComputedStyle(
+            document.querySelector('.ft-liquid-bloom--one') as HTMLElement
+          ).animationName,
+          ribbonAnimation: getComputedStyle(
+            document.querySelector('.ft-liquid-ribbon') as HTMLElement
+          ).animationName,
           cardImage: getComputedStyle(card).backgroundImage,
-          cardShadow: getComputedStyle(card).boxShadow
+          cardShadow: getComputedStyle(card).boxShadow,
+          glow: getComputedStyle(document.documentElement).getPropertyValue('--ft-liquid-glow-a').trim()
         }
       })
-      expect(liquid.beforeAnimation).toBe('ft-liquid-drift-a')
+      expect(liquid.layerBackground).toBe('rgba(0, 0, 0, 0)')
+      expect(liquid.bloomAnimation).toBe('ft-liquid-bloom-a')
+      expect(liquid.ribbonAnimation).toBe('ft-liquid-ribbon-turn')
       expect(liquid.cardImage).toContain('linear-gradient')
       expect(liquid.cardShadow).toContain('inset')
+      expect(liquid.glow).not.toBe('')
       await expect
         .poll(() =>
           page
@@ -68,7 +80,26 @@ test('journey 3：液态外观、壁纸与模糊偏好的真实渲染和重启�
       await page.getByRole('switch', { name: '毛玻璃效果' }).click()
       await expect(page.locator('html')).toHaveAttribute('data-glass', 'off')
       await expect(page.getByTestId('appearance-glass-plate')).toHaveCount(0)
-      await expect(page.getByTestId('appearance-liquid-layer')).toHaveCount(0)
+      await expect(page.getByTestId('appearance-liquid-layer')).toHaveCount(1)
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              getComputedStyle(document.querySelector('.ft-liquid-bloom--one') as HTMLElement)
+                .animationName
+          )
+        )
+        .toBe('ft-liquid-bloom-a')
+      const materialWithoutBlur = await page.evaluate(() => ({
+        layerBackground: getComputedStyle(document.querySelector('.ft-liquid-layer') as HTMLElement)
+          .backgroundColor,
+        cardImage: getComputedStyle(document.querySelector('.ft-card') as HTMLElement).backgroundImage,
+        cardBackground: getComputedStyle(document.querySelector('.ft-card') as HTMLElement)
+          .backgroundColor
+      }))
+      expect(materialWithoutBlur.layerBackground).not.toBe('rgba(0, 0, 0, 0)')
+      expect(materialWithoutBlur.cardImage).toContain('linear-gradient')
+      expect(materialWithoutBlur.cardBackground).toMatch(/rgba\(/)
       await page.getByRole('switch', { name: '毛玻璃效果' }).click()
       await expect(page.locator('html')).toHaveAttribute('data-glass', 'on')
       await expect(page.getByTestId('appearance-glass-plate')).toHaveCount(1)
@@ -116,7 +147,7 @@ test('journey 3：液态外观、壁纸与模糊偏好的真实渲染和重启�
     const { dataDir, userDataDir } = first
     await first.close()
 
-    second = await launchApp({ dataDir, userDataDir })
+    second = await launchApp({ dataDir, userDataDir, keepData: true })
     await test.step('重启后恢复设置与真实渲染', async () => {
       const page = second!.page
       await page.getByRole('heading', { name: '任务' }).waitFor()
@@ -148,7 +179,17 @@ test('journey 3：液态外观、壁纸与模糊偏好的真实渲染和重启�
         .poll(() =>
           page.evaluate(
             () =>
-              getComputedStyle(document.querySelector('.ft-liquid-layer')!, '::before').animationName
+              getComputedStyle(document.querySelector('.ft-liquid-bloom--one') as HTMLElement)
+                .animationName
+          )
+        )
+        .toBe('none')
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              getComputedStyle(document.querySelector('.ft-liquid-ribbon') as HTMLElement)
+                .animationName
           )
         )
         .toBe('none')
@@ -157,14 +198,47 @@ test('journey 3：液态外观、壁纸与模糊偏好的真实渲染和重启�
       await page.getByRole('switch', { name: '毛玻璃效果' }).click()
       await expect(page.locator('html')).toHaveAttribute('data-glass', 'off')
       await expect(page.getByTestId('appearance-glass-plate')).toHaveCount(0)
-      await expect(page.getByTestId('appearance-liquid-layer')).toHaveCount(0)
-      const opaque = await page.locator('#appearance').evaluate((el) => getComputedStyle(el).backgroundColor)
-      expect(opaque).toBe('rgb(255, 255, 255)')
+      await expect(page.getByTestId('appearance-liquid-layer')).toHaveCount(1)
+      await expect
+        .poll(() => readPreferences(dataDir).glassEnabled, { timeout: 30_000 })
+        .toBe(false)
+      const noBlur = await page.evaluate(() => {
+        const card = document.querySelector('.ft-card') as HTMLElement
+        const blurred = [...document.querySelectorAll<HTMLElement>('.ft-app *')].filter(
+          (element) => getComputedStyle(element).backdropFilter !== 'none'
+        )
+        return {
+          cardImage: getComputedStyle(card).backgroundImage,
+          blurred: blurred.map((element) => element.className).slice(0, 5)
+        }
+      })
+      expect(noBlur.cardImage).toContain('linear-gradient')
+      expect(noBlur.blurred).toEqual([])
+      expect(second.consoleErrors).toEqual([])
     })
 
-    expect(second.consoleErrors).toEqual([])
+    await second.close()
+    second = null
+    third = await launchApp({ dataDir, userDataDir })
+    await test.step('关闭毛玻璃并重启后液态材质仍保持且无背景模糊', async () => {
+      const page = third!.page
+      await page.getByRole('heading', { name: '任务' }).waitFor()
+      await expect(page.locator('html')).toHaveAttribute('data-glass', 'off')
+      await expect(page.locator('html')).toHaveAttribute('data-liquid', 'on')
+      await expect(page.getByTestId('appearance-glass-plate')).toHaveCount(0)
+      await expect(page.getByTestId('appearance-liquid-layer')).toHaveCount(1)
+      const material = await page.evaluate(() => ({
+        cardImage: getComputedStyle(document.querySelector('.ft-card') as HTMLElement).backgroundImage,
+        bloom: getComputedStyle(document.querySelector('.ft-liquid-bloom--one') as HTMLElement)
+          .animationName
+      }))
+      expect(material.cardImage).toContain('linear-gradient')
+      expect(material.bloom).toBe('ft-liquid-bloom-a')
+      expect(third.consoleErrors).toEqual([])
+    })
   } finally {
     await first.app.close().catch(() => undefined)
-    if (second) await second.close()
+    if (second) await second.close().catch(() => undefined)
+    if (third) await third.close().catch(() => undefined)
   }
 })

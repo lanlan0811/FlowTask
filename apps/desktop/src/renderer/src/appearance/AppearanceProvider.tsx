@@ -139,6 +139,9 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     root.dataset.theme = resolvedTheme
     root.dataset.palette = preferences.colorPalette
     root.dataset.glass = preferences.glassEnabled ? 'on' : 'off'
+    // Liquid glass material is independent from background blur. The switch
+    // only removes the shared backdrop blur; it must not erase the material.
+    root.dataset.liquid = 'on'
     root.dataset.wallpaperFit = preferences.wallpaperFit
     root.style.setProperty('--ft-glass-blur', `${preferences.glassBlurPx}px`)
     const tokens = getAppearanceTokens(preferences.colorPalette, resolvedTheme)
@@ -244,19 +247,23 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
         </div>
       ) : null}
       {preferences.glassEnabled ? (
-        <>
-          <div
-            className="ft-glass-plate"
-            aria-hidden="true"
-            data-testid="appearance-glass-plate"
-          />
-          <div
-            className="ft-liquid-layer"
-            aria-hidden="true"
-            data-testid="appearance-liquid-layer"
-          />
-        </>
+        <div
+          className="ft-glass-plate"
+          aria-hidden="true"
+          data-testid="appearance-glass-plate"
+        />
       ) : null}
+      <div
+        className="ft-liquid-layer"
+        aria-hidden="true"
+        data-testid="appearance-liquid-layer"
+        data-blur={preferences.glassEnabled ? 'on' : 'off'}
+      >
+        <span className="ft-liquid-bloom ft-liquid-bloom--one" />
+        <span className="ft-liquid-bloom ft-liquid-bloom--two" />
+        <span className="ft-liquid-bloom ft-liquid-bloom--three" />
+        <span className="ft-liquid-ribbon" />
+      </div>
       {children}
     </AppearanceContext.Provider>
   )

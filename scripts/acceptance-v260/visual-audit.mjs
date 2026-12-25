@@ -60,16 +60,18 @@ try {
 
   const light = await page.evaluate(() => {
     const card = document.querySelector('.ft-card')
-    const layer = document.querySelector('.ft-liquid-layer')
     const plate = document.querySelector('.ft-glass-plate')
+    const bloom = document.querySelector('.ft-liquid-bloom--one')
     return {
       theme: document.documentElement.dataset.theme,
       glass: document.documentElement.dataset.glass,
+      liquid: document.documentElement.dataset.liquid,
       cardBackground: card ? getComputedStyle(card).backgroundColor : null,
       cardBackgroundImage: card ? getComputedStyle(card).backgroundImage : null,
       cardShadow: card ? getComputedStyle(card).boxShadow : null,
       plateBackdrop: plate ? getComputedStyle(plate).backdropFilter : null,
-      liquidAnimation: layer ? getComputedStyle(layer, '::before').animationName : null,
+      liquidAnimation: bloom ? getComputedStyle(bloom).animationName : null,
+      glow: getComputedStyle(document.documentElement).getPropertyValue('--ft-liquid-glow-a').trim(),
       cards: document.querySelectorAll('.ft-card').length,
       filteredCards: [...document.querySelectorAll('.ft-card')].filter(
         (node) => getComputedStyle(node).backdropFilter !== 'none'
@@ -103,11 +105,63 @@ try {
     }
   })
 
+  await page.evaluate(() =>
+    window.flowtask.settings.updatePreferences({
+      theme: 'light',
+      glassEnabled: false,
+      glassBlurPx: 16,
+      colorPalette: 'ocean',
+      wallpaper: { source: 'bundled', id: null }
+    })
+  )
+  await page.waitForTimeout(600)
+  await page.screenshot({ path: path.join(out, 'light-glass-off-tasks-1440.png') })
+  const lightGlassOff = await page.evaluate(() => {
+    const card = document.querySelector('.ft-card')
+    const bloom = document.querySelector('.ft-liquid-bloom--one')
+    return {
+      glass: document.documentElement.dataset.glass,
+      platePresent: Boolean(document.querySelector('.ft-glass-plate')),
+      liquidLayerPresent: Boolean(document.querySelector('.ft-liquid-layer')),
+      liquidAnimation: bloom ? getComputedStyle(bloom).animationName : null,
+      cardBackground: card ? getComputedStyle(card).backgroundColor : null,
+      cardImage: card ? getComputedStyle(card).backgroundImage : null
+    }
+  })
+  await page.getByTestId('nav-settings').click()
+  await page.locator('#appearance').scrollIntoViewIfNeeded()
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: path.join(out, 'light-glass-off-settings-1440.png') })
+  await page.evaluate(() =>
+    window.flowtask.settings.updatePreferences({ theme: 'dark', glassEnabled: false })
+  )
+  await page.getByTestId('nav-tasks').click()
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: path.join(out, 'dark-glass-off-tasks-1440.png') })
+  const glassOff = await page.evaluate(() => {
+    const plate = document.querySelector('.ft-glass-plate')
+    const layer = document.querySelector('.ft-liquid-layer')
+    const card = document.querySelector('.ft-card')
+    const bloom = document.querySelector('.ft-liquid-bloom--one')
+    return {
+      glass: document.documentElement.dataset.glass,
+      theme: document.documentElement.dataset.theme,
+      platePresent: Boolean(plate),
+      liquidLayerPresent: Boolean(layer),
+      liquidAnimation: bloom ? getComputedStyle(bloom).animationName : null,
+      cardBackground: card ? getComputedStyle(card).backgroundColor : null,
+      cardImage: card ? getComputedStyle(card).backgroundImage : null,
+      blurredElements: [...document.querySelectorAll('.ft-app *')].filter(
+        (node) => getComputedStyle(node).backdropFilter !== 'none'
+      ).length
+    }
+  })
+
   fs.writeFileSync(
     path.join(out, 'metrics.json'),
-    `${JSON.stringify({ capturedAt: new Date().toISOString(), light, dark }, null, 2)}\n`
+    `${JSON.stringify({ capturedAt: new Date().toISOString(), light, dark, lightGlassOff, glassOff }, null, 2)}\n`
   )
-  process.stdout.write(`${JSON.stringify({ light, dark }, null, 2)}\n`)
+  process.stdout.write(`${JSON.stringify({ light, dark, lightGlassOff, glassOff }, null, 2)}\n`)
 } finally {
   await app.close().catch(() => undefined)
   fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })

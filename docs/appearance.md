@@ -118,11 +118,11 @@
 - **内存自动优化**：默认开启、可关闭；高/低水位迟滞 + 60 秒冷却，接入窗口可见性、后台压力与忙碌保护。优化可清未观察查询缓存（≤200 条）、Chromium code cache 与后台 SQLite 页缓存；窗口隐藏/最小化时卸载整层壁纸（静态与动图）。低内存档位缩短查询缓存寿命（30min→2min）并把动图画布解码尺寸限制为 1024；设置页展示回落阈值与具体触发原因。
 - **下拉框与日志**：共享 Select 内容层统一（含弹窗、玻璃、窗口边缘与键盘），验收结果选择器改走共享组件；日志筛选写入地址参数，审计列表 `summaryOnly` 不携带 before/after，详情按需读 `auditDetail`。
 
-## 9. v2.6.0：轻盈液态玻璃
+## 9. v2.6.0：液态玻璃材质与背景模糊解耦
 
-- 不改变毛玻璃设置语义：仍由 `glassEnabled` 控制，`glassBlurPx` 为 0–32px、默认 16px；关闭后恢复不透明主题，模糊度 0px 时仍可显示液态高光但没有背景模糊。没有新增外观开关。
-- 保留唯一的 `.ft-glass-plate` `backdrop-filter` 背板。新增 `.ft-liquid-layer` 只在共享背板与内容之间绘制两枚缓慢移动的低透明度径向光斑；卡片、外壳、弹层只叠加静态高光/内影和边框亮度，不逐卡片添加模糊，也不增加逐帧 JavaScript 定时器。
-- 浅色与深色各有一组 `--ft-liquid-*` 令牌。高光流带为 `132deg` 的淡入淡出，不允许覆盖文字或改变画布几何；`prefers-reduced-motion: reduce` 会停止两枚光斑的动画并移除按钮位移动效，静态边缘高光仍保留。没有 `backdrop-filter` 时沿用不透明回退，液态层隐藏。
-- 高密度区域、代码/日志实色块与共享头脑风暴画布继续是实色孤岛；DSH 插件不加载本样式。液态材质只作用在桌面 `.ft-app` 和桌面弹层，不改变共享工作台几何。
-- 机器检查：`apps/desktop/src/main/__tests__/liquid-glass-css.test.ts` 校验单模糊背板、明暗令牌、液态层动效与 reduced-motion/无支持回退；journey 3 在真实 Electron 中断言液态层、卡片高光/内影、实际 backdrop blur 与重启保持，并在 `reducedMotion: reduce` 模拟下验证动画名为 `none`。
-- 发布审计脚本 `scripts/acceptance-v260/visual-audit.mjs` 生成隔离截图和计算样式指标（`.dsh/evidence/v2.6.0/liquid-glass/`，本地证据不随源码提交），用于 1440×920 浅/深的液态层次人工复核；最终对比度、三档模糊、六套配色和 1180×720/1366×705 矩阵在集成验收时补充并据实记录。
+- **背景模糊与液态材质不是同一个效果**：`glassEnabled`（“毛玻璃效果”）只控制背景模糊，`glassBlurPx` 仍为 0–32px、默认 16px。关闭毛玻璃后不再生成 `.ft-glass-plate`，所有 `backdrop-filter` 计算值为 `none`；但 `data-liquid="on"` 的液态材质、彩色光层、边缘高光与内影仍继续显示，壁纸只是从模糊变成清晰。没有新增独立开关。
+- **强度升级**：在共享背板与内容之间保留 `.ft-liquid-layer`，由三枚缓慢漂移的径向光斑（18s/24s/28s）和一条 30s 的斜向扫光带组成；浅色/深色各有一套 `--ft-liquid-*` 令牌。卡片、侧栏、顶栏、弹层叠加更强的白色高光边、彩色反射、内影与细描边；背景模糊仍只有 `.ft-glass-plate` 一处，卡片不逐个添加 `backdrop-filter`，也不使用逐帧 JavaScript 计时器。
+- 浅/深色、六套配色都可驱动不同色调的液态光层。关闭毛玻璃时 `.ft-liquid-layer` 承担同色背景底，卡片维持 0.76/0.84 的液态半透明填充，因此材质不会因关闭 blur 消失；正文和说明不参与动画，弹层仍使用更不透明的高亮材质。
+- 可访问性与回退：`prefers-reduced-motion: reduce` 会停止三枚光斑与扫光带动画，并移除按钮位移动效，静态高光保留；不支持 `backdrop-filter` 时沿用上一版的不透明回退，液态层隐藏。共享头脑风暴画布、代码/日志实色块和 DSH 插件不加载或不受本样式影响。
+- 机器检查：`apps/desktop/src/main/__tests__/liquid-glass-css.test.ts` 校验材质绑定 `data-liquid`、单模糊背板、关闭毛玻璃时显式禁用 blur、明暗令牌、四个装饰动画、reduced-motion 与回退；journey 3 在真实 Electron 中验证毛玻璃开/关、液态材质在关闭和重启后仍存在、实际 blur 计算值、reducedMotion 下动画为 `none`，以及开关关闭后 `.ft-app` 内没有非 `none` 的 backdrop-filter。
+- 发布审计（本地证据，不占 E2E 数量）：`scripts/acceptance-v260/visual-audit.mjs` 生成 1440×920 的毛玻璃开/关浅/深截图和指标；`scripts/acceptance-v260/contrast-audit.mjs` 对浅/深、六配色、毛玻璃开/关、纯黑/纯白最坏壁纸共 108 个实际像素样本测量对比度，最小 **5.22:1**、失败 0。截图与报告在 `.dsh/evidence/v2.6.0/`，不随源码提交。

@@ -618,7 +618,7 @@ export function AppearanceSettings({
           <div className="ft-switchrow">
             <div className="ft-switchtext">
               <strong>毛玻璃效果</strong>
-              <span>浅色与深色主题都生效；关闭后恢复不透明界面。</span>
+              <span>只控制背景模糊；关闭后仍保留液态玻璃材质、边缘高光与壁纸。</span>
             </div>
             <input
               className="ft-toggle"
