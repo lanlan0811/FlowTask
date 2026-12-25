@@ -61,8 +61,15 @@ export class LogsService {
     const hasMore = rows.length > limit
     const page = rows.slice(0, limit)
     const last = page[page.length - 1]
+    const items = page.map(auditRowToDto)
+    if (input.summaryOnly) {
+      for (const item of items) {
+        item.before = null
+        item.after = null
+      }
+    }
     return {
-      items: page.map(auditRowToDto),
+      items,
       nextCursor:
         hasMore && last
           ? encodeListCursor({ createdAt: last.createdAt, id: last.id })

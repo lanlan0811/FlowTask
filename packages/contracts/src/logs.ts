@@ -12,6 +12,8 @@ const auditFilterFields = {
 
 export const ListAuditLogsInputSchema = z.object({
   ...auditFilterFields,
+  /** Omit heavy before/after snapshots until the detail dialog opens. */
+  summaryOnly: z.boolean().optional(),
   cursor: CursorSchema.optional(),
   limit: LimitSchema.optional()
 })

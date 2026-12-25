@@ -344,6 +344,20 @@ html[data-glass='on'] [role='alertdialog'] {
   opacity: 0.55;
 }
 
+.ft-select-trigger.ft-accept-result-trigger {
+  flex: none;
+  width: auto;
+  min-height: 24px;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--ts-radius-full);
+  font-size: var(--ts-fs-xs);
+}
+
+.ft-accept-result-trigger > span {
+  overflow: visible;
+}
+
 .ft-select-content {
   z-index: 1000;
   min-width: 168px;

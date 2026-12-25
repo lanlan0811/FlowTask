@@ -26,6 +26,18 @@ import { cn } from '@/lib/utils'
 
 const PAGE_SIZE = 50
 
+function setOptionalParam(params: URLSearchParams, key: string, value: string): void {
+  const trimmed = value.trim()
+  if (trimmed) params.set(key, trimmed)
+  else params.delete(key)
+}
+
+function toIsoFromLocalInput(value: string): string | undefined {
+  if (!value) return undefined
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
+}
+
 type LogTab = 'audit' | 'integrations' | 'notifications'
 
 const TAB_ORDER: LogTab[] = ['audit', 'integrations', 'notifications']
@@ -249,18 +261,42 @@ function AuditPanel({
   hidden: boolean
   reportCount: ReportCount
 }) {
-  const [draft, setDraft] = useState({ action: '', entityType: '', source: 'all' })
-  const [filters, setFilters] = useState(draft)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const urlAction = searchParams.get('auditAction') ?? ''
+  const urlEntityType = searchParams.get('auditEntityType') ?? ''
+  const urlSource = searchParams.get('auditSource') ?? 'all'
+  const urlFrom = searchParams.get('auditFrom') ?? ''
+  const urlTo = searchParams.get('auditTo') ?? ''
+  const filters = useMemo(
+    () => ({
+      action: urlAction,
+      entityType: urlEntityType,
+      source: urlSource,
+      from: urlFrom,
+      to: urlTo
+    }),
+    [urlAction, urlEntityType, urlSource, urlFrom, urlTo]
+  )
+  const [draft, setDraft] = useState(filters)
   const [detailLog, setDetailLog] = useState<AuditLog | null>(null)
   const [rollbackLogId, setRollbackLogId] = useState<string | null>(null)
+  useEffect(() => {
+    setDraft(filters)
+  }, [filters])
+
+  const fromIso = toIsoFromLocalInput(filters.from)
+  const toIso = toIsoFromLocalInput(filters.to)
   const query = useInfiniteQuery({
     queryKey: ['logs', 'audit', filters],
     queryFn: ({ pageParam }) => {
       const input: ListAuditLogsInput = {
         limit: PAGE_SIZE,
+        summaryOnly: true,
         ...(filters.action.trim() ? { action: filters.action.trim() } : {}),
         ...(filters.entityType.trim() ? { entityType: filters.entityType.trim() } : {}),
         ...(filters.source !== 'all' ? { source: filters.source as ListAuditLogsInput['source'] } : {}),
+        ...(fromIso ? { from: fromIso } : {}),
+        ...(toIso ? { to: toIso } : {}),
         ...(pageParam ? { cursor: pageParam as string } : {})
       }
       return window.flowtask.logs.audit(input)
@@ -276,9 +312,30 @@ function AuditPanel({
     reportCount(tab, query.data ? items.length : null, Boolean(query.hasNextPage))
   }, [tab, query.data, items.length, query.hasNextPage, reportCount])
 
+  const applyFilters = () => {
+    const next = new URLSearchParams(searchParams)
+    setOptionalParam(next, 'auditAction', draft.action)
+    setOptionalParam(next, 'auditEntityType', draft.entityType)
+    if (draft.source !== 'all') next.set('auditSource', draft.source)
+    else next.delete('auditSource')
+    setOptionalParam(next, 'auditFrom', draft.from)
+    setOptionalParam(next, 'auditTo', draft.to)
+    setSearchParams(next, { replace: true })
+  }
+
   const clearFilters = () => {
-    setDraft({ action: '', entityType: '', source: 'all' })
-    setFilters({ action: '', entityType: '', source: 'all' })
+    const next = new URLSearchParams(searchParams)
+    for (const key of [
+      'auditAction',
+      'auditEntityType',
+      'auditSource',
+      'auditFrom',
+      'auditTo'
+    ]) {
+      next.delete(key)
+    }
+    setSearchParams(next, { replace: true })
+    setDraft({ action: '', entityType: '', source: 'all', from: '', to: '' })
   }
 
   return (
@@ -332,8 +389,39 @@ function AuditPanel({
               <option value="fcvm">FCVM</option>
             </select>
           </div>
+          <div className="ft-filterfield">
+            <label className="ft-filterlabel" htmlFor="log-audit-from">
+              开始时间
+            </label>
+            <input
+              id="log-audit-from"
+              className="ts-input ts-input--sm"
+              type="datetime-local"
+              value={draft.from}
+              onChange={(event) => setDraft({ ...draft, from: event.target.value })}
+              data-testid="log-audit-from"
+            />
+          </div>
+          <div className="ft-filterfield">
+            <label className="ft-filterlabel" htmlFor="log-audit-to">
+              结束时间
+            </label>
+            <input
+              id="log-audit-to"
+              className="ts-input ts-input--sm"
+              type="datetime-local"
+              value={draft.to}
+              onChange={(event) => setDraft({ ...draft, to: event.target.value })}
+              data-testid="log-audit-to"
+            />
+          </div>
           <div className="ft-filteractions">
-            <button type="button" className="ts-btn ts-btn--primary ts-btn--sm" onClick={() => setFilters({ ...draft })}>
+            <button
+              type="button"
+              className="ts-btn ts-btn--primary ts-btn--sm"
+              onClick={applyFilters}
+              data-testid="log-audit-apply"
+            >
               筛选
             </button>
             <button type="button" className="ts-btn ts-btn--ghost ts-btn--sm" onClick={clearFilters}>
@@ -450,8 +538,23 @@ function IntegrationPanel({
   hidden: boolean
   reportCount: ReportCount
 }) {
-  const [draft, setDraft] = useState({ kind: 'all', ok: 'all', route: '' })
-  const [filters, setFilters] = useState(draft)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const urlKind = searchParams.get('intKind') ?? 'all'
+  const urlOk = searchParams.get('intOk') ?? 'all'
+  const urlRoute = searchParams.get('intRoute') ?? ''
+  const urlFrom = searchParams.get('intFrom') ?? ''
+  const urlTo = searchParams.get('intTo') ?? ''
+  const filters = useMemo(
+    () => ({ kind: urlKind, ok: urlOk, route: urlRoute, from: urlFrom, to: urlTo }),
+    [urlKind, urlOk, urlRoute, urlFrom, urlTo]
+  )
+  const [draft, setDraft] = useState(filters)
+  useEffect(() => {
+    setDraft(filters)
+  }, [filters])
+
+  const fromIso = toIsoFromLocalInput(filters.from)
+  const toIso = toIsoFromLocalInput(filters.to)
   const query = useInfiniteQuery({
     queryKey: ['logs', 'integrations', filters],
     queryFn: ({ pageParam }) => {
@@ -460,6 +563,8 @@ function IntegrationPanel({
         ...(filters.kind !== 'all' ? { kind: filters.kind as ListIntegrationLogsInput['kind'] } : {}),
         ...(filters.ok !== 'all' ? { ok: filters.ok === 'ok' } : {}),
         ...(filters.route.trim() ? { toolOrRoute: filters.route.trim() } : {}),
+        ...(fromIso ? { from: fromIso } : {}),
+        ...(toIso ? { to: toIso } : {}),
         ...(pageParam ? { cursor: pageParam as string } : {})
       }
       return window.flowtask.logs.integrations(input)
@@ -478,9 +583,25 @@ function IntegrationPanel({
     reportCount(tab, query.data ? items.length : null, Boolean(query.hasNextPage))
   }, [tab, query.data, items.length, query.hasNextPage, reportCount])
 
+  const applyFilters = () => {
+    const next = new URLSearchParams(searchParams)
+    if (draft.kind !== 'all') next.set('intKind', draft.kind)
+    else next.delete('intKind')
+    if (draft.ok !== 'all') next.set('intOk', draft.ok)
+    else next.delete('intOk')
+    setOptionalParam(next, 'intRoute', draft.route)
+    setOptionalParam(next, 'intFrom', draft.from)
+    setOptionalParam(next, 'intTo', draft.to)
+    setSearchParams(next, { replace: true })
+  }
+
   const clearFilters = () => {
-    setDraft({ kind: 'all', ok: 'all', route: '' })
-    setFilters({ kind: 'all', ok: 'all', route: '' })
+    const next = new URLSearchParams(searchParams)
+    for (const key of ['intKind', 'intOk', 'intRoute', 'intFrom', 'intTo']) {
+      next.delete(key)
+    }
+    setSearchParams(next, { replace: true })
+    setDraft({ kind: 'all', ok: 'all', route: '', from: '', to: '' })
   }
 
   return (
@@ -535,8 +656,39 @@ function IntegrationPanel({
               onChange={(event) => setDraft({ ...draft, route: event.target.value })}
             />
           </div>
+          <div className="ft-filterfield">
+            <label className="ft-filterlabel" htmlFor="log-integration-from">
+              开始时间
+            </label>
+            <input
+              id="log-integration-from"
+              className="ts-input ts-input--sm"
+              type="datetime-local"
+              value={draft.from}
+              onChange={(event) => setDraft({ ...draft, from: event.target.value })}
+              data-testid="log-integration-from"
+            />
+          </div>
+          <div className="ft-filterfield">
+            <label className="ft-filterlabel" htmlFor="log-integration-to">
+              结束时间
+            </label>
+            <input
+              id="log-integration-to"
+              className="ts-input ts-input--sm"
+              type="datetime-local"
+              value={draft.to}
+              onChange={(event) => setDraft({ ...draft, to: event.target.value })}
+              data-testid="log-integration-to"
+            />
+          </div>
           <div className="ft-filteractions">
-            <button type="button" className="ts-btn ts-btn--primary ts-btn--sm" onClick={() => setFilters({ ...draft })}>
+            <button
+              type="button"
+              className="ts-btn ts-btn--primary ts-btn--sm"
+              onClick={applyFilters}
+              data-testid="log-integration-apply"
+            >
               筛选
             </button>
             <button type="button" className="ts-btn ts-btn--ghost ts-btn--sm" onClick={clearFilters}>
@@ -632,8 +784,12 @@ function NotificationPanel({
   hidden: boolean
   reportCount: ReportCount
 }) {
-  const [taskId, setTaskId] = useState('')
-  const [appliedTaskId, setAppliedTaskId] = useState('')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const appliedTaskId = searchParams.get('noteTask') ?? ''
+  const [taskId, setTaskId] = useState(appliedTaskId)
+  useEffect(() => {
+    setTaskId(appliedTaskId)
+  }, [appliedTaskId])
   const tree = useQuery({
     queryKey: ['tasks', 'tree'],
     queryFn: () => window.flowtask.tasks.tree({ maxDepth: 100 }),
@@ -698,7 +854,11 @@ function NotificationPanel({
             <button
               type="button"
               className="ts-btn ts-btn--primary ts-btn--sm"
-              onClick={() => setAppliedTaskId(taskId.trim())}
+              onClick={() => {
+                const next = new URLSearchParams(searchParams)
+                setOptionalParam(next, 'noteTask', taskId)
+                setSearchParams(next, { replace: true })
+              }}
             >
               筛选
             </button>
@@ -707,7 +867,9 @@ function NotificationPanel({
               className="ts-btn ts-btn--ghost ts-btn--sm"
               onClick={() => {
                 setTaskId('')
-                setAppliedTaskId('')
+                const next = new URLSearchParams(searchParams)
+                next.delete('noteTask')
+                setSearchParams(next, { replace: true })
               }}
             >
               清空
@@ -759,4 +921,3 @@ function NotificationPanel({
     </div>
   )
 }
-

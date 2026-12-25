@@ -37,7 +37,7 @@ export function TasksOverview() {
   })
   const logs = useQuery({
     queryKey: ['logs', 'audit', 'recent'],
-    queryFn: () => window.flowtask.logs.audit({ limit: 6 })
+    queryFn: () => window.flowtask.logs.audit({ limit: 6, summaryOnly: true })
   })
   const now = Date.now()
   const dueTasks = flat.filter(

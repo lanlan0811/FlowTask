@@ -1,11 +1,9 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import * as SelectPrimitive from '@radix-ui/react-select'
 import { useQueryClient } from '@tanstack/react-query'
 import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
 import {
   CheckCircle2,
-  ChevronDown,
   CircleAlert,
   Eye,
   Info,
@@ -18,7 +16,13 @@ import type {
   CriterionResultInput,
   TaskDetail
 } from '@flowtask/contracts'
-import { SelectContent, SelectItem } from '@/components/ui/select'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select'
 import { CanvasBadge } from '@/components/common/CanvasBadges'
 import { errorMessage } from '@/lib/format'
 import { ACCEPTANCE_MODE_LABEL, TASK_STATUS_LABEL } from '@/lib/labels'
@@ -222,7 +226,7 @@ export function AcceptanceDialog({
                             {criterion.requireManualReview ? '人工复核 · 需用户明确标记' : '自动验证'}
                           </div>
                         </div>
-                        <SelectPrimitive.Root
+                        <Select
                           value={result}
                           onValueChange={(value) =>
                             handleResultChange(
@@ -231,18 +235,15 @@ export function AcceptanceDialog({
                             )
                           }
                         >
-                          <SelectPrimitive.Trigger
+                          <SelectTrigger
                             data-testid={`acceptance-result-${criterion.id}`}
                             className={cn(
-                              'ts-badge cursor-pointer gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                              'ts-badge ft-accept-result-trigger cursor-pointer gap-1',
                               RESULT_TONE[result]
                             )}
                           >
-                            <SelectPrimitive.Value />
-                            <SelectPrimitive.Icon asChild>
-                              <ChevronDown className="size-3" />
-                            </SelectPrimitive.Icon>
-                          </SelectPrimitive.Trigger>
+                            <SelectValue />
+                          </SelectTrigger>
                           <SelectContent>
                             {RESULTS.map((item) => (
                               <SelectItem key={item.value} value={item.value}>
@@ -250,7 +251,7 @@ export function AcceptanceDialog({
                               </SelectItem>
                             ))}
                           </SelectContent>
-                        </SelectPrimitive.Root>
+                        </Select>
                       </div>
                     )
                   })}
