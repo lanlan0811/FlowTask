@@ -334,7 +334,14 @@ describe('DSH 一键安装编排', () => {
         expect(() => process.kill(pid, 0)).toThrow()
       }
     } finally {
-      await rm(dir, { recursive: true, force: true })
+      // Windows can hold a short-lived handle after the killed process exits;
+      // retry cleanup so the test does not fail on a transient EBUSY.
+      await rm(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 200
+      })
     }
   })
 })
