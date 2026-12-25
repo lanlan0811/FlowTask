@@ -8,6 +8,7 @@
 import { createCore } from '@flowtask/core'
 import { CanvasBridgeServer, LocalApiServer } from '@flowtask/api'
 import { ERROR_CODES } from '@flowtask/contracts'
+import type { BackendPhase } from '@flowtask/contracts'
 import { CognitiveRuntime } from './cognitive-runtime'
 import type {
   BackendChildMessage,
@@ -115,6 +116,24 @@ function send(message: BackendChildMessage): void {
   parentPort?.postMessage(message)
 }
 
+const API_START_TIMEOUT_MS = 10_000
+const BRIDGE_START_TIMEOUT_MS = 8_000
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms)
+    timer.unref?.()
+  })
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer)
+  })
+}
+
+function sendPhase(phase: BackendPhase, detail: string): void {
+  send({ kind: 'phase', phase, detail })
+}
+
 async function startServices(): Promise<void> {
   if (!core) return
   api = new LocalApiServer(core, core.configStore, {
@@ -123,21 +142,23 @@ async function startServices(): Promise<void> {
       acquire: (label, signal) => scheduler.acquire('background', label, signal)
     }
   })
+  sendPhase('starting-api', '正在启动本地 API / MCP 服务…')
   try {
-    await api.start()
+    await withTimeout(api.start(), API_START_TIMEOUT_MS, '本地 API 启动超时')
     apiError = null
   } catch (error) {
     apiError = messageOf(error)
     console.error('[flowtask-backend] 本地 API 启动失败:', apiError)
   }
   const dataDir = core.dataDir
+  sendPhase('starting-bridge', '正在启动画布桥与认知运行时…')
   bridge = new CanvasBridgeServer({
     core,
     appVersion: process.env.FLOWTASK_APP_VERSION ?? '',
     discoveryPath: `${dataDir}/canvas-bridge.json`
   })
   try {
-    await bridge.start()
+    await withTimeout(bridge.start(), BRIDGE_START_TIMEOUT_MS, '画布桥启动超时')
     bridgeError = null
   } catch (error) {
     bridgeError = messageOf(error)
@@ -148,6 +169,7 @@ async function startServices(): Promise<void> {
 
 async function initialize(dataDir: string, appVersion: string): Promise<void> {
   if (initialized) throw new Error('后台重复初始化被拒绝')
+  sendPhase('starting-core', '正在打开数据目录与数据库…')
   core = createCore({ dataDir, appVersion })
   await startServices()
   core.onDomainEvent((event) => eventCoalescer.push(event))

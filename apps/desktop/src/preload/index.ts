@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import {
+  IPC_BACKEND_STATUS_CHANNEL,
   IPC_DOMAINS,
   IPC_EVENT_CHANNEL,
   IPC_INVOKE_CHANNEL,
@@ -8,6 +9,7 @@ import {
   IPC_OPEN_TASK_CHANNEL,
   IPC_UPDATER_CHANNEL,
   type DomainEvent,
+  type BackendStatus,
   type FlowTaskApi,
   type MemoryOptimizationEvent,
   type UpdaterState
@@ -71,6 +73,11 @@ api.events = {
   onMemoryOptimize(callback: (event: MemoryOptimizationEvent) => void): void {
     ipcRenderer.on(IPC_MEMORY_CHANNEL, (_event, payload) => {
       if (payload && typeof payload === 'object') callback(payload)
+    })
+  },
+  onBackendStatus(callback: (status: BackendStatus) => void): void {
+    ipcRenderer.on(IPC_BACKEND_STATUS_CHANNEL, (_event, payload) => {
+      if (payload && typeof payload === 'object') callback(payload as BackendStatus)
     })
   }
 }

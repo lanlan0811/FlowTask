@@ -9,6 +9,7 @@ import { LoadingState } from '@/components/common/EmptyState'
 import { UpdateDialog } from '@/components/updater/UpdateDialog'
 import { TaskFormDialog } from '@/components/tasks/TaskFormDialog'
 import { createDomainEventInvalidator } from '@/lib/domain-events'
+import { BackendGate } from '@/components/common/BackendGate'
 
 const TasksLayout = lazy(() =>
   import('@/pages/tasks/TasksLayout').then((m) => ({ default: m.TasksLayout }))
@@ -144,8 +145,10 @@ function AppShell() {
 
 export default function App() {
   return (
-    <AppearanceProvider>
-      <AppShell />
-    </AppearanceProvider>
+    <BackendGate>
+      <AppearanceProvider>
+        <AppShell />
+      </AppearanceProvider>
+    </BackendGate>
   )
 }

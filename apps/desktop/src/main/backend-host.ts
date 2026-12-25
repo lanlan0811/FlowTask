@@ -7,6 +7,8 @@ import {
   CANVAS_BRIDGE_PROTOCOL_VERSION,
   DEFAULT_PREFERENCES,
   type AppConfig,
+  type BackendPhase,
+  type BackendStatus,
   type DomainEvent
 } from '@flowtask/contracts'
 import { FlowTaskError, type ConfigStore, type FlowTaskCore } from '@flowtask/core'
@@ -65,6 +67,9 @@ export class BackendHost extends EventEmitter {
   private stabilityTimer: NodeJS.Timeout | null = null
   private lastBackendError: string | null = null
   private initFailed = false
+  private phase: BackendPhase = 'idle'
+  private detail = '等待启动'
+  private changedAt = new Date().toISOString()
 
   constructor(options: BackendHostOptions) {
     super()
@@ -79,11 +84,30 @@ export class BackendHost extends EventEmitter {
     if (this.started) return
     this.started = true
     this.stopping = false
+    this.setStatus('starting-core', '正在启动 FlowTask 后台服务…')
     this.spawn()
   }
 
   getState(): BackendSnapshot | null {
     return this.snapshot
+  }
+
+  getStatus(): BackendStatus {
+    return {
+      phase: this.phase,
+      detail: this.detail,
+      attempt: this.restartAttempts,
+      maxAttempts: MAX_RESTART_ATTEMPTS,
+      lastError: this.lastBackendError,
+      changedAt: this.changedAt
+    }
+  }
+
+  private setStatus(phase: BackendPhase, detail: string): void {
+    this.phase = phase
+    this.detail = detail
+    this.changedAt = new Date().toISOString()
+    this.emit('status', this.getStatus())
   }
 
   get pendingCount(): number {
@@ -139,6 +163,8 @@ export class BackendHost extends EventEmitter {
     }
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
+        this.lastBackendError = 'FlowTask 后台服务启动超时'
+        this.setStatus('failed', 'FlowTask 后台服务启动超时，请点击“重试”后重新启动')
         reject(new FlowTaskError('INTERNAL_ERROR', 'FlowTask 后台服务启动超时，请稍后重试'))
       }, this.readyTimeoutMs)
       this.ready!.then(
@@ -171,6 +197,12 @@ export class BackendHost extends EventEmitter {
   private spawn(): void {
     if (this.stopping || this.child) return
     this.initFailed = false
+    if (this.phase !== 'starting-core') {
+      this.setStatus(
+        'starting-core',
+        this.restartAttempts > 0 ? '正在重新启动后台服务…' : '正在启动 FlowTask 后台服务…'
+      )
+    }
     this.createReadyPromise()
     let child: UtilityProcess
     try {
@@ -220,6 +252,10 @@ export class BackendHost extends EventEmitter {
 
   private onMessage(message: BackendChildMessage): void {
     if (!message || typeof message !== 'object') return
+    if (message.kind === 'phase') {
+      this.setStatus(message.phase, message.detail)
+      return
+    }
     if (message.kind === 'ready') {
       if (message.protocolVersion !== BACKEND_PROTOCOL_VERSION) {
         const error = new FlowTaskError(
@@ -228,6 +264,7 @@ export class BackendHost extends EventEmitter {
         )
         this.initFailed = true
         this.lastBackendError = error.message
+        this.setStatus('failed', error.message)
         const rejectReady = this.rejectReady
         this.resolveReady = null
         this.rejectReady = null
@@ -246,6 +283,7 @@ export class BackendHost extends EventEmitter {
       this.resolveReady = null
       this.rejectReady = null
       resolve?.()
+      this.setStatus('ready', '后台服务已就绪')
       this.emit('ready', message.snapshot)
       if (this.stabilityTimer) clearTimeout(this.stabilityTimer)
       this.stabilityTimer = setTimeout(() => {
@@ -271,6 +309,7 @@ export class BackendHost extends EventEmitter {
         if (!message.ok) {
           this.initFailed = true
           this.lastBackendError = message.error.message
+          this.setStatus('failed', message.error.message)
           const rejectReady = this.rejectReady
           this.resolveReady = null
           this.rejectReady = null
@@ -326,6 +365,7 @@ export class BackendHost extends EventEmitter {
 
   private onSpawnFailure(error: unknown): void {
     this.lastBackendError = error instanceof Error ? error.message : String(error)
+    this.setStatus('failed', '无法启动 FlowTask 后台服务')
     this.rejectReady?.(new FlowTaskError('INTERNAL_ERROR', '无法启动 FlowTask 后台服务'))
     this.resolveReady = null
     this.rejectReady = null
@@ -352,18 +392,30 @@ export class BackendHost extends EventEmitter {
     }
     this.pending.clear()
     if (this.stopping) return
-    this.lastBackendError = `后台进程退出（代码 ${code}）`
+    const exitMessage = `后台进程退出（代码 ${code}）`
     this.emit('exited', code)
     if (this.initFailed) {
+      // Keep the actionable initialization error (for example a corrupt
+      // database) instead of replacing it with the follow-up exit code.
+      this.setStatus('failed', this.lastBackendError ?? exitMessage)
       this.emit('failed', this.lastBackendError)
       return
     }
+    this.lastBackendError = exitMessage
     if (this.restartAttempts >= MAX_RESTART_ATTEMPTS) {
+      this.setStatus(
+        'failed',
+        `后台服务多次启动失败（${this.lastBackendError}），请点击“重试”或检查数据目录`
+      )
       this.emit('failed', this.lastBackendError)
       return
     }
     const delay = Math.min(500 * 2 ** this.restartAttempts, 10_000)
     this.restartAttempts += 1
+    this.setStatus(
+      'recovering',
+      `后台服务已中断，正在自动恢复（第 ${this.restartAttempts}/${MAX_RESTART_ATTEMPTS} 次）…`
+    )
     this.restartTimer = setTimeout(() => {
       this.restartTimer = null
       this.spawn()
@@ -407,6 +459,7 @@ export class BackendHost extends EventEmitter {
     this.child = null
     this.snapshot = null
     this.ready = null
+    this.setStatus('stopped', '后台服务已停止')
   }
 
   async restart(): Promise<void> {
@@ -416,6 +469,30 @@ export class BackendHost extends EventEmitter {
     this.stopping = false
     this.started = true
     this.spawn()
+  }
+
+  /**
+   * User-triggered recovery. Safe to call from the renderer: it keeps the
+   * single-instance/single-writer rule and clears the backoff budget.
+   */
+  async retry(): Promise<BackendStatus> {
+    if (this.stopping) return this.getStatus()
+    if (this.child) {
+      await this.restart()
+      return this.getStatus()
+    }
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer)
+      this.restartTimer = null
+    }
+    this.restartAttempts = 0
+    this.initFailed = false
+    this.lastBackendError = null
+    this.stopping = false
+    this.started = true
+    this.setStatus('starting-core', '正在重新启动后台服务…')
+    this.spawn()
+    return this.getStatus()
   }
 }
 

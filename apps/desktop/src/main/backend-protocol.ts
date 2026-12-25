@@ -1,4 +1,4 @@
-import type { AppConfig, DomainEvent } from '@flowtask/contracts'
+import type { AppConfig, BackendPhase, DomainEvent } from '@flowtask/contracts'
 import type { BackendSchedulerStats } from './backend-scheduler'
 
 /**
@@ -35,6 +35,7 @@ export type BackendParentMessage =
 
 export type BackendChildMessage =
   | { kind: 'ready'; protocolVersion: number; snapshot: BackendSnapshot; pid: number }
+  | { kind: 'phase'; phase: BackendPhase; detail: string }
   | {
       kind: 'response'
       id: number

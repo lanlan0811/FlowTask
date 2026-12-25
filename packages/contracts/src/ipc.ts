@@ -65,6 +65,11 @@ import {
   type Evidence
 } from './evidence'
 import {
+  BackendRetryInputSchema,
+  BackendStatusInputSchema,
+  type BackendStatus
+} from './backend'
+import {
   DeliveryGateExecutionLogInputSchema,
   DeliveryGateLookupInputSchema,
   DeliveryGateOverviewInputSchema,
@@ -333,6 +338,8 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'deliveryGate.executionLog': DeliveryGateExecutionLogInputSchema,
   'deliveryGate.pickWorkspace': z.object({}).strict(),
   'deliveryGate.pickExecutable': z.object({}).strict(),
+  'backend.status': BackendStatusInputSchema,
+  'backend.retry': BackendRetryInputSchema,
   'memory.status': MemoryStatusInputSchema,
   'memory.optimize': MemoryOptimizeInputSchema
 } as const
@@ -527,12 +534,17 @@ export interface FlowTaskApi {
     status(input?: MemoryStatusInputSchemaInput): Promise<MemoryStatus>
     optimize(input?: MemoryOptimizeInputSchemaInput): Promise<MemoryStatus>
   }
+  backend: {
+    status(input?: BackendStatusInputSchemaInput): Promise<BackendStatus>
+    retry(input?: BackendRetryInputSchemaInput): Promise<BackendStatus>
+  }
   events: {
     on(callback: (event: DomainEvent) => void): void
     onOpenTask(callback: (taskId: string) => void): void
     onOpenCognitive(callback: (sessionId: string) => void): void
     onUpdaterState(callback: (state: UpdaterState) => void): void
     onMemoryOptimize(callback: (event: MemoryOptimizationEvent) => void): void
+    onBackendStatus(callback: (status: BackendStatus) => void): void
   }
 }
 
@@ -625,6 +637,8 @@ type UpdaterDownloadInputSchemaInput = IpcInput<'updater.download'>
 type UpdaterInstallInputSchemaInput = IpcInput<'updater.install'>
 type MemoryStatusInputSchemaInput = IpcInput<'memory.status'>
 type MemoryOptimizeInputSchemaInput = IpcInput<'memory.optimize'>
+type BackendStatusInputSchemaInput = IpcInput<'backend.status'>
+type BackendRetryInputSchemaInput = IpcInput<'backend.retry'>
 type DeliveryGateOverviewInputSchemaInput = IpcInput<'deliveryGate.overview'>
 type ListDeliveryGateRunsInputSchemaInput = IpcInput<'deliveryGate.history'>
 type DeliveryGateRunIdInputSchemaInput = IpcInput<'deliveryGate.run'>
@@ -701,6 +715,7 @@ export const IPC_DOMAINS = {
   dsh: ['info', 'desktopStatus', 'installPlugin', 'createPairing', 'revokeClient'],
   updater: ['status', 'check', 'download', 'install'],
   memory: ['status', 'optimize'],
+  backend: ['status', 'retry'],
   cognitive: [
     'list',
     'get',

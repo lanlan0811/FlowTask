@@ -14,10 +14,12 @@ import {
   shell
 } from 'electron'
 import {
+  IPC_BACKEND_STATUS_CHANNEL,
   IPC_EVENT_CHANNEL,
   IPC_OPEN_COGNITIVE_CHANNEL,
   IPC_OPEN_TASK_CHANNEL,
   IPC_UPDATER_CHANNEL,
+  type BackendStatus,
   type DomainEvent
 } from '@flowtask/contracts'
 import {
@@ -56,6 +58,11 @@ import {
 } from './backend-host'
 import { WallpaperRotationScheduler } from './appearance/wallpaper-rotation'
 import { MemoryManager } from './memory-manager'
+import {
+  instanceHeartbeatPath,
+  startInstanceHeartbeat,
+  waitForFreshHeartbeat
+} from './instance-heartbeat'
 
 registerWallpaperScheme()
 
@@ -74,6 +81,7 @@ let bridgePath = ''
 let updater: UpdaterManager | null = null
 let wallpaperRotation: WallpaperRotationScheduler | null = null
 let memoryManager: MemoryManager | null = null
+let stopInstanceHeartbeat: (() => void) | null = null
 
 const isDev = !app.isPackaged
 
@@ -144,6 +152,12 @@ function sendEvent(event: DomainEvent): void {
     if (!window.isDestroyed()) window.webContents.send(IPC_EVENT_CHANNEL, event)
   }
   if (event.type === 'tasks.changed') void refreshTrayDueCount()
+}
+
+function sendBackendStatus(status: BackendStatus): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC_BACKEND_STATUS_CHANNEL, status)
+  }
 }
 
 function openCognitiveSession(sessionId: string): void {
@@ -322,6 +336,7 @@ function createWindow(): BrowserWindow {
     if (mainWindow === window) mainWindow = null
   })
   window.webContents.on('did-finish-load', () => {
+    if (backend) window.webContents.send(IPC_BACKEND_STATUS_CHANNEL, backend.getStatus())
     if (pendingOpenTaskId) {
       window.webContents.send(IPC_OPEN_TASK_CHANNEL, pendingOpenTaskId)
       pendingOpenTaskId = null
@@ -409,6 +424,8 @@ async function shutdown(): Promise<void> {
   }
   core = null
   configStore = null
+  stopInstanceHeartbeat?.()
+  stopInstanceHeartbeat = null
 }
 
 async function bootstrap(): Promise<void> {
@@ -419,6 +436,7 @@ async function bootstrap(): Promise<void> {
     appVersion: app.getVersion()
   })
   backend = host
+  host.on('status', sendBackendStatus)
   host.start()
   core = createRemoteCore(host)
   configStore = createRemoteConfigStore(host)
@@ -522,6 +540,7 @@ async function bootstrap(): Promise<void> {
     wallpaperService,
     wallpaperRotation: rotationScheduler,
     memoryManager: memory,
+    backendHost: host,
     ...(dshDesktopTestController ? { dshDesktop: dshDesktopTestController } : {})
   })
   createTray()
@@ -575,7 +594,23 @@ async function bootstrap(): Promise<void> {
 
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
-  app.quit()
+  app.whenReady().then(async () => {
+    const dataDir = resolveDataDir(app.getPath('userData'))
+    const responsive = await waitForFreshHeartbeat(instanceHeartbeatPath(dataDir), 3_000)
+    if (!responsive) {
+      await dialog.showMessageBox({
+        type: 'warning',
+        title: 'FlowTask 已有实例未响应',
+        message: '检测到已有 FlowTask 实例仍在运行，但长时间没有响应。',
+        detail:
+          '请稍候片刻后重试；如果持续没有响应，请在任务管理器中结束旧的 FlowTask 进程后重新启动。为避免数据损坏，本次不会启动第二个数据库写入实例。',
+        buttons: ['退出'],
+        defaultId: 0,
+        noLink: true
+      })
+    }
+    app.quit()
+  })
 } else {
   app.on('second-instance', () => {
     showMainWindow()
@@ -583,6 +618,8 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     if (process.platform === 'win32') app.setAppUserModelId(resolveAppUserModelId(app.isPackaged))
+    const heartbeat = instanceHeartbeatPath(resolveDataDir(app.getPath('userData')))
+    stopInstanceHeartbeat = startInstanceHeartbeat(heartbeat)
     try {
       await bootstrap()
     } catch (error) {

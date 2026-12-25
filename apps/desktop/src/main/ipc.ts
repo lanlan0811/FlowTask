@@ -28,6 +28,7 @@ import { UpdaterCoreError } from './updater-core'
 import type { WallpaperService } from './appearance/wallpaper-service'
 import type { WallpaperRotationScheduler } from './appearance/wallpaper-rotation'
 import type { MemoryManager } from './memory-manager'
+import type { BackendHost } from './backend-host'
 
 export interface IpcDependencies {
   core: FlowTaskCore
@@ -43,6 +44,7 @@ export interface IpcDependencies {
   wallpaperService: WallpaperService
   wallpaperRotation?: WallpaperRotationScheduler
   memoryManager: MemoryManager
+  backendHost: BackendHost
 }
 
 interface IpcError {
@@ -93,7 +95,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     dshDesktop,
     wallpaperService,
     wallpaperRotation,
-    memoryManager
+    memoryManager,
+    backendHost
   } = deps
   const wc: WriteContext = { source: 'ui', actor: 'user' }
   const fcvmWc: WriteContext = { source: 'fcvm', actor: 'user' }
@@ -441,7 +444,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0] ?? null
     },
     'memory.status': () => memoryManager.status(),
-    'memory.optimize': () => memoryManager.optimize('manual')
+    'memory.optimize': () => memoryManager.optimize('manual'),
+    'backend.status': () => backendHost.getStatus(),
+    'backend.retry': () => backendHost.retry()
   }
 
   ipcMain.handle(IPC_INVOKE_CHANNEL, async (event, rawRequest: unknown): Promise<IpcResponse> => {
