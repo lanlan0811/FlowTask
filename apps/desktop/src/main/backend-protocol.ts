@@ -1,9 +1,12 @@
 import type { AppConfig, DomainEvent } from '@flowtask/contracts'
+import type { BackendSchedulerStats } from './backend-scheduler'
 
 /**
  * Internal parent/utility-process protocol. It is intentionally private to the
  * desktop app: the renderer and external clients never speak these messages.
  */
+export const BACKEND_PROTOCOL_VERSION = 1
+
 export interface BackendSnapshot {
   config: AppConfig
   api: {
@@ -15,6 +18,7 @@ export interface BackendSnapshot {
     endpoint: string | null
     error: string | null
   }
+  scheduler: BackendSchedulerStats
 }
 
 export interface BackendSerializedError {
@@ -24,12 +28,13 @@ export interface BackendSerializedError {
 }
 
 export type BackendParentMessage =
-  | { kind: 'init'; dataDir: string; appVersion: string }
+  | { kind: 'init'; protocolVersion: number; dataDir: string; appVersion: string }
   | { kind: 'request'; id: number; method: string; params?: unknown }
+  | { kind: 'cancel'; id: number }
   | { kind: 'shutdown' }
 
 export type BackendChildMessage =
-  | { kind: 'ready'; snapshot: BackendSnapshot; pid: number }
+  | { kind: 'ready'; protocolVersion: number; snapshot: BackendSnapshot; pid: number }
   | {
       kind: 'response'
       id: number
@@ -45,6 +50,7 @@ export type BackendChildMessage =
       snapshot: BackendSnapshot | null
     }
   | { kind: 'event'; event: DomainEvent; snapshot: BackendSnapshot }
+  | { kind: 'events'; events: DomainEvent[]; snapshot: BackendSnapshot }
   | { kind: 'shutdown-complete' }
 
 export interface CoreCallParams {

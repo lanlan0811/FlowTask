@@ -12,6 +12,14 @@ const EVENT_DEBOUNCE_MS = 40
 const MAX_TIMER_DELAY_MS = 2_147_483_647
 const MIN_WAKE_DELAY_MS = 3
 
+export interface CognitiveRuntimeOptions {
+  /**
+   * Put cognitive post-processing on the shared background scheduler so it
+   * yields to interactive window requests between atomic Core operations.
+   */
+  scheduleBackground?: (label: string, run: () => void) => void
+}
+
 /**
  * FCVM 桌面运行时：领域事件经短去抖后驱动认知周期，定时器只在有明确唤醒时间时存在，
  * 不使用高频轮询。认知数据写入全部经 core.cognitive，本类不直接碰数据库。
@@ -23,7 +31,10 @@ export class CognitiveRuntime {
   private wakeTimer: ReturnType<typeof setTimeout> | null = null
   private unsubscribe: (() => void) | null = null
 
-  constructor(private readonly core: FlowTaskCore) {}
+  constructor(
+    private readonly core: FlowTaskCore,
+    private readonly options: CognitiveRuntimeOptions = {}
+  ) {}
 
   start(now: Date = new Date()): void {
     if (this.disposed) return
@@ -76,6 +87,11 @@ export class CognitiveRuntime {
 
   private flushEvents(): void {
     if (this.disposed) return
+    this.runBackground('cognitive.flushEvents', () => this.flushEventsNow())
+  }
+
+  private flushEventsNow(): void {
+    if (this.disposed) return
     const events = this.eventBuffer
     this.eventBuffer = []
     if (events.length > 0) {
@@ -126,6 +142,11 @@ export class CognitiveRuntime {
 
   private handleWake(): void {
     if (this.disposed) return
+    this.runBackground('cognitive.handleWake', () => this.handleWakeNow())
+  }
+
+  private handleWakeNow(): void {
+    if (this.disposed) return
     try {
       this.core.cognitive.handleDueTimers(new Date())
     } catch (error) {
@@ -137,6 +158,12 @@ export class CognitiveRuntime {
       this.logError('处理自动编排任务失败', error)
     }
     this.scheduleNextWake()
+  }
+
+  private runBackground(label: string, run: () => void): void {
+    const schedule = this.options.scheduleBackground
+    if (schedule) schedule(label, run)
+    else run()
   }
 
   private logError(message: string, error: unknown): void {

@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { createCore, type FlowTaskCore } from '@flowtask/core'
 import type { WriteContext } from '@flowtask/contracts'
-import { createApiApp } from '../index'
+import { createApiApp, type ApiBackgroundGate } from '../index'
 
 export interface ApiTestContext {
   core: FlowTaskCore
@@ -15,10 +15,17 @@ export interface ApiTestContext {
   cleanup: () => Promise<void>
 }
 
-export function createApiContext(options: { version?: string } = {}): ApiTestContext {
+export function createApiContext(
+  options: { version?: string; backgroundGate?: ApiBackgroundGate } = {}
+): ApiTestContext {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-api-test-'))
   const core = createCore({ dataDir: dir })
-  const app = createApiApp({ core, configStore: core.configStore, version: options.version })
+  const app = createApiApp({
+    core,
+    configStore: core.configStore,
+    version: options.version,
+    ...(options.backgroundGate ? { backgroundGate: options.backgroundGate } : {})
+  })
   const token = core.configStore.get().apiToken
   const auth = { authorization: `Bearer ${token}`, 'x-flowtask-client': 'api-test' }
   return {

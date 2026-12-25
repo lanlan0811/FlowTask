@@ -588,6 +588,12 @@ export interface ApiAppOptions {
   core: FlowTaskCore
   configStore: ConfigStore
   version?: string
+  /** Shared gate used by the desktop backend to prioritise interactive IPC. */
+  backgroundGate?: ApiBackgroundGate
+}
+
+export interface ApiBackgroundGate {
+  acquire(label: string, signal?: AbortSignal): Promise<() => void>
 }
 
 export function createApiApp(options: ApiAppOptions): FastifyInstance {
@@ -612,6 +618,39 @@ export function createApiApp(options: ApiAppOptions): FastifyInstance {
       return reply.code(401).send(errorEnvelope('UNAUTHORIZED', '缺少或无效的访问令牌'))
     }
   })
+
+  const backgroundGate = options.backgroundGate
+  if (backgroundGate) {
+    const releases = new WeakMap<FastifyRequest, () => void>()
+    const release = (request: FastifyRequest): void => {
+      const done = releases.get(request)
+      if (!done) return
+      releases.delete(request)
+      done()
+    }
+    app.addHook('preHandler', async (request) => {
+      const path = request.url.split('?')[0] ?? '/'
+      const shouldGate =
+        path.startsWith('/api/') || (path === '/mcp' && request.method === 'POST')
+      if (!shouldGate) return
+      const aborter = new AbortController()
+      let acquired = false
+      request.raw.once('close', () => {
+        aborter.abort()
+        if (acquired) release(request)
+      })
+      const done = await backgroundGate.acquire(`${request.method} ${path}`, aborter.signal)
+      acquired = true
+      if (aborter.signal.aborted) {
+        done()
+        return
+      }
+      releases.set(request, done)
+    })
+    app.addHook('onResponse', async (request) => release(request))
+    app.addHook('onError', async (request) => release(request))
+    app.addHook('onRequestAbort', async (request) => release(request))
+  }
 
   app.addHook('preSerialization', async (request, _reply, payload) => {
     if (!request.url.startsWith('/api/') || request.url.startsWith('/api/mcp/')) return payload
@@ -710,6 +749,12 @@ function isPortFree(port: number): Promise<boolean> {
   })
 }
 
+export interface LocalApiServerOptions {
+  version?: string
+  maxPortAttempts?: number
+  backgroundGate?: ApiBackgroundGate
+}
+
 export class LocalApiServer {
   private app: FastifyInstance | null = null
   private _port: number | null = null
@@ -718,7 +763,7 @@ export class LocalApiServer {
   constructor(
     private readonly core: FlowTaskCore,
     private readonly configStore: ConfigStore,
-    private readonly options: { version?: string; maxPortAttempts?: number } = {}
+    private readonly options: LocalApiServerOptions = {}
   ) {}
 
   get port(): number | null {
@@ -740,7 +785,10 @@ export class LocalApiServer {
       const app = createApiApp({
         core: this.core,
         configStore: this.configStore,
-        version: this.options.version
+        version: this.options.version,
+        ...(this.options.backgroundGate
+          ? { backgroundGate: this.options.backgroundGate }
+          : {})
       })
       try {
         await app.listen({ host: '127.0.0.1', port })

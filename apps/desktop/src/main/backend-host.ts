@@ -18,11 +18,13 @@ import type {
   BackendSnapshot,
   CoreCallParams
 } from './backend-protocol'
+import { BACKEND_PROTOCOL_VERSION } from './backend-protocol'
 
 const DEFAULT_PORT = 3456
 const READY_TIMEOUT_MS = 20_000
 const REQUEST_TIMEOUT_MS = 120_000
 const MAX_RESTART_ATTEMPTS = 6
+const MAX_PENDING_REQUESTS = 512
 
 interface PendingRequest {
   resolve: (value: unknown) => void
@@ -82,6 +84,10 @@ export class BackendHost extends EventEmitter {
 
   getState(): BackendSnapshot | null {
     return this.snapshot
+  }
+
+  get pendingCount(): number {
+    return this.pending.size
   }
 
   getConfig(): AppConfig {
@@ -189,7 +195,12 @@ export class BackendHost extends EventEmitter {
     child.on('message', (message: BackendChildMessage) => this.onMessage(message))
     child.on('exit', (code: number) => this.onExit(code))
     child.once('spawn', () => {
-      this.post({ kind: 'init', dataDir: this.dataDir, appVersion: this.appVersion })
+      this.post({
+        kind: 'init',
+        protocolVersion: BACKEND_PROTOCOL_VERSION,
+        dataDir: this.dataDir,
+        appVersion: this.appVersion
+      })
     })
   }
 
@@ -210,6 +221,24 @@ export class BackendHost extends EventEmitter {
   private onMessage(message: BackendChildMessage): void {
     if (!message || typeof message !== 'object') return
     if (message.kind === 'ready') {
+      if (message.protocolVersion !== BACKEND_PROTOCOL_VERSION) {
+        const error = new FlowTaskError(
+          'INTERNAL_ERROR',
+          'FlowTask 后台协议版本不兼容，请重新安装应用'
+        )
+        this.initFailed = true
+        this.lastBackendError = error.message
+        const rejectReady = this.rejectReady
+        this.resolveReady = null
+        this.rejectReady = null
+        rejectReady?.(error)
+        try {
+          this.child?.kill()
+        } catch {
+          // exit handler will finalise the failed state
+        }
+        return
+      }
       this.restartAttempts = 0
       this.lastBackendError = null
       this.applySnapshot(message.snapshot)
@@ -228,6 +257,11 @@ export class BackendHost extends EventEmitter {
     if (message.kind === 'event') {
       this.applySnapshot(message.snapshot)
       this.emit('domain-event', message.event as DomainEvent)
+      return
+    }
+    if (message.kind === 'events') {
+      this.applySnapshot(message.snapshot)
+      for (const event of message.events) this.emit('domain-event', event as DomainEvent)
       return
     }
     if (message.kind === 'response') {
@@ -268,10 +302,17 @@ export class BackendHost extends EventEmitter {
     if (!child || this.stopping) {
       return Promise.reject(new FlowTaskError('INTERNAL_ERROR', 'FlowTask 后台服务未运行，请稍后重试'))
     }
+    if (this.pending.size >= MAX_PENDING_REQUESTS) {
+      return Promise.reject(
+        new FlowTaskError('RATE_LIMITED', 'FlowTask 后台请求积压过多，请稍后重试')
+      )
+    }
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
+        if (!this.pending.has(id)) return
         this.pending.delete(id)
+        this.post({ kind: 'cancel', id })
         reject(new FlowTaskError('INTERNAL_ERROR', '操作等待后台响应超时，请稍后重试'))
       }, this.requestTimeoutMs)
       this.pending.set(id, {

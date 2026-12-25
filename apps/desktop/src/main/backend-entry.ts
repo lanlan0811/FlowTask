@@ -17,6 +17,9 @@ import type {
   BridgeCallParams,
   CoreCallParams
 } from './backend-protocol'
+import { BACKEND_PROTOCOL_VERSION } from './backend-protocol'
+import { BackendScheduler } from './backend-scheduler'
+import { DomainEventCoalescer } from './backend-events'
 
 interface ParentPort {
   on(event: 'message', listener: (event: { data: unknown }) => void): void
@@ -49,6 +52,20 @@ let apiError: string | null = null
 let bridgeError: string | null = null
 let initialized = false
 let shuttingDown = false
+const inFlightRequests = new Map<number, AbortController>()
+const scheduler = new BackendScheduler({
+  maxQueue: 256,
+  slowThresholdMs: 200,
+  onSlow: (call) => {
+    console.warn(
+      `[flowtask-backend] 慢调用 ${call.label}（${call.priority}，${call.durationMs}ms）`
+    )
+  }
+})
+const eventCoalescer = new DomainEventCoalescer((events) => {
+  const current = safeSnapshot()
+  if (current) send({ kind: 'events', events, snapshot: current })
+}, 20)
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -81,7 +98,8 @@ function snapshot(): BackendSnapshot {
     bridge: {
       endpoint: bridge?.endpoint ?? null,
       error: bridgeError
-    }
+    },
+    scheduler: scheduler.stats()
   }
 }
 
@@ -99,7 +117,12 @@ function send(message: BackendChildMessage): void {
 
 async function startServices(): Promise<void> {
   if (!core) return
-  api = new LocalApiServer(core, core.configStore, { version: process.env.FLOWTASK_APP_VERSION ?? '' })
+  api = new LocalApiServer(core, core.configStore, {
+    version: process.env.FLOWTASK_APP_VERSION ?? '',
+    backgroundGate: {
+      acquire: (label, signal) => scheduler.acquire('background', label, signal)
+    }
+  })
   try {
     await api.start()
     apiError = null
@@ -127,11 +150,17 @@ async function initialize(dataDir: string, appVersion: string): Promise<void> {
   if (initialized) throw new Error('后台重复初始化被拒绝')
   core = createCore({ dataDir, appVersion })
   await startServices()
-  core.onDomainEvent((event) => {
-    const current = safeSnapshot()
-    if (current) send({ kind: 'event', event, snapshot: current })
+  core.onDomainEvent((event) => eventCoalescer.push(event))
+  cognitiveRuntime = new CognitiveRuntime(core, {
+    scheduleBackground: (label, run) => {
+      void scheduler.schedule('background', label, run).catch((error) => {
+        console.error(
+          '[flowtask-backend] 认知任务调度失败:',
+          error instanceof Error ? error.message : String(error)
+        )
+      })
+    }
   })
-  cognitiveRuntime = new CognitiveRuntime(core)
   cognitiveRuntime.start()
   initialized = true
 }
@@ -227,11 +256,28 @@ parentPort.on('message', (event) => {
   const message = event.data as BackendParentMessage
   if (!message || typeof message !== 'object') return
   if (message.kind === 'init') {
+    if (message.protocolVersion !== BACKEND_PROTOCOL_VERSION) {
+      send({
+        kind: 'response',
+        id: 0,
+        ok: false,
+        error: { code: 'INTERNAL_ERROR', message: '后台协议版本不兼容，请重新安装应用' },
+        snapshot: null
+      })
+      setImmediate(() => process.exit(1))
+      return
+    }
     // The env is read before the asynchronous service start so the app version
     // used by Core/API is identical to the main process version.
     process.env.FLOWTASK_APP_VERSION = message.appVersion
     void initialize(message.dataDir, message.appVersion).then(
-      () => send({ kind: 'ready', snapshot: snapshot(), pid: process.pid }),
+      () =>
+        send({
+          kind: 'ready',
+          protocolVersion: BACKEND_PROTOCOL_VERSION,
+          snapshot: snapshot(),
+          pid: process.pid
+        }),
       (error) => {
         console.error('[flowtask-backend] 初始化失败:', messageOf(error))
         process.exitCode = 1
@@ -252,10 +298,41 @@ parentPort.on('message', (event) => {
     return
   }
   if (message.kind === 'request') {
-    void handleRequest(message.id, message.method, message.params)
+    const controller = new AbortController()
+    inFlightRequests.set(message.id, controller)
+    void scheduler
+      .schedule(
+        'interactive',
+        `${message.method}#${message.id}`,
+        () => handleRequest(message.id, message.method, message.params),
+        controller.signal
+      )
+      .catch((error) => {
+        // A cancelled queued request no longer has a receiver in the parent.
+        if (controller.signal.aborted) return
+        send({
+          kind: 'response',
+          id: message.id,
+          ok: false,
+          error: serializedError(error),
+          snapshot: safeSnapshot()
+        })
+      })
+      .finally(() => {
+        if (inFlightRequests.get(message.id) === controller) {
+          inFlightRequests.delete(message.id)
+        }
+      })
+    return
+  }
+  if (message.kind === 'cancel') {
+    inFlightRequests.get(message.id)?.abort()
     return
   }
   if (message.kind === 'shutdown') {
+    for (const controller of inFlightRequests.values()) controller.abort()
+    inFlightRequests.clear()
+    eventCoalescer.flushNow()
     void shutdown().finally(() => {
       setTimeout(() => process.exit(0), 20)
     })

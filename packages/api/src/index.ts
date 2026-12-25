@@ -1,7 +1,9 @@
 export {
   createApiApp,
   LocalApiServer,
-  type ApiAppOptions
+  type ApiAppOptions,
+  type ApiBackgroundGate,
+  type LocalApiServerOptions
 } from './server'
 export {
   createTools,
