@@ -143,6 +143,31 @@ describe('REST 鉴权、校验与错误映射', () => {
   })
 })
 
+describe('头脑风暴整条软删除的 REST/MCP 边界', () => {
+  it('已删除风暴不再可读，MCP 工具仍固定 8 个且没有删除工具', async () => {
+    const { app, auth, core, token } = setup()
+    const detail = core.brainstorms.create(
+      { title: 'REST 待删风暴', seedIdea: '种子' },
+      { source: 'ui', actor: 'api-test' }
+    )
+    const id = detail.brainstorm.id
+    core.brainstorms.deleteStorm(
+      { brainstormId: id, expectedRevision: detail.brainstorm.revision },
+      { source: 'ui', actor: 'api-test' }
+    )
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/brainstorms/${id}`,
+      headers: { authorization: `Bearer ${token}` }
+    })
+    expect(response.statusCode).toBe(404)
+    const tools = await app.inject({ method: 'GET', url: '/api/mcp/tools', headers: auth })
+    const names = (tools.json().tools as Array<{ name: string }>).map((tool) => tool.name)
+    expect(names).toHaveLength(8)
+    expect(names).not.toContain('delete_brainstorm')
+  })
+})
+
 describe('REST 任务闭环、分页与调用日志', () => {
   it('任务 CRUD、游标分页与级联删除', async () => {
     const { app, auth } = setup()
