@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { launchApp } from './app-context'
@@ -35,6 +36,30 @@ test('原生主题 radio、GIF 状态、内存入口与轮换草稿', async () =
       '深色主题下显示静态海报'
     )
     await page.getByRole('radio', { name: '浅色' }).click()
+
+    // Simulate a legacy 2.5.5 import: the metadata says GIF but only the
+    // static poster exists (animated=false). The UI must explain re-import.
+    const importedDir = path.join(context.dataDir, 'appearance', 'imported')
+    const metaFiles = fs
+      .readdirSync(importedDir)
+      .filter((name) => name.endsWith('.json'))
+    const animatedMeta = metaFiles.find((name) => {
+      const meta = JSON.parse(fs.readFileSync(path.join(importedDir, name), 'utf8')) as {
+        animated?: boolean
+      }
+      return meta.animated === true
+    })
+    expect(animatedMeta).toBeTruthy()
+    const metaPath = path.join(importedDir, animatedMeta!)
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as Record<string, unknown>
+    meta.animated = false
+    delete meta.frameCount
+    delete meta.durationMs
+    fs.writeFileSync(metaPath, JSON.stringify(meta))
+    await page.evaluate(() => window.flowtask.settings.updatePreferences({ theme: 'light' }))
+    await expect(page.getByTestId('wallpaper-legacy-gif-hint')).toBeVisible({
+      timeout: 30_000
+    })
 
     const rotationToggle = page.getByTestId('wallpaper-rotation-toggle')
     if (!(await rotationToggle.isChecked())) await rotationToggle.click()
