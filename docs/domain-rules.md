@@ -91,7 +91,8 @@
 - 阶段：idea → clarify → structure → finalized。阶段由人推进，不强制门禁；定稿动作可把阶段设为 finalized；后续编辑不回退阶段，是否偏离最新版本由单独计算的 drift 表示（never_finalized / clean / dirty + 增删改计数）。
 - 种子想法成为根节点（用户创建、accepted）。
 - 用户新建节点默认 accepted、source=user，只能挂在根节点或已采纳节点下。
-- 归档为只读：禁止修改、增删节点、轮次、投票、定稿、生成任务和外部提议；可读、预览、差异和 Fork（Fork 生成新的 active 风暴）。
+- 归档为只读：禁止修改、增删节点、轮次、投票、定稿、生成任务和外部提议；可读、预览、差异和 Fork（Fork 生成新的 active 风暴）。v2.6.0 唯一例外：桌面 UI 可删除整条风暴（active 与 archived 均可），不等于删节点或改内容。
+- 整条软删除写入 `brainstorms.deleted_at` 并推进 revision；普通列表/计数/读取/写入把已删除风暴视为不存在，迟到外部写入不能复活。节点、版本、轮次、生成批次、links 与审计保留；任务详情来源带 `brainstormDeletedAt`，显示“已删除”且不提供死链接。仅桌面 UI 的 `brainstorm.delete` IPC 提供，不新增 REST/MCP/DSH 能力，UI 不提供恢复。
 - 外部只能以 proposed + source=external 提议；批量提议可引用同批 tempId 作为父节点；不能引用不存在、被拒绝或已合并的父节点。每个风暴最多一个未关闭轮次；未传 roundId 时归入开放轮次，否则未分轮；关闭轮次拒绝新提议。
 - 采纳要求父节点为根或已采纳；编辑后采纳保留原提议审计；可原子一键采纳整个 proposed 子树；子提议先于父提议采纳会被拒绝；拒绝理由可选并随节点保留，拒绝级联拒绝其提议后代。
 - 外部不能采纳、拒绝、编辑、定稿、投票、合并、移动、删除、撤销、Fork 或生成任务；全部新写操作仅 UI IPC `source=ui`。

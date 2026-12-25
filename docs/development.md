@@ -85,6 +85,8 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 
 ### E2E
 
+> **v2.6.0 起以本节下方“v2.6.0 E2E 收敛”为准**：旧的多文件 E2E 描述是 v2.5.9 及之前的历史记录；当前 `e2e/` 只有五条真实 Electron 用户旅程，旧 50 条逐项去向见 `docs/e2e-2.6.0-migration.md`。
+
 位于 `e2e/flowtask.spec.ts`。Playwright 启动 Electron，使用临时 `FLOWTASK_DATA_DIR`，走通：
 
 ```text
@@ -144,6 +146,14 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 一键安装由主进程 `dsh-desktop-status.ts`（运行 Host/唯一安装发现、插件状态、同安装校验）、`dsh-desktop-installer.ts`（固定参数无 shell 调 DSH Desktop CLI、环境白名单、单飞、超时清树、零退出后回读）、`dsh-desktop-controller.ts` 与只读的 `dsh.desktopStatus` / `dsh.installPlugin` IPC 组成。`dsh-desktop-status.test.ts`、`dsh-desktop-installer.test.ts` 和 `dsh-desktop-controller.test.ts` 覆盖状态分类、多目标、DSH_HOME 匹配、受信任参数、并发、锁冲突和进程树超时；显式 live 环境变量才运行 `dsh-desktop-live.test.ts` 与 `dsh-desktop-installer-live.test.ts`。`dsh-one-click.spec.ts` 用开发态状态夹具覆盖页面流转、更新、修复、禁用、不兼容、目标阻断与失败重试；夹具仅在 `!app.isPackaged` 下读取环境变量，打包版不提供该入口。
 - 真实双端联调使用隔离 `DSH_HOME` 与 web profile，2.5.4 分别在 DSH `0.2.2-rc.5`、`0.3.0-rc.1` 上完成官方安装、配对、画布、主题与双向同步冒烟；不能把桌面真实 profile 写入测试步骤。`dsh-compat.test.ts` 用 DSH 的包含预发布判定和普通 semver 同时验证双线边界；`mindmapLayout.test.ts` 覆盖 0/1/31、多根、孤立、环、深链与手工坐标；`e2e/brainstorm-v254.spec.ts` 覆盖共享画布几何、中性主题、搜索几何、筛选稳定性和拖动持久化。共享工作台表单打开时锁定基础修订，远端刷新不会让旧表单悄悄覆盖新内容。
 - 接入与配置的“DSH 插件”页面提供一键安装/更新、配对码、已配对客户端与撤销，对应 E2E `e2e/dsh-plugin-page.spec.ts`。配对码和其他桌面复制走主进程只写剪贴板 IPC，`e2e/clipboard.spec.ts` 与 `e2e/dsh-plugin-page.spec.ts` 用真实 Electron 回读验证；Chromium 权限仍全部拒绝，IPC 不提供读取。真实 DSH Host/Client 的安装与双向同步验证使用独立 `DSH_HOME`/profile；安装器拒绝不匹配的 `DSH_HOME`、多目标和 DSH 自身拒绝的不兼容版本，不在测试中写入真实用户 profile。DSH 不在普通 CI runner 的依赖内。
+
+## v2.6.0 E2E 收敛与新增测试
+
+- `e2e/` 只保留 5 条真实 Electron 用户旅程（任务闭环、头脑风暴与整条删除、液态外观、交付门禁、生命周期与开机自启动），旧 50 条去向见 `docs/e2e-2.6.0-migration.md`。`npm run test:e2e:budget` 解析 Playwright `--list --reporter=json`，要求恰好 5 文件 5 用例并拒绝 `test.only/skip/fixme`；CI 在 Electron E2E 前执行。
+- 渲染层新增 jsdom + React Testing Library 入口（`vitest.config.mts` 纳入 `.test.tsx` 与 `@` 别名），当前有 `ThemeSegmentedSelect.test.tsx`；外观样式契约在 `apps/desktop/src/main/__tests__/liquid-glass-css.test.ts`。真实像素/计算样式由 `scripts/acceptance-v260/visual-audit.mjs` 生成，不注册为 E2E 测试。
+- 液态玻璃：`data-liquid="on"` 的材质独立于 `data-glass`（背景模糊开关）。毛玻璃关闭后不渲染 `.ft-glass-plate` 且弹层/选择器显式 `backdrop-filter:none`，但液态光层与表面仍保留。`contrast-audit.mjs` 对浅/深×6 配色×毛玻璃开/关×纯黑/纯白壁纸做 108 个实际像素样本，要求全部 ≥4.5:1。
+- 头脑风暴整条删除：`brainstorm-soft-delete.test.ts` 覆盖 active/archived、UI-only、过期修订、迟到提议、计数/列表/版本隐藏、历史行与任务来源保留；`e2e/journey-brainstorm.spec.ts` 覆盖归档画布删除、进行中列表删除、来源已删除标记、深链接错误页与刷新不复活；API 测试验证删除后 REST 404 与 MCP 工具仍为 8。
+- 开机自启动：`autostart.test.ts` 覆盖默认关闭、opt-in 持久化、启动校正、持久化失败回滚、不支持环境与真实 Electron 适配器参数；`e2e/journey-lifecycle.spec.ts` 使用仅未打包态可用的临时文件适配器验证开关、带固定参数隐藏启动、第二实例显示窗口、关闭后带参数正常显示；不修改验收机真实启动项。真实安装版 Windows 登录项在打包态验收中单独验证。
 
 ## 发布流程
 
