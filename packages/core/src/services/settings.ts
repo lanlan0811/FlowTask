@@ -88,8 +88,15 @@ export class SettingsService {
    * 定时轮换只改当前选择，不产生每次切换一条的审计噪声；轮换配置本身仍走
    * updatePreferences 并正常审计。调用方只有在与当前配置比较确认有效时才写。
    */
-  applyWallpaperRotation(selection: WallpaperSelection): AppPreferences {
-    const updated = this.configStore.updatePreferences({ wallpaper: selection })
+  applyWallpaperRotation(
+    selection: WallpaperSelection,
+    expectedRevision: number
+  ): AppPreferences | null {
+    const updated = this.configStore.updatePreferencesIfRevision(
+      { wallpaper: selection },
+      expectedRevision
+    )
+    if (!updated) return null
     this.ctx.emitEvent('settings.changed', 'settings.wallpaper.rotation', 'ui', 'config')
     return updated.preferences
   }

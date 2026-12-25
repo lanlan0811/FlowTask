@@ -19,8 +19,10 @@ export interface WallpaperRotationState {
 export interface WallpaperRotationSchedulerOptions {
   statePath: string
   getPreferences: () => AppPreferences
+  /** Revision used for compare-and-swap when applying a scheduled switch. */
+  getRevision?: () => number
   getCatalog: () => Promise<AppearanceCatalog>
-  applySelection: (selection: WallpaperSelection) => Promise<unknown>
+  applySelection: (selection: WallpaperSelection, expectedRevision: number) => Promise<unknown>
   now?: () => Date
   random?: () => number
   onChange?: (preferences: AppPreferences) => void
@@ -28,6 +30,9 @@ export interface WallpaperRotationSchedulerOptions {
   setTimer?: (callback: () => void, delayMs: number) => NodeJS.Timeout
   clearTimer?: (timer: NodeJS.Timeout) => void
 }
+
+/** Re-read the wall clock at least once a minute for suspend/time changes. */
+export const MAX_CLOCK_RECHECK_MS = 60_000
 
 export function wallpaperSelectionKey(selection: WallpaperSelection): string {
   if (selection.source === 'none') return 'none'
@@ -204,7 +209,14 @@ export class WallpaperRotationScheduler {
       this.timer = null
     }
     if (this.stopped || this.applying || !nextChangeAt) return
-    const delay = Math.max(0, Math.min(2_147_483_647, Date.parse(nextChangeAt) - this.now().getTime()))
+    const delay = Math.max(
+      0,
+      Math.min(
+        2_147_483_647,
+        MAX_CLOCK_RECHECK_MS,
+        Date.parse(nextChangeAt) - this.now().getTime()
+      )
+    )
     this.timer = this.setTimer(() => {
       this.timer = null
       void this.tick()
@@ -260,8 +272,15 @@ export class WallpaperRotationScheduler {
     if (this.stopped || this.applying) return
     const now = this.now()
     const state = this.state
-    if (!state?.nextChangeAt || Date.parse(state.nextChangeAt) > now.getTime()) return
+    if (!state?.nextChangeAt) return
+    if (Date.parse(state.nextChangeAt) > now.getTime()) {
+      // The timer may have been capped (clock changed forward/suspend); keep
+      // re-arming the same persisted boundary instead of losing the plan.
+      this.arm(state.nextChangeAt)
+      return
+    }
     const preferences = this.options.getPreferences()
+    const expectedRevision = this.options.getRevision?.() ?? 0
     const rotation = preferences.wallpaperRotation
     if (rotation.mode === 'off') return
     const catalog = await this.options.getCatalog()
@@ -277,7 +296,14 @@ export class WallpaperRotationScheduler {
     const selection: WallpaperSelection = { source: nextItem.source, id: nextItem.id }
     this.applying = true
     try {
-      await this.options.applySelection(selection)
+      const applied = await this.options.applySelection(selection, expectedRevision)
+      if (applied === null) {
+        // A manual selection (or any other config write) won the race. Leave it
+        // untouched and rebuild the next boundary from the new current state.
+        this.applying = false
+        await this.reconcile()
+        return
+      }
       const updated = this.options.getPreferences()
       this.state = {
         version: 1,

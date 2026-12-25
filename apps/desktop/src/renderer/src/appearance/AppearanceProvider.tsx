@@ -18,7 +18,7 @@ import {
 } from '@flowtask/contracts'
 import { useSettings } from '@/hooks/useSettings'
 import { getAppearanceTokens, resolveThemePreference, type ResolvedTheme } from './tokens'
-import { AnimatedWallpaper } from './AnimatedWallpaper'
+import { AnimatedWallpaper, type WallpaperAnimationState } from './AnimatedWallpaper'
 
 export type WallpaperDisplayStatus =
   | 'active'
@@ -52,6 +52,7 @@ interface AppearanceContextValue {
   setPreview: (patch: AppearancePreview) => void
   clearPreview: (keys?: Array<keyof AppearancePreview>) => void
   lowMemoryTier: boolean
+  wallpaperAnimationState: WallpaperAnimationState | null
 }
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null)
@@ -82,6 +83,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [documentVisible, setDocumentVisible] = useState(
     () => document.visibilityState !== 'hidden'
   )
+  const [wallpaperAnimationState, setWallpaperAnimationState] =
+    useState<WallpaperAnimationState | null>(null)
 
   useEffect(() => {
     const onVisibilityChange = (): void => {
@@ -127,6 +130,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setLoadedUrl(null)
     setFailedUrl(null)
+    setWallpaperAnimationState(null)
   }, [wallpaperUrl])
 
   useLayoutEffect(() => {
@@ -178,7 +182,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       preview,
       setPreview,
       clearPreview,
-      lowMemoryTier
+      lowMemoryTier,
+      wallpaperAnimationState
     }),
     [
       preferences,
@@ -192,7 +197,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       preview,
       setPreview,
       clearPreview,
-      lowMemoryTier
+      lowMemoryTier,
+      wallpaperAnimationState
     ]
   )
 
@@ -225,6 +231,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
               url={wallpaper.imageUrl}
               posterUrl={posterUrl}
               maxDecodeEdge={lowMemoryTier ? 1024 : undefined}
+              onStateChange={setWallpaperAnimationState}
             />
           ) : null}
           {preferences.wallpaperFit === 'contain' ? (

@@ -14,6 +14,15 @@ interface ImageDecoderLike {
 
 type ImageDecoderCtor = new (init: { data: ArrayBuffer; type: string }) => ImageDecoderLike
 
+export type WallpaperAnimationState =
+  | 'loading'
+  | 'playing'
+  | 'paused-reduced-motion'
+  | 'paused-hidden'
+  | 'paused-memory'
+  | 'unsupported'
+  | 'failed'
+
 function getImageDecoder(): ImageDecoderCtor | null {
   const ctor = (window as unknown as { ImageDecoder?: ImageDecoderCtor }).ImageDecoder
   return typeof ctor === 'function' ? ctor : null
@@ -28,13 +37,15 @@ export function AnimatedWallpaper({
   url,
   posterUrl,
   maxDecodeEdge,
-  onFrame
+  onFrame,
+  onStateChange
 }: {
   url: string
   posterUrl: string | null
   /** Limit the canvas decode target in the 2GB/low-memory tier. */
   maxDecodeEdge?: number
   onFrame?: () => void
+  onStateChange?: (state: WallpaperAnimationState) => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [failed, setFailed] = useState(false)
@@ -161,6 +172,28 @@ export function AnimatedWallpaper({
       }
     }
   }, [url, reducedMotion, visible, pressure, failed, onFrame, maxDecodeEdge])
+
+  const animationState: WallpaperAnimationState = reducedMotion
+    ? 'paused-reduced-motion'
+    : !visible
+      ? 'paused-hidden'
+      : pressure
+        ? 'paused-memory'
+        : failed
+          ? 'failed'
+          : !getImageDecoder()
+            ? 'unsupported'
+            : playing
+              ? 'playing'
+              : 'loading'
+
+  useEffect(() => {
+    if (animationState !== 'playing') setPlaying(false)
+  }, [animationState])
+
+  useEffect(() => {
+    onStateChange?.(animationState)
+  }, [animationState, onStateChange])
 
   if (reducedMotion || !visible || pressure || failed || !getImageDecoder()) {
     return posterUrl ? (

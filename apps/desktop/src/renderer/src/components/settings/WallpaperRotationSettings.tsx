@@ -14,6 +14,15 @@ const ORDER_OPTIONS: Array<{ value: 'sequential' | 'random'; label: string }> = 
   { value: 'random', label: '随机' }
 ]
 
+export interface WallpaperRotationDraft {
+  intervalText?: string
+  timesText?: string
+}
+
+export interface WallpaperRotationDraftStore {
+  current: WallpaperRotationDraft
+}
+
 function parseTimes(value: string): string[] | null {
   const parts = value
     .split(/[,，\s]+/)
@@ -29,21 +38,47 @@ export function WallpaperRotationSettings({
   nextChangeAt,
   eligibleCount,
   disabled,
+  drafts,
   onSave
 }: {
   rotation: WallpaperRotationPreferences
   nextChangeAt: string | null
   eligibleCount: number
   disabled: boolean
+  drafts?: WallpaperRotationDraftStore
   onSave: (rotation: WallpaperRotationPreferences) => Promise<boolean>
 }) {
-  const [intervalText, setIntervalText] = useState(String(rotation.intervalMinutes))
-  const [timesText, setTimesText] = useState(rotation.dailyTimes.join(', '))
+  const [intervalText, setIntervalText] = useState(
+    () => drafts?.current.intervalText ?? String(rotation.intervalMinutes)
+  )
+  const [timesText, setTimesText] = useState(
+    () => drafts?.current.timesText ?? rotation.dailyTimes.join(', ')
+  )
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => setIntervalText(String(rotation.intervalMinutes)), [rotation.intervalMinutes])
-  useEffect(() => setTimesText(rotation.dailyTimes.join(', ')), [rotation.dailyTimes])
+  useEffect(() => {
+    const saved = String(rotation.intervalMinutes)
+    if (drafts?.current.intervalText !== undefined) {
+      if (drafts.current.intervalText === saved) {
+        delete drafts.current.intervalText
+        setIntervalText(saved)
+      }
+      return
+    }
+    setIntervalText(saved)
+  }, [rotation.intervalMinutes, drafts])
+  useEffect(() => {
+    const saved = rotation.dailyTimes.join(', ')
+    if (drafts?.current.timesText !== undefined) {
+      if (drafts.current.timesText === saved) {
+        delete drafts.current.timesText
+        setTimesText(saved)
+      }
+      return
+    }
+    setTimesText(saved)
+  }, [rotation.dailyTimes, drafts])
 
   const save = async (next: WallpaperRotationPreferences): Promise<boolean> => {
     if (disabled || saving) return false
@@ -64,10 +99,14 @@ export function WallpaperRotationSettings({
     }
     if (value === rotation.intervalMinutes) {
       setError(null)
+      if (drafts) delete drafts.current.intervalText
       return
     }
     if (!(await save({ ...rotation, intervalMinutes: value }))) {
       setIntervalText(String(rotation.intervalMinutes))
+      if (drafts) delete drafts.current.intervalText
+    } else if (drafts) {
+      delete drafts.current.intervalText
     }
   }
 
@@ -80,10 +119,14 @@ export function WallpaperRotationSettings({
     if (JSON.stringify(parsed) === JSON.stringify([...rotation.dailyTimes].sort())) {
       setError(null)
       setTimesText(parsed.join(', '))
+      if (drafts) delete drafts.current.timesText
       return
     }
     if (!(await save({ ...rotation, dailyTimes: parsed }))) {
       setTimesText(rotation.dailyTimes.join(', '))
+      if (drafts) delete drafts.current.timesText
+    } else if (drafts) {
+      delete drafts.current.timesText
     }
   }
 
@@ -172,7 +215,10 @@ export function WallpaperRotationSettings({
                 value={intervalText}
                 disabled={busy}
                 aria-label="壁纸轮换间隔分钟"
-                onChange={(event) => setIntervalText(event.target.value)}
+                onChange={(event) => {
+                  setIntervalText(event.target.value)
+                  if (drafts) drafts.current.intervalText = event.target.value
+                }}
                 onBlur={() => void commitInterval()}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') void commitInterval()
@@ -191,7 +237,10 @@ export function WallpaperRotationSettings({
                 disabled={busy}
                 aria-label="每日轮换时间"
                 placeholder="09:00, 18:30"
-                onChange={(event) => setTimesText(event.target.value)}
+                onChange={(event) => {
+                  setTimesText(event.target.value)
+                  if (drafts) drafts.current.timesText = event.target.value
+                }}
                 onBlur={() => void commitTimes()}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') void commitTimes()

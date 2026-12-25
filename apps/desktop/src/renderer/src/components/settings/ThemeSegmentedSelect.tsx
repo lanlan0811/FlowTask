@@ -8,7 +8,7 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
 ]
 
 /**
- * Three immediately clickable radio buttons. This deliberately is not a
+ * Three immediately clickable native radio buttons. This deliberately is not a
  * select/popover: choosing the theme must take one click and every choice must
  * stay visible.
  */
@@ -26,20 +26,23 @@ export function ThemeSegmentedSelect({
       {THEME_OPTIONS.map((option) => {
         const selected = option.value === value
         return (
-          <button
+          <label
             key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            aria-label={option.label}
             className={cn('ft-themeseg-option', selected && 'ft-themeseg-option--selected')}
-            disabled={disabled}
-            onClick={() => {
-              if (!selected) onValueChange(option.value)
-            }}
           >
-            {option.label}
-          </button>
+            <input
+              className="ft-themeseg-radio"
+              type="radio"
+              name="ft-theme-preference"
+              value={option.value}
+              checked={selected}
+              disabled={disabled}
+              onChange={() => {
+                if (!selected) onValueChange(option.value)
+              }}
+            />
+            <span>{option.label}</span>
+          </label>
         )
       })}
     </div>

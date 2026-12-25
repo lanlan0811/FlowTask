@@ -10,6 +10,7 @@ import {
   dialog,
   net,
   nativeImage,
+  powerMonitor,
   session,
   shell
 } from 'electron'
@@ -461,10 +462,10 @@ async function bootstrap(): Promise<void> {
   const rotationScheduler = new WallpaperRotationScheduler({
     statePath: path.join(dataDir, 'appearance', 'wallpaper-rotation.json'),
     getPreferences: () => configStore!.get().preferences,
+    getRevision: () => configStore!.get().revision,
     getCatalog: () => wallpaperService.catalog(configStore!.get().preferences.wallpaper),
-    applySelection: async (wallpaper) => {
-      await core!.settings.applyWallpaperRotation(wallpaper)
-    },
+    applySelection: async (wallpaper, expectedRevision) =>
+      await core!.settings.applyWallpaperRotation(wallpaper, expectedRevision),
     onError: (error) => {
       console.error(
         '[flowtask] 壁纸轮换失败:',
@@ -473,6 +474,9 @@ async function bootstrap(): Promise<void> {
     }
   })
   wallpaperRotation = rotationScheduler
+  powerMonitor.on('resume', () => {
+    void rotationScheduler.refresh()
+  })
   const memory = new MemoryManager({
     getAutoEnabled: () => configStore?.get().preferences.memoryAutoOptimize === true,
     getWindow: () => mainWindow,

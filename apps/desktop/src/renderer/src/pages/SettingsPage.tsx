@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -98,6 +98,7 @@ export function SettingsPage() {
   const [backingUp, setBackingUp] = useState(false)
   const [preferenceBusy, setPreferenceBusy] = useState(false)
   const [rotating, setRotating] = useState(false)
+  const rotationDrafts = useRef<{ intervalText?: string; timesText?: string }>({})
 
   if (settings.isLoading) {
     return (
@@ -276,7 +277,12 @@ export function SettingsPage() {
           </nav>
 
           <div className="ft-setbody">
-            {activeSection === 'appearance' ? <AppearanceSettings /> : null}
+            {activeSection === 'appearance' ? (
+              <AppearanceSettings
+                onOpenMemory={() => selectSection('memory')}
+                rotationDrafts={rotationDrafts}
+              />
+            ) : null}
             {activeSection === 'memory' ? <MemorySettings /> : null}
 
             {activeSection === 'service' ? (

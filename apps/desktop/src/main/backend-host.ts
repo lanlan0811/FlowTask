@@ -128,6 +128,7 @@ export class BackendHost extends EventEmitter {
     return {
       apiToken: '',
       port: DEFAULT_PORT,
+      revision: 0,
       preferences: DEFAULT_PREFERENCES
     }
   }

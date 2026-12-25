@@ -41,6 +41,7 @@ export class ConfigStore {
       this.config = {
         apiToken: generateApiToken(),
         port: DEFAULT_PORT,
+        revision: 0,
         preferences: { ...DEFAULT_PREFERENCES }
       }
       this.save(this.config)
@@ -77,22 +78,40 @@ export class ConfigStore {
     const current = this.get()
     const next: AppConfig = {
       ...current,
+      revision: current.revision + 1,
       preferences: { ...current.preferences, ...patch }
     }
     this.save(next)
     return next
   }
 
+  /**
+   * Compare-and-swap for preferences. Scheduled wallpaper rotation uses this
+   * to avoid overwriting a manual selection that happened while its catalog
+   * read was in flight. Returns null without writing on revision mismatch.
+   */
+  updatePreferencesIfRevision(
+    patch: Partial<AppPreferences>,
+    expectedRevision: number
+  ): AppConfig | null {
+    if (this.get().revision !== expectedRevision) return null
+    return this.updatePreferences(patch)
+  }
+
   setPort(port: number): AppConfig {
     const current = this.get()
-    const next: AppConfig = { ...current, port }
+    const next: AppConfig = { ...current, port, revision: current.revision + 1 }
     this.save(next)
     return next
   }
 
   rotateToken(): AppConfig {
     const current = this.get()
-    const next: AppConfig = { ...current, apiToken: generateApiToken() }
+    const next: AppConfig = {
+      ...current,
+      apiToken: generateApiToken(),
+      revision: current.revision + 1
+    }
     this.save(next)
     return next
   }

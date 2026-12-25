@@ -11,6 +11,7 @@ import {
 } from '@flowtask/contracts'
 import {
   WallpaperRotationScheduler,
+  MAX_CLOCK_RECHECK_MS,
   computeNextChangeAt,
   parseRotationState,
   pickNextWallpaper,
@@ -114,7 +115,7 @@ describe('壁纸轮换计划', () => {
       clearTimer: (() => undefined) as unknown as WallpaperRotationSchedulerOptions['clearTimer']
     })
     await scheduler.refresh()
-    expect(timerDelay).toBe(30 * 60_000)
+    expect(timerDelay).toBe(MAX_CLOCK_RECHECK_MS)
     expect(scheduler.status(2).nextChangeAt).toBe(new Date(2026, 0, 1, 10, 30, 0).toISOString())
 
     // Fire the scheduled callback: the next item is applied and a new boundary saved.
@@ -138,6 +139,116 @@ describe('壁纸轮换计划', () => {
     await scheduler.refresh()
     expect(scheduler.status(2).nextChangeAt).toBeNull()
     expect(timerCallback).toBeNull()
+    scheduler.stop()
+  })
+
+  it('时钟回拨导致提前触发时只重设同一计划，不切换且不丢计划', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'flowtask-rotation-'))
+    dirs.push(dir)
+    const statePath = path.join(dir, 'rotation.json')
+    const items = [item('a'), item('b')]
+    let now = new Date(2026, 0, 1, 10, 0, 0)
+    let prefs: AppPreferences = {
+      ...DEFAULT_PREFERENCES,
+      wallpaper: { source: 'bundled', id: 'a' },
+      wallpaperRotation: { ...DEFAULT_WALLPAPER_ROTATION, mode: 'interval', intervalMinutes: 30 }
+    }
+    const applied: string[] = []
+    let timerCallback: (() => void) | null = null
+    const catalog = {
+      items,
+      effective: { requested: prefs.wallpaper, kind: 'available', wallpaper: items[0], fallbackReason: null },
+      defaultId: 'a'
+    } as AppearanceCatalog
+    const scheduler = new WallpaperRotationScheduler({
+      statePath,
+      getPreferences: () => prefs,
+      getCatalog: async () => catalog,
+      applySelection: async (selection) => {
+        applied.push(selection.source === 'none' ? 'none' : (selection.id ?? ''))
+        prefs = { ...prefs, wallpaper: selection }
+      },
+      now: () => now,
+      setTimer: ((callback: () => void) => {
+        timerCallback = callback
+        return 1 as unknown as NodeJS.Timeout
+      }) as unknown as WallpaperRotationSchedulerOptions['setTimer'],
+      clearTimer: (() => undefined) as unknown as WallpaperRotationSchedulerOptions['clearTimer']
+    })
+    await scheduler.refresh()
+    expect(scheduler.status(2).nextChangeAt).toBe(new Date(2026, 0, 1, 10, 30, 0).toISOString())
+
+    // System clock moved backwards: the timer fires early (well before the
+    // persisted boundary). It must re-arm the same boundary, not apply or drop.
+    now = new Date(2026, 0, 1, 9, 50, 0)
+    const early = timerCallback as (() => void) | null
+    early?.()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(applied).toEqual([])
+    expect(scheduler.status(2).nextChangeAt).toBe(new Date(2026, 0, 1, 10, 30, 0).toISOString())
+    expect(timerCallback).not.toBeNull()
+
+    now = new Date(2026, 0, 1, 10, 30, 0)
+    ;(timerCallback as (() => void) | null)?.()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(applied).toEqual(['b'])
+    scheduler.stop()
+  })
+
+  it('目录读取期间发生手动选择时按修订号 CAS 放弃定时写入并从新选择重排', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'flowtask-rotation-'))
+    dirs.push(dir)
+    const statePath = path.join(dir, 'rotation.json')
+    const items = [item('a'), item('b'), item('c')]
+    let now = new Date(2026, 0, 1, 10, 0, 0)
+    let revision = 0
+    let injectManual = false
+    let prefs: AppPreferences = {
+      ...DEFAULT_PREFERENCES,
+      wallpaper: { source: 'bundled', id: 'a' },
+      wallpaperRotation: { ...DEFAULT_WALLPAPER_ROTATION, mode: 'interval', intervalMinutes: 30 }
+    }
+    const applied: string[] = []
+    let timerCallback: (() => void) | null = null
+    const catalog = {
+      items,
+      effective: { requested: prefs.wallpaper, kind: 'available', wallpaper: items[0], fallbackReason: null },
+      defaultId: 'a'
+    } as AppearanceCatalog
+    const scheduler = new WallpaperRotationScheduler({
+      statePath,
+      getPreferences: () => prefs,
+      getRevision: () => revision,
+      getCatalog: async () => {
+        if (injectManual) {
+          injectManual = false
+          prefs = { ...prefs, wallpaper: { source: 'bundled', id: 'c' } }
+          revision += 1
+        }
+        return catalog
+      },
+      applySelection: async (selection, expectedRevision) => {
+        if (expectedRevision !== revision) return null
+        applied.push(selection.source === 'none' ? 'none' : (selection.id ?? ''))
+        prefs = { ...prefs, wallpaper: selection }
+        revision += 1
+        return prefs
+      },
+      now: () => now,
+      setTimer: ((callback: () => void) => {
+        timerCallback = callback
+        return 1 as unknown as NodeJS.Timeout
+      }) as unknown as WallpaperRotationSchedulerOptions['setTimer'],
+      clearTimer: (() => undefined) as unknown as WallpaperRotationSchedulerOptions['clearTimer']
+    })
+    await scheduler.refresh()
+    now = new Date(2026, 0, 1, 10, 30, 0)
+    injectManual = true
+    ;(timerCallback as (() => void) | null)?.()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(applied).toEqual([])
+    expect(prefs.wallpaper).toEqual({ source: 'bundled', id: 'c' })
+    expect(scheduler.status(3).nextChangeAt).toBe(new Date(2026, 0, 1, 11, 0, 0).toISOString())
     scheduler.stop()
   })
 })

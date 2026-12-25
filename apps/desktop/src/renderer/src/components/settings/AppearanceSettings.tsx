@@ -11,11 +11,15 @@ import type {
 import { CanvasBadge } from '@/components/common/CanvasBadges'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { ThemeSegmentedSelect } from '@/components/settings/ThemeSegmentedSelect'
-import { WallpaperRotationSettings } from '@/components/settings/WallpaperRotationSettings'
+import {
+  WallpaperRotationSettings,
+  type WallpaperRotationDraftStore
+} from '@/components/settings/WallpaperRotationSettings'
 import {
   useAppearance,
   type AppearancePreview
 } from '@/appearance/AppearanceProvider'
+import type { WallpaperAnimationState } from '@/appearance/AnimatedWallpaper'
 import { PALETTE_LIST } from '@/appearance/tokens'
 import { useSettings } from '@/hooks/useSettings'
 import { errorMessage } from '@/lib/format'
@@ -33,6 +37,25 @@ function wallpaperSelectionFor(item: WallpaperItem): WallpaperSelection {
 
 function sourceLabel(item: WallpaperItem): string {
   return item.source === 'bundled' ? '内置' : '已导入'
+}
+
+function gifStatusLabel(state: WallpaperAnimationState | null): string {
+  switch (state) {
+    case 'playing':
+      return '播放中'
+    case 'paused-reduced-motion':
+      return '已暂停（系统要求减少动态效果）'
+    case 'paused-hidden':
+      return '已暂停（窗口隐藏）'
+    case 'paused-memory':
+      return '已暂停（内存优化）'
+    case 'unsupported':
+      return '当前环境不支持动画解码，显示静态海报'
+    case 'failed':
+      return '动画加载失败，显示静态海报'
+    default:
+      return '正在准备动画…'
+  }
 }
 
 function WallpaperPreview({ item }: { item: WallpaperItem }) {
@@ -54,7 +77,13 @@ function WallpaperPreview({ item }: { item: WallpaperItem }) {
   )
 }
 
-export function AppearanceSettings() {
+export function AppearanceSettings({
+  onOpenMemory,
+  rotationDrafts
+}: {
+  onOpenMemory?: () => void
+  rotationDrafts?: WallpaperRotationDraftStore
+} = {}) {
   const queryClient = useQueryClient()
   const settings = useSettings()
   const {
@@ -63,6 +92,7 @@ export function AppearanceSettings() {
     catalog,
     catalogLoading,
     catalogError,
+    wallpaperAnimationState,
     setPreview,
     clearPreview
   } = useAppearance()
@@ -252,6 +282,10 @@ export function AppearanceSettings() {
       : null
   const isEmptyLibrary =
     !catalogLoading && !catalogError && (catalog?.items.length ?? 0) === 0
+  const selectedWallpaper = catalog?.effective.wallpaper ?? null
+  const hasLegacyStaticGif = (catalog?.items ?? []).some(
+    (item) => item.source === 'imported' && item.format === 'gif' && !item.animated
+  )
 
   return (
     <section className="ft-card ft-appearance" id="appearance" data-testid="appearance-section">
@@ -339,6 +373,19 @@ export function AppearanceSettings() {
               壁纸仅在浅色主题显示；支持静态图片与 GIF 动画，不支持视频。导入不会修改原图。
             </span>
           </div>
+          {hasLegacyStaticGif ? (
+            <p className="ft-hint" role="status" data-testid="wallpaper-legacy-gif-hint">
+              2.5.5 及更早版本导入的 GIF 只保留了静态首帧，无法恢复动画；如需播放请重新导入原 GIF。
+            </p>
+          ) : null}
+          {selectedWallpaper?.animated ? (
+            <p className="ft-hint" role="status" data-testid="wallpaper-gif-status">
+              GIF 动画状态：
+              {resolvedTheme === 'light'
+                ? gifStatusLabel(wallpaperAnimationState)
+                : '深色主题下显示静态海报'}
+            </p>
+          ) : null}
           {resolvedTheme === 'dark' && (
             <p className="ft-hint" role="status" data-testid="wallpaper-dark-hint">
               当前为深色主题，壁纸暂不显示，切回浅色后会自动生效。
@@ -519,10 +566,30 @@ export function AppearanceSettings() {
             nextChangeAt={catalog?.rotation?.nextChangeAt ?? null}
             eligibleCount={catalog?.rotation?.eligibleCount ?? catalog?.items.length ?? 0}
             disabled={controlsDisabled || blurSaving}
+            drafts={rotationDrafts}
             onSave={(wallpaperRotation) =>
               applyPreviewPatch({ wallpaperRotation }, '壁纸轮换设置已更新')
             }
           />
+          <div className="ft-field">
+            <div className="ft-appearance-labelrow">
+              <span className="ft-label">内存自动优化</span>
+              <span className="ft-hint">
+                当前{preferences.memoryAutoOptimize ? '已开启' : '已关闭'}
+              </span>
+            </div>
+            <div className="ft-btnrow">
+              <button
+                type="button"
+                className="ts-btn ts-btn--secondary ts-btn--sm"
+                onClick={onOpenMemory}
+                disabled={!onOpenMemory}
+                data-testid="appearance-open-memory"
+              >
+                打开内存与性能设置
+              </button>
+            </div>
+          </div>
           <div className="ft-btnrow ft-appearance-actions">
             <button
               type="button"

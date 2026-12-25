@@ -52,6 +52,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
 export const AppConfigSchema = z.object({
   apiToken: z.string().min(16),
   port: z.number().int().min(1024).max(65535),
+  /** Monotonic optimistic-concurrency revision; incremented on every write. */
+  revision: z.number().int().nonnegative().default(0),
   preferences: AppPreferencesSchema
 })
 export type AppConfig = z.infer<typeof AppConfigSchema>
