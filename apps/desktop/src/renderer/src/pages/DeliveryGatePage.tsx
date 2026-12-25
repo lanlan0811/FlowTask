@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -376,21 +376,6 @@ export function DeliveryGatePage() {
   })
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['deliveryGate'] })
-  useEffect(() => {
-    let active = true
-    window.flowtask.events.on((event) => {
-      if (!active || event.type !== 'delivery_gate.changed') return
-      if (rootTaskId && event.scopeTaskIds && event.scopeTaskIds.length > 0 && !event.scopeTaskIds.includes(rootTaskId)) return
-      void queryClient.refetchQueries({
-        queryKey: ['deliveryGate', 'overview', rootTaskId],
-        type: 'active'
-      })
-      void queryClient.invalidateQueries({ queryKey: ['deliveryGate', 'history'] })
-    })
-    return () => {
-      active = false
-    }
-  }, [queryClient, rootTaskId])
   const overview = overviewQuery.data
   const activeRun = selectedHistoryId
     ? historyDetailQuery.data ?? null

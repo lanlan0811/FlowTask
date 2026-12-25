@@ -3,12 +3,15 @@
 ## 1. 进程与调用链
 
 ```text
-React Renderer ──typed IPC──▶ Electron main ─┐
-                                              ├─▶ packages/core（唯一写入口）──▶ SQLite
-外部 IDE ──MCP(HTTP)/REST──▶ Fastify(127.0.0.1) ─┘        │
+React Renderer ──typed IPC──▶ Electron main ──RPC──▶ Utility Process（唯一 FlowTaskCore + SQLite + Fastify）
+外部 IDE ──MCP(HTTP)/REST──▶ Fastify(127.0.0.1) ───────┘
 外部 IDE ──stdio──▶ mcp-stdio 桥 ──REST──────────▶ Fastify ─┘
-Tray / 提醒 / 通知：main 内定时任务；领域事件 ──▶ webContents 推送 ──▶ 渲染层失效 Query
+Electron main：窗口 / 托盘 / 通知 / 外观文件服务；领域事件 ──▶ webContents 推送 ──▶ 渲染层定向失效 Query
 ```
+
+- v2.5.6 起：唯一的 `FlowTaskCore`、SQLite 连接、本地 Fastify（REST + MCP）、画布桥和 `CognitiveRuntime` 位于受管的 Electron utilityProcess（`backend-entry.ts`），避免双写者；主进程经 `BackendHost` 的私有 RPC 访问（请求 id、超时、错误码、protocolVersion 校验、cancel、pending 上限 512）。
+- v2.5.8 起：`BackendHost` 维护 `starting-core → starting-api → starting-bridge → ready / recovering / failed` 状态和手动 `backend.retry`，渲染层 `BackendGate` 显示阶段、错误与重试；`BackendScheduler` 让主进程交互优先于 API/MCP，一次只执行一个原子 Core 操作并在边界让出事件循环，限制队列 256、记录 ≥200ms 慢调用；领域事件 20ms 同键去重后转交渲染层。单实例心跳（`instance-heartbeat.json`）仅用于区分“唤醒已有窗口”与“已有实例无响应”的安全提示。
+- 内存协调器 `MemoryManager` 在主进程采样应用进程内存，采用高/低水位迟滞、60s 冷却、窗口可见性/后台压力/忙碌保护；优化只清未观察查询、Chromium code cache、后台 SQLite 页缓存，不杀渲染器；低内存档把 query gcTime 缩至 2 分钟并限制动图解码尺寸。
 
 - 渲染层不直接访问 HTTP。业务数据经由 preload 暴露的 `window.flowtask`，以类型化 IPC 调用主进程。
 - IPC、REST、MCP 只做参数校验、调用服务与映射错误；规则全部在 `packages/core`。

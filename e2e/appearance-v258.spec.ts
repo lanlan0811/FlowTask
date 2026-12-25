@@ -56,7 +56,13 @@ test('原生主题 radio、GIF 状态、内存入口与轮换草稿', async () =
     delete meta.frameCount
     delete meta.durationMs
     fs.writeFileSync(metaPath, JSON.stringify(meta))
-    await page.evaluate(() => window.flowtask.settings.updatePreferences({ theme: 'light' }))
+    // Wait for the server scan queue to absorb the metadata edit, then reload
+    // so the renderer reads a fresh catalog. Relying on a settings-update
+    // invalidation can race with a catalog fetch already in flight from the
+    // previous light-theme click.
+    await page.evaluate(() => window.flowtask.appearance.catalog({}))
+    await page.reload()
+    await page.getByTestId('appearance-section').waitFor({ timeout: 30_000 })
     await expect(page.getByTestId('wallpaper-legacy-gif-hint')).toBeVisible({
       timeout: 30_000
     })
