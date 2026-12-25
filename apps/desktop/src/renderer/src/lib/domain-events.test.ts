@@ -30,6 +30,23 @@ describe('领域事件到查询族的映射', () => {
     const prefixes = queryPrefixesForEvent({ ...base, type: 'unknown.family' as DomainEvent['type'] })
     expect(prefixes).toEqual(['tasks', 'task'])
   })
+  it('删除整条风暴同时刷新风暴和任务来源，其他风暴更新不刷新任务', () => {
+    expect(
+      queryPrefixesForEvent({
+        ...base,
+        type: 'brainstorms.changed',
+        action: 'brainstorm.delete'
+      })
+    ).toEqual(['brainstorms', 'brainstorm', 'logs', 'tasks', 'task'])
+    expect(
+      queryPrefixesForEvent({
+        ...base,
+        type: 'brainstorms.changed',
+        action: 'brainstorm.update'
+      })
+    ).toEqual(['brainstorms', 'brainstorm', 'logs'])
+    expect(QUERY_FAMILY_SETS.brainstormDelete).toContain('tasks')
+  })
 })
 
 describe('写后定向失效', () => {

@@ -242,7 +242,11 @@ export class TasksService {
     const brainstormSources: NonNullable<TaskDetail['brainstormSources']> = sourceLinks.flatMap(
       (link) => {
         const storm = this.ctx.db
-          .select({ id: brainstorms.id, title: brainstorms.title })
+          .select({
+            id: brainstorms.id,
+            title: brainstorms.title,
+            deletedAt: brainstorms.deletedAt
+          })
           .from(brainstorms)
           .where(eq(brainstorms.id, link.brainstormId))
           .get()
@@ -261,6 +265,7 @@ export class TasksService {
           {
             brainstormId: storm.id,
             brainstormTitle: storm.title,
+            brainstormDeletedAt: storm.deletedAt ?? null,
             versionId: link.versionId,
             versionNo: version?.versionNo ?? null,
             nodeId: link.nodeId,

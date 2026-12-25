@@ -141,6 +141,53 @@ test('journey 2：头脑风暴审阅、定稿、生成、追溯与来源标记',
     await page.getByLabel('搜索节点内容').fill('离线可用（修订）')
     await expect(page.getByText(/显示 1 \/ \d+/)).toBeVisible()
     await page.getByRole('button', { name: '清除筛选' }).click()
+
+    await test.step('已归档整条从画布删除，任务来源保留并标记已删除', async () => {
+      await page.getByRole('button', { name: '归档', exact: true }).click()
+      await expect(page.getByRole('button', { name: '恢复', exact: true })).toBeVisible()
+      await page.getByTestId('brainstorm-delete').click()
+      const confirm = page.getByRole('alertdialog')
+      await expect(confirm).toBeVisible()
+      await expect(confirm).toContainText('界面不提供恢复')
+      await page.getByRole('button', { name: '确认删除' }).click()
+      await expect(page).toHaveURL(/#\/brainstorms$/)
+      await expect(page.locator('.ft-storm')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /^全部 0$/ })).toBeVisible()
+
+      await page.evaluate((id) => { window.location.hash = `#/tasks/${id}` }, requirementTaskId)
+      await expect(page.getByTestId('task-brainstorm-sources')).toBeVisible()
+      await expect(page.getByTestId('task-brainstorm-source-deleted')).toContainText('v2.5 流程')
+      await expect(page.getByTestId('task-brainstorm-source-deleted')).toContainText('已删除')
+      await expect(page.getByTestId('task-brainstorm-sources').getByRole('link')).toHaveCount(0)
+
+      await page.evaluate((id) => { window.location.hash = `#/brainstorms/${id}` }, stormId)
+      await expect(page.getByText('头脑风暴不存在或已删除')).toBeVisible()
+      await page.getByRole('button', { name: '返回头脑风暴列表' }).click()
+      await expect(page).toHaveURL(/#\/brainstorms$/)
+      await expect(page.getByText('还没有头脑风暴')).toBeVisible()
+    })
+
+    await test.step('进行中整条从列表删除，刷新后不复活', async () => {
+      await page.getByRole('button', { name: '新建头脑风暴' }).first().click()
+      await page.locator('#storm-title').fill('进行中待删')
+      await page.locator('#storm-seed').fill('进行中种子')
+      await page.getByRole('button', { name: '创建并打开画布' }).click()
+      await expect(page.getByRole('heading', { name: '进行中待删' })).toBeVisible()
+      const activeStormId = page.url().match(/#\/brainstorms\/([0-9a-f-]+)/)?.[1]
+      expect(activeStormId).toBeTruthy()
+      await page.getByRole('button', { name: '返回头脑风暴' }).click()
+      await expect(page).toHaveURL(/#\/brainstorms$/)
+      await page.getByTestId(`storm-delete-${activeStormId}`).click()
+      await expect(page.getByRole('alertdialog')).toBeVisible()
+      await page.getByRole('button', { name: '确认删除' }).click()
+      await expect(page.locator('.ft-storm')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /^全部 0$/ })).toBeVisible()
+      await page.reload()
+      await expect(page.getByRole('heading', { name: '头脑风暴' }).first()).toBeVisible()
+      await expect(page.locator('.ft-storm')).toHaveCount(0)
+      await expect(page.getByText('还没有头脑风暴')).toBeVisible()
+    })
+
     expect(context.consoleErrors).toEqual([])
   } finally {
     await context.close()

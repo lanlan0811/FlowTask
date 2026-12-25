@@ -420,15 +420,28 @@ export function TaskDetailPage() {
           {detail.brainstormSources && detail.brainstormSources.length > 0 ? (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" data-testid="task-brainstorm-sources">
               <span className="text-muted-foreground">来源风暴：</span>
-              {detail.brainstormSources.map((source, index) => (
-                <Link
-                  key={`${source.brainstormId}-${source.versionId}-${source.nodeId}-${index}`}
-                  className="underline"
-                  to={`/brainstorms/${source.brainstormId}?node=${encodeURIComponent(source.nodeId)}`}
-                >
-                  {source.brainstormTitle} · v{source.versionNo ?? '?'} · {source.nodeTitle}
-                </Link>
-              ))}
+              {detail.brainstormSources.map((source, index) => {
+                const label = `${source.brainstormTitle} · v${source.versionNo ?? '?'} · ${source.nodeTitle}`
+                const key = `${source.brainstormId}-${source.versionId}-${source.nodeId}-${index}`
+                return source.brainstormDeletedAt ? (
+                  <span
+                    key={key}
+                    className="rounded-sm border px-1.5 py-0.5 text-muted-foreground"
+                    data-testid="task-brainstorm-source-deleted"
+                    title="来源头脑风暴已删除，历史版本与任务来源保留"
+                  >
+                    {label} · 已删除
+                  </span>
+                ) : (
+                  <Link
+                    key={key}
+                    className="underline"
+                    to={`/brainstorms/${source.brainstormId}?node=${encodeURIComponent(source.nodeId)}`}
+                  >
+                    {label}
+                  </Link>
+                )
+              })}
             </div>
           ) : null}
           <div className="ft-detail-desc">

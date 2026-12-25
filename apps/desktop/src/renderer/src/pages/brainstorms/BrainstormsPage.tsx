@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { invalidateQueryFamilies, QUERY_FAMILY_SETS } from '@/lib/domain-events'
-import { Archive, ArrowLeft, ArrowRight, Info, Lightbulb, LoaderCircle, Plus, RotateCcw } from 'lucide-react'
+import { Archive, ArrowLeft, ArrowRight, Info, Lightbulb, LoaderCircle, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import type { BrainstormStage, BrainstormStatus } from '@flowtask/contracts'
+import type { Brainstorm, BrainstormStage, BrainstormStatus } from '@flowtask/contracts'
 import { CanvasBadge, type CanvasTone } from '@/components/common/CanvasBadges'
+import { DeleteBrainstormDialog } from '@/components/brainstorms/DeleteBrainstormDialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
@@ -40,6 +41,7 @@ export function BrainstormsPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [filter, setFilter] = useState<'all' | BrainstormStatus>('all')
+  const [deleteTarget, setDeleteTarget] = useState<Brainstorm | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [title, setTitle] = useState('')
   const [seedIdea, setSeedIdea] = useState('')
@@ -274,6 +276,16 @@ export function BrainstormsPage() {
                     <button
                       type="button"
                       className="ts-btn ts-btn--ghost ts-btn--sm"
+                      data-testid={`storm-delete-${storm.id}`}
+                      aria-label={`删除头脑风暴 ${storm.title}`}
+                      onClick={() => setDeleteTarget(storm)}
+                    >
+                      <Trash2 className="ts-icon" />
+                      删除
+                    </button>
+                    <button
+                      type="button"
+                      className="ts-btn ts-btn--ghost ts-btn--sm"
                       onClick={() => void toggleArchive(storm.id, storm.status, storm.revision)}
                     >
                       {storm.status === 'active' ? (
@@ -362,6 +374,10 @@ export function BrainstormsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <DeleteBrainstormDialog
+        storm={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+      />
     </div>
   )
 }

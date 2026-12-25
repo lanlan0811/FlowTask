@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNull, lt, or, sql, type SQL } from 'driz
 import type {
   AcceptBrainstormNodeInput,
   Brainstorm,
+  BrainstormDeleteResult,
   BrainstormDetail,
   BrainstormDrift,
   BrainstormGeneration,
@@ -28,6 +29,7 @@ import type {
   CloseBrainstormRoundInput,
   CreateBrainstormInput,
   CreateBrainstormNodeInput,
+  DeleteBrainstormInput,
   FinalizeBrainstormInput,
   ForkBrainstormInput,
   GenerateBrainstormTasksInput,
@@ -615,8 +617,12 @@ export class BrainstormsService {
   constructor(private readonly ctx: CoreContext) {}
 
   private requireStorm(brainstormId: string): StormRow {
-    const storm = this.ctx.db.select().from(brainstorms).where(eq(brainstorms.id, brainstormId)).get()
-    if (!storm) throw new FlowTaskError('NOT_FOUND', '头脑风暴不存在')
+    const storm = this.ctx.db
+      .select()
+      .from(brainstorms)
+      .where(and(eq(brainstorms.id, brainstormId), isNull(brainstorms.deletedAt)))
+      .get()
+    if (!storm) throw new FlowTaskError('NOT_FOUND', '头脑风暴不存在或已删除')
     return storm
   }
 
@@ -848,7 +854,7 @@ export class BrainstormsService {
   }
 
   list(input: ListBrainstormsInput = {}): PageResult<Brainstorm> {
-    const conditions: SQL[] = []
+    const conditions: SQL[] = [isNull(brainstorms.deletedAt)]
     if (input.status) conditions.push(eq(brainstorms.status, input.status))
     const cursor = decodeListCursor(input.cursor)
     if (cursor) {
@@ -863,7 +869,7 @@ export class BrainstormsService {
     const rows = this.ctx.db
       .select()
       .from(brainstorms)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .where(and(...conditions))
       .orderBy(desc(brainstorms.updatedAt), desc(brainstorms.id))
       .limit(limit + 1)
       .all()
@@ -881,6 +887,7 @@ export class BrainstormsService {
     const rows = this.ctx.db
       .select({ status: brainstorms.status, count: sql<number>`count(*)` })
       .from(brainstorms)
+      .where(isNull(brainstorms.deletedAt))
       .groupBy(brainstorms.status)
       .all()
     const active = rows.find((row) => row.status === 'active')?.count ?? 0
@@ -1083,6 +1090,44 @@ export class BrainstormsService {
       })
       this.ctx.emitEvent('brainstorms.changed', 'brainstorm.update', wc.source, storm.id)
       return detail
+    })
+  }
+
+  /** Whole-storm soft delete. Available for active and archived storm, UI only. */
+  deleteStorm(input: DeleteBrainstormInput, wc: WriteContext): BrainstormDeleteResult {
+    assertUiOnly(wc, '只有界面可以删除头脑风暴')
+    return this.ctx.runWrite(() => {
+      const storm = this.requireStorm(input.brainstormId)
+      this.assertExpectedRevision(storm, input.expectedRevision)
+      const before = this.summarizeStorm(storm)
+      const now = this.ctx.nowIso()
+      const changed = this.ctx.db
+        .update(brainstorms)
+        .set({
+          deletedAt: now,
+          updatedAt: now,
+          revision: sql`${brainstorms.revision} + 1`
+        })
+        .where(and(eq(brainstorms.id, storm.id), isNull(brainstorms.deletedAt)))
+        .run()
+      if (changed.changes !== 1) {
+        throw new FlowTaskError('STATE_CONFLICT', '头脑风暴已在其他界面更新，请刷新后重试', {
+          code: 'BRAINSTORM_REVISION_CONFLICT',
+          currentRevision: storm.revision
+        })
+      }
+      this.clearUndo(storm.id)
+      writeAudit(this.ctx, {
+        entityType: 'brainstorm',
+        entityId: storm.id,
+        action: 'brainstorm.delete',
+        summary: `删除头脑风暴「${truncate(storm.title, 30)}」`,
+        before,
+        after: { id: storm.id, status: storm.status, deletedAt: now },
+        wc
+      })
+      this.ctx.emitEvent('brainstorms.changed', 'brainstorm.delete', wc.source, storm.id)
+      return { id: storm.id, deletedAt: now }
     })
   }
 
@@ -1755,6 +1800,12 @@ export class BrainstormsService {
       .where(eq(brainstormVersions.id, versionId))
       .get()
     if (!version) throw new FlowTaskError('NOT_FOUND', '头脑风暴版本不存在')
+    const owner = this.ctx.db
+      .select({ deletedAt: brainstorms.deletedAt })
+      .from(brainstorms)
+      .where(eq(brainstorms.id, version.brainstormId))
+      .get()
+    if (!owner || owner.deletedAt) throw new FlowTaskError('NOT_FOUND', '头脑风暴不存在或已删除')
     return normalizeVersion(version)
   }
 

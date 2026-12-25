@@ -225,6 +225,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'brainstorm.versionDiff': (input) => core.brainstorms.versionDiff(input),
     'brainstorm.create': (input) => core.brainstorms.create(input, wc),
     'brainstorm.update': (input) => core.brainstorms.update(input, wc),
+    'brainstorm.delete': (input) => core.brainstorms.deleteStorm(input, wc),
     'brainstorm.createNode': (input) => core.brainstorms.createNode(input, wc),
     'brainstorm.updateNode': (input) => core.brainstorms.updateNode(input, wc),
     'brainstorm.acceptNode': (input) => core.brainstorms.acceptNode(input, wc),

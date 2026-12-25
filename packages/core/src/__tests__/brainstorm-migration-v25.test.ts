@@ -56,7 +56,7 @@ describe('头脑风暴 0007–0010 迁移', () => {
     expect(core.migrationBackupPath).not.toBeNull()
     expect(fs.existsSync(core.migrationBackupPath!)).toBe(true)
     const migrations = core.sqlite.prepare('SELECT id FROM __flowtask_migrations ORDER BY id').all() as Array<{ id: string }>
-    expect(migrations.at(-1)?.id).toBe('0010_dsh_brainstorm_bridge')
+    expect(migrations.at(-1)?.id).toBe('0011_brainstorm_soft_delete')
     const rows = core.sqlite.prepare('SELECT id, sort_order, vote_count, round_id, deleted_at, merged_into_id FROM brainstorm_nodes ORDER BY created_at,id').all() as Array<Record<string, unknown>>
     expect(rows.map((r) => r.sort_order)).toEqual([0, 0])
     expect(rows.every((r) => r.vote_count === 0 && r.round_id === null && r.deleted_at === null && r.merged_into_id === null)).toBe(true)
@@ -66,6 +66,13 @@ describe('头脑风暴 0007–0010 迁移', () => {
     expect(detail.links[0]!.generationId).toBeNull()
     expect(detail.drift?.state).toBe('clean')
     expect(detail.brainstorm.revision).toBe(0)
+    expect(
+      (
+        core.sqlite.prepare('SELECT deleted_at FROM brainstorms WHERE id = ?').get(stormId) as {
+          deleted_at: string | null
+        }
+      ).deleted_at
+    ).toBeNull()
     expect(core.brainstorms.version(versionId).snapshot.nodes[1]?.sortOrder).toBe(0)
     const table = core.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('brainstorm_rounds','brainstorm_generations','brainstorm_generation_tasks','brainstorm_undo','dsh_bridge_clients') ORDER BY name").all() as Array<{ name: string }>
     expect(new Set(table.map((r) => r.name))).toEqual(

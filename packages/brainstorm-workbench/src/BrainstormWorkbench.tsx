@@ -57,6 +57,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
+  Brainstorm,
   BrainstormGenerationPreview,
   BrainstormNode,
   BrainstormNodeType,
@@ -553,6 +554,8 @@ export interface BrainstormWorkbenchProps {
   onBack?: () => void
   onOpenBrainstorm?: (brainstormId: string) => void
   onOpenTask?: (taskId: string) => void
+  /** Optional desktop-only whole-storm delete. Embedded DSH hosts omit it. */
+  onDeleteStorm?: (storm: Brainstorm) => void
 }
 
 export function BrainstormWorkbench({
@@ -560,7 +563,8 @@ export function BrainstormWorkbench({
   focusNodeId = null,
   onBack,
   onOpenBrainstorm,
-  onOpenTask
+  onOpenTask,
+  onDeleteStorm
 }: BrainstormWorkbenchProps) {
   const adapter = useBrainstormWorkbenchAdapter()
   const queryClient = useQueryClient()
@@ -925,6 +929,7 @@ export function BrainstormWorkbench({
     )
   }
   if (detailQuery.isError || !detail) {
+    const missing = (detailQuery.error as { code?: string } | null)?.code === 'NOT_FOUND'
     return (
       <div className="ft-content h-full">
         <div className="ft-card">
@@ -932,17 +937,34 @@ export function BrainstormWorkbench({
             <span className="ts-empty__icon">
               <TriangleAlert className="ts-icon" />
             </span>
-            <div className="ts-empty__title">加载失败</div>
-            <div className="ts-empty__desc">
-              {detailQuery.error ? errorMessage(detailQuery.error) : '头脑风暴不存在'}
+            <div className="ts-empty__title">
+              {missing ? '头脑风暴不存在或已删除' : '加载失败'}
             </div>
-            <button
-              type="button"
-              className="ts-btn ts-btn--secondary ts-btn--sm"
-              onClick={() => void detailQuery.refetch()}
-            >
-              重试
-            </button>
+            <div className="ts-empty__desc">
+              {missing
+                ? '它可能已被删除；已生成的任务、历史版本与审计仍会保留。'
+                : detailQuery.error
+                  ? errorMessage(detailQuery.error)
+                  : '头脑风暴不存在'}
+            </div>
+            <div className="ft-btnrow">
+              {onBack ? (
+                <button
+                  type="button"
+                  className="ts-btn ts-btn--secondary ts-btn--sm"
+                  onClick={onBack}
+                >
+                  返回头脑风暴列表
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="ts-btn ts-btn--secondary ts-btn--sm"
+                onClick={() => void detailQuery.refetch()}
+              >
+                重试
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -1376,6 +1398,17 @@ export function BrainstormWorkbench({
               )}
               {storm.status === 'active' ? '归档' : '恢复'}
             </button>
+            {onDeleteStorm ? (
+              <button
+                type="button"
+                className="ts-btn ts-btn--danger ts-btn--sm"
+                data-testid="brainstorm-delete"
+                onClick={() => onDeleteStorm(storm)}
+              >
+                <Trash2 className="ts-icon" />
+                删除
+              </button>
+            ) : null}
           </div>
         </div>
 

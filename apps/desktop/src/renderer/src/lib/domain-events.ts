@@ -18,7 +18,9 @@ export function queryPrefixesForEvent(event: DomainEvent): string[] {
     case 'git.changed':
       return ['git', 'tasks', 'task', 'logs', 'deliveryGate']
     case 'brainstorms.changed':
-      return ['brainstorms', 'brainstorm', 'logs']
+      return event.action === 'brainstorm.delete'
+        ? ['brainstorms', 'brainstorm', 'logs', 'tasks', 'task']
+        : ['brainstorms', 'brainstorm', 'logs']
     case 'templates.changed':
       return ['templates', 'logs']
     case 'logs.changed':
@@ -48,6 +50,7 @@ export const QUERY_FAMILY_SETS = {
   taskWrite: ['tasks', 'task', 'logs', 'deliveryGate'],
   templateWrite: ['templates', 'logs'],
   brainstormWrite: ['brainstorms', 'logs'],
+  brainstormDelete: ['brainstorms', 'brainstorm', 'logs', 'tasks', 'task'],
   settingsWrite: ['settings', 'appearance'],
   settingsOnly: ['settings'],
   rollbackWrite: ['tasks', 'task', 'logs', 'deliveryGate', 'templates', 'brainstorms']

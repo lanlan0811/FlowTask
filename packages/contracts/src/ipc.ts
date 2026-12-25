@@ -33,6 +33,7 @@ import {
   CloseBrainstormRoundInputSchema,
   CreateBrainstormInputSchema,
   CreateBrainstormNodeInputSchema,
+  DeleteBrainstormInputSchema,
   FinalizeBrainstormInputSchema,
   ForkBrainstormInputSchema,
   GenerateBrainstormTasksInputSchema,
@@ -45,6 +46,7 @@ import {
   UpdateBrainstormNodeInputSchema,
   type Brainstorm,
   type BrainstormCounts,
+  type BrainstormDeleteResult,
   type BrainstormDetail,
   type BrainstormGenerationPreview,
   type BrainstormGenerationResult,
@@ -249,6 +251,7 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'brainstorm.get': BrainstormIdInputSchema,
   'brainstorm.create': CreateBrainstormInputSchema,
   'brainstorm.update': UpdateBrainstormInputSchema,
+  'brainstorm.delete': DeleteBrainstormInputSchema,
   'brainstorm.createNode': CreateBrainstormNodeInputSchema,
   'brainstorm.updateNode': UpdateBrainstormNodeInputSchema,
   'brainstorm.acceptNode': AcceptBrainstormNodeInputSchema,
@@ -411,6 +414,7 @@ export interface FlowTaskApi {
     versionDiff(input: BrainstormVersionDiffInputSchemaInput): Promise<BrainstormVersionDiff>
     create(input: CreateBrainstormInputSchemaInput): Promise<BrainstormDetail>
     update(input: UpdateBrainstormInputSchemaInput): Promise<BrainstormDetail>
+    delete(input: BrainstormDeleteInputSchemaInput): Promise<BrainstormDeleteResult>
     createNode(input: CreateBrainstormNodeInputSchemaInput): Promise<BrainstormNode>
     updateNode(input: UpdateBrainstormNodeInputSchemaInput): Promise<BrainstormNode>
     acceptNode(input: AcceptBrainstormNodeInputSchemaInput): Promise<BrainstormDetail>
@@ -587,6 +591,7 @@ type BrainstormIdInputSchemaInput = IpcInput<'brainstorm.get'>
 type UndoBrainstormInputSchemaInput = IpcInput<'brainstorm.undo'>
 type CreateBrainstormInputSchemaInput = IpcInput<'brainstorm.create'>
 type UpdateBrainstormInputSchemaInput = IpcInput<'brainstorm.update'>
+type BrainstormDeleteInputSchemaInput = IpcInput<'brainstorm.delete'>
 type CreateBrainstormNodeInputSchemaInput = IpcInput<'brainstorm.createNode'>
 type UpdateBrainstormNodeInputSchemaInput = IpcInput<'brainstorm.updateNode'>
 type BrainstormNodeActionInputSchemaInput = IpcInput<'brainstorm.acceptNode'>
@@ -679,6 +684,7 @@ export const IPC_DOMAINS = {
     'versionDiff',
     'create',
     'update',
+    'delete',
     'createNode',
     'updateNode',
     'acceptNode',

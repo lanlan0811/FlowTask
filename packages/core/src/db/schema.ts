@@ -292,6 +292,7 @@ export const brainstorms = sqliteTable(
       .notNull()
       .default('active'),
     forkedFromVersionId: text('forked_from_version_id'),
+    deletedAt: text('deleted_at'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
     revision: integer('revision').notNull().default(0)

@@ -97,7 +97,7 @@ describe('0006_cognitive_automation_v2 升级', () => {
     const migrations = core.sqlite
       .prepare('SELECT id FROM __flowtask_migrations ORDER BY id')
       .all() as Array<{ id: string }>
-    expect(migrations.at(-1)?.id).toBe('0010_dsh_brainstorm_bridge')
+    expect(migrations.at(-1)?.id).toBe('0011_brainstorm_soft_delete')
 
     const sessions = core.sqlite
       .prepare('SELECT id, root_task_id, status, origin, controller, goal_epoch FROM cognitive_sessions ORDER BY created_at, id')

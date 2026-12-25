@@ -30,7 +30,7 @@
 
 - MCP `manage_brainstorms` 仍只有 `list / get / propose_nodes`；REST 仍只有查询与 `POST /api/brainstorms/:id/nodes` 提议。
 - 所有界面写操作只通过 Electron IPC 白名单或经单独配对授权的 DSH 画布桥，由 Core 校验 `source=ui`；桥使用独立凭据并由服务端确定 `dsh:<客户端>` 审计操作者，普通 REST/MCP 令牌不能调用它。外部来源仍无法采纳、拒绝、定稿、投票、合并、移动、删除、撤销或生成任务。
-- `status=archived` 为只读：禁止任何修改风暴、节点、轮次、投票、定稿与生成任务，也拒绝外部提议。可以读取、预览、差异与 Fork；Fork 生成新的 active 风暴。先取消归档才能继续写。
+- `status=archived` 为只读：禁止任何修改风暴、节点、轮次、投票、定稿与生成任务，也拒绝外部提议。可以读取、预览、差异与 Fork；Fork 生成新的 active 风暴。先取消归档才能继续写。**v2.6.0 唯一例外**是桌面 UI 可删除整条风暴（不删节点或改内容），见下文“整条软删除”。
 - `get` 保持供 MCP 读取完整版本；桌面使用轻量 `overview`（版本摘要、drift、readiness、rounds、generations、links、nodes、undo）并按需调用版本/差异接口。
 
 ## DSH 同步与修订（v2.5.2）
@@ -84,7 +84,7 @@
 ## 双向追溯
 
 - `brainstorm.traceability` 按 nodeId 聚合所有 links（含历史版本、旧 links 与多个生成批次）的任务、状态、验收标准通过数、最新验收结果/时间；已删除/合并但仍被链接的节点标注当前状态，不返回已不存在的任务。
-- `tasks.detail` 的 `brainstormSources` 给出风暴/版本/节点/批次，桌面任务详情可回跳来源风暴并聚焦节点。
+- `tasks.detail` 的 `brainstormSources` 给出风暴/版本/节点/批次与 `brainstormDeletedAt`；来源未删除时桌面任务详情可回跳风暴并聚焦节点，来源已删除时保留标题、版本与节点摘要并标记“已删除”，不提供死链接。
 
 ## 迁移与兼容
 
@@ -92,9 +92,18 @@
 - `0008_brainstorm_collaboration`：rounds、roundId、proposalBatchId、rejectionReason。
 - `0009_brainstorm_traceability`：voteCount、mergedIntoId、deletedAt、brainstorm_undo。
 - `0010_dsh_brainstorm_bridge`：`brainstorms.revision`、`dsh_bridge_clients`（凭据哈希、创建/最后活动/撤销时间）。
+- `0011_brainstorm_soft_delete`：`brainstorms.deleted_at`。旧数据为 NULL；升级不删除节点、版本、轮次、生成批次、任务链接或审计。
 - 启动沿用自动备份、事务和迁移清单幂等；旧版本/旧 links/审计保留。升级后旧快照按数组顺序补 sortOrder，不造成假 drift。
 
 ## 规模与列表
 
 - `brainstorm.list` 按 `updatedAt,id` 倒序并使用同字段游标；`brainstorm.counts` 返回 all/active/archived 总数；桌面“加载更多”按游标翻页。
 - 列表节点/版本统计一次聚合查询完成，不再逐行 4 次 SQL；`overview` 不返回完整快照，查看版本/差异时按需读取。
+
+## 整条软删除（v2.6.0）
+
+- 用户确认的口径：删除“已归档/未归档（进行中）的种子想法”即**删除整条头脑风暴**，不是只删根节点或清空文本。桌面 UI 在“全部 / 进行中 / 已归档”列表卡片与画布页头提供入口，经确认后调用仅 UI 的 IPC `brainstorm.delete({ brainstormId, expectedRevision })`，返回 `{ id, deletedAt }`。
+- 删除允许 active 与 archived；归档状态仍只读，仅这一项整条删除是例外。需带必填 `expectedRevision`，过期/重复请求返回冲突或 NOT_FOUND；不新增 REST 路由、MCP 工具、MCP 动作或 DSH 画布桥 capability，共享工作台仅在桌面宿主传入回调时显示删除。
+- 同一事务中给 `brainstorms.deleted_at` 写 ISO 时间、`revision+1`、清 `brainstorm_undo`、写 `brainstorm.delete` 审计并发出 `brainstorms.changed` 领域事件（action=`brainstorm.delete`，同时失效任务/任务详情缓存以更新来源标记）。节点、版本、轮次、生成批次与任务链接行全部保留。
+- 普通 list/counts/get/overview/traceability/版本读取与所有写入一律把 `deleted_at IS NOT NULL` 的风暴视为不存在；外部迟到提议、节点建改、归档更新、Fork、定稿与生成均被拒，不能复活。已生成任务保留，任务详情经直接来源查询显示 `brainstormDeletedAt` 且来源文案加“已删除”。
+- 列表与计数按未删除行计算；删除画布后立即回列表。删除后的深链接显示“头脑风暴不存在或已删除”及“返回头脑风暴列表”，不重试死画布；UI 不提供恢复入口。历史版本、任务来源与审计保留用于追溯，但不再出现在正常风暴入口。

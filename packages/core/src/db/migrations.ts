@@ -371,6 +371,11 @@ export const DSH_BRAINSTORM_BRIDGE_MIGRATION_SQL: readonly string[] = [
   'CREATE INDEX `dsh_bridge_clients_created_idx` ON `dsh_bridge_clients` (`created_at`);'
 ]
 
+// 整条头脑风暴软删除：已归档、进行中均可由桌面 UI 删除，历史行与任务链接保留。
+export const BRAINSTORM_SOFT_DELETE_MIGRATION_SQL: readonly string[] = [
+  'ALTER TABLE `brainstorms` ADD `deleted_at` text;'
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
   { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
@@ -382,5 +387,6 @@ export const MIGRATIONS = [
   { id: '0007_brainstorm_foundations', statements: BRAINSTORM_FOUNDATION_MIGRATION_SQL },
   { id: '0008_brainstorm_collaboration', statements: BRAINSTORM_COLLABORATION_MIGRATION_SQL },
   { id: '0009_brainstorm_traceability', statements: BRAINSTORM_TRACEABILITY_MIGRATION_SQL },
-  { id: '0010_dsh_brainstorm_bridge', statements: DSH_BRAINSTORM_BRIDGE_MIGRATION_SQL }
+  { id: '0010_dsh_brainstorm_bridge', statements: DSH_BRAINSTORM_BRIDGE_MIGRATION_SQL },
+  { id: '0011_brainstorm_soft_delete', statements: BRAINSTORM_SOFT_DELETE_MIGRATION_SQL }
 ] as const

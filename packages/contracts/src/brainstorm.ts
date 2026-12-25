@@ -307,6 +307,7 @@ export type BrainstormSimilarGroups = z.infer<typeof BrainstormSimilarGroupsSche
 export const BrainstormTaskSourceSchema = z.object({
   brainstormId: UUIDSchema,
   brainstormTitle: z.string(),
+  brainstormDeletedAt: ISODateTimeSchema.nullable(),
   versionId: UUIDSchema,
   versionNo: z.number().int().nullable(),
   nodeId: z.string(),
@@ -358,6 +359,21 @@ export const UpdateBrainstormInputSchema = z
     { message: '至少需要修改一个字段' }
   )
 export type UpdateBrainstormInput = z.infer<typeof UpdateBrainstormInputSchema>
+
+/** UI-only whole-storm soft delete; the revision is required to prevent stale actions. */
+export const DeleteBrainstormInputSchema = z
+  .object({
+    brainstormId: UUIDSchema,
+    expectedRevision: BrainstormRevisionSchema
+  })
+  .strict()
+export type DeleteBrainstormInput = z.infer<typeof DeleteBrainstormInputSchema>
+
+export const BrainstormDeleteResultSchema = z.object({
+  id: UUIDSchema,
+  deletedAt: ISODateTimeSchema
+})
+export type BrainstormDeleteResult = z.infer<typeof BrainstormDeleteResultSchema>
 
 export const CreateBrainstormNodeInputSchema = z.object({
   brainstormId: UUIDSchema,
