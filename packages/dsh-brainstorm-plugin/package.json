@@ -1,6 +1,6 @@
 {
   "name": "flowtask-brainstorm-dsh",
-  "version": "2.5.8",
+  "version": "2.5.9",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",

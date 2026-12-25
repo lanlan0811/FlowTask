@@ -11,6 +11,7 @@ Electron main：窗口 / 托盘 / 通知 / 外观文件服务；领域事件 ─
 
 - v2.5.6 起：唯一的 `FlowTaskCore`、SQLite 连接、本地 Fastify（REST + MCP）、画布桥和 `CognitiveRuntime` 位于受管的 Electron utilityProcess（`backend-entry.ts`），避免双写者；主进程经 `BackendHost` 的私有 RPC 访问（请求 id、超时、错误码、protocolVersion 校验、cancel、pending 上限 512）。
 - v2.5.8 起：`BackendHost` 维护 `starting-core → starting-api → starting-bridge → ready / recovering / failed` 状态和手动 `backend.retry`，渲染层 `BackendGate` 显示阶段、错误与重试；`BackendScheduler` 让主进程交互优先于 API/MCP，一次只执行一个原子 Core 操作并在边界让出事件循环，限制队列 256、记录 ≥200ms 慢调用；领域事件 20ms 同键去重后转交渲染层。单实例心跳（`instance-heartbeat.json`）仅用于区分“唤醒已有窗口”与“已有实例无响应”的安全提示。
+- v2.5.9 起：`BackendHost` 用单调“代”拥有唯一活动子进程，消息、退出与计时器都校验所属代；`start` / `retry` / `stop` 串行执行，`retry` 必须确认旧进程真实退出后才启动新进程。后台在 `createCore` 打开 SQLite 之前取得按规范化数据目录派生的操作系统独占端点（Windows 命名管道，其他平台本地套接字），数据库关闭后才释放；拿不到端点就拒绝打开数据库。调用级就绪等待超时只失败该调用，不修改全局状态；主进程当前代的启动监督上限为数据目录/数据库 45s、API 15s、画布桥 13s、合计 80s，API/画布桥内部 10s/8s 超时会真正取消并等待监听收束。`BackendStatus` 增加单调 `revision`、`generation`、`pid` 与 `restarting` / `blocked` 阶段，界面按 revision 忽略晚到旧快照。`<数据目录>/logs/backend-runtime.log` 是有界生命周期诊断日志，不包含 RPC 参数或令牌。
 - 内存协调器 `MemoryManager` 在主进程采样应用进程内存，采用高/低水位迟滞、60s 冷却、窗口可见性/后台压力/忙碌保护；优化只清未观察查询、Chromium code cache、后台 SQLite 页缓存，不杀渲染器；低内存档把 query gcTime 缩至 2 分钟并限制动图解码尺寸。
 
 - 渲染层不直接访问 HTTP。业务数据经由 preload 暴露的 `window.flowtask`，以类型化 IPC 调用主进程。
@@ -35,17 +36,19 @@ Electron main：窗口 / 托盘 / 通知 / 外观文件服务；领域事件 ─
 启动顺序：
 
 1. 解析数据目录（`FLOWTASK_DATA_DIR` 优先，否则 Electron `userData`）。
-2. 加载或创建 `config.json`（API 令牌、端口、界面偏好、自动更新偏好）。
-3. 打开 `flowtask-v2.db`，设置 WAL、外键、busy_timeout。
-4. 如果有未应用的迁移，先 `VACUUM INTO` 备份到 `backups/`，再事务内应用内嵌 SQL 迁移；最多保留 10 份备份。
-5. 启动 Fastify，绑定 `127.0.0.1`；端口被占用时在配置端口附近自动寻找可用端口，写入 `server.json`。
-6. 创建窗口、托盘、IPC、提醒定时器与自动更新管理器（打包态且启用自动检查时，启动 8 秒后检查一次、此后每 24 小时检查一次）；退出时关闭 API、数据库、更新器与定时器，清理 `server.json`。
+2. 后台先取得该数据目录的操作系统独占端点，防止第二个进程成为数据库写入者。
+3. 加载或创建 `config.json`（API 令牌、端口、界面偏好、自动更新偏好）。
+4. 打开 `flowtask-v2.db`，设置 WAL、外键、busy_timeout。
+5. 如果有未应用的迁移，先 `VACUUM INTO` 备份到 `backups/`，再事务内应用内嵌 SQL 迁移；最多保留 10 份备份。
+6. 启动 Fastify，绑定 `127.0.0.1`；端口被占用时在配置端口附近自动寻找可用端口，写入 `server.json`。
+7. 创建窗口、托盘、IPC、提醒定时器与自动更新管理器（打包态且启用自动检查时，启动 8 秒后检查一次、此后每 24 小时检查一次）；退出时关闭 API、数据库、更新器与定时器，清理 `server.json`，最后释放单写者端点。
 
 重要文件：
 
 - `flowtask-v2.db`：SQLite 主库，WAL 模式；
 - `config.json`：令牌、端口、主题/配色/毛玻璃/壁纸选择、通知/托盘偏好、自动更新偏好（`autoCheckUpdates`、`updateSource`）与 FCVM 自动触发开关（`fcvmAutoTriggerOnMcp`，默认开启），权限尽可能收紧；
 - `server.json`：运行时实际端口，stdio 桥读取它；
+- `logs/backend-runtime.log`：后台生命周期诊断日志（阶段、代编号、PID、退出码、超时与强制结束，超出上限轮转，仅保留最近 3 份）；
 - `artifacts/`：附件副本；
 - `appearance/`：规范化后的 WebP 壁纸、缩略图以及导入项的元数据（不保存原图路径，不包含原始文件）；可重新生成的缓存与导入项分开存放；
 - `backups/`：数据库备份。
