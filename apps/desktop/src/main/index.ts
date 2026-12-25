@@ -62,6 +62,12 @@ import { parseBackendTestFaults } from './backend-test-faults'
 import { WallpaperRotationScheduler } from './appearance/wallpaper-rotation'
 import { MemoryManager } from './memory-manager'
 import {
+  AutoStartService,
+  createElectronAutoStartAdapter,
+  createFileAutoStartAdapter,
+  isAutoStartLaunch
+} from './autostart'
+import {
   instanceHeartbeatPath,
   startInstanceHeartbeat,
   waitForFreshHeartbeat
@@ -304,7 +310,8 @@ function rendererLoadFailureHtml(errorCode: number): string {
   ].join('')
 }
 
-function createWindow(): BrowserWindow {
+function createWindow(options: { show?: boolean } = {}): BrowserWindow {
+  const showOnReady = options.show !== false
   const window = new BrowserWindow({
     width: 1440,
     height: 920,
@@ -327,7 +334,7 @@ function createWindow(): BrowserWindow {
   mainWindow = window
 
   window.once('ready-to-show', () => {
-    window.show()
+    if (showOnReady) window.show()
   })
   window.on('close', (event) => {
     if (!isQuitting && configStore?.get().preferences.closeToTray) {
@@ -445,6 +452,23 @@ async function shutdown(): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   const dataDir = resolveDataDir(app.getPath('userData'))
+  const autoStartTestFile = !app.isPackaged
+    ? process.env.FLOWTASK_AUTOSTART_TEST_FILE?.trim()
+    : undefined
+  const autoStart = new AutoStartService({
+    filePath: path.join(app.getPath('userData'), 'autostart.json'),
+    adapter: autoStartTestFile
+      ? createFileAutoStartAdapter(autoStartTestFile)
+      : createElectronAutoStartAdapter(app),
+    onError: (message, error) => {
+      console.error(
+        `[flowtask] ${message}:`,
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  })
+  autoStart.initialize()
+  const launchInTray = isAutoStartLaunch(process.argv) && autoStart.preferenceEnabled()
   const host = new BackendHost({
     entryPath: path.join(__dirname, 'backend.js'),
     dataDir,
@@ -576,6 +600,7 @@ async function bootstrap(): Promise<void> {
     wallpaperRotation: rotationScheduler,
     memoryManager: memory,
     backendHost: host,
+    autoStart,
     ...(dshDesktopTestController ? { dshDesktop: dshDesktopTestController } : {})
   })
   createTray()
@@ -612,7 +637,7 @@ async function bootstrap(): Promise<void> {
   host.on('failed', (message: string) => {
     console.error('[flowtask] 后台服务不可用:', message)
   })
-  createWindow()
+  createWindow({ show: !launchInTray })
   rotationScheduler.start()
   memory.start()
   reminderTimer = setInterval(() => {

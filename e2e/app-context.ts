@@ -19,6 +19,8 @@ export interface AppContext {
 
 export interface LaunchAppOptions {
   env?: Record<string, string>
+  /** Extra switches passed to Electron (for explicit lifecycle scenarios). */
+  extraArgs?: string[]
   /** Reuse an existing isolated data directory (for restart/persistence tests). */
   dataDir?: string
   userDataDir?: string
@@ -52,6 +54,7 @@ export async function launchApp(options: LaunchAppOptions = {}): Promise<AppCont
   const app = await electron.launch({
     args: [
       '--disable-gpu',
+      ...(options.extraArgs ?? []),
       `--user-data-dir=${userDataDir}`,
       path.join(root, 'apps', 'desktop')
     ],

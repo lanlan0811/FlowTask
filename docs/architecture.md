@@ -47,6 +47,7 @@ Electron main：窗口 / 托盘 / 通知 / 外观文件服务；领域事件 ─
 
 - `flowtask-v2.db`：SQLite 主库，WAL 模式；
 - `config.json`：令牌、端口、主题/配色/毛玻璃/壁纸选择、通知/托盘偏好、自动更新偏好（`autoCheckUpdates`、`updateSource`）与 FCVM 自动触发开关（`fcvmAutoTriggerOnMcp`，默认开启），权限尽可能收紧；
+- `userData/autostart.json`：仅桌面主进程使用的开机自启动偏好（默认缺失即关闭）；安装版 Windows 通过 Electron 登录项 API 以当前 `process.execPath` 和固定 `--flowtask-autostart` 参数登记当前用户启动项，启动时校正，关闭时注销，不经过 Core 数据库或外部 API。开发/E2E 环境不修改真实系统启动项，只允许显式临时文件测试适配器；托盘、后台服务与提醒在隐藏启动时照常运行，第二次启动或托盘点击会显示原窗口。
 - `server.json`：运行时实际端口，stdio 桥读取它；
 - `logs/backend-runtime.log`：后台生命周期诊断日志（阶段、代编号、PID、退出码、超时与强制结束，超出上限轮转，仅保留最近 3 份）；
 - `artifacts/`：附件副本；

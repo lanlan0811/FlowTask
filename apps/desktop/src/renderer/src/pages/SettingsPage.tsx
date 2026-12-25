@@ -29,6 +29,7 @@ import { LoadingState, ErrorState } from '@/components/common/EmptyState'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
+import { AutoStartSetting } from '@/components/settings/AutoStartSetting'
 import { MemorySettings } from '@/components/settings/MemorySettings'
 import { useSettings } from '@/hooks/useSettings'
 import { useUpdater } from '@/hooks/useUpdater'
@@ -473,6 +474,7 @@ export function SettingsPage() {
                         }
                       />
                     </div>
+                    <AutoStartSetting />
                   </div>
                 </div>
               </section>

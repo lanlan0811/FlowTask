@@ -29,6 +29,7 @@ import type { WallpaperService } from './appearance/wallpaper-service'
 import type { WallpaperRotationScheduler } from './appearance/wallpaper-rotation'
 import type { MemoryManager } from './memory-manager'
 import type { BackendHost } from './backend-host'
+import type { AutoStartService } from './autostart'
 
 export interface IpcDependencies {
   core: FlowTaskCore
@@ -45,6 +46,7 @@ export interface IpcDependencies {
   wallpaperRotation?: WallpaperRotationScheduler
   memoryManager: MemoryManager
   backendHost: BackendHost
+  autoStart: AutoStartService
 }
 
 interface IpcError {
@@ -96,7 +98,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     wallpaperService,
     wallpaperRotation,
     memoryManager,
-    backendHost
+    backendHost,
+    autoStart
   } = deps
   const wc: WriteContext = { source: 'ui', actor: 'user' }
   const fcvmWc: WriteContext = { source: 'fcvm', actor: 'user' }
@@ -330,6 +333,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return catalogWithRotation(nextSelection)
     },
     'settings.get': () => view(),
+    'autostart.get': () => autoStart.getState(),
+    'autostart.set': (input) => autoStart.setEnabled(input.enabled),
     'settings.updatePreferences': async (input) => {
       const updated = core.settings.updatePreferences(input, wc)
       updater.refreshPreferences()

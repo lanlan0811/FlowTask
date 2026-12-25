@@ -2,13 +2,33 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
-import { launchApp } from './app-context'
+import { launchApp, type AppContext } from './app-context'
 
-test('journey 5：后台恢复、单实例与开机自启动', async () => {
-  const normal = await launchApp()
+function autostartFlag(filePath: string): boolean | null {
   try {
-    await test.step('后台就绪与当前主进程心跳', async () => {
-      const page = normal.page
+    return (JSON.parse(fs.readFileSync(filePath, 'utf8')) as { enabled?: boolean }).enabled === true
+  } catch {
+    return null
+  }
+}
+
+test('journey 5：后台恢复、默认关闭的开机自启动与静默托盘启动', async () => {
+  const autostartFile = path.join(
+    os.tmpdir(),
+    `flowtask-e2e-autostart-${process.pid}-${Date.now()}.json`
+  )
+  const autoEnv = { FLOWTASK_AUTOSTART_TEST_FILE: autostartFile }
+  let first: AppContext | null = null
+  let second: AppContext | null = null
+  let third: AppContext | null = null
+  let dataDir = ''
+  let userDataDir = ''
+  try {
+    first = await launchApp({ keepData: true, env: autoEnv })
+    dataDir = first.dataDir
+    userDataDir = first.userDataDir
+    await test.step('后台就绪、心跳与开机自启动默认关闭', async () => {
+      const page = first!.page
       await page.getByRole('heading', { name: '任务总览' }).waitFor({ timeout: 60_000 })
       await expect(page.getByTestId('backend-gate')).toHaveCount(0)
       const status = await page.evaluate(() => window.flowtask.backend.status({}))
@@ -16,26 +36,105 @@ test('journey 5：后台恢复、单实例与开机自启动', async () => {
       expect(status.attempt).toBe(0)
       expect(status.lastError).toBeNull()
       const heartbeat = JSON.parse(
-        fs.readFileSync(path.join(normal.dataDir, 'instance-heartbeat.json'), 'utf8')
+        fs.readFileSync(path.join(dataDir, 'instance-heartbeat.json'), 'utf8')
       ) as { pid: number; updatedAt: number }
-      const mainPid = await normal.app.evaluate(() => process.pid)
+      const mainPid = await first!.app.evaluate(() => process.pid)
       expect(heartbeat.pid).toBe(mainPid)
       expect(Date.now() - heartbeat.updatedAt).toBeLessThan(10_000)
+
+      await page.getByTestId('nav-settings').click()
+      await page.getByRole('tab', { name: '通知与托盘' }).click()
+      const toggle = page.getByTestId('autostart-switch')
+      await expect(toggle).not.toBeChecked()
+      await expect(page.getByTestId('autostart-hint')).toContainText('默认关闭')
+      await toggle.click()
+      await expect(toggle).toBeChecked()
+      await expect
+        .poll(() => autostartFlag(autostartFile), { timeout: 15_000 })
+        .toBe(true)
+      expect(
+        JSON.parse(fs.readFileSync(path.join(userDataDir, 'autostart.json'), 'utf8'))
+      ).toEqual({ enabled: true })
+      await expect(page.getByTestId('autostart-hint')).toContainText('托盘静默启动')
+    })
+    await first.close()
+    first = null
+
+    second = await launchApp({
+      dataDir,
+      userDataDir,
+      keepData: true,
+      env: autoEnv,
+      extraArgs: ['--flowtask-autostart']
+    })
+    await test.step('开机参数启动时不显示窗口，第二次启动唤出唯一窗口', async () => {
+      const page = second!.page
+      await page.getByRole('heading', { name: '任务总览' }).waitFor({ timeout: 60_000 })
+      const visible = () =>
+        second!.app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().some((window) => window.isVisible())
+        )
+      await expect.poll(visible).toBe(false)
+      await second!.app.evaluate(({ app }) => {
+        app.emit('second-instance', {}, [], process.cwd())
+      })
+      await expect.poll(visible, { timeout: 15_000 }).toBe(true)
+      await page.getByTestId('nav-settings').click()
+      await page.getByRole('tab', { name: '通知与托盘' }).click()
+      const toggle = page.getByTestId('autostart-switch')
+      await expect(toggle).toBeChecked()
+      await toggle.click()
+      await expect(toggle).not.toBeChecked()
+      await expect
+        .poll(() => autostartFlag(autostartFile), { timeout: 15_000 })
+        .toBe(false)
+      expect(
+        JSON.parse(fs.readFileSync(path.join(userDataDir, 'autostart.json'), 'utf8'))
+      ).toEqual({ enabled: false })
+    })
+    await second.close()
+    second = null
+
+    third = await launchApp({
+      dataDir,
+      userDataDir,
+      env: autoEnv,
+      extraArgs: ['--flowtask-autostart']
+    })
+    await test.step('关闭后即使带自启动参数也正常显示窗口', async () => {
+      await third!.page.getByRole('heading', { name: '任务总览' }).waitFor({ timeout: 60_000 })
+      const visible = await third!.app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().some((window) => window.isVisible())
+      )
+      expect(visible).toBe(true)
+      await third!.page.getByTestId('nav-settings').click()
+      await third!.page.getByRole('tab', { name: '通知与托盘' }).click()
+      await expect(third!.page.getByTestId('autostart-switch')).not.toBeChecked()
+      expect(autostartFlag(autostartFile)).toBe(false)
     })
   } finally {
-    await normal.close()
+    if (third) await third.close().catch(() => undefined)
+    if (second) await second.close().catch(() => undefined)
+    if (first) await first.close().catch(() => undefined)
+    if (!third && dataDir) fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    if (!third && userDataDir) fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    fs.rmSync(autostartFile, { force: true })
   }
 
   const root = process.cwd()
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-bad-db-data-'))
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-bad-db-userdata-'))
-  fs.writeFileSync(path.join(dataDir, 'flowtask-v2.db'), 'not a sqlite database')
+  const badDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-bad-db-data-'))
+  const badUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-e2e-bad-db-userdata-'))
+  fs.writeFileSync(path.join(badDataDir, 'flowtask-v2.db'), 'not a sqlite database')
   const app = await electron.launch({
-    args: ['--disable-gpu', `--user-data-dir=${userDataDir}`, path.join(root, 'apps', 'desktop')],
+    args: [
+      '--disable-gpu',
+      `--user-data-dir=${badUserDataDir}`,
+      path.join(root, 'apps', 'desktop')
+    ],
     cwd: root,
     env: {
       ...process.env,
-      FLOWTASK_DATA_DIR: dataDir,
+      FLOWTASK_DATA_DIR: badDataDir,
       ELECTRON_DISABLE_SECURITY_WARNINGS: 'true'
     }
   })
@@ -48,7 +147,7 @@ test('journey 5：后台恢复、单实例与开机自启动', async () => {
       await expect(page.getByTestId('backend-gate-retry')).toBeVisible()
 
       for (const suffix of ['', '-wal', '-shm']) {
-        fs.rmSync(path.join(dataDir, `flowtask-v2.db${suffix}`), { force: true })
+        fs.rmSync(path.join(badDataDir, `flowtask-v2.db${suffix}`), { force: true })
       }
       await page.getByTestId('backend-gate-retry').click()
       await page.getByRole('heading', { name: '任务总览' }).waitFor({ timeout: 60_000 })
@@ -56,7 +155,7 @@ test('journey 5：后台恢复、单实例与开机自启动', async () => {
     })
   } finally {
     await app.close().catch(() => undefined)
-    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
-    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    fs.rmSync(badDataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    fs.rmSync(badUserDataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   }
 })

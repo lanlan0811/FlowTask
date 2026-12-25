@@ -22,6 +22,11 @@ import {
   type AppearanceImportResult
 } from './appearance'
 import {
+  AutoStartGetInputSchema,
+  AutoStartSetInputSchema,
+  type AutoStartState
+} from './autostart'
+import {
   AcceptBrainstormNodeInputSchema,
   BrainstormIdInputSchema,
   BrainstormMergeNodesInputSchema,
@@ -344,7 +349,9 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'backend.status': BackendStatusInputSchema,
   'backend.retry': BackendRetryInputSchema,
   'memory.status': MemoryStatusInputSchema,
-  'memory.optimize': MemoryOptimizeInputSchema
+  'memory.optimize': MemoryOptimizeInputSchema,
+  'autostart.get': AutoStartGetInputSchema,
+  'autostart.set': AutoStartSetInputSchema
 } as const
 
 export type IpcMethod = keyof typeof IPC_METHOD_INPUT_SCHEMAS
@@ -538,6 +545,10 @@ export interface FlowTaskApi {
     status(input?: MemoryStatusInputSchemaInput): Promise<MemoryStatus>
     optimize(input?: MemoryOptimizeInputSchemaInput): Promise<MemoryStatus>
   }
+  autostart: {
+    get(input?: AutoStartGetInputSchemaInput): Promise<AutoStartState>
+    set(input: AutoStartSetInputSchemaInput): Promise<AutoStartState>
+  }
   backend: {
     status(input?: BackendStatusInputSchemaInput): Promise<BackendStatus>
     retry(input?: BackendRetryInputSchemaInput): Promise<BackendStatus>
@@ -643,6 +654,8 @@ type UpdaterDownloadInputSchemaInput = IpcInput<'updater.download'>
 type UpdaterInstallInputSchemaInput = IpcInput<'updater.install'>
 type MemoryStatusInputSchemaInput = IpcInput<'memory.status'>
 type MemoryOptimizeInputSchemaInput = IpcInput<'memory.optimize'>
+type AutoStartGetInputSchemaInput = IpcInput<'autostart.get'>
+type AutoStartSetInputSchemaInput = IpcInput<'autostart.set'>
 type BackendStatusInputSchemaInput = IpcInput<'backend.status'>
 type BackendRetryInputSchemaInput = IpcInput<'backend.retry'>
 type DeliveryGateOverviewInputSchemaInput = IpcInput<'deliveryGate.overview'>
@@ -744,6 +757,7 @@ export const IPC_DOMAINS = {
     'rearm',
     'automationJobs'
   ],
+  autostart: ['get', 'set'],
   deliveryGate: [
     'overview',
     'history',
