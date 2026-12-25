@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { _electron as electron } from '@playwright/test'
 
 const exe = path.resolve('apps/desktop/release/win-unpacked', '简程 FlowTask.exe')
@@ -12,6 +13,20 @@ const out = path.resolve('.dsh/evidence/v2.6.0/packaged-autostart.json')
 fs.mkdirSync(path.dirname(out), { recursive: true })
 const report = { exe, checks: [] }
 let current = null
+
+function runKeyLines() {
+  try {
+    return execFileSync(
+      'reg.exe',
+      ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'],
+      { encoding: 'utf8', windowsHide: true }
+    )
+      .split(/\r?\n/)
+      .filter((line) => /flowtask|简程/i.test(line))
+  } catch {
+    return []
+  }
+}
 
 function launch(extraArgs = []) {
   return electron.launch({
@@ -50,12 +65,16 @@ try {
   report.checks.push('fresh-default-off')
   await toggle.click()
   await firstPage.waitForFunction(
-    () => (document.querySelector('[data-testid="autostart-switch"]') as HTMLInputElement)?.checked === true,
+    () => {
+      const input = document.querySelector('[data-testid="autostart-switch"]')
+      return input instanceof HTMLInputElement && input.checked === true
+    },
     undefined,
     { timeout: 15_000 }
   )
   const enabled = await loginState(current)
   report.enabledLoginItem = enabled
+  report.enabledRunKey = runKeyLines()
   if (!enabled.openAtLogin) throw new Error('安装版开启后系统登录项未生效')
   report.checks.push('real-windows-login-item-enabled')
   await current.close()
@@ -81,12 +100,16 @@ try {
   if (!(await toggleAfterRestart.isChecked())) throw new Error('重启后开机自启动开关没有保持开启')
   await toggleAfterRestart.click()
   await hiddenPage.waitForFunction(
-    () => (document.querySelector('[data-testid="autostart-switch"]') as HTMLInputElement)?.checked === false,
+    () => {
+      const input = document.querySelector('[data-testid="autostart-switch"]')
+      return input instanceof HTMLInputElement && input.checked === false
+    },
     undefined,
     { timeout: 15_000 }
   )
   const disabled = await loginState(current)
   report.disabledLoginItem = disabled
+  report.disabledRunKey = runKeyLines()
   if (disabled.openAtLogin) throw new Error('关闭后系统登录项仍然存在')
   report.checks.push('real-windows-login-item-disabled')
   await current.close()

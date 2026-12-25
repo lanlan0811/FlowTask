@@ -1,6 +1,6 @@
 {
   "name": "flowtask-desktop",
-  "version": "2.5.9",
+  "version": "2.6.0",
   "private": true,
   "description": "简程 FlowTask - 本地优先的 Vibe Coding 任务调度中心",
   "author": "FlowTask",
@@ -24,10 +24,10 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@flowtask/api": "2.5.9",
-    "@flowtask/brainstorm-workbench": "2.5.9",
-    "@flowtask/contracts": "2.5.9",
-    "@flowtask/core": "2.5.9",
+    "@flowtask/api": "2.6.0",
+    "@flowtask/brainstorm-workbench": "2.6.0",
+    "@flowtask/contracts": "2.6.0",
+    "@flowtask/core": "2.6.0",
     "@hookform/resolvers": "7.0.22",
     "@radix-ui/react-alert-dialog": "1.2.6",
     "@radix-ui/react-checkbox": "1.4.6",

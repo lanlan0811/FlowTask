@@ -60,4 +60,7 @@ Var pid
 !macro customUnInstall
   Delete "$LOCALAPPDATA\flowtask-installer-stop.pid"
   Delete "$INSTDIR\resources\mcp-stdio\index.cjs.flowtask-old"
+  ; electron-builder/Electron registers the login item under the app id.
+  ; Remove only this app's own value; never touch other startup entries.
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.flowtask.desktop"
 !macroend
