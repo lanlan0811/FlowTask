@@ -225,6 +225,36 @@ describe('BackendHost 单代生命周期', () => {
     }
   })
 
+  it('恢复出来的一代拿到的是自己的故障配置，不沿用首代配置', async () => {
+    const harness = createHarness({
+      testFaults: [
+        { generation: 1, exitAfterMs: 150, exitCode: 17 },
+        { generation: 2, delayCoreMs: 30_000 }
+      ]
+    })
+    try {
+      const first = await startChild(harness)
+      const firstInit = first.sent.find((message) => message.kind === 'init')
+      expect(firstInit?.kind === 'init' ? firstInit.fault : null).toEqual({
+        generation: 1,
+        exitAfterMs: 150,
+        exitCode: 17
+      })
+      first.exit(17)
+      await vi.advanceTimersByTimeAsync(500)
+      await settle()
+      const second = harness.children[1]
+      second.emitSpawn()
+      const secondInit = second.sent.find((message) => message.kind === 'init')
+      expect(secondInit?.kind === 'init' ? secondInit.fault : null).toEqual({
+        generation: 2,
+        delayCoreMs: 30_000
+      })
+    } finally {
+      await harness.close()
+    }
+  })
+
   it('旧后台不响应关闭时绝不启动下一代，迟到退出后仍保持安全阻断', async () => {
     const harness = createHarness()
     try {

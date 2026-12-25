@@ -92,14 +92,17 @@ test('一次退出后的慢恢复不会被单个调用等待超时误判为全�
   try {
     const page = await app.firstWindow({ timeout: 60_000 })
     await page.getByTestId('backend-gate').waitFor({ timeout: 30_000 })
-    await page.waitForFunction(
-      async () => {
-        const status = await window.flowtask.backend.status({})
-        return status.attempt === 1 && status.phase === 'starting-core'
-      },
-      undefined,
-      { timeout: 20_000 }
-    )
+    // waitForFunction 的页面谓词必须同步；异步谓词返回的 Promise 永远为真。
+    // 在 Node 侧轮询真实的异步 status 调用，才能等到指定的那一次恢复状态。
+    await expect
+      .poll(
+        async () => {
+          const status = await page.evaluate(() => window.flowtask.backend.status({}))
+          return status.attempt === 1 && status.phase === 'starting-core'
+        },
+        { timeout: 20_000 }
+      )
+      .toBe(true)
 
     // This request reaches its own 20-second wait limit during the slow
     // recovery. It must fail only itself, not rewrite the shared backend state.
@@ -111,8 +114,11 @@ test('一次退出后的慢恢复不会被单个调用等待超时误判为全�
         return error instanceof Error ? error.message : String(error)
       }
     })
-    expect(callResult).toContain('启动超时')
     const afterWaitTimeout = await page.evaluate(() => window.flowtask.backend.status({}))
+    const runtimeLogPath = path.join(dataDir, 'logs', 'backend-runtime.log')
+    const runtimeLog = fs.existsSync(runtimeLogPath) ? fs.readFileSync(runtimeLogPath, 'utf8') : ''
+    const diagnostics = `callResult=${callResult}\nstatus=${JSON.stringify(afterWaitTimeout)}\n${runtimeLog}`
+    expect(callResult, diagnostics).toContain('启动超时')
     expect(afterWaitTimeout.phase).not.toBe('failed')
     expect(afterWaitTimeout.phase).not.toBe('blocked')
     expect(afterWaitTimeout.attempt).toBe(1)
@@ -148,14 +154,15 @@ test('旧后台不响应关闭时并发重试只安全回收一次并只创建�
   try {
     const page = await app.firstWindow({ timeout: 60_000 })
     await page.getByTestId('backend-gate').waitFor({ timeout: 30_000 })
-    await page.waitForFunction(
-      async () => {
-        const status = await window.flowtask.backend.status({})
-        return status.phase === 'starting-core' && typeof status.pid === 'number'
-      },
-      undefined,
-      { timeout: 20_000 }
-    )
+    await expect
+      .poll(
+        async () => {
+          const status = await page.evaluate(() => window.flowtask.backend.status({}))
+          return status.phase === 'starting-core' && typeof status.pid === 'number'
+        },
+        { timeout: 20_000 }
+      )
+      .toBe(true)
     const oldStatus = await page.evaluate(() => window.flowtask.backend.status({}))
     expect(oldStatus.generation).toBe(1)
     expect(oldStatus.pid).not.toBeNull()
@@ -186,6 +193,9 @@ test('旧后台不响应关闭时并发重试只安全回收一次并只创建�
     const spawns = entries.filter((entry) => entry.event === 'backend.spawn')
     expect(spawns.filter((entry) => entry.generation === 2)).toHaveLength(1)
     expect(spawns.some((entry) => (entry.generation ?? 0) > 2)).toBe(false)
+    expect(
+      entries.some((entry) => entry.event === 'backend.force_kill' && entry.generation === 1)
+    ).toBe(true)
   } finally {
     await app.close().catch(() => undefined)
     fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })

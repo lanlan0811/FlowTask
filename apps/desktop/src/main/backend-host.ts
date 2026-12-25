@@ -204,7 +204,10 @@ export class BackendHost extends EventEmitter {
     this.started = true
     this.lastBackendError = null
     this.publishStatus('starting-core', '正在启动 FlowTask 后台服务…')
-    this.runtimeLog.write('host.start', { appVersion: this.appVersion })
+    this.runtimeLog.write('host.start', {
+      appVersion: this.appVersion,
+      ...(this.testFaults.length > 0 ? { testFaults: this.testFaults } : {})
+    })
     void this.enqueue(async () => {
       if (!this.started || this.stopping || this.generation) return
       this.spawnGeneration('initial')
@@ -454,7 +457,8 @@ export class BackendHost extends EventEmitter {
     this.runtimeLog.write('backend.spawn', {
       generation: id,
       pid: generation.pid,
-      reason
+      reason,
+      ...(generation.fault ? { fault: generation.fault } : {})
     })
 
     generation.overallTimer = setTimeout(() => {
