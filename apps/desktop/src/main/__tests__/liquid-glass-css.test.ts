@@ -2,10 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const css = fs.readFileSync(
-  path.resolve('apps/desktop/src/renderer/src/styles/appearance.css'),
-  'utf8'
-)
+const css = fs
+  .readFileSync(path.resolve('apps/desktop/src/renderer/src/styles/appearance.css'), 'utf8')
+  .replace(/\r\n/g, '\n')
 
 describe('v2.6.0 liquid glass material contract', () => {
   it('keeps the single shared backdrop blur plate and does not blur every card', () => {
