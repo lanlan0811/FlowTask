@@ -32,6 +32,8 @@ FlowTask is a local-first task orchestration hub for Windows desktops. It connec
 
 FlowTask does not bundle a model and does not depend on the cloud: business data is stored in local SQLite, and every write from external AI passes through the same domain rules, audit trail, and invocation logs. Key decisions such as finalization, manual review, and delivery policy are left to you in the desktop UI.
 
+> **v2.6.1 audit follow-up**: adds 13 renderer-level test files and real-Electron audits for three viewports, 720 contrast samples, main-thread/heap, and the shared-workbench solid island; fixes liquid-style leakage, the narrow logs table overflow, autostart read-failure retry, and deleted-storm similar-proposal reads. See the [v2.6.1 acceptance record](docs/v2.6.1-acceptance.md).
+
 ## How it works
 
 ```text

@@ -5,6 +5,20 @@ import { spawn } from 'node:child_process'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { launchApp, type AppContext } from './app-context'
 
+async function removeFileEventually(filePath: string): Promise<void> {
+  let lastError: unknown
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try {
+      fs.rmSync(filePath, { force: true })
+      return
+    } catch (error) {
+      lastError = error
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+  }
+  throw lastError
+}
+
 function autostartFlag(filePath: string): boolean | null {
   try {
     return (JSON.parse(fs.readFileSync(filePath, 'utf8')) as { enabled?: boolean }).enabled === true
@@ -205,7 +219,8 @@ test('journey 5：后台恢复、默认关闭的开机自启动与静默托盘�
       await expect(page.getByTestId('backend-gate-retry')).toBeVisible()
 
       for (const suffix of ['', '-wal', '-shm']) {
-        fs.rmSync(path.join(badDataDir, `flowtask-v2.db${suffix}`), { force: true })
+        // Windows 下失败的后台进程可能短暂保留 DB 句柄，等它释放后再重试。
+        await removeFileEventually(path.join(badDataDir, `flowtask-v2.db${suffix}`))
       }
       await page.getByTestId('backend-gate-retry').click()
       await page.getByRole('heading', { name: '任务总览' }).waitFor({ timeout: 60_000 })
