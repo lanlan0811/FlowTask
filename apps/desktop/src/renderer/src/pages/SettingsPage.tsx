@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
+  BellRing,
   Copy,
   Database,
   Download,
@@ -14,8 +15,7 @@ import {
   Lock,
   Palette,
   RefreshCw,
-  Server,
-  Sun
+  Server
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
@@ -31,6 +31,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
 import { AutoStartSetting } from '@/components/settings/AutoStartSetting'
 import { MemorySettings } from '@/components/settings/MemorySettings'
+import { SettingsPanelHeader } from '@/components/settings/SettingsPanelHeader'
 import { useSettings } from '@/hooks/useSettings'
 import { useUpdater } from '@/hooks/useUpdater'
 import { copyText, errorMessage, formatDateTime } from '@/lib/format'
@@ -47,12 +48,18 @@ const SECTION_NAV = [
   { id: 'memory', label: '内存与性能', icon: Activity },
   { id: 'service', label: '本地服务', icon: Server },
   { id: 'token', label: 'API 令牌', icon: KeyRound },
-  { id: 'preferences', label: '通知与托盘', icon: Sun },
+  { id: 'preferences', label: '通知与托盘', icon: BellRing },
   { id: 'fcvm', label: 'FCVM 自动触发', icon: Activity },
   { id: 'data', label: '数据与备份', icon: Database },
   { id: 'update', label: '自动更新', icon: RefreshCw },
   { id: 'about', label: '关于', icon: Info }
 ]
+
+const SECTION_GROUPS = [
+  { label: '界面与性能', ids: ['appearance', 'memory'] },
+  { label: '连接与自动化', ids: ['service', 'token', 'preferences', 'fcvm'] },
+  { label: '数据与系统', ids: ['data', 'update', 'about'] }
+] as const
 
 function updaterPhaseLabel(phase: UpdaterPhase, version: string | null): string {
   switch (phase) {
@@ -127,6 +134,29 @@ export function SettingsPage() {
     if (id === 'appearance') next.delete('section')
     else next.set('section', id)
     setSearchParams(next, { replace: true })
+  }
+
+  const onSectionKeyDown = (event: KeyboardEvent<HTMLButtonElement>, current: string) => {
+    const order = SECTION_NAV.map((item) => item.id)
+    const currentIndex = order.indexOf(current)
+    let nextIndex: number
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % order.length
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + order.length) % order.length
+    } else if (event.key === 'Home') {
+      nextIndex = 0
+    } else if (event.key === 'End') {
+      nextIndex = order.length - 1
+    } else {
+      return
+    }
+    event.preventDefault()
+    const nextId = order[nextIndex]!
+    selectSection(nextId)
+    window.requestAnimationFrame(() => {
+      document.getElementById(`settings-tab-${nextId}`)?.focus()
+    })
   }
 
   const copy = async (text: string, label: string) => {
@@ -239,45 +269,73 @@ export function SettingsPage() {
 
   return (
     <>
-      <div className="ft-content h-full">
-        <div className="ft-page-head">
-          <div>
+      <div className="ft-content h-full ft-settings-page">
+        <header className="ft-settings-head">
+          <div className="ft-settings-heading">
+            <span className="ft-settings-eyebrow">偏好与运行</span>
             <h2>设置</h2>
-            <p>本地服务、API 令牌、界面偏好、备份与数据目录。所有配置只保存在本机。</p>
+            <p>调整界面与性能、连接与自动化，以及本机数据和更新。所有配置只保存在本机。</p>
           </div>
-        </div>
-
-        <div className="ft-safenote">
-          <Lock className="ts-icon" />
-          <span>
-            <strong>所有配置只保存在本机。</strong> 本地 API 只监听 127.0.0.1；令牌保存在
-            config.json，不写入数据库或日志。
-          </span>
-        </div>
+          <div className="ft-settings-privacy" role="note" data-testid="settings-privacy">
+            <span className="ft-settings-privacy-icon" aria-hidden="true">
+              <Lock className="ts-icon" />
+            </span>
+            <span>
+              <strong>仅保存在本机</strong>
+              <span>API 只监听 127.0.0.1；令牌写入 config.json，不写入数据库或日志。</span>
+            </span>
+          </div>
+        </header>
 
         <div className="ft-set-layout">
           <nav className="ft-card ft-setnav" aria-label="设置分区" role="tablist" aria-orientation="vertical">
-            {SECTION_NAV.map((item) => {
-              const Icon = item.icon
-              const active = activeSection === item.id
+            {SECTION_GROUPS.map((group) => {
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  aria-controls={`settings-panel-${item.id}`}
-                  className={cn(active && 'ft-setnav--active')}
-                  onClick={() => selectSection(item.id)}
-                >
-                  <Icon className="ts-icon" />
-                  {item.label}
-                </button>
+                <div className="ft-setnav-group" key={group.label} role="presentation">
+                  <div className="ft-setnav-label" aria-hidden="true">
+                    {group.label}
+                  </div>
+                  {group.ids.map((id) => {
+                    const item = SECTION_NAV.find((entry) => entry.id === id)
+                    if (!item) return null
+                    const Icon = item.icon
+                    const active = activeSection === item.id
+                    return (
+                      <button
+                        key={item.id}
+                        id={`settings-tab-${item.id}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        aria-controls={`settings-panel-${item.id}`}
+                        tabIndex={active ? 0 : -1}
+                        className={cn('ft-setnav-item', active && 'ft-setnav--active')}
+                        onClick={() => selectSection(item.id)}
+                        onKeyDown={(event) => onSectionKeyDown(event, item.id)}
+                        data-testid={`settings-tab-${item.id}`}
+                      >
+                        <Icon className="ts-icon" />
+                        <span>{item.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
               )
             })}
+            <div className="ft-setnav-foot">
+              <span className="ft-dot ft-dot--green" aria-hidden="true" />
+              设置自动保存
+            </div>
           </nav>
 
           <div className="ft-setbody">
+            <div
+              id={`settings-panel-${activeSection}`}
+              className="ft-settings-panel"
+              role="tabpanel"
+              aria-labelledby={`settings-tab-${activeSection}`}
+              tabIndex={0}
+            >
             {activeSection === 'appearance' ? (
               <AppearanceSettings
                 onOpenMemory={() => selectSection('memory')}
@@ -287,13 +345,17 @@ export function SettingsPage() {
             {activeSection === 'memory' ? <MemorySettings /> : null}
 
             {activeSection === 'service' ? (
-            <section className="ft-card" id="service">
-              <div className="ft-card-head">
-                <h3>本地 API 服务</h3>
-                <CanvasBadge tone={data.serverRunning ? 'success' : 'danger'}>
-                  {data.serverRunning ? '运行中' : '未运行'}
-                </CanvasBadge>
-              </div>
+            <section className="ft-card ft-settings-section" id="service">
+              <SettingsPanelHeader
+                icon={Server}
+                title="本地 API 服务"
+                description="只对这台电脑提供 REST 与 MCP 入口，读写都经过同一个本地后台。"
+                badge={
+                  <CanvasBadge tone={data.serverRunning ? 'success' : 'danger'}>
+                    {data.serverRunning ? '运行中' : '未运行'}
+                  </CanvasBadge>
+                }
+              />
               <div className="ft-cardbody">
                 <div className="ft-kvrows">
                   <div className="ft-kvrow">
@@ -358,13 +420,14 @@ export function SettingsPage() {
             </section>
             ) : null}
 
-            <div className="ft-setrow">
               {activeSection === 'token' ? (
-              <section className="ft-card" id="token">
-                <div className="ft-card-head">
-                  <h3>API 访问令牌</h3>
-                  <CanvasBadge>仅本机</CanvasBadge>
-                </div>
+              <section className="ft-card ft-settings-section" id="token">
+                <SettingsPanelHeader
+                  icon={KeyRound}
+                  title="API 访问令牌"
+                  description="供外部 IDE 与自动化客户端调用本地 API / MCP 时携带；可直接复制或轮换。"
+                  badge={<CanvasBadge>仅本机</CanvasBadge>}
+                />
                 <div className="ft-cardbody">
                   <p className="ft-hint">
                     除 <code className="ft-mono">GET /health</code> 外，所有{' '}
@@ -431,11 +494,13 @@ export function SettingsPage() {
               ) : null}
 
               {activeSection === 'preferences' ? (
-              <section className="ft-card" id="preferences">
-                <div className="ft-card-head">
-                  <h3>通知与托盘</h3>
-                  <CanvasBadge>本机偏好</CanvasBadge>
-                </div>
+              <section className="ft-card ft-settings-section" id="preferences">
+                <SettingsPanelHeader
+                  icon={BellRing}
+                  title="通知与托盘"
+                  description="到期提醒与托盘行为只影响本机，主进程每 30 秒检查一次。"
+                  badge={<CanvasBadge>本机偏好</CanvasBadge>}
+                />
                 <div className="ft-cardbody">
                   <div className="ft-switchrows">
                     <div className="ft-switchrow">
@@ -479,14 +544,15 @@ export function SettingsPage() {
                 </div>
               </section>
               ) : null}
-            </div>
 
             {activeSection === 'fcvm' ? (
-            <section className="ft-card" id="fcvm">
-              <div className="ft-card-head">
-                <h3>FCVM 自动触发</h3>
-                <CanvasBadge>全局开关</CanvasBadge>
-              </div>
+            <section className="ft-card ft-settings-section" id="fcvm">
+              <SettingsPanelHeader
+                icon={Activity}
+                title="FCVM 自动触发"
+                description="决定外部 AI 通过 MCP 写任务时是否自动创建并启动认知会话。"
+                badge={<CanvasBadge>全局开关</CanvasBadge>}
+              />
               <div className="ft-cardbody">
                 <div className="ft-switchrows">
                   <div className="ft-switchrow">
@@ -525,11 +591,13 @@ export function SettingsPage() {
             ) : null}
 
             {activeSection === 'data' ? (
-            <section className="ft-card" id="data">
-              <div className="ft-card-head">
-                <h3>数据目录与备份</h3>
-                <CanvasBadge>保存在本机</CanvasBadge>
-              </div>
+            <section className="ft-card ft-settings-section" id="data">
+              <SettingsPanelHeader
+                icon={Database}
+                title="数据目录与备份"
+                description="数据目录、数据库位置与历史备份都留在这台电脑。"
+                badge={<CanvasBadge>保存在本机</CanvasBadge>}
+              />
               <div className="ft-cardbody ft-datagrid">
                 <div className="ft-field">
                   <span className="ft-label">数据目录</span>
@@ -598,11 +666,13 @@ export function SettingsPage() {
             ) : null}
 
             {activeSection === 'update' ? (
-            <section className="ft-card" id="update">
-              <div className="ft-card-head">
-                <h3>自动更新</h3>
-                <CanvasBadge>GitHub / GitCode</CanvasBadge>
-              </div>
+            <section className="ft-card ft-settings-section" id="update">
+              <SettingsPanelHeader
+                icon={RefreshCw}
+                title="自动更新"
+                description="从 GitHub 或 GitCode 获取稳定版更新，并在下载后校验 SHA-256。"
+                badge={<CanvasBadge>GitHub / GitCode</CanvasBadge>}
+              />
               <div className="ft-cardbody">
                 <p className="ft-hint">
                   安装包与更新日志来自对应版本的 GitHub / GitCode
@@ -755,10 +825,12 @@ export function SettingsPage() {
             ) : null}
 
             {activeSection === 'about' ? (
-            <section className="ft-card" id="about">
-              <div className="ft-card-head">
-                <h3>关于</h3>
-              </div>
+            <section className="ft-card ft-settings-section" id="about">
+              <SettingsPanelHeader
+                icon={Info}
+                title="关于"
+                description="本地优先的 Vibe Coding 任务调度中心，数据与执行都留在本机。"
+              />
               <div className="ft-cardbody ft-about">
                 <div className="ft-aboutline">
                   <strong>简程 FlowTask</strong>
@@ -780,6 +852,7 @@ export function SettingsPage() {
               </div>
             </section>
             ) : null}
+            </div>
           </div>
         </div>
       </div>

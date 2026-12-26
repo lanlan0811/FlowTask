@@ -4,6 +4,7 @@ import { Gauge, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import type { MemoryStatus } from '@flowtask/contracts'
 import { CanvasBadge } from '@/components/common/CanvasBadges'
+import { SettingsPanelHeader } from '@/components/settings/SettingsPanelHeader'
 import { useSettings } from '@/hooks/useSettings'
 import { errorMessage, formatDateTime } from '@/lib/format'
 
@@ -64,13 +65,21 @@ export function MemorySettings() {
   }
 
   return (
-    <section className="ft-card" id="memory" data-testid="memory-settings-section">
-      <div className="ft-card-head">
-        <h3>内存与性能</h3>
-        <CanvasBadge tone={status?.lowMemoryTier ? 'info' : 'neutral'}>
-          {status?.lowMemoryTier ? '低内存档位（2GB 优先）' : '标准档位'}
-        </CanvasBadge>
-      </div>
+    <section
+      className="ft-card ft-settings-section"
+      id="memory"
+      data-testid="memory-settings-section"
+    >
+      <SettingsPanelHeader
+        icon={Gauge}
+        title="内存与性能"
+        description="在当前页面不被中断的前提下，自动回收可重建缓存与动画解码占用。"
+        badge={
+          <CanvasBadge tone={status?.lowMemoryTier ? 'info' : 'neutral'}>
+            {status?.lowMemoryTier ? '低内存档位（2GB 优先）' : '标准档位'}
+          </CanvasBadge>
+        }
+      />
       <div className="ft-cardbody">
         <div className="ft-switchrow">
           <div className="ft-switchtext">

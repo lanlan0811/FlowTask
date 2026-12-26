@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, ImageOff, ImagePlus, RotateCcw, Trash2 } from 'lucide-react'
+import { Check, ImageOff, ImagePlus, Palette, RotateCcw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
   ColorPaletteId,
@@ -11,6 +11,7 @@ import type {
 import { CanvasBadge } from '@/components/common/CanvasBadges'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { ThemeSegmentedSelect } from '@/components/settings/ThemeSegmentedSelect'
+import { SettingsPanelHeader } from '@/components/settings/SettingsPanelHeader'
 import {
   WallpaperRotationSettings,
   type WallpaperRotationDraftStore
@@ -288,11 +289,17 @@ export function AppearanceSettings({
   )
 
   return (
-    <section className="ft-card ft-appearance" id="appearance" data-testid="appearance-section">
-      <div className="ft-card-head">
-        <h3>外观</h3>
-        <CanvasBadge>本机偏好</CanvasBadge>
-      </div>
+    <section
+      className="ft-card ft-appearance ft-settings-section"
+      id="appearance"
+      data-testid="appearance-section"
+    >
+      <SettingsPanelHeader
+        icon={Palette}
+        title="外观"
+        description="主题、配色、壁纸与液态玻璃材质；改动即时预览，并只保存在本机。"
+        badge={<CanvasBadge>本机偏好</CanvasBadge>}
+      />
       <div className="ft-cardbody ft-appearance-body">
         <div className="ft-field">
           <span className="ft-label" id="appearance-theme-label">
