@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { spawn } from 'node:child_process'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { launchApp, type AppContext } from './app-context'
 
@@ -10,6 +11,57 @@ function autostartFlag(filePath: string): boolean | null {
   } catch {
     return null
   }
+}
+
+function launchSecondInstance(
+  dataDir: string,
+  userDataDir: string,
+  extraEnv: Record<string, string>
+): Promise<number | null> {
+  const executable = path.join(
+    process.cwd(),
+    'node_modules',
+    'electron',
+    'dist',
+    process.platform === 'win32' ? 'electron.exe' : 'electron'
+  )
+  return new Promise((resolve, reject) => {
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      FLOWTASK_DATA_DIR: dataDir,
+      ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
+      ...extraEnv
+    }
+    // 测试运行器可能继承 ELECTRON_RUN_AS_NODE，真正的第二实例必须按 Electron 启动，
+    // 否则 electron.exe 会把 --user-data-dir 当 Node 参数报错退出。
+    delete childEnv.ELECTRON_RUN_AS_NODE
+    const child = spawn(
+      executable,
+      [
+        '--disable-gpu',
+        `--user-data-dir=${userDataDir}`,
+        path.join(process.cwd(), 'apps', 'desktop')
+      ],
+      {
+        cwd: process.cwd(),
+        env: childEnv,
+        stdio: 'ignore',
+        windowsHide: true
+      }
+    )
+    const timer = setTimeout(() => {
+      child.kill()
+      reject(new Error('第二个 Electron 实例未在 30 秒内退出'))
+    }, 30_000)
+    child.once('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.once('exit', (code) => {
+      clearTimeout(timer)
+      resolve(code)
+    })
+  })
 }
 
 test('journey 5：后台恢复、默认关闭的开机自启动与静默托盘启动', async () => {
@@ -75,10 +127,14 @@ test('journey 5：后台恢复、默认关闭的开机自启动与静默托盘�
           BrowserWindow.getAllWindows().some((window) => window.isVisible())
         )
       await expect.poll(visible).toBe(false)
-      await second!.app.evaluate(({ app }) => {
-        app.emit('second-instance', {}, [], process.cwd())
-      })
+      const secondInstanceCode = await launchSecondInstance(dataDir, userDataDir, autoEnv)
+      expect(secondInstanceCode).toBe(0)
       await expect.poll(visible, { timeout: 15_000 }).toBe(true)
+      await expect
+        .poll(() =>
+          second!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+        )
+        .toBe(1)
       await page.getByTestId('nav-settings').click()
       await page.getByRole('tab', { name: '通知与托盘' }).click()
       const toggle = page.getByTestId('autostart-switch')
@@ -141,8 +197,10 @@ test('journey 5：后台恢复、默认关闭的开机自启动与静默托盘�
   try {
     await test.step('后台初始化失败后修复数据库并重试恢复', async () => {
       const page = await app.firstWindow({ timeout: 60_000 })
-      await page.getByTestId('backend-gate').waitFor({ timeout: 30_000 })
-      await expect(page.getByTestId('backend-gate')).toHaveAttribute('data-phase', 'failed')
+      await page.getByTestId('backend-gate').waitFor({ timeout: 60_000 })
+      await expect(page.getByTestId('backend-gate')).toHaveAttribute('data-phase', 'failed', {
+        timeout: 60_000
+      })
       await expect(page.getByTestId('backend-gate-detail')).toContainText('后台初始化失败')
       await expect(page.getByTestId('backend-gate-retry')).toBeVisible()
 

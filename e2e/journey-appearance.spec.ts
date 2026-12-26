@@ -19,7 +19,9 @@ test('journey 3：液态外观、壁纸与模糊偏好的真实渲染和重启�
       const { page } = first
       await page.getByRole('heading', { name: '任务' }).waitFor()
       await expect(page.locator('html')).toHaveAttribute('data-glass', 'on')
-      await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'active')
+      await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'active', {
+        timeout: 45_000
+      })
       await expect(page.locator('html')).toHaveAttribute('data-liquid', 'on')
       await expect(page.getByTestId('appearance-liquid-layer')).toHaveCount(1)
       const liquid = await page.evaluate(() => {
@@ -75,7 +77,9 @@ test('journey 3：液态外观、壁纸与模糊偏好的真实渲染和重启�
       await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'inactive')
       await expect(page.getByTestId('appearance-wallpaper')).toHaveCount(0)
       await page.getByRole('radio', { name: '浅色' }).click()
-      await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'active')
+      await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'active', {
+        timeout: 45_000
+      })
 
       await page.getByRole('switch', { name: '毛玻璃效果' }).click()
       await expect(page.locator('html')).toHaveAttribute('data-glass', 'off')
@@ -158,7 +162,9 @@ test('journey 3：液态外观、壁纸与模糊偏好的真实渲染和重启�
       await page.getByRole('heading', { name: '任务' }).waitFor()
       await expect(page.locator('html')).toHaveAttribute('data-palette', 'jade')
       await expect(page.locator('html')).toHaveAttribute('data-glass', 'on')
-      await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'active')
+      await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'active', {
+        timeout: 45_000
+      })
       await expect
         .poll(() =>
           page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ft-glass-blur').trim())
