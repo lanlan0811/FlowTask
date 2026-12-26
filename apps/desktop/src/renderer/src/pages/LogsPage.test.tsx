@@ -11,10 +11,10 @@ function LocationProbe() {
   return <output data-testid="location-probe">{location.search}</output>
 }
 
-function mount(initialEntry: string) {
+function mount(initialEntry: string, notificationPage: unknown = { items: [], nextCursor: null }) {
   const audit = vi.fn().mockResolvedValue({ items: [], nextCursor: null })
   const integrations = vi.fn().mockResolvedValue({ items: [], nextCursor: null })
-  const notifications = vi.fn().mockResolvedValue({ items: [], nextCursor: null })
+  const notifications = vi.fn().mockResolvedValue(notificationPage)
   window.flowtask = {
     logs: { audit, integrations, notifications },
     tasks: { tree: vi.fn().mockResolvedValue([]) }
@@ -112,5 +112,27 @@ describe('LogsPage 筛选地址状态', () => {
     expect(integrationTab.getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(integrationTab)
     await waitFor(() => expect(integrations).toHaveBeenCalled())
+  })
+
+  it('通知日志展示 FCVM 升级提醒的标题、正文与触发时间', async () => {
+    const { notifications } = mount('/logs?tab=notifications', {
+      items: [
+        {
+          id: '40000000-0000-4000-8000-000000000401',
+          taskId: '10000000-0000-4000-8000-000000000401',
+          sessionId: '20000000-0000-4000-8000-000000000401',
+          kind: 'cognitive_escalation',
+          title: 'FCVM 需要人工介入',
+          body: '「目标任务」等待人工确认',
+          dueAt: null,
+          firedAt: '2026-01-01T00:00:00.000Z',
+          sourceEventId: '30000000-0000-4000-8000-000000000401'
+        }
+      ],
+      nextCursor: null
+    })
+    await screen.findByText('FCVM 需要人工介入')
+    expect(screen.getByText(/等待人工确认/)).toBeTruthy()
+    await waitFor(() => expect(notifications).toHaveBeenCalledWith({ limit: 50 }))
   })
 })
