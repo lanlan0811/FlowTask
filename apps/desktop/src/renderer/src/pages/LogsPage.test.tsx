@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import { LogsPage } from './LogsPage'
+
+function LocationProbe() {
+  const location = useLocation()
+  return <output data-testid="location-probe">{location.search}</output>
+}
+
+function mount(initialEntry: string) {
+  const audit = vi.fn().mockResolvedValue({ items: [], nextCursor: null })
+  const integrations = vi.fn().mockResolvedValue({ items: [], nextCursor: null })
+  const notifications = vi.fn().mockResolvedValue({ items: [], nextCursor: null })
+  window.flowtask = {
+    logs: { audit, integrations, notifications },
+    tasks: { tree: vi.fn().mockResolvedValue([]) }
+  } as unknown as typeof window.flowtask
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
+  })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <LogsPage />
+        <LocationProbe />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  return { audit, integrations, notifications, queryClient }
+}
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('LogsPage 筛选地址状态', () => {
+  it('从 URL 恢复审计筛选并传给真实查询，刷新后仍保留草稿', async () => {
+    const { audit } = mount(
+      '/logs?tab=audit&auditAction=task.update&auditEntityType=task&auditSource=mcp'
+    )
+    await screen.findByText('没有操作日志')
+    await waitFor(() =>
+      expect(audit).toHaveBeenCalledWith({
+        limit: 50,
+        summaryOnly: true,
+        action: 'task.update',
+        entityType: 'task',
+        source: 'mcp'
+      })
+    )
+    expect((screen.getByLabelText('Action') as HTMLInputElement).value).toBe('task.update')
+    expect((screen.getByLabelText('实体类型') as HTMLInputElement).value).toBe('task')
+    expect((screen.getByLabelText('来源') as HTMLSelectElement).value).toBe('mcp')
+  })
+
+  it('应用筛选只写入非空 URL 参数，清空后从地址和查询中移除', async () => {
+    const user = userEvent.setup()
+    const { audit } = mount('/logs?auditAction=old.action')
+    await screen.findByText('没有操作日志')
+
+    fireEvent.change(screen.getByLabelText('Action'), {
+      target: { value: 'task.acceptance.submit' }
+    })
+    fireEvent.change(screen.getByLabelText('实体类型'), { target: { value: 'task' } })
+    fireEvent.change(screen.getByLabelText('来源'), { target: { value: 'ui' } })
+    await user.click(screen.getByTestId('log-audit-apply'))
+
+    await waitFor(() =>
+      expect(screen.getByTestId('location-probe').textContent).toContain(
+        'auditAction=task.acceptance.submit'
+      )
+    )
+    expect(screen.getByTestId('location-probe').textContent).toContain('auditEntityType=task')
+    expect(screen.getByTestId('location-probe').textContent).toContain('auditSource=ui')
+    expect(screen.getByTestId('location-probe').textContent).not.toContain('old.action')
+    await waitFor(() =>
+      expect(audit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          action: 'task.acceptance.submit',
+          entityType: 'task',
+          source: 'ui'
+        })
+      )
+    )
+
+    await user.click(screen.getByRole('button', { name: '清空' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location-probe').textContent).not.toContain('auditAction')
+    )
+    expect(screen.getByTestId('location-probe').textContent).not.toContain('auditSource')
+  })
+})
