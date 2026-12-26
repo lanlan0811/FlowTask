@@ -11,13 +11,17 @@ function LocationProbe() {
   return <output data-testid="location-probe">{location.search}</output>
 }
 
-function mount(initialEntry: string, notificationPage: unknown = { items: [], nextCursor: null }) {
+function mount(
+  initialEntry: string,
+  notificationPage: unknown = { items: [], nextCursor: null },
+  taskTree: unknown[] = []
+) {
   const audit = vi.fn().mockResolvedValue({ items: [], nextCursor: null })
   const integrations = vi.fn().mockResolvedValue({ items: [], nextCursor: null })
   const notifications = vi.fn().mockResolvedValue(notificationPage)
   window.flowtask = {
     logs: { audit, integrations, notifications },
-    tasks: { tree: vi.fn().mockResolvedValue([]) }
+    tasks: { tree: vi.fn().mockResolvedValue(taskTree) }
   } as unknown as typeof window.flowtask
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
@@ -53,7 +57,7 @@ describe('LogsPage 筛选地址状态', () => {
         source: 'mcp'
       })
     )
-    expect((screen.getByLabelText('Action') as HTMLInputElement).value).toBe('task.update')
+    expect((screen.getByLabelText('操作动作') as HTMLInputElement).value).toBe('task.update')
     expect((screen.getByLabelText('实体类型') as HTMLInputElement).value).toBe('task')
     expect((screen.getByLabelText('来源') as HTMLSelectElement).value).toBe('mcp')
   })
@@ -63,7 +67,7 @@ describe('LogsPage 筛选地址状态', () => {
     const { audit } = mount('/logs?auditAction=old.action')
     await screen.findByText('没有操作日志')
 
-    fireEvent.change(screen.getByLabelText('Action'), {
+    fireEvent.change(screen.getByLabelText('操作动作'), {
       target: { value: 'task.acceptance.submit' }
     })
     fireEvent.change(screen.getByLabelText('实体类型'), { target: { value: 'task' } })
@@ -114,7 +118,7 @@ describe('LogsPage 筛选地址状态', () => {
     await waitFor(() => expect(integrations).toHaveBeenCalled())
   })
 
-  it('通知日志展示 FCVM 升级提醒的标题、正文与触发时间', async () => {
+  it('通知日志展示 FCVM 升级提醒的标题、正文、类型徽标与任务/会话入口', async () => {
     const { notifications } = mount('/logs?tab=notifications', {
       items: [
         {
@@ -132,7 +136,61 @@ describe('LogsPage 筛选地址状态', () => {
       nextCursor: null
     })
     await screen.findByText('FCVM 需要人工介入')
+    expect(screen.getAllByText('FCVM 升级提醒').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText(/等待人工确认/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: '查看任务' }).getAttribute('href')).toContain('/tasks/')
+    expect(screen.getByRole('link', { name: '查看会话' }).getAttribute('href')).toContain(
+      'session=20000000-0000-4000-8000-000000000401'
+    )
     await waitFor(() => expect(notifications).toHaveBeenCalledWith({ limit: 50 }))
+  })
+
+  it('通知筛选按 kind 与 task 写入 URL 并从 URL 恢复后传给真实查询', async () => {
+    const user = userEvent.setup()
+    const taskId = '10000000-0000-4000-8000-000000000402'
+    const taskTree = [{ id: taskId, title: '用于通知筛选的根任务', children: [] }]
+    const { notifications } = mount('/logs?tab=notifications', undefined, taskTree)
+    await screen.findByText('没有通知日志')
+    await user.selectOptions(screen.getByLabelText('通知类型'), 'cognitive_escalation')
+    await user.selectOptions(screen.getByLabelText('关联任务'), taskId)
+    await user.click(screen.getByTestId('log-notification-apply'))
+    await waitFor(() =>
+      expect(screen.getByTestId('location-probe').textContent).toContain(
+        'noteKind=cognitive_escalation'
+      )
+    )
+    expect(screen.getByTestId('location-probe').textContent).toContain(`noteTask=${taskId}`)
+    await waitFor(() =>
+      expect(notifications).toHaveBeenLastCalledWith({
+        limit: 50,
+        kind: 'cognitive_escalation',
+        taskId
+      })
+    )
+    expect((screen.getByLabelText('通知类型') as HTMLSelectElement).value).toBe(
+      'cognitive_escalation'
+    )
+    expect((screen.getByLabelText('关联任务') as HTMLSelectElement).value).toBe(taskId)
+    await user.click(screen.getByRole('button', { name: '清空' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location-probe').textContent).not.toContain('noteKind')
+    )
+    expect(screen.getByTestId('location-probe').textContent).not.toContain('noteTask')
+  })
+
+  it('直接打开带通知筛选参数的地址时按原条件查询', async () => {
+    const taskId = '10000000-0000-4000-8000-000000000403'
+    const taskTree = [{ id: taskId, title: '回读任务', children: [] }]
+    const { notifications } = mount(
+      `/logs?tab=notifications&noteKind=due&noteTask=${taskId}`,
+      undefined,
+      taskTree
+    )
+    await screen.findByText('没有通知日志')
+    expect((screen.getByLabelText('通知类型') as HTMLSelectElement).value).toBe('due')
+    expect((screen.getByLabelText('关联任务') as HTMLSelectElement).value).toBe(taskId)
+    await waitFor(() =>
+      expect(notifications).toHaveBeenCalledWith({ limit: 50, kind: 'due', taskId })
+    )
   })
 })

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { useInfiniteQuery, useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   BellRing,
+  BrainCircuit,
   CheckCircle2,
   ChevronDown,
   Info,
@@ -16,6 +17,7 @@ import type {
   AuditLog,
   ListAuditLogsInput,
   ListIntegrationLogsInput,
+  NotificationLogKind,
   TaskTreeNode
 } from '@flowtask/contracts'
 import { ErrorState } from '@/components/common/EmptyState'
@@ -47,6 +49,11 @@ const LOG_TABS: Array<{ key: LogTab; label: string }> = [
   { key: 'integrations', label: '外部调用' },
   { key: 'notifications', label: '通知日志' }
 ]
+
+const NOTIFICATION_KIND_LABEL: Record<NotificationLogKind, string> = {
+  due: '到期提醒',
+  cognitive_escalation: 'FCVM 升级提醒'
+}
 
 type TabCount = { loaded: number; more: boolean }
 
@@ -131,6 +138,35 @@ function LoadMoreFooter({
   )
 }
 
+function FilterSummary({ items }: { items: string[] }) {
+  return (
+    <div className="ft-logfilter-summary">
+      <span className="ft-logfilter-summary__label">当前筛选</span>
+      {items.length > 0 ? (
+        items.map((item) => (
+          <span className="ft-filterchip" key={item}>
+            {item}
+          </span>
+        ))
+      ) : (
+        <span className="ft-logfilter-summary__empty">未设置条件，显示全部</span>
+      )}
+    </div>
+  )
+}
+
+function flattenTaskOptions(
+  nodes: TaskTreeNode[],
+  depth = 0
+): Array<{ id: string; label: string }> {
+  const result: Array<{ id: string; label: string }> = []
+  for (const node of nodes) {
+    result.push({ id: node.id, label: `${'　'.repeat(depth)}${node.title}` })
+    result.push(...flattenTaskOptions(node.children, depth + 1))
+  }
+  return result
+}
+
 export function LogsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const queryClient = useQueryClient()
@@ -187,25 +223,21 @@ export function LogsPage() {
     void queryClient.invalidateQueries({ queryKey: ['logs'] })
   }
 
-  const tabLabel = (key: LogTab, label: string) => {
-    const count = counts[key]
-    if (!count) return label
-    return `${label} ${count.loaded}${count.more ? '+' : ''}`
-  }
-
   return (
-    <div className="ft-content h-full">
-      <div className="ft-page-head">
-        <div>
+    <div className="ft-content h-full ft-logs-page">
+      <header className="ft-logs-head">
+        <div className="ft-logs-heading">
+          <span className="ft-logs-eyebrow">追踪与审计</span>
           <h2>审计日志</h2>
           <p>
-            所有写操作进入操作日志；外部 REST 与 MCP 调用进入外部调用日志；到期提醒进入通知日志。操作日志可预览快照差异并回滚。
+            所有写操作进入操作日志；外部 REST 与 MCP 调用进入外部调用日志；到期提醒与 FCVM
+            升级提醒进入通知日志。操作日志可预览快照差异并回滚。
           </p>
         </div>
-        <div className="ft-btnrow">
+        <div className="ft-logs-head-actions">
           <button
             type="button"
-            className="ts-btn ts-btn--secondary ts-btn--sm"
+            className="ts-btn ts-btn--secondary ts-btn--sm ft-logs-refresh"
             onClick={refresh}
             aria-busy={fetching}
           >
@@ -213,17 +245,14 @@ export function LogsPage() {
             刷新
           </button>
         </div>
-      </div>
+      </header>
 
-      <div className="ft-guide">
-        <Info className="ts-icon" />
-        <span>日志只追加，不因界面筛选而改写。回滚会生成新的审计记录，不会删除原始操作。</span>
-      </div>
-
-      <div className="ts-i-tabs">
-        <div className="ts-tabs ft-logtabs" role="tablist" aria-label="日志类型">
+      <div className="ft-logs-shell">
+        <div className="ft-logs-tabsrow">
+          <div className="ts-tabs ft-logtabs" role="tablist" aria-label="日志类型">
           {LOG_TABS.map((item) => {
             const active = tab === item.key
+            const count = counts[item.key]
             return (
               <button
                 key={item.key}
@@ -238,15 +267,36 @@ export function LogsPage() {
                 onClick={() => selectTab(item.key)}
                 onKeyDown={(event) => onTabKeyDown(event, item.key)}
               >
-                {tabLabel(item.key, item.label)}
+                <span>{item.label}</span>
+                {count ? (
+                  <span className="ft-logtab-count" aria-hidden="true">
+                    {count.loaded}
+                    {count.more ? '+' : ''}
+                  </span>
+                ) : null}
               </button>
             )
           })}
+          </div>
+          <div className="ft-logs-footnote">
+            <Info className="ts-icon" />
+            <span>日志只追加，不因筛选而改写；回滚会生成新的审计记录，不会删除原始操作。</span>
+          </div>
         </div>
 
-        <AuditPanel tab="audit" hidden={tab !== 'audit'} reportCount={reportCount} />
-        <IntegrationPanel tab="integrations" hidden={tab !== 'integrations'} reportCount={reportCount} />
-        <NotificationPanel tab="notifications" hidden={tab !== 'notifications'} reportCount={reportCount} />
+        <div className="ts-i-tabs">
+          <AuditPanel tab="audit" hidden={tab !== 'audit'} reportCount={reportCount} />
+          <IntegrationPanel
+            tab="integrations"
+            hidden={tab !== 'integrations'}
+            reportCount={reportCount}
+          />
+          <NotificationPanel
+            tab="notifications"
+            hidden={tab !== 'notifications'}
+            reportCount={reportCount}
+          />
+        </div>
       </div>
     </div>
   )
@@ -338,6 +388,14 @@ function AuditPanel({
     setDraft({ action: '', entityType: '', source: 'all', from: '', to: '' })
   }
 
+  const activeFilters = [
+    filters.action ? `动作：${filters.action}` : null,
+    filters.entityType ? `实体：${filters.entityType}` : null,
+    filters.source !== 'all' ? `来源：${SOURCE_LABEL[filters.source] ?? filters.source}` : null,
+    filters.from ? `开始：${filters.from.replace('T', ' ')}` : null,
+    filters.to ? `结束：${filters.to.replace('T', ' ')}` : null
+  ].filter((item): item is string => Boolean(item))
+
   return (
     <div
       id={`logs-panel-${tab}`}
@@ -346,11 +404,11 @@ function AuditPanel({
       hidden={hidden}
       className="ft-loginner"
     >
-      <div className="ft-card">
-        <div className="ft-filterbar">
+      <section className="ft-card ft-logcard">
+        <div className="ft-filterbar ft-logfilter">
           <div className="ft-filterfield">
             <label className="ft-filterlabel" htmlFor="log-action">
-              Action
+              操作动作
             </label>
             <input
               id="log-action"
@@ -429,11 +487,12 @@ function AuditPanel({
             </button>
           </div>
         </div>
+        <FilterSummary items={activeFilters} />
 
         {query.isLoading ? (
           <PanelLoading label="加载操作日志…" />
         ) : query.isError ? (
-          <div className="p-4">
+          <div className="ft-logstate">
             <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
           </div>
         ) : items.length === 0 ? (
@@ -445,7 +504,7 @@ function AuditPanel({
         ) : (
           <>
             <div className="ft-tablewrap">
-              <table className="ts-table ft-logtable">
+              <table className="ts-table ft-logtable ft-logtable--audit">
                 <thead>
                   <tr>
                     <th>时间</th>
@@ -506,7 +565,7 @@ function AuditPanel({
             />
           </>
         )}
-      </div>
+      </section>
 
       <AuditLogDialog
         log={detailLog}
@@ -604,6 +663,14 @@ function IntegrationPanel({
     setDraft({ kind: 'all', ok: 'all', route: '', from: '', to: '' })
   }
 
+  const activeFilters = [
+    filters.kind !== 'all' ? `类型：${filters.kind.toUpperCase()}` : null,
+    filters.ok !== 'all' ? `结果：${filters.ok === 'ok' ? '成功' : '失败'}` : null,
+    filters.route.trim() ? `接口：${filters.route.trim()}` : null,
+    filters.from ? `开始：${filters.from.replace('T', ' ')}` : null,
+    filters.to ? `结束：${filters.to.replace('T', ' ')}` : null
+  ].filter((item): item is string => Boolean(item))
+
   return (
     <div
       id={`logs-panel-${tab}`}
@@ -612,8 +679,8 @@ function IntegrationPanel({
       hidden={hidden}
       className="ft-loginner"
     >
-      <div className="ft-card">
-        <div className="ft-filterbar">
+      <section className="ft-card ft-logcard">
+        <div className="ft-filterbar ft-logfilter">
           <div className="ft-filterfield">
             <label className="ft-filterlabel" htmlFor="log-kind">
               类型
@@ -696,11 +763,12 @@ function IntegrationPanel({
             </button>
           </div>
         </div>
+        <FilterSummary items={activeFilters} />
 
         {query.isLoading ? (
           <PanelLoading label="加载外部调用日志…" />
         ) : query.isError ? (
-          <div className="p-4">
+          <div className="ft-logstate">
             <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
           </div>
         ) : items.length === 0 ? (
@@ -712,7 +780,7 @@ function IntegrationPanel({
         ) : (
           <>
             <div className="ft-tablewrap">
-              <table className="ts-table ft-logtable">
+              <table className="ts-table ft-logtable ft-logtable--integration">
                 <thead>
                   <tr>
                     <th>时间</th>
@@ -770,7 +838,7 @@ function IntegrationPanel({
             />
           </>
         )}
-      </div>
+      </section>
     </div>
   )
 }
@@ -786,10 +854,17 @@ function NotificationPanel({
 }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const appliedTaskId = searchParams.get('noteTask') ?? ''
-  const [taskId, setTaskId] = useState(appliedTaskId)
+  const appliedKindParam = searchParams.get('noteKind')
+  const appliedKind: NotificationLogKind | 'all' =
+    appliedKindParam === 'due' || appliedKindParam === 'cognitive_escalation'
+      ? appliedKindParam
+      : 'all'
+  const [draftKind, setDraftKind] = useState<NotificationLogKind | 'all'>(appliedKind)
+  const [draftTaskId, setDraftTaskId] = useState(appliedTaskId)
   useEffect(() => {
-    setTaskId(appliedTaskId)
-  }, [appliedTaskId])
+    setDraftKind(appliedKind)
+    setDraftTaskId(appliedTaskId)
+  }, [appliedKind, appliedTaskId])
   const tree = useQuery({
     queryKey: ['tasks', 'tree'],
     queryFn: () => window.flowtask.tasks.tree({ maxDepth: 100 }),
@@ -806,11 +881,13 @@ function NotificationPanel({
     if (tree.data) visit(tree.data)
     return map
   }, [tree.data])
+  const taskOptions = useMemo(() => flattenTaskOptions(tree.data ?? []), [tree.data])
   const query = useInfiniteQuery({
-    queryKey: ['logs', 'notifications', appliedTaskId],
+    queryKey: ['logs', 'notifications', appliedKind, appliedTaskId],
     queryFn: ({ pageParam }) =>
       window.flowtask.logs.notifications({
         limit: PAGE_SIZE,
+        ...(appliedKind !== 'all' ? { kind: appliedKind } : {}),
         ...(appliedTaskId ? { taskId: appliedTaskId } : {}),
         ...(pageParam ? { cursor: pageParam as string } : {})
       }),
@@ -828,6 +905,32 @@ function NotificationPanel({
     reportCount(tab, query.data ? items.length : null, Boolean(query.hasNextPage))
   }, [tab, query.data, items.length, query.hasNextPage, reportCount])
 
+  const applyFilters = () => {
+    const next = new URLSearchParams(searchParams)
+    if (draftKind !== 'all') next.set('noteKind', draftKind)
+    else next.delete('noteKind')
+    setOptionalParam(next, 'noteTask', draftTaskId)
+    setSearchParams(next, { replace: true })
+  }
+
+  const clearFilters = () => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('noteKind')
+    next.delete('noteTask')
+    setSearchParams(next, { replace: true })
+    setDraftKind('all')
+    setDraftTaskId('')
+  }
+
+  const activeFilters = [
+    appliedKind !== 'all' ? `类型：${NOTIFICATION_KIND_LABEL[appliedKind]}` : null,
+    appliedTaskId
+      ? `任务：${titleById.get(appliedTaskId) ?? `任务 ${appliedTaskId}`}`
+      : null
+  ].filter((item): item is string => Boolean(item))
+  const taskOptionMissing =
+    draftTaskId !== '' && !taskOptions.some((option) => option.id === draftTaskId)
+
   return (
     <div
       id={`logs-panel-${tab}`}
@@ -836,84 +939,141 @@ function NotificationPanel({
       hidden={hidden}
       className="ft-loginner"
     >
-      <div className="ft-card">
-        <div className="ft-filterbar">
+      <section className="ft-card ft-logcard">
+        <div className="ft-filterbar ft-logfilter">
+          <div className="ft-filterfield">
+            <label className="ft-filterlabel" htmlFor="log-notification-kind">
+              通知类型
+            </label>
+            <select
+              id="log-notification-kind"
+              className="ts-select ft-filterselect"
+              value={draftKind}
+              onChange={(event) =>
+                setDraftKind(event.target.value as NotificationLogKind | 'all')
+              }
+            >
+              <option value="all">全部类型</option>
+              <option value="due">到期提醒</option>
+              <option value="cognitive_escalation">FCVM 升级提醒</option>
+            </select>
+          </div>
           <div className="ft-filterfield">
             <label className="ft-filterlabel" htmlFor="log-notification-task">
-              任务 ID
+              关联任务
             </label>
-            <input
+            <select
               id="log-notification-task"
-              className="ts-input ts-input--sm"
-              placeholder="留空显示全部"
-              value={taskId}
-              onChange={(event) => setTaskId(event.target.value)}
-            />
+              className="ts-select ft-filterselect ft-notification-task-select"
+              value={draftTaskId}
+              onChange={(event) => setDraftTaskId(event.target.value)}
+            >
+              <option value="">全部任务</option>
+              {taskOptionMissing ? (
+                <option value={draftTaskId}>任务 {draftTaskId}</option>
+              ) : null}
+              {taskOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="ft-filteractions">
             <button
               type="button"
               className="ts-btn ts-btn--primary ts-btn--sm"
-              onClick={() => {
-                const next = new URLSearchParams(searchParams)
-                setOptionalParam(next, 'noteTask', taskId)
-                setSearchParams(next, { replace: true })
-              }}
+              onClick={applyFilters}
+              data-testid="log-notification-apply"
             >
               筛选
             </button>
             <button
               type="button"
               className="ts-btn ts-btn--ghost ts-btn--sm"
-              onClick={() => {
-                setTaskId('')
-                const next = new URLSearchParams(searchParams)
-                next.delete('noteTask')
-                setSearchParams(next, { replace: true })
-              }}
+              onClick={clearFilters}
             >
               清空
             </button>
           </div>
         </div>
+        <FilterSummary items={activeFilters} />
 
         {query.isLoading ? (
           <PanelLoading label="加载通知日志…" />
         ) : query.isError ? (
-          <div className="p-4">
+          <div className="ft-logstate">
             <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
           </div>
         ) : items.length === 0 ? (
           <PanelEmpty
             icon={BellRing}
-            title="没有到期通知"
-            description="任务截止时间到达且尚未完成时，每个 (任务, 截止时间) 只提醒一次。"
+            title="没有通知日志"
+            description="到期提醒与 FCVM 升级提醒在系统通知实际发出时记录在这里；更早版本的 FCVM 提醒无法补记。"
           />
         ) : (
           <>
-            <div className="ft-tablewrap">
+            <div className="ft-tablewrap ft-notelist">
               {items.map((item) => (
-                <div key={item.id} className="ft-noterow">
-                  <span className="ft-noteicon">
-                    <BellRing className="ts-icon" />
+                <article key={item.id} className="ft-notecard" data-kind={item.kind}>
+                  <span
+                    className={cn(
+                      'ft-noteicon',
+                      item.kind === 'cognitive_escalation' && 'ft-noteicon--info'
+                    )}
+                  >
+                    {item.kind === 'due' ? (
+                      <BellRing className="ts-icon" />
+                    ) : (
+                      <BrainCircuit className="ts-icon" />
+                    )}
                   </span>
                   <div className="ft-notemain">
-                    <strong>
-                      {item.kind === 'due'
-                        ? `到期提醒：${titleById.get(item.taskId) ?? `任务 ${item.taskId}`}`
-                        : item.title}
-                    </strong>
-                    <span>
-                      {item.kind === 'due' && item.dueAt
-                        ? `截止 ${formatDateTime(item.dueAt)} · `
-                        : ''}
-                      {item.body} · 触发 {formatDateTime(item.firedAt)}
-                    </span>
+                    <div className="ft-noteheading">
+                      <span
+                        className={cn(
+                          'ts-badge',
+                          item.kind === 'cognitive_escalation'
+                            ? 'ts-badge--info'
+                            : 'ts-badge--warning'
+                        )}
+                      >
+                        {NOTIFICATION_KIND_LABEL[item.kind]}
+                      </span>
+                      <strong>
+                        {item.kind === 'due'
+                          ? (titleById.get(item.taskId) ?? '已删除或未知任务')
+                          : item.title}
+                      </strong>
+                    </div>
+                    <p className="ft-notebody">{item.body}</p>
+                    <div className="ft-notemeta">
+                      <span>任务：{titleById.get(item.taskId) ?? `任务 ${item.taskId}`}</span>
+                      {item.kind === 'due' && item.dueAt ? (
+                        <span>截止：{formatDateTime(item.dueAt)}</span>
+                      ) : null}
+                      <span>触发：{formatDateTime(item.firedAt)}</span>
+                    </div>
                   </div>
-                  <time className="ft-notetime" dateTime={item.firedAt}>
-                    {formatShortTime(item.firedAt)}
-                  </time>
-                </div>
+                  <div className="ft-note-side">
+                    <time className="ft-notetime" dateTime={item.firedAt}>
+                      {formatShortTime(item.firedAt)}
+                    </time>
+                    <div className="ft-note-actions">
+                      <Link to={`/tasks/${item.taskId}`} className="ft-note-link">
+                        查看任务
+                      </Link>
+                      {item.kind === 'cognitive_escalation' && item.sessionId ? (
+                        <Link
+                          to={`/cognitive?session=${encodeURIComponent(item.sessionId)}`}
+                          className="ft-note-link"
+                        >
+                          查看会话
+                        </Link>
+                      ) : null}
+                    </div>
+                  </div>
+                </article>
               ))}
             </div>
             <LoadMoreFooter
@@ -921,10 +1081,11 @@ function NotificationPanel({
               hasNextPage={Boolean(query.hasNextPage)}
               fetching={query.isFetchingNextPage}
               onLoadMore={() => void query.fetchNextPage()}
+              note="通知日志只读"
             />
           </>
         )}
-      </div>
+      </section>
     </div>
   )
 }

@@ -1607,3 +1607,498 @@ html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(.ft-appearance-isl
     padding: 18px;
   }
 }
+
+/* ---------- v2.6.3 logs page: one control surface, adaptive tables, notification timeline ---------- */
+
+.ft-logs-page {
+  padding: clamp(20px, 2.6vw, 34px) clamp(20px, 3vw, 40px) 40px;
+}
+
+.ft-logs-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  max-width: 1240px;
+  margin: 0 auto 22px;
+}
+
+.ft-logs-heading {
+  min-width: 0;
+}
+
+.ft-logs-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 9px;
+  border: var(--ts-border-hairline) solid color-mix(in srgb, var(--ts-color-brand-500) 24%, transparent);
+  border-radius: var(--ts-radius-full);
+  background: var(--ts-color-bg-surface);
+  color: var(--ts-color-action-primary);
+  font-size: var(--ts-fs-xs);
+  font-weight: var(--ts-weight-medium);
+  letter-spacing: 0.03em;
+}
+
+.ft-logs-heading h2 {
+  margin: 7px 0 0;
+  font-size: var(--ts-fs-3xl);
+  font-weight: var(--ts-weight-semibold);
+  letter-spacing: var(--ts-tracking-tight);
+  line-height: var(--ts-lh-tight);
+}
+
+.ft-logs-heading p {
+  max-width: 82ch;
+  margin: 8px 0 0;
+  color: var(--ts-color-text-muted);
+  font-size: var(--ts-fs-sm);
+  line-height: var(--ts-lh-normal);
+}
+
+.ft-logs-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ts-space-2);
+  flex: none;
+}
+
+.ft-logs-shell {
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+.ft-logs-tabsrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.ft-logs-page .ft-logtabs {
+  gap: 2px;
+  margin: 0;
+  padding: 4px;
+  border: var(--ts-border-hairline) solid var(--ts-color-border-subtle);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ts-color-bg-surface) 62%, transparent);
+}
+
+.ft-logs-page .ft-logtabs .ts-tab {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--ts-color-text-secondary);
+  font-size: var(--ts-fs-sm);
+  white-space: nowrap;
+}
+
+.ft-logs-page .ft-logtabs .ts-tab:hover {
+  background: color-mix(in srgb, var(--ts-color-bg-canvas) 70%, transparent);
+}
+
+.ft-logs-page .ft-logtabs .ts-tab--active {
+  background: var(--ts-color-bg-surface);
+  color: var(--ts-color-text-primary);
+  box-shadow: var(--ts-shadow-sm);
+  font-weight: var(--ts-weight-semibold);
+}
+
+.ft-logtab-count {
+  display: inline-flex;
+  min-width: 22px;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 7px;
+  border-radius: var(--ts-radius-full);
+  background: color-mix(in srgb, var(--ts-color-action-primary) 12%, transparent);
+  color: var(--ts-color-text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.ft-logs-page .ft-logtabs .ts-tab--active .ft-logtab-count {
+  background: color-mix(in srgb, var(--ts-color-action-primary) 18%, transparent);
+  color: var(--ts-color-action-primary);
+}
+
+.ft-logs-footnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 560px;
+  color: var(--ts-color-text-muted);
+  font-size: var(--ts-fs-xs);
+  line-height: var(--ts-lh-relaxed);
+}
+
+.ft-logs-footnote .ts-icon {
+  width: var(--ts-size-icon-sm);
+  height: var(--ts-size-icon-sm);
+  flex: none;
+  margin-top: 2px;
+  color: var(--ts-color-status-info);
+}
+
+.ft-logs-page .ft-loginner {
+  gap: 0;
+}
+
+.ft-logcard {
+  overflow: hidden;
+  border-radius: 22px;
+}
+
+.ft-logcard .ft-filterbar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  align-items: end;
+  gap: 12px 14px;
+  padding: 20px 24px 14px;
+}
+
+.ft-logcard .ft-filterfield {
+  min-width: 0;
+}
+
+.ft-logfilter .ft-filterlabel {
+  color: var(--ts-color-text-secondary);
+}
+
+.ft-logcard .ft-filterfield .ts-input,
+.ft-logcard .ft-filterselect {
+  width: 100%;
+  min-width: 0;
+}
+
+.ft-logcard .ft-filterselect {
+  height: var(--ts-size-control-sm);
+  font-size: var(--ts-fs-sm);
+}
+
+.ft-notification-task-select {
+  max-width: 100%;
+}
+
+.ft-logcard .ft-filteractions {
+  align-self: end;
+  justify-content: flex-end;
+  min-height: var(--ts-size-control-sm);
+}
+
+.ft-logfilter-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  min-height: 38px;
+  padding: 0 24px 14px;
+  color: var(--ts-color-text-secondary);
+  font-size: var(--ts-fs-xs);
+}
+
+.ft-logfilter-summary__label {
+  color: var(--ts-color-text-secondary);
+  font-weight: var(--ts-weight-medium);
+}
+
+.ft-logfilter-summary__empty {
+  color: var(--ts-color-text-secondary);
+}
+
+.ft-filterchip {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  padding: 3px 9px;
+  border: var(--ts-border-hairline) solid var(--ts-color-border-subtle);
+  border-radius: var(--ts-radius-full);
+  background: color-mix(in srgb, var(--ts-color-bg-canvas) 60%, transparent);
+  color: var(--ts-color-text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ft-logcard .ft-tablewrap {
+  border-top: var(--ts-border-hairline) solid var(--ts-color-border-subtle);
+  overflow-x: auto;
+}
+
+.ft-logs-page .ft-logtable {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.ft-logs-page .ft-logtable th {
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--ts-color-bg-canvas) 54%, transparent);
+  color: var(--ts-color-text-secondary);
+  font-size: var(--ts-fs-xs);
+  font-weight: var(--ts-weight-medium);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.ft-logs-page .ft-logtable td {
+  padding: 13px 14px;
+  vertical-align: top;
+  font-size: var(--ts-fs-sm);
+  line-height: var(--ts-lh-snug);
+}
+
+.ft-logs-page .ft-logtable tbody tr:hover {
+  background: color-mix(in srgb, var(--ts-color-bg-canvas) 52%, transparent);
+}
+
+.ft-logs-page .ft-logtable th:last-child,
+.ft-logs-page .ft-logtable td:last-child {
+  min-width: 0;
+}
+
+.ft-logs-page .ft-logtable .ft-summarycol {
+  min-width: 0;
+  color: var(--ts-color-text-secondary);
+  line-height: var(--ts-lh-normal);
+  overflow-wrap: anywhere;
+}
+
+.ft-logs-page .ft-logtable .ft-action {
+  display: inline-block;
+  padding: 3px 7px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.ft-logs-page .ft-tableactions {
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ft-logtable--audit th:nth-child(1) {
+  width: 88px;
+}
+
+.ft-logtable--audit th:nth-child(2) {
+  width: 176px;
+}
+
+.ft-logtable--audit th:nth-child(4) {
+  width: 72px;
+}
+
+.ft-logtable--audit th:nth-child(5) {
+  width: 108px;
+}
+
+.ft-logtable--audit th:nth-child(6) {
+  width: 188px;
+}
+
+.ft-logs-page .ft-logtable--integration {
+  table-layout: auto;
+}
+
+.ft-logs-page .ft-logtable--integration th,
+.ft-logs-page .ft-logtable--integration td {
+  white-space: normal;
+}
+
+.ft-logcard .ft-loadmore {
+  justify-content: space-between;
+  padding: 12px 20px;
+  background: color-mix(in srgb, var(--ts-color-bg-canvas) 34%, transparent);
+}
+
+.ft-logcard .ft-loadmore span {
+  margin-left: auto;
+}
+
+.ft-logstate {
+  padding: 24px;
+}
+
+.ft-logcard .ts-empty {
+  padding: 44px 24px;
+}
+
+.ft-notelist {
+  display: grid;
+}
+
+.ft-notecard {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+  padding: 16px 24px;
+  border-bottom: var(--ts-border-hairline) solid var(--ts-color-border-subtle);
+}
+
+.ft-notecard:last-child {
+  border-bottom: 0;
+}
+
+.ft-notecard:hover {
+  background: color-mix(in srgb, var(--ts-color-bg-canvas) 46%, transparent);
+}
+
+.ft-notecard .ft-noteicon {
+  width: 36px;
+  height: 36px;
+}
+
+.ft-noteheading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ft-notemain .ft-noteheading .ts-badge {
+  display: inline-flex;
+  margin: 0;
+  color: inherit;
+  font-size: var(--ts-fs-xs);
+  line-height: 1.4;
+}
+
+.ft-notemain .ft-noteheading strong {
+  display: inline;
+  color: var(--ts-color-text-primary);
+  font-size: var(--ts-fs-md);
+  font-weight: var(--ts-weight-medium);
+  line-height: var(--ts-lh-snug);
+  overflow-wrap: anywhere;
+}
+
+.ft-notemain .ft-notebody {
+  margin: 6px 0 0;
+  color: var(--ts-color-text-secondary);
+  font-size: var(--ts-fs-sm);
+  line-height: var(--ts-lh-normal);
+  overflow-wrap: anywhere;
+}
+
+.ft-notemain .ft-notemeta {
+  display: flex;
+  gap: 3px 14px;
+  flex-wrap: wrap;
+  margin-top: 7px;
+}
+
+.ft-notemain .ft-notemeta span {
+  display: inline;
+  margin: 0;
+  color: var(--ts-color-text-muted);
+  font-size: var(--ts-fs-xs);
+  line-height: var(--ts-lh-normal);
+}
+
+.ft-note-side {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  min-width: 94px;
+}
+
+.ft-note-side .ft-notetime {
+  color: var(--ts-color-text-muted);
+  font-size: var(--ts-fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.ft-note-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ft-note-link {
+  color: var(--ts-color-action-primary);
+  font-size: var(--ts-fs-xs);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ft-note-link:hover {
+  text-decoration: underline;
+}
+
+.ft-note-link:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid var(--ts-color-border-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1280px) {
+  .ft-logs-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .ft-logs-page .ft-logcard .ft-filterbar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ft-logs-page .ft-logcard .ft-filteractions {
+    grid-column: 3;
+    justify-self: end;
+  }
+}
+
+@media (max-width: 900px) {
+  .ft-logs-page .ft-logcard .ft-filterbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ft-logs-page .ft-logcard .ft-filteractions {
+    grid-column: 1 / -1;
+  }
+
+  .ft-logs-page .ft-logtable {
+    table-layout: auto;
+  }
+
+  .ft-logs-page .ft-logtable--integration {
+    min-width: 840px;
+  }
+
+  .ft-notecard {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+
+  .ft-note-side {
+    grid-column: 2;
+    justify-items: start;
+  }
+}
+
+@media (max-width: 760px) {
+  .ft-logs-heading h2 {
+    font-size: var(--ts-fs-2xl);
+  }
+
+  .ft-logcard .ft-filterbar {
+    padding: 18px;
+  }
+
+  .ft-logfilter-summary {
+    padding: 0 18px 12px;
+  }
+
+  .ft-notecard {
+    padding: 14px 18px;
+  }
+}
