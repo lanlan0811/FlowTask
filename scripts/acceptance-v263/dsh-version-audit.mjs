@@ -10,8 +10,10 @@ const cliPath =
   'D:\\dsh\\resources\\app.asar\\dsh\\node_modules\\@deepseek-ai\\dsh-desktop-host\\lib\\cli.js'
 const pluginDir = path.join(root, 'packages', 'dsh-brainstorm-plugin')
 
-fs.rmSync(evidence, { recursive: true, force: true })
 fs.mkdirSync(evidence, { recursive: true })
+for (const entry of fs.readdirSync(evidence)) {
+  if (entry !== 'README.md') fs.rmSync(path.join(evidence, entry), { recursive: true, force: true })
+}
 
 function writeText(name, text) {
   fs.writeFileSync(path.join(evidence, name), text)

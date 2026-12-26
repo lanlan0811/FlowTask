@@ -32,7 +32,7 @@ FlowTask is a local-first task orchestration hub for Windows desktops. It connec
 
 FlowTask does not bundle a model and does not depend on the cloud: business data is stored in local SQLite, and every write from external AI passes through the same domain rules, audit trail, and invocation logs. Key decisions such as finalization, manual review, and delivery policy are left to you in the desktop UI.
 
-> **v2.6.2 DSH compatibility**: the `engines.dsh` declaration of `flowtask-brainstorm-dsh` now includes the 0.4 line from `0.4.0-alpha.2`, and the isolated install, load, pairing, same-origin auth and canvas read/write checks pass on real DSH 0.4.0-alpha.2; 0.2.x / 0.3.x support is retained. See the [v2.6.2 acceptance record](docs/v2.6.2-acceptance.md).
+> **v2.6.3 UI and notification-log upgrade**: Settings, Logs and the startup screen were reworked; the startup screen now follows the saved theme, palette and liquid glass from its first frame; due-date and FCVM escalation notifications are recorded in the notification log; and the DSH plugin no longer declares an `engines.dsh` version gate. See the [release notes](release/release-2.6.3.md) and [v2.6.3 acceptance record](docs/v2.6.3-acceptance.md).
 
 ## How it works
 

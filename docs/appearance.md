@@ -135,3 +135,12 @@
 - 新增 `scripts/acceptance-v261/performance-audit.mjs`：稳定后以 CDP `Performance.getMetrics` 采样 20 秒（41 次）。实测主线程 TaskDuration 占比 0.68%、ScriptDuration 占比 0.14%、JS heap 20.4 MiB → 20.5 MiB（+89,212 B，6 次向上小幅波动，无单调持续增长）、4 个运行中液态动画均只有 transform 属性；阈值（主线程 <5%、脚本 <3%、heap 增长 <8 MiB、斜率 <2 MiB/min、非单调步数 ≤8）全部通过。
 - 复跑说明和阈值见 `scripts/acceptance-v261/README.md`；证据输出在 `.dsh/evidence/v2.6.1/`，不随源码提交。
 - **孤岛隔离（v2.6.1）**：v2.6.0 的 `html[data-liquid='on'] .ft-app ...` 卡片/按钮/输入/阴影规则曾命中 `.ft-appearance-island` 内共享头脑风暴工作台。现每条 v2.6.0 新增液态选择器都带 `:not(.ft-appearance-island *)`；旧的 `--ft-glass-*` 基础规则仍按孤岛变量回退为实色，主界面液态渐变不受影响。`scripts/acceptance-v261/island-audit.mjs` 在真实 Electron 中测得孤岛内 secondary/ghost/primary 按钮 `background-image:none`、`box-shadow:none`、transition 不含 transform，dark 下相同；错误页 `.ft-card` 无渐变；合成 `.ts-input` 探针无渐变；同时主界面 `.ft-card` 仍有 linear-gradient；报告 `failures=0` 并保存 `report.json` 与浅/深截图。
+
+## 11. v2.6.3：设置/日志/启动界面布局与启动液态玻璃同步
+
+- **设置页**：9 个分区按「界面与性能 / 连接与自动化 / 数据与系统」三组导航，宽屏约 236px 粘性栏 + 最大 1180px 内容栏，≤1280px 换成可换行导航；面板统一图标 + 标题 + 描述 + 状态徽标与设置行栅格，长文本安全换行。`?section=` 深链、9 分区、ARIA tab/tabpanel、roving tabindex 与方向键/Home/End 保留。
+- **日志页**：页头 + 页内标签计数 + 说明合并，三标签筛选区统一为可换行栅格与筛选摘要；审计/外部调用表自适应，删除 1000px 固定最小宽，1366 下集成表改 auto 布局消除状态徽标重叠。通知日志改为统一时间线：到期提醒/FCVM 升级提醒徽标、标题、正文、任务/截止/触发时间与查看任务/查看会话链接，支持 `noteKind`/`noteTask` 筛选并可刷新恢复。
+- **启动界面**：`AppearanceProvider` 上移到 `BackendGate` 外层，新增主进程 `appearance.bootstrap` 只读 IPC，在首次 React render 前从已加载的 `config.json` 取得白名单 `AppPreferences` 摘要；settings 未返回时先用摘要，壁纸目录查询不再等待 Core。启动等待页为全窗液态光层 + 双栏玻璃工作台（BrandMark、标语、三阶段轨道、真实 `BackendStatus.detail`）；恢复/重启/失败/blocked 共用结构，失败可重试/重载。毛玻璃开时仍只有 1 个共享 `backdrop-filter` 背板、关时 0 个，液态层始终 1 个；reduced-motion 下 spinner 动画为 none。
+- **对比度**：`scripts/acceptance-v263/contrast-settings-audit.mjs` 72 状态（浅/深 × 六配色 × 3 壁纸 × 毛玻璃开/关）864 样本，最小正文 **4.6406**，失败 0；`contrast-logs-audit.mjs` 72 状态 1656 样本最小 **4.6406**，失败 0；`startup-audit.mjs` 24 状态 25 张截图、最小文字 **4.5664**，失败 0。首轮发现的设置页眉标签 2.27、深色分组标题 3.93、日志筛选标签/表头、启动页完成态绿色字 3.60 均已修复并复测。
+- **布局与性能**：`ui-layout-audit.mjs` 53 张截图、`pageResults=47`（三视口 × 设置 9 分区/日志 3 标签 + 深色关键页）与 `startupSamples=6`，文档/内容溢出与控件越界均 0。既有 performance-audit 复跑 41 样本：主线程忙占比 0.747%、script 0.0073%、heap +14,256 B、4 个液态动画仅 transform、`violations=0`。
+- **交付**：随 v2.6.3 发布；验收记录见 `docs/v2.6.3-acceptance.md`，截图、报告、启动 24 状态与 DSH 隔离实测产物在 `.dsh/evidence/v2.6.3/`（不随提交）。UI 视觉截图已由用户确认通过。
