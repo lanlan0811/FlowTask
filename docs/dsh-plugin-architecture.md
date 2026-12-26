@@ -4,14 +4,14 @@
 
 ## 已实测的 DSH 扩展点
 
-2.5.4 的双线验证环境为 DSH `0.2.2-rc.5` 与 `0.3.0-rc.1`，并检查 `0.3.0-rc.5` 能接受和加载插件。验证使用独立的 `DSH_HOME` 与 web profile，通过官方 `dsh plugin --profile web add <本地目录>` 安装本地 bundle；没有写入正在使用的 desktop profile。
+2.5.4 的双线验证环境为 DSH `0.2.2-rc.5` 与 `0.3.0-rc.1`，并检查 `0.3.0-rc.5` 能接受和加载插件。验证使用独立的 `DSH_HOME` 与 web profile，通过官方 `dsh plugin --profile web add <本地目录>` 安装本地 bundle；没有写入正在使用的 desktop profile。2.6.2 的 0.4 线验证环境为 DSH `0.4.0-alpha.2`，同样使用隔离 `DSH_HOME` 与官方 DSH Desktop CLI 安装本地 bundle，不写真实 profile；详见 `docs/v2.6.2-acceptance.md`。
 
 - **全局面板**：DSH 提供正式的全局面板机制。Client 插件在根作用域的 `sidebar.panellist` 注册 `id`、`order`、`label` 和图标组件，并在根作用域的 `main` keyed slot 以相同 `id` 注册内容组件。侧栏行由 DSH 管理，选中后 `main` 用该 id 渲染插件内容。这比自设全屏浮层更符合 DSH 的导航、焦点、主题和响应式行为，因此 FlowTask 使用此机制打开头脑风暴工作台，不再使用 `shell.overlay`。
 - **客户端模块**：`client.js` 使用 DSH 的模块加载器注册与包名一致的 lazy factory；`require('react')` 由 DSH 提供，不在插件里重复打包 React。Factory 返回 `inject: ['slots']` 和 `apply(ctx)`，通过 `ctx.slots.inject(...)` 注册面板及入口。
 - **Host 同源接口**：Host 半边的 `apply(ctx)` 可以注入 `webServer`，用 `ctx.webServer.register(...)` 注册插件路由。默认鉴权策略为 required；实测未带 DSH 凭据的请求返回 401，而同一 DSH 页面内的 `fetch` 返回 200。插件不增加 anonymous 路由，也不让客户端 JavaScript 直连 FlowTask 桥。
 - **凭据存储**：Host 注入 `credentials`，以 `<scope>/<id>`（`flowtask-brainstorm-dsh/bridge`）使用 `modifyRecord` 保存 grant 记录，并用 `deleteRecord` 清理。实测写入后记录可读、删除后不存在；凭据键必须是两段式，否则 DSH 重启时凭据服务会拒绝加载。长期 FlowTask 桥凭据只保存在这里，不进入 Client 资源、配置文件或日志。
 - **卸载清理**：从隔离 profile 移除探针包后，其 Host 路由返回 404，侧栏入口也从 DSH 页面消失。正式插件同样把路由、连接和定时器注册在受控 effect 内。
-- **版本声明**：`engines.dsh` 为 `>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`。显式双线范围使 DSH 的含预发布判定和普通 semver 判定都能接受两条线；上界排除尚未验证的 0.4.0 及其预发布。兼容判定、安装和 profile 写入仍由 DSH 负责，FlowTask 不使用版本豁免。
+- **版本声明**：2.6.2 起 `engines.dsh` 为 `>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || ^0.4.0-alpha.2`。显式三线范围使 DSH 的含预发布判定和普通 semver 判定都能接受三条线；0.4 线以实测的 `0.4.0-alpha.2` 为下限，仍拒绝 `0.4.0-alpha.1` 与 0.5 起的未验证版本。兼容判定、安装和 profile 写入仍由 DSH 负责，FlowTask 不使用版本豁免。
 
 ## 边界
 
@@ -26,14 +26,14 @@ FlowTask 桌面另行启动画布桥回环服务。桥与现有 REST/MCP 服务�
 - **查询与命令**：`packages/contracts/src/dsh-bridge.ts` 是协议单一来源。桥的 `/v1/query` 覆盖工作台的列表、概览、准备度、追溯、相似组、版本/差异、生成预览和任务选项；`/v1/command` 覆盖 17 类现有界面操作。DSH Host 只把受 DSH 鉴权的同源客户端请求代理到桥，浏览器的客户端代码从不接触桥凭据。任务选项只返回生成任务所需的 id、父级和标题，不开放通用任务 API。
 - **修订与同步**：`brainstorms.revision` 随每个界面成功写入在同一事务内递增。查询返回当前修订，界面写入携带 `expectedRevision`；缺失或过期时 Core 拒绝且不写入。表单打开时锁定打开时的修订，后续刷新背景数据不会升级旧表单的写入基线。提交后通过领域事件发送 `invalidate`；客户端收到通知后重取当前风暴。重连以快照为准，写请求不自动重试。
 - **DSH 界面**：Client 只使用 DSH 官方 slots（`sidebar.panellist` 与 `main`），共享的 `@flowtask/brainstorm-workbench` 由适配器接入同源 Host 路由。配对、选择/新建风暴、未运行、不兼容、断线和撤销都有独立状态；断线时卸载工作台而不允许写入。CSS 经 PostCSS 限定在 `.flowtask-dsh-scope`，深色主题通过 DSH 的 `data-ds-dark-theme` 切换 FlowTask dark token。
-- **构建与分发**：`scripts/build-dsh-plugin.mjs` 用 esbuild 生成自包含 Host 与 DSH Client 工厂（React/React DOM 由 DSH 模块表提供），把构建后的桌面与 sonner 样式作用域化后内联。产物包含 locale、SVG 图标、详情和上述双线 `engines.dsh`，由 FlowTask 安装包 `extraResources` 放到 `resources/dsh-plugin`，通过 DSH 的本地插件安装流程安装。
+- **构建与分发**：`scripts/build-dsh-plugin.mjs` 用 esbuild 生成自包含 Host 与 DSH Client 工厂（React/React DOM 由 DSH 模块表提供），把构建后的桌面与 sonner 样式作用域化后内联。产物包含 locale、SVG 图标、详情和上述三线 `engines.dsh`，由 FlowTask 安装包 `extraResources` 放到 `resources/dsh-plugin`，通过 DSH 的本地插件安装流程安装。
 - **一键安装与更新**：FlowTask 只把随包插件目录交给 DSH Desktop 安装自带的 `dsh-desktop-host/lib/cli.js`，以 `plugin --profile desktop add <插件目录>` 运行。该 CLI 只有 Desktop 安装载体能管理保留的 desktop profile；普通 PATH 上的 `dsh` 不具备该权限，也不会被选用。FlowTask 不构造命令行字符串、不经过 shell，参数来自已核对的安装与主进程插件目录，并使用显式目标 `DSH_HOME` 和最小环境白名单（不含 FlowTask API 令牌或桥凭据）。兼容性检查、profile 文件锁、失败回滚和 bundle 启用都仍由 DSH 完成；FlowTask 不授予版本豁免。
 - **目标与状态**：页面只读识别运行中的 DSH Desktop Host（安装可执行文件、当前 profile 与 DSH 版本须属于同一安装），无运行实例时仅接受卸载登记中唯一且在默认 `DSH_HOME` 中已初始化的目标。有多个运行实例时，仅当 FlowTask 进程的 `DSH_HOME` 精确匹配其中一个时选择它，否则返回目标不唯一。状态区分未安装、当前、待更新、已禁用、损坏、不兼容、随包源缺失及目标阻断；同一时间只允许一个安装操作。退出码为零后还要重新读取依赖、启用 bundle 和解析版本，只有回读为 `current` 才报告“已安装并启用”。热加载由 DSH 自己决定；FlowTask 不自动重启 DSH，也不自动生成或完成配对。
 - **桌面剪贴板**：配对码与配置复制走主进程 Electron `clipboard.writeText` 的只写 IPC，输入限定为非空、最长 256 KiB 并经严格 schema 校验；不提供读取面，不记录复制内容，也不放宽 Chromium 权限处理。DSH 页复用桌面共享复制函数，非 Electron 环境保留浏览器复制降级。该修复覆盖配对码、设置令牌、MCP 配置等复制入口。
 
 ## 兼容与限制
 
-- 需要 FlowTask 2.5.4 与 DSH `0.2.2-rc.5` 起的 0.2.x 或 `0.3.0-rc.1` 起的 0.3.x（`<0.4.0`）同机运行；`0.4.0` 起未验证，由 DSH 拒绝。FlowTask 关闭时 DSH 保留凭据并等待重连。一键安装/更新仅在 Windows 上提供。
+- 需要 FlowTask 2.6.2 与 DSH `0.2.2-rc.5` 起的 0.2.x、`0.3.0-rc.1` 起的 0.3.x 或 `0.4.0-alpha.2` 起的 0.4.x 同机运行；`0.4.0-alpha.1` 与 0.5 起未验证，由 DSH 拒绝。FlowTask 关闭时 DSH 保留凭据并等待重连。一键安装/更新仅在 Windows 上提供。
 - 同步的是头脑风暴的持久数据；搜索、筛选、标签页、画布视口、选中项和未提交的表单不跨端共享。
 - 任务详情页不进入 DSH；画布中的任务链接显示为不可跳转。生成任务、定稿、Fork、审阅等画布操作仍通过共享工作台完成。
 - MCP 仍只有 8 个工具，外部 AI 仍只能提议；DSH 插件不注册 Agent Tool。

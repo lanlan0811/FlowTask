@@ -16,17 +16,28 @@ function read(file: string): string {
   return fs.readFileSync(file, 'utf8')
 }
 
-describe('DSH 双版本线兼容门禁', () => {
-  it('engines.dsh 在 DSH 含预发布判定与普通 semver 下都接受两条目标版本线', () => {
+describe('DSH 三版本线兼容门禁', () => {
+  it('engines.dsh 在 DSH 含预发布判定与普通 semver 下都接受三条目标版本线', () => {
     expect(typeof dshRange).toBe('string')
-    for (const version of ['0.2.2-rc.5', '0.2.9', '0.3.0-rc.1', '0.3.0', '0.3.9']) {
+    for (const version of [
+      '0.2.2-rc.5',
+      '0.2.9',
+      '0.3.0-rc.1',
+      '0.3.0',
+      '0.3.9',
+      '0.4.0-alpha.2',
+      '0.4.0-alpha.3',
+      '0.4.0-rc.1',
+      '0.4.0',
+      '0.4.9'
+    ]) {
       expect(semver.satisfies(version, dshRange, { includePrerelease: true }), `DSH matcher 应接受 ${version}`).toBe(true)
       expect(semver.satisfies(version, dshRange), `普通 semver 应接受 ${version}`).toBe(true)
     }
   })
 
-  it('engines.dsh 拒绝过旧版本和 0.4.0 起的未验证版本', () => {
-    for (const version of ['0.2.1-rc.5', '0.2.2-rc.4', '0.4.0-0', '0.4.0', '0.5.0']) {
+  it('engines.dsh 拒绝过旧版本、0.4.0-alpha.1 与 0.5.0 起的未验证版本', () => {
+    for (const version of ['0.2.1-rc.5', '0.2.2-rc.4', '0.4.0-alpha.1', '0.5.0-alpha.1', '0.5.0']) {
       expect(semver.satisfies(version, dshRange, { includePrerelease: true }), `DSH matcher 应拒绝 ${version}`).toBe(false)
       expect(semver.satisfies(version, dshRange), `普通 semver 应拒绝 ${version}`).toBe(false)
     }
