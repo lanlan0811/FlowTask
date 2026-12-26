@@ -153,7 +153,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - 渲染层新增 jsdom + React Testing Library 入口（`vitest.config.mts` 纳入 `.test.tsx` 与 `@` 别名），当前有 `ThemeSegmentedSelect.test.tsx`；外观样式契约在 `apps/desktop/src/main/__tests__/liquid-glass-css.test.ts`。真实像素/计算样式由 `scripts/acceptance-v260/visual-audit.mjs` 生成，不注册为 E2E 测试。
 - 液态玻璃：`data-liquid="on"` 的材质独立于 `data-glass`（背景模糊开关）。毛玻璃关闭后不渲染 `.ft-glass-plate` 且弹层/选择器显式 `backdrop-filter:none`，但液态光层与表面仍保留。`contrast-audit.mjs` 对浅/深×6 配色×毛玻璃开/关×纯黑/纯白壁纸做 108 个实际像素样本，要求全部 ≥4.5:1。
 - 头脑风暴整条删除：`brainstorm-soft-delete.test.ts` 覆盖 active/archived、UI-only、过期修订、迟到提议、计数/列表/版本隐藏、历史行与任务来源保留；`e2e/journey-brainstorm.spec.ts` 覆盖归档画布删除、进行中列表删除、来源已删除标记、深链接错误页与刷新不复活；API 测试验证删除后 REST 404 与 MCP 工具仍为 8。
-- 开机自启动：`autostart.test.ts` 覆盖默认关闭、opt-in 持久化、启动校正、持久化失败回滚、不支持环境与真实 Electron 适配器参数；`e2e/journey-lifecycle.spec.ts` 使用仅未打包态可用的临时文件适配器验证开关、带固定参数隐藏启动、第二实例显示窗口、关闭后带参数正常显示；不修改验收机真实启动项。真实安装版 Windows 登录项在打包态验收中单独验证。
+- 开机自启动：`autostart.test.ts` 覆盖默认关闭、opt-in 持久化、启动校正、持久化失败回滚、读取失败明确报错（v2.6.1）、不支持环境与真实 Electron 适配器参数；`AutoStartSetting.test.tsx` 覆盖读取中取消禁用、不支持/失败重试、保存中取消重复提交、切换失败不假开（v2.6.1）；`e2e/journey-lifecycle.spec.ts` 使用仅未打包态可用的临时文件适配器验证开关、带固定参数隐藏启动、真实第二个 Electron 进程唤窗（v2.6.1）、关闭后带参数正常显示；不修改验收机真实启动项。真实安装版 Windows 登录项在打包态验收中单独验证。
 
 ## 发布流程
 

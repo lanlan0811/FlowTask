@@ -77,16 +77,18 @@ export class AutoStartService {
 
   initialize(): AutoStartState {
     this.preferredEnabled = readJsonBoolean(this.options.filePath)
-    if (!this.options.adapter.isSupported()) return this.getState()
+    if (!this.options.adapter.isSupported()) return { supported: false, enabled: false }
     try {
       const actual = this.options.adapter.isEnabled()
       if (actual !== this.preferredEnabled) {
         this.options.adapter.setEnabled(this.preferredEnabled)
       }
+      return { supported: true, enabled: this.options.adapter.isEnabled() }
     } catch (error) {
       this.options.onError?.('启动时校正开机自启动失败', error)
+      // 启动时读取失败不能阻止主进程启动；后续 autostart.get 会返回明确错误供界面重试。
+      return { supported: true, enabled: false }
     }
-    return this.getState()
   }
 
   preferenceEnabled(): boolean {
@@ -100,7 +102,10 @@ export class AutoStartService {
       return { supported: true, enabled: this.options.adapter.isEnabled() }
     } catch (error) {
       this.options.onError?.('读取开机自启动状态失败', error)
-      return { supported: true, enabled: false }
+      throw new FlowTaskError(
+        'INTERNAL_ERROR',
+        `读取开机自启动状态失败：${error instanceof Error ? error.message : String(error)}`
+      )
     }
   }
 
@@ -147,6 +152,6 @@ export class AutoStartService {
         `保存开机自启动偏好失败：${error instanceof Error ? error.message : String(error)}`
       )
     }
-    return this.getState()
+    return { supported: true, enabled }
   }
 }

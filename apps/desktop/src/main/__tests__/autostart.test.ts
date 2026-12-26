@@ -129,4 +129,27 @@ describe('AutoStartService', () => {
     expect(isAutoStartLaunch(['flowtask.exe', AUTOSTART_ARG])).toBe(true)
     expect(isAutoStartLaunch(['flowtask.exe'])).toBe(false)
   })
+
+  it('returns a real error for an unreadable login item instead of a fake disabled state', () => {
+    const filePath = path.join(tempDir(), 'autostart.json')
+    let unreadable = true
+    const calls: boolean[] = []
+    const adapter: AutoStartAdapter = {
+      isSupported: () => true,
+      isEnabled: () => {
+        if (unreadable) throw new Error('registry busy')
+        return false
+      },
+      setEnabled: (enabled) => {
+        calls.push(enabled)
+      }
+    }
+    const service = new AutoStartService({ filePath, adapter })
+    // 启动流程不能因为一次读取失败而崩溃。
+    expect(service.initialize()).toEqual({ supported: true, enabled: false })
+    expect(() => service.getState()).toThrow(/读取开机自启动状态失败：registry busy/)
+    expect(calls).toEqual([])
+    unreadable = false
+    expect(service.getState()).toEqual({ supported: true, enabled: false })
+  })
 })

@@ -28,24 +28,37 @@ export function AutoStartSetting() {
     }
   }
 
-  const hint = query.isError
-    ? `读取开机自启动失败：${errorMessage(query.error)}`
-    : query.isLoading
-      ? '正在读取开机自启动状态…'
-      : !supported
-        ? '仅已安装的 Windows 版本可用；当前环境不会修改系统启动项。'
-        : enabled
-          ? '登录 Windows 后会在托盘静默启动，不弹出主窗口。'
-          : '默认关闭；开启后登录 Windows 时静默启动到托盘。'
+  const hint = saving
+    ? '正在保存开机自启动设置…'
+    : query.isError
+      ? `读取开机自启动失败：${errorMessage(query.error)}`
+      : query.isLoading
+        ? '正在读取开机自启动状态…'
+        : !supported
+          ? '仅已安装的 Windows 版本可用；当前环境不会修改系统启动项。'
+          : enabled
+            ? '登录 Windows 后会在托盘静默启动，不弹出主窗口。'
+            : '默认关闭；开启后登录 Windows 时静默启动到托盘。'
 
   return (
     <div className="ft-switchrow">
       <div className="ft-switchtext">
         <strong>开机自启动</strong>
-        <span id="autostart-hint" data-testid="autostart-hint">
+        <span id="autostart-hint" data-testid="autostart-hint" aria-live="polite">
           {hint}
         </span>
       </div>
+      {query.isError ? (
+        <button
+          type="button"
+          className="ts-btn ts-btn--secondary ts-btn--sm"
+          data-testid="autostart-retry"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          {query.isFetching ? '重试中…' : '重试'}
+        </button>
+      ) : null}
       <input
         className="ft-toggle"
         type="checkbox"
