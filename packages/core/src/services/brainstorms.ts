@@ -2090,6 +2090,7 @@ export class BrainstormsService {
   }
 
   similarProposals(brainstormId: string): string[][] {
+    this.requireStorm(brainstormId)
     const nodes = this.liveNodes(brainstormId).filter((n) => n.status === 'proposed')
     const groups: string[][] = []
     const used = new Set<string>()

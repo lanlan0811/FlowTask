@@ -63,6 +63,7 @@ describe('头脑风暴整条软删除', () => {
     expect(errorCode(() => core.brainstorms.overview(id))).toBe('NOT_FOUND')
     expect(errorCode(() => core.brainstorms.readiness(id))).toBe('NOT_FOUND')
     expect(errorCode(() => core.brainstorms.traceability(id))).toBe('NOT_FOUND')
+    expect(errorCode(() => core.brainstorms.similarProposals(id))).toBe('NOT_FOUND')
     expect(errorCode(() => core.brainstorms.version(versionId))).toBe('NOT_FOUND')
     expect(
       errorCode(() =>

@@ -353,4 +353,33 @@ describe('FlowTask 独立画布桥', () => {
     })
     expect(success.status).toBe(200)
   })
+
+  it('已删除头脑风暴的 similarGroups 画布桥查询返回 NOT_FOUND', async () => {
+    const test = await setup()
+    const token = await pair(test.base, test.server)
+    const created = test.core.brainstorms.create(
+      { title: '桥接待删风暴', seedIdea: '桥接种子' },
+      { source: 'ui', actor: 'bridge-test' }
+    )
+    const brainstormId = created.brainstorm.id
+    const before = await jsonRequest(test.base, '/v1/query', {
+      method: 'POST',
+      token,
+      body: { type: 'brainstorm.similarGroups', input: { brainstormId } }
+    })
+    expect(before.status).toBe(200)
+    expect(before.body.data).toEqual([])
+
+    test.core.brainstorms.deleteStorm(
+      { brainstormId, expectedRevision: created.brainstorm.revision },
+      { source: 'ui', actor: 'bridge-test' }
+    )
+    const after = await jsonRequest(test.base, '/v1/query', {
+      method: 'POST',
+      token,
+      body: { type: 'brainstorm.similarGroups', input: { brainstormId } }
+    })
+    expect(after.status).toBe(404)
+    expect((after.body.error as { code: string }).code).toBe('NOT_FOUND')
+  })
 })

@@ -106,4 +106,5 @@
 - 删除允许 active 与 archived；归档状态仍只读，仅这一项整条删除是例外。需带必填 `expectedRevision`，过期/重复请求返回冲突或 NOT_FOUND；不新增 REST 路由、MCP 工具、MCP 动作或 DSH 画布桥 capability，共享工作台仅在桌面宿主传入回调时显示删除。
 - 同一事务中给 `brainstorms.deleted_at` 写 ISO 时间、`revision+1`、清 `brainstorm_undo`、写 `brainstorm.delete` 审计并发出 `brainstorms.changed` 领域事件（action=`brainstorm.delete`，同时失效任务/任务详情缓存以更新来源标记）。节点、版本、轮次、生成批次与任务链接行全部保留。
 - 普通 list/counts/get/overview/traceability/版本读取与所有写入一律把 `deleted_at IS NOT NULL` 的风暴视为不存在；外部迟到提议、节点建改、归档更新、Fork、定稿与生成均被拒，不能复活。已生成任务保留，任务详情经直接来源查询显示 `brainstormDeletedAt` 且来源文案加“已删除”。
+- v2.6.1 起 `brainstorm.similarGroups` 的 `similarProposals()` 读取入口同样调用 `requireStorm()`：已删除风暴经 IPC 与 DSH 画布桥查询均返回 `NOT_FOUND`；正常风暴的相似提议分组不变。
 - 列表与计数按未删除行计算；删除画布后立即回列表。删除后的深链接显示“头脑风暴不存在或已删除”及“返回头脑风暴列表”，不重试死画布；UI 不提供恢复入口。历史版本、任务来源与审计保留用于追溯，但不再出现在正常风暴入口。
