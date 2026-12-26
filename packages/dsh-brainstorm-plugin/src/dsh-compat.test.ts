@@ -1,46 +1,27 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import semver from 'semver'
 import { describe, expect, it } from 'vitest'
 
 const pluginDir = path.resolve(import.meta.dirname, '..')
 const rootDir = path.resolve(pluginDir, '..', '..')
 const pluginPackage = JSON.parse(fs.readFileSync(path.join(pluginDir, 'package.json'), 'utf8')) as {
   version: string
-  engines?: { dsh?: string }
+  engines?: Record<string, string>
+  peerDependencies?: Record<string, string>
   dsh?: { client?: { platform?: string; immediately?: boolean; inject?: string[] } }
 }
-const dshRange = pluginPackage.engines?.dsh ?? ''
 
 function read(file: string): string {
   return fs.readFileSync(file, 'utf8')
 }
 
-describe('DSH 三版本线兼容门禁', () => {
-  it('engines.dsh 在 DSH 含预发布判定与普通 semver 下都接受三条目标版本线', () => {
-    expect(typeof dshRange).toBe('string')
-    for (const version of [
-      '0.2.2-rc.5',
-      '0.2.9',
-      '0.3.0-rc.1',
-      '0.3.0',
-      '0.3.9',
-      '0.4.0-alpha.2',
-      '0.4.0-alpha.3',
-      '0.4.0-rc.1',
-      '0.4.0',
-      '0.4.9'
-    ]) {
-      expect(semver.satisfies(version, dshRange, { includePrerelease: true }), `DSH matcher 应接受 ${version}`).toBe(true)
-      expect(semver.satisfies(version, dshRange), `普通 semver 应接受 ${version}`).toBe(true)
-    }
-  })
-
-  it('engines.dsh 拒绝过旧版本、0.4.0-alpha.1 与 0.5.0 起的未验证版本', () => {
-    for (const version of ['0.2.1-rc.5', '0.2.2-rc.4', '0.4.0-alpha.1', '0.5.0-alpha.1', '0.5.0']) {
-      expect(semver.satisfies(version, dshRange, { includePrerelease: true }), `DSH matcher 应拒绝 ${version}`).toBe(false)
-      expect(semver.satisfies(version, dshRange), `普通 semver 应拒绝 ${version}`).toBe(false)
-    }
+describe('DSH 不设版本门槛', () => {
+  it('不声明 engines，也没有任何 DSH peer 版本范围', () => {
+    expect(pluginPackage.engines).toBeUndefined()
+    const dshPeers = Object.keys(pluginPackage.peerDependencies ?? {}).filter(
+      (name) => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-')
+    )
+    expect(dshPeers).toEqual([])
   })
 
   it('只声明 Web 动态客户端并使用空的外部 UI 包注入列表', () => {

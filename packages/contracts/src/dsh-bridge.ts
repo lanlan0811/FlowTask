@@ -154,7 +154,7 @@ export interface DshBridgePairingCode {
 export interface DshBridgePluginInfo {
   pluginDirectory: string
   pluginVersion: string
-  enginesDsh: string
+  enginesDsh: string | null
   bridgeRunning: boolean
   bridgeProtocolVersion: number
   bridgeEndpoint: string | null

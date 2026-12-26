@@ -148,7 +148,7 @@ export function DshPluginPage() {
           <h2>DSH 插件</h2>
           <p>
             把 FlowTask 的完整头脑风暴工作台接入 DSH。识别到正在使用的 DSH
-            Desktop 后，可在这里直接安装；兼容性检查、配置写入和启用由 DSH Desktop
+            Desktop 后，可在这里直接安装；加载校验、配置写入和启用由 DSH Desktop
             自己的安装程序完成。画布桥只在本机回环地址通信，并使用独立的配对凭据。
           </p>
         </div>
@@ -274,9 +274,12 @@ export function DshPluginPage() {
             </button>
           </div>
 
-          <p className="ft-tiny ft-muted mt-3">
-            当前插件提供完整画布并只同步头脑风暴数据。需 DSH {data.enginesDsh} 与当前 FlowTask
-            同机运行；插件版本与 FlowTask 安装包一致。
+          <p className="ft-tiny ft-muted mt-3" data-testid="dsh-version-policy">
+            当前插件提供完整画布并只同步头脑风暴数据。
+            {data.enginesDsh
+              ? `需 DSH ${data.enginesDsh} 与当前 FlowTask 同机运行；`
+              : '不声明 DSH 版本范围，由 DSH 在安装和加载时自行判定；'}
+            插件版本与 FlowTask 安装包一致。
           </p>
         </section>
 

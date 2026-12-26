@@ -11,7 +11,7 @@ vi.mock('sonner', () => ({ toast }))
 function info() {
   return {
     pluginVersion: '2.6.0',
-    enginesDsh: '>=0.2.2',
+    enginesDsh: null,
     bridgeRunning: true,
     clients: []
   }
@@ -66,6 +66,8 @@ describe('DshPluginPage 状态与动作边界', () => {
     expect((await screen.findByTestId('dsh-install-success')).textContent).toContain('已安装并启用')
     expect(screen.queryByTestId('dsh-install-button')).toBeNull()
     expect(screen.getByText(/无需再次安装/)).toBeTruthy()
+    expect(screen.getByTestId('dsh-version-policy').textContent).toContain('不声明 DSH 版本范围')
+    expect(screen.getByTestId('dsh-version-policy').textContent).not.toContain('null')
   })
 
   it('outdated 时显示一键更新并调用真实安装 IPC', async () => {

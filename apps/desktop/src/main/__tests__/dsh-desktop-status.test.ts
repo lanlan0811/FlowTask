@@ -48,7 +48,7 @@ interface Fixture {
 async function createFixture(options: {
   desktopVersion?: string
   pluginVersion?: string
-  enginesDsh?: string
+  enginesDsh?: string | null
 } = {}): Promise<Fixture> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'flowtask-dsh-status-'))
   temporaryDirectories.push(root)
@@ -88,11 +88,14 @@ async function createFixture(options: {
     name: '@deepseek-ai/dsh',
     version: options.desktopVersion ?? '0.3.0-rc.4'
   })
-  await writeJson(path.join(pluginDirectory, 'package.json'), {
+  const pluginManifest: Record<string, unknown> = {
     name: packageName,
-    version: options.pluginVersion ?? '2.5.3',
-    engines: { dsh: options.enginesDsh ?? '^0.3.0-rc.4' }
-  })
+    version: options.pluginVersion ?? '2.5.3'
+  }
+  if (options.enginesDsh !== null) {
+    pluginManifest.engines = { dsh: options.enginesDsh ?? '^0.3.0-rc.4' }
+  }
+  await writeJson(path.join(pluginDirectory, 'package.json'), pluginManifest)
   return {
     root,
     installDir,
@@ -410,6 +413,44 @@ describe('DSH Desktop 目标发现与只读状态', () => {
     expect(missingSource.status).toMatchObject({
       state: 'ready',
       pluginState: 'source-missing',
+      canInstall: false
+    })
+  })
+
+  it('随包插件不声明 engines 时不受 DSH 版本门槛限制，可安装并回读 current', async () => {
+    const missingFixture = await createFixture({
+      desktopVersion: '9.9.9',
+      enginesDsh: null
+    })
+    await createProfile(missingFixture)
+    const missing = await serviceOf(missingFixture, {
+      processes: [runningProcess(missingFixture)],
+      installations: []
+    }).inspect()
+    expect(missing.status).toMatchObject({
+      state: 'ready',
+      desktopVersion: '9.9.9',
+      pluginState: 'missing',
+      canInstall: true
+    })
+
+    const currentFixture = await createFixture({
+      desktopVersion: '9.9.9',
+      pluginVersion: '2.6.3',
+      enginesDsh: null
+    })
+    await createProfile(currentFixture, {
+      installed: true,
+      installedVersion: '2.6.3',
+      enabled: true
+    })
+    const current = await serviceOf(currentFixture, {
+      processes: [runningProcess(currentFixture)],
+      installations: []
+    }).inspect()
+    expect(current.status).toMatchObject({
+      state: 'ready',
+      pluginState: 'current',
       canInstall: false
     })
   })

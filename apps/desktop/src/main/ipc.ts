@@ -121,13 +121,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   const dshDesktopController = dshDesktop ?? createDshDesktopController(dshPluginPath)
   const dshInfo = async () => {
     let pluginVersion = '未构建'
-    let enginesDsh = '^0.3.0-rc.4'
+    let enginesDsh: string | null = null
     try {
       const manifest = JSON.parse(
         await readFile(path.join(dshPluginPath, 'package.json'), 'utf8')
       ) as { version?: string; engines?: { dsh?: string } }
       pluginVersion = manifest.version ?? pluginVersion
-      enginesDsh = manifest.engines?.dsh ?? enginesDsh
+      enginesDsh = manifest.engines?.dsh ?? null
     } catch {
       // 安装页会如实显示插件未构建，不伪造可安装性
     }
