@@ -94,4 +94,23 @@ describe('LogsPage 筛选地址状态', () => {
     )
     expect(screen.getByTestId('location-probe').textContent).not.toContain('auditSource')
   })
+
+  it('日志标签支持方向键切换并把焦点移到新标签', async () => {
+    window.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+      callback(0)
+      return 1
+    }) as typeof window.requestAnimationFrame
+    const { integrations } = mount('/logs')
+    await screen.findByText('没有操作日志')
+    const auditTab = screen.getByRole('tab', { name: /操作日志/ })
+    auditTab.focus()
+    fireEvent.keyDown(auditTab, { key: 'ArrowRight' })
+    await waitFor(() =>
+      expect(screen.getByTestId('location-probe').textContent).toContain('tab=integrations')
+    )
+    const integrationTab = screen.getByRole('tab', { name: /外部调用/ })
+    expect(integrationTab.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(integrationTab)
+    await waitFor(() => expect(integrations).toHaveBeenCalled())
+  })
 })
