@@ -259,6 +259,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'logs.notifications': (input) => core.logs.notifications(input),
     'logs.rollbackPreview': (input) => core.logs.previewRollback(input.logId),
     'logs.rollback': (input) => core.logs.rollback(input.logId, wc),
+    'appearance.bootstrap': () => configStore.get().preferences,
     'appearance.catalog': () =>
       catalogWithRotation(configStore.get().preferences.wallpaper),
     'appearance.importWallpaper': async () => {

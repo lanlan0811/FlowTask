@@ -156,6 +156,7 @@ import {
   UpdatePreferencesInputSchema,
   type AgentSkillInstallResult,
   type AgentSkillView,
+  type AppPreferences,
   type BackupResult,
   type McpAgentConfigureResult,
   type McpAgentView,
@@ -292,6 +293,7 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'logs.notifications': ListNotificationLogsInputSchema,
   'logs.rollbackPreview': AuditLogIdInputSchema,
   'logs.rollback': AuditLogIdInputSchema,
+  'appearance.bootstrap': AppearanceEmptyInputSchema,
   'appearance.catalog': AppearanceEmptyInputSchema,
   'appearance.importWallpaper': AppearanceEmptyInputSchema,
   'appearance.deleteWallpaper': DeleteWallpaperInputSchema,
@@ -458,6 +460,7 @@ export interface FlowTaskApi {
     rollback(input: AuditLogIdInputSchemaInput): Promise<RollbackResult>
   }
   appearance: {
+    bootstrap(input?: Record<string, never>): Promise<AppPreferences>
     catalog(input?: Record<string, never>): Promise<AppearanceCatalog>
     importWallpaper(input?: Record<string, never>): Promise<AppearanceImportResult>
     deleteWallpaper(input: DeleteWallpaperInputSchemaInput): Promise<AppearanceCatalog>
@@ -719,7 +722,7 @@ export const IPC_DOMAINS = {
   ],
   templates: ['list', 'get', 'createFromTask', 'update', 'delete', 'apply'],
   logs: ['audit', 'auditDetail', 'integrations', 'notifications', 'rollbackPreview', 'rollback'],
-  appearance: ['catalog', 'importWallpaper', 'deleteWallpaper'],
+  appearance: ['bootstrap', 'catalog', 'importWallpaper', 'deleteWallpaper'],
   settings: [
     'get',
     'updatePreferences',

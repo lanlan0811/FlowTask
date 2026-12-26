@@ -29,6 +29,14 @@ beforeAll(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  document.documentElement.className = ''
+  delete document.documentElement.dataset.theme
+  delete document.documentElement.dataset.palette
+  delete document.documentElement.dataset.glass
+  delete document.documentElement.dataset.liquid
+  delete document.documentElement.dataset.wallpaper
+  delete document.documentElement.dataset.wallpaperFit
+  document.documentElement.style.removeProperty('--ft-glass-blur')
 })
 
 describe('AppearanceProvider 可见性与外观派生状态', () => {
@@ -96,5 +104,49 @@ describe('AppearanceProvider 可见性与外观派生状态', () => {
       visibilityCallback?.(true)
     })
     await waitFor(() => expect(screen.getByTestId('appearance-wallpaper')).toBeTruthy())
+  })
+
+  it('settings 尚未返回时先用启动外观摘要，并并行加载壁纸目录', async () => {
+    const pending = new Promise<never>(() => undefined)
+    const catalog = vi.fn().mockResolvedValue({
+      items: [],
+      defaultId: null,
+      effective: {
+        requested: { source: 'none' },
+        kind: 'none',
+        wallpaper: null,
+        fallbackReason: null
+      }
+    })
+    window.flowtask = {
+      settings: { get: vi.fn().mockReturnValue(pending) },
+      appearance: { catalog },
+      memory: { status: vi.fn().mockReturnValue(pending) },
+      events: { onWindowVisibility: vi.fn(() => () => undefined) }
+    } as unknown as typeof window.flowtask
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    })
+    const bootstrap = {
+      ...DEFAULT_PREFERENCES,
+      theme: 'dark' as const,
+      colorPalette: 'violet' as const,
+      glassEnabled: false,
+      glassBlurPx: 24
+    }
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AppearanceProvider bootstrap={bootstrap}>
+          <WallpaperProbe />
+        </AppearanceProvider>
+      </QueryClientProvider>
+    )
+
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
+    expect(document.documentElement.dataset.palette).toBe('violet')
+    expect(document.documentElement.dataset.glass).toBe('off')
+    expect(document.documentElement.style.getPropertyValue('--ft-glass-blur')).toBe('24px')
+    expect(screen.getByTestId('wallpaper-probe').textContent).toContain(':24')
+    await waitFor(() => expect(catalog).toHaveBeenCalled())
   })
 })

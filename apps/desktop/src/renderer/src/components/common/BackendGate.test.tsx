@@ -1,0 +1,155 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { BackendPhase, BackendStatus } from '@flowtask/contracts'
+import { BackendGate } from './BackendGate'
+
+function makeStatus(
+  phase: BackendPhase,
+  overrides: Partial<BackendStatus> = {}
+): BackendStatus {
+  return {
+    phase,
+    detail: phase === 'starting-core' ? '正在启动 FlowTask 后台服务…' : '后台状态详情',
+    attempt: 0,
+    maxAttempts: 6,
+    lastError: null,
+    changedAt: '2026-01-01T00:00:00.000Z',
+    revision: 1,
+    generation: 1,
+    pid: 100,
+    ...overrides
+  }
+}
+
+function mount(initial: BackendStatus, retryResult: BackendStatus = makeStatus('ready')) {
+  let listener: ((next: BackendStatus) => void) | null = null
+  const retry = vi.fn().mockResolvedValue(retryResult)
+  window.flowtask = {
+    backend: { status: vi.fn().mockResolvedValue(initial), retry },
+    events: {
+      onBackendStatus: vi.fn((callback: (next: BackendStatus) => void) => {
+        listener = callback
+        return () => undefined
+      })
+    }
+  } as unknown as typeof window.flowtask
+  const view = render(
+    <BackendGate>
+      <div data-testid="ready-content">任务总览</div>
+    </BackendGate>
+  )
+  return {
+    ...view,
+    retry,
+    emit(next: BackendStatus) {
+      act(() => listener?.(next))
+    }
+  }
+}
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('BackendGate 启动工作台', () => {
+  it('真实阶段推进三阶段轨道，ready 后进入业务内容', async () => {
+    const view = mount(makeStatus('starting-core'))
+    await screen.findByTestId('backend-gate')
+    expect(screen.getByTestId('backend-gate').getAttribute('data-phase')).toBe('starting-core')
+    expect(screen.getByTestId('backend-gate-phase').textContent).toBe('打开数据目录与数据库')
+    expect(
+      [...view.container.querySelectorAll('.ft-startup__step')].map((node) =>
+        node.getAttribute('data-state')
+      )
+    ).toEqual(['active', 'pending', 'pending'])
+
+    view.emit(
+      makeStatus('starting-api', {
+        revision: 2,
+        detail: '正在启动本地 API / MCP 服务…'
+      })
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('backend-gate').getAttribute('data-phase')).toBe('starting-api')
+    )
+    expect(
+      [...view.container.querySelectorAll('.ft-startup__step')].map((node) =>
+        node.getAttribute('data-state')
+      )
+    ).toEqual(['done', 'active', 'pending'])
+
+    view.emit(makeStatus('starting-bridge', { revision: 3 }))
+    await waitFor(() =>
+      expect(screen.getByTestId('backend-gate').getAttribute('data-phase')).toBe('starting-bridge')
+    )
+    expect(
+      [...view.container.querySelectorAll('.ft-startup__step')].map((node) =>
+        node.getAttribute('data-state')
+      )
+    ).toEqual(['done', 'done', 'active'])
+
+    view.emit(makeStatus('ready', { revision: 4, detail: '后台服务已就绪' }))
+    expect(await screen.findByTestId('ready-content')).toBeTruthy()
+    expect(screen.queryByTestId('backend-gate')).toBeNull()
+  })
+
+  it('失败时保留详情与最后一次错误，点击重试成功后恢复业务内容', async () => {
+    const user = userEvent.setup()
+    const view = mount(
+      makeStatus('failed', {
+        revision: 3,
+        detail: '后台初始化失败（数据库损坏）',
+        lastError: 'SqliteError: file is not a database',
+        attempt: 2
+      }),
+      makeStatus('ready', { revision: 99, detail: '后台服务已就绪' })
+    )
+    await screen.findByTestId('backend-gate')
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(screen.getByTestId('backend-gate-detail').textContent).toContain('后台初始化失败')
+    expect(screen.getByTestId('backend-gate-attempt').textContent).toContain('2/6')
+    expect(screen.getByText('SqliteError: file is not a database')).toBeTruthy()
+    expect(
+      [...view.container.querySelectorAll('.ft-startup__step')].every(
+        (node) => node.getAttribute('data-state') === 'pending'
+      )
+    ).toBe(true)
+
+    await user.click(screen.getByTestId('backend-gate-retry'))
+    expect(view.retry).toHaveBeenCalledTimes(1)
+    expect(await screen.findByTestId('ready-content')).toBeTruthy()
+  })
+
+  it('blocked 不提供重试，保留重新加载入口和安全说明', async () => {
+    mount(
+      makeStatus('blocked', {
+        detail: '无法确认旧后台进程已退出',
+        lastError: '无法确认旧后台进程已退出'
+      })
+    )
+    await screen.findByTestId('backend-gate')
+    expect(screen.getByRole('alert').textContent).toContain('已安全停止启动')
+    expect(screen.queryByTestId('backend-gate-retry')).toBeNull()
+    expect(screen.getByTestId('backend-gate-reload')).toBeTruthy()
+    expect(screen.getByText(/不能确认旧后台进程已经退出|未能确认旧后台进程已经退出/)).toBeTruthy()
+  })
+
+  it('自动恢复/重启显示恢复次数但不当作失败告警', async () => {
+    mount(
+      makeStatus('recovering', {
+        detail: '后台服务中断，正在安全停止旧后台进程并恢复…',
+        attempt: 2,
+        maxAttempts: 6
+      })
+    )
+    await screen.findByTestId('backend-gate')
+    expect(screen.getByTestId('backend-gate').getAttribute('data-phase')).toBe('recovering')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByTestId('backend-gate-attempt').textContent).toContain('自动恢复第 2/6 次')
+    expect(screen.queryByTestId('backend-gate-retry')).toBeNull()
+    expect(screen.getByText(/后台服务就绪后会自动进入任务页面/)).toBeTruthy()
+  })
+})

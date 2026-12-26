@@ -13,6 +13,7 @@ import { lazyRoute } from '@/lib/lazy-route'
 import { RouteErrorBoundary } from '@/components/common/RouteErrorBoundary'
 import { applyMemoryTier, trimQueryCache } from '@/lib/memory-tier'
 import { BackendGate } from '@/components/common/BackendGate'
+import type { AppPreferences } from '@flowtask/contracts'
 
 const TasksLayout = lazyRoute(() =>
   import('@/pages/tasks/TasksLayout').then((m) => ({ default: m.TasksLayout }))
@@ -160,12 +161,16 @@ function AppShell() {
   )
 }
 
-export default function App() {
+export default function App({
+  bootstrapPreferences = null
+}: {
+  bootstrapPreferences?: AppPreferences | null
+} = {}) {
   return (
-    <BackendGate>
-      <AppearanceProvider>
+    <AppearanceProvider bootstrap={bootstrapPreferences}>
+      <BackendGate>
         <AppShell />
-      </AppearanceProvider>
-    </BackendGate>
+      </BackendGate>
+    </AppearanceProvider>
   )
 }

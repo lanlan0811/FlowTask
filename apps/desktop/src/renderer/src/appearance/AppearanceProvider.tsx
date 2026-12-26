@@ -67,7 +67,13 @@ function getSystemDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
-export function AppearanceProvider({ children }: { children: ReactNode }) {
+export function AppearanceProvider({
+  children,
+  bootstrap = null
+}: {
+  children: ReactNode
+  bootstrap?: AppPreferences | null
+}) {
   const settings = useSettings()
   const memoryStatus = useQuery({
     queryKey: ['memory', 'status'],
@@ -95,7 +101,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('visibilitychange', onVisibilityChange)
   }, [])
 
-  const saved = settings.data?.preferences ?? DEFAULT_PREFERENCES
+  const saved = settings.data?.preferences ?? bootstrap ?? DEFAULT_PREFERENCES
   const preferences = useMemo<AppPreferences>(
     () => ({ ...saved, ...(preview ?? {}) }),
     [saved, preview]
@@ -108,7 +114,9 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const catalogQuery = useQuery({
     queryKey: ['appearance', 'catalog', wallpaperKey],
     queryFn: () => window.flowtask.appearance.catalog({}),
-    enabled: !settings.isLoading,
+    // Catalog lives in main-process wallpaper storage and must be usable before
+    // the backend (and therefore settings.get) is ready.
+    enabled: true,
     placeholderData: keepPreviousData,
     staleTime: 10_000
   })

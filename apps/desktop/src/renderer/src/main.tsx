@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { HashRouter } from 'react-router-dom'
+import type { AppPreferences } from '@flowtask/contracts'
 import '@xyflow/react/dist/style.css'
 import './styles/global.css'
 import './styles/canvas.css'
@@ -29,15 +30,28 @@ const queryClient = new QueryClient({
 
 const root = document.getElementById('root')
 if (!root) throw new Error('未找到渲染根节点')
+const rootElement = root
 
-ReactDOM.createRoot(root).render(
-  <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <HashRouter>
-        <UpdaterProvider>
-          <App />
-        </UpdaterProvider>
-      </HashRouter>
-    </QueryClientProvider>
-  </React.StrictMode>
-)
+async function renderApplication(): Promise<void> {
+  // Read the small local appearance snapshot before the first React paint.
+  // It comes straight from main-process config.json and never waits for Core.
+  let bootstrapPreferences: AppPreferences | null = null
+  try {
+    bootstrapPreferences = await window.flowtask.appearance.bootstrap()
+  } catch {
+    // Use built-in defaults when the snapshot is unavailable; settings will restore later.
+  }
+  ReactDOM.createRoot(rootElement).render(
+    <React.StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <HashRouter>
+          <UpdaterProvider>
+            <App bootstrapPreferences={bootstrapPreferences} />
+          </UpdaterProvider>
+        </HashRouter>
+      </QueryClientProvider>
+    </React.StrictMode>
+  )
+}
+
+void renderApplication()
