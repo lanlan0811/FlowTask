@@ -1,6 +1,6 @@
 # v2.6.1 非功能验收审计
 
-这三个脚本都是真实 Electron、隔离数据目录的发布验收证据，不注册为 Playwright 测试，不占 E2E 数量。脚本失败时以非零退出码结束。
+这些脚本都是真实 Electron、隔离数据目录的发布验收证据，不注册为 Playwright 测试，不占 E2E 数量。脚本失败时以非零退出码结束。
 
 ```powershell
 # 1. 布局：1180×720 / 1366×705 / 1440×920，11 个页面 + 新建根任务弹层
@@ -14,9 +14,12 @@ node scripts/acceptance-v261/performance-audit.mjs
 
 # 4. 共享头脑风暴孤岛的液态隔离计算样式 / 浅深截图
 node scripts/acceptance-v261/island-audit.mjs
+
+# 5. 先 npm run package:win；再对打包态做真实 Windows 登录项 / 隐藏启动 / 第二实例验收
+node scripts/acceptance-v261/packaged-autostart-smoke.mjs
 ```
 
-- 输出目录：`.dsh/evidence/v2.6.1/{layout,contrast,performance}/`（本地验收产物，不随提交）。
+- 输出目录：`.dsh/evidence/v2.6.1/{layout,contrast,performance,island,packaged-autostart.json}`（本地验收产物，不随提交）。
 - `layout-audit.mjs` 检查三个视口的文档/正文横向溢出、可见控件越界，以及新建根任务 dialog 是否完整在视口内；任一失败即非零退出。
 - `contrast-audit.mjs` 同时断言正文 ≥4.5:1、按钮文字 ≥3:1、焦点环令牌对真实采样背景 ≥3:1。`@napi-rs/image` 的 PNG `rawPixels()` 是 3 字节 RGB；v2.6.0 审计误按 4 字节索引，v2.6.1 已修正为 RGB stride 并重新测得 720 个样本。
 - `performance-audit.mjs` 要求稳定后主线程任务占比 <5%、脚本占比 <3%、JS heap 增长 <8 MiB 且斜率 <2 MiB/min，并且运行中的液态动画只使用 transform/opacity（无主线程逐帧 JS）。
