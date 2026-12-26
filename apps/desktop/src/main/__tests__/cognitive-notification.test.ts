@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { CognitiveSessionDetail } from '@flowtask/contracts'
+import type { CognitiveSessionDetail, DomainEvent } from '@flowtask/contracts'
 import {
   buildCognitiveEscalationNotice,
+  dispatchCognitiveEscalationNotification,
   shouldNotifyCognitiveEscalation
 } from '../cognitive-notification'
 
@@ -84,5 +85,113 @@ describe('FCVM 升级桌面通知', () => {
     expect(long.body.length).toBeLessThanOrEqual(220)
     expect(long.body.endsWith('…')).toBe(true)
     expect(buildCognitiveEscalationNotice(detail({ objective: { ...detail().session.objective, title: '目标任务' } })).body).toContain('目标任务')
+  })
+
+  it('发出系统通知后以事件 id 记录通知日志，并在点击时打开对应会话', async () => {
+    const events: string[] = []
+    const opened: string[] = []
+    const errors: unknown[] = []
+    const recorded: Array<Record<string, unknown>> = []
+    const event: DomainEvent = {
+      id: '30000000-0000-4000-8000-000000000301',
+      type: 'cognitive.changed',
+      action: 'cognitive.cycle.escalate',
+      entityId: 'session-1',
+      source: 'fcvm',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    }
+    const result = await dispatchCognitiveEscalationNotification(event, {
+      notificationsEnabled: true,
+      notificationSupported: true,
+      getSession: async () => detail({}, '等待人工确认'),
+      show: (notice, onClick) => {
+        events.push('show')
+        expect(notice.title).toBe('FCVM 需要人工介入')
+        onClick()
+      },
+      record: async (input) => {
+        events.push('record')
+        recorded.push(input)
+      },
+      openSession: (sessionId) => opened.push(sessionId),
+      reportError: (error) => errors.push(error)
+    })
+
+    expect(result).toBe(true)
+    expect(events).toEqual(['show', 'record'])
+    expect(opened).toEqual(['session-1'])
+    expect(errors).toEqual([])
+    expect(recorded[0]).toMatchObject({
+      eventId: event.id,
+      sessionId: 'session-1',
+      taskId: 'task-1',
+      title: 'FCVM 需要人工介入'
+    })
+    expect(String(recorded[0]?.body)).toContain('等待人工确认')
+  })
+
+  it('通知关闭、平台不支持或事件不匹配时不取会话、不显示也不记录', async () => {
+    const event: DomainEvent = {
+      id: '30000000-0000-4000-8000-000000000302',
+      type: 'cognitive.changed',
+      action: 'cognitive.cycle.escalate',
+      entityId: 'session-1',
+      source: 'fcvm',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    }
+    for (const [notificationsEnabled, notificationSupported] of [
+      [false, true],
+      [true, false]
+    ] as const) {
+      let touched = 0
+      const result = await dispatchCognitiveEscalationNotification(event, {
+        notificationsEnabled,
+        notificationSupported,
+        getSession: async () => {
+          touched += 1
+          return detail()
+        },
+        show: () => {
+          touched += 1
+        },
+        record: async () => {
+          touched += 1
+        },
+        openSession: () => {
+          touched += 1
+        },
+        reportError: () => {
+          touched += 1
+        }
+      })
+      expect(result).toBe(false)
+      expect(touched).toBe(0)
+    }
+  })
+
+  it('记录失败不吞错：已经显示的通知仍报告错误', async () => {
+    const errors: unknown[] = []
+    const event: DomainEvent = {
+      id: '30000000-0000-4000-8000-000000000303',
+      type: 'cognitive.changed',
+      action: 'cognitive.cycle.escalate',
+      entityId: 'session-1',
+      source: 'fcvm',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    }
+    const result = await dispatchCognitiveEscalationNotification(event, {
+      notificationsEnabled: true,
+      notificationSupported: true,
+      getSession: async () => detail({}, '等待人工确认'),
+      show: () => undefined,
+      record: async () => {
+        throw new Error('database is locked')
+      },
+      openSession: () => undefined,
+      reportError: (error) => errors.push(error)
+    })
+    expect(result).toBe(false)
+    expect(errors).toHaveLength(1)
+    expect(String(errors[0])).toContain('database is locked')
   })
 })

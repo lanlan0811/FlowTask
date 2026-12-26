@@ -585,14 +585,20 @@ export const notificationLogs = sqliteTable(
   {
     id: text('id').primaryKey(),
     taskId: text('task_id').notNull(),
-    kind: text('kind', { enum: ['due'] }).notNull().default('due'),
-    dueAt: text('due_at').notNull(),
-    firedAt: text('fired_at').notNull()
+    sessionId: text('session_id'),
+    kind: text('kind', { enum: ['due', 'cognitive_escalation'] }).notNull().default('due'),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    dueAt: text('due_at'),
+    firedAt: text('fired_at').notNull(),
+    sourceEventId: text('source_event_id')
   },
   (table) => [
     uniqueIndex('notification_logs_task_due_unique').on(table.taskId, table.dueAt),
+    uniqueIndex('notification_logs_source_event_unique').on(table.sourceEventId),
     index('notification_logs_fired_idx').on(table.firedAt),
-    index('notification_logs_task_idx').on(table.taskId)
+    index('notification_logs_task_idx').on(table.taskId),
+    index('notification_logs_kind_fired_idx').on(table.kind, table.firedAt)
   ]
 )
 

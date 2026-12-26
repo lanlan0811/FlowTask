@@ -56,7 +56,7 @@ describe('头脑风暴 0007–0010 迁移', () => {
     expect(core.migrationBackupPath).not.toBeNull()
     expect(fs.existsSync(core.migrationBackupPath!)).toBe(true)
     const migrations = core.sqlite.prepare('SELECT id FROM __flowtask_migrations ORDER BY id').all() as Array<{ id: string }>
-    expect(migrations.at(-1)?.id).toBe('0011_brainstorm_soft_delete')
+    expect(migrations.at(-1)?.id).toBe('0012_notification_history')
     const rows = core.sqlite.prepare('SELECT id, sort_order, vote_count, round_id, deleted_at, merged_into_id FROM brainstorm_nodes ORDER BY created_at,id').all() as Array<Record<string, unknown>>
     expect(rows.map((r) => r.sort_order)).toEqual([0, 0])
     expect(rows.every((r) => r.vote_count === 0 && r.round_id === null && r.deleted_at === null && r.merged_into_id === null)).toBe(true)

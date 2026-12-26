@@ -376,6 +376,35 @@ export const BRAINSTORM_SOFT_DELETE_MIGRATION_SQL: readonly string[] = [
   'ALTER TABLE `brainstorms` ADD `deleted_at` text;'
 ]
 
+// 通用通知日志：在保留全部旧到期记录的前提下，允许 FCVM 升级等非 due 通知落库。
+export const NOTIFICATION_HISTORY_MIGRATION_SQL: readonly string[] = [
+  [
+    'CREATE TABLE `notification_logs_next` (',
+    '  `id` text PRIMARY KEY NOT NULL,',
+    '  `task_id` text NOT NULL,',
+    '  `session_id` text,',
+    "  `kind` text DEFAULT 'due' NOT NULL,",
+    '  `title` text NOT NULL,',
+    '  `body` text NOT NULL,',
+    '  `due_at` text,',
+    '  `fired_at` text NOT NULL,',
+    '  `source_event_id` text',
+    ');'
+  ].join('\n'),
+  [
+    'INSERT INTO `notification_logs_next` (`id`, `task_id`, `session_id`, `kind`, `title`, `body`, `due_at`, `fired_at`, `source_event_id`)',
+    "SELECT n.`id`, n.`task_id`, NULL, 'due', '简程 FlowTask', '任务到期：' || COALESCE(t.`title`, '已删除任务'), n.`due_at`, n.`fired_at`, NULL",
+    'FROM `notification_logs` n LEFT JOIN `tasks` t ON t.`id` = n.`task_id`;'
+  ].join('\n'),
+  'DROP TABLE `notification_logs`;',
+  'ALTER TABLE `notification_logs_next` RENAME TO `notification_logs`;',
+  'CREATE UNIQUE INDEX `notification_logs_task_due_unique` ON `notification_logs` (`task_id`,`due_at`);',
+  'CREATE UNIQUE INDEX `notification_logs_source_event_unique` ON `notification_logs` (`source_event_id`);',
+  'CREATE INDEX `notification_logs_fired_idx` ON `notification_logs` (`fired_at`);',
+  'CREATE INDEX `notification_logs_task_idx` ON `notification_logs` (`task_id`);',
+  'CREATE INDEX `notification_logs_kind_fired_idx` ON `notification_logs` (`kind`,`fired_at`);'
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
   { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
@@ -388,5 +417,6 @@ export const MIGRATIONS = [
   { id: '0008_brainstorm_collaboration', statements: BRAINSTORM_COLLABORATION_MIGRATION_SQL },
   { id: '0009_brainstorm_traceability', statements: BRAINSTORM_TRACEABILITY_MIGRATION_SQL },
   { id: '0010_dsh_brainstorm_bridge', statements: DSH_BRAINSTORM_BRIDGE_MIGRATION_SQL },
-  { id: '0011_brainstorm_soft_delete', statements: BRAINSTORM_SOFT_DELETE_MIGRATION_SQL }
+  { id: '0011_brainstorm_soft_delete', statements: BRAINSTORM_SOFT_DELETE_MIGRATION_SQL },
+  { id: '0012_notification_history', statements: NOTIFICATION_HISTORY_MIGRATION_SQL }
 ] as const

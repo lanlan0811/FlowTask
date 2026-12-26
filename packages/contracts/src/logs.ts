@@ -74,17 +74,37 @@ export const IntegrationLogPageSchema = z.object({
 })
 export type IntegrationLogPage = z.infer<typeof IntegrationLogPageSchema>
 
+export const NOTIFICATION_LOG_KINDS = ['due', 'cognitive_escalation'] as const
+export const NotificationLogKindSchema = z.enum(NOTIFICATION_LOG_KINDS)
+export type NotificationLogKind = z.infer<typeof NotificationLogKindSchema>
+
 export const NotificationLogSchema = z.object({
   id: UUIDSchema,
   taskId: UUIDSchema,
-  kind: z.literal('due'),
-  dueAt: ISODateTimeSchema,
-  firedAt: ISODateTimeSchema
+  sessionId: UUIDSchema.nullable(),
+  kind: NotificationLogKindSchema,
+  title: z.string().max(500),
+  body: z.string().max(4000),
+  dueAt: ISODateTimeSchema.nullable(),
+  firedAt: ISODateTimeSchema,
+  sourceEventId: z.string().max(200).nullable()
 })
 export type NotificationLog = z.infer<typeof NotificationLogSchema>
 
+export const RecordCognitiveEscalationNotificationInputSchema = z.object({
+  eventId: z.string().min(1).max(200),
+  sessionId: UUIDSchema,
+  taskId: UUIDSchema,
+  title: z.string().min(1).max(500),
+  body: z.string().max(4000)
+})
+export type RecordCognitiveEscalationNotificationInput = z.infer<
+  typeof RecordCognitiveEscalationNotificationInputSchema
+>
+
 export const ListNotificationLogsInputSchema = z.object({
   taskId: UUIDSchema.optional(),
+  kind: NotificationLogKindSchema.optional(),
   cursor: CursorSchema.optional(),
   limit: LimitSchema.optional()
 })

@@ -898,9 +898,16 @@ function NotificationPanel({
                     <BellRing className="ts-icon" />
                   </span>
                   <div className="ft-notemain">
-                    <strong>到期提醒：{titleById.get(item.taskId) ?? `任务 ${item.taskId}`}</strong>
+                    <strong>
+                      {item.kind === 'due'
+                        ? `到期提醒：${titleById.get(item.taskId) ?? `任务 ${item.taskId}`}`
+                        : item.title}
+                    </strong>
                     <span>
-                      截止 {formatDateTime(item.dueAt)} · 触发 {formatDateTime(item.firedAt)}
+                      {item.kind === 'due' && item.dueAt
+                        ? `截止 ${formatDateTime(item.dueAt)} · `
+                        : ''}
+                      {item.body} · 触发 {formatDateTime(item.firedAt)}
                     </span>
                   </div>
                   <time className="ft-notetime" dateTime={item.firedAt}>

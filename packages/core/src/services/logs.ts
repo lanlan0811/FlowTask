@@ -131,6 +131,7 @@ export class LogsService {
   notifications(input: ListNotificationLogsInput = {}): NotificationLogPage {
     const conditions: SQL[] = []
     if (input.taskId) conditions.push(eq(notificationLogs.taskId, input.taskId))
+    if (input.kind) conditions.push(eq(notificationLogs.kind, input.kind))
     const cursor = decodeListCursor(input.cursor)
     if (cursor) {
       const condition = or(
@@ -154,7 +155,10 @@ export class LogsService {
     const page = rows.slice(0, limit)
     const last = page[page.length - 1]
     return {
-      items: page,
+      items: page.map((row) => ({
+        ...row,
+        kind: row.kind as NotificationLogPage['items'][number]['kind']
+      })),
       nextCursor:
         hasMore && last
           ? encodeListCursor({ createdAt: last.firedAt, id: last.id })

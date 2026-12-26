@@ -31,10 +31,7 @@ import {
 } from '@flowtask/core'
 import { registerIpcHandlers } from './ipc'
 import { createDshDesktopTestController } from './dsh-desktop-test-controller'
-import {
-  buildCognitiveEscalationNotice,
-  shouldNotifyCognitiveEscalation
-} from './cognitive-notification'
+import { dispatchCognitiveEscalationNotification } from './cognitive-notification'
 import { UpdaterManager } from './updater'
 import { resolveAppUserModelId } from './app-identity'
 import {
@@ -179,30 +176,27 @@ function openCognitiveSession(sessionId: string): void {
 }
 
 async function maybeNotifyCognitiveEscalation(event: DomainEvent): Promise<void> {
-  if (!core || !configStore) return
-  if (
-    !shouldNotifyCognitiveEscalation(
-      event,
-      configStore.get().preferences.notificationsEnabled,
-      Notification.isSupported()
-    )
-  ) {
-    return
-  }
-  const sessionId = event.entityId
-  if (!sessionId) return
-  try {
-    const session = await core.cognitive.getSession(sessionId)
-    const notice = buildCognitiveEscalationNotice(session)
-    const notification = new Notification({ title: notice.title, body: notice.body })
-    notification.on('click', () => openCognitiveSession(sessionId))
-    notification.show()
-  } catch (error) {
-    console.error(
-      '[flowtask] 认知升级通知失败:',
-      error instanceof Error ? error.message : error
-    )
-  }
+  const activeCore = core
+  const activeConfigStore = configStore
+  if (!activeCore || !activeConfigStore) return
+  await dispatchCognitiveEscalationNotification(event, {
+    notificationsEnabled: activeConfigStore.get().preferences.notificationsEnabled,
+    notificationSupported: Notification.isSupported(),
+    getSession: async (sessionId) => activeCore.cognitive.getSession(sessionId),
+    show: (notice, onClick) => {
+      const notification = new Notification({ title: notice.title, body: notice.body })
+      notification.on('click', onClick)
+      notification.show()
+    },
+    record: async (input) => activeCore.notifications.recordCognitiveEscalation(input),
+    openSession: openCognitiveSession,
+    reportError: (error) => {
+      console.error(
+        '[flowtask] 认知升级通知失败:',
+        error instanceof Error ? error.message : error
+      )
+    }
+  })
 }
 
 /**
@@ -258,9 +252,9 @@ async function checkDueReminders(): Promise<void> {
   if (!core || !configStore) return
   try {
     await refreshTrayDueCount()
-    if (!configStore.get().preferences.notificationsEnabled) return
+    if (!configStore.get().preferences.notificationsEnabled || !Notification.isSupported()) return
     const fired = await core.notifications.fireDueNotifications(new Date())
-    if (fired.length === 0 || !Notification.isSupported()) return
+    if (fired.length === 0) return
     for (const item of fired) {
       const notification = new Notification({
         title: '简程 FlowTask',
