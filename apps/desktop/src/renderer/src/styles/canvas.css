@@ -2423,6 +2423,22 @@ svg {
   min-width: 148px;
 }
 
+@media (max-width: 1250px) {
+  .ft-logtable {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .ft-logtable th:last-child,
+  .ft-logtable td:last-child {
+    min-width: 112px;
+  }
+
+  .ft-summarycol {
+    min-width: 160px;
+  }
+}
+
 .ft-tableactions {
   flex-wrap: nowrap;
   white-space: nowrap;

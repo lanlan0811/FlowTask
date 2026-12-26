@@ -126,3 +126,11 @@
 - 可访问性与回退：`prefers-reduced-motion: reduce` 会停止三枚光斑与扫光带动画，并移除按钮位移动效，静态高光保留；不支持 `backdrop-filter` 时沿用上一版的不透明回退，液态层隐藏。共享头脑风暴画布、代码/日志实色块和 DSH 插件不加载或不受本样式影响。
 - 机器检查：`apps/desktop/src/main/__tests__/liquid-glass-css.test.ts` 校验材质绑定 `data-liquid`、单模糊背板、关闭毛玻璃时显式禁用 blur、明暗令牌、四个装饰动画、reduced-motion 与回退；journey 3 在真实 Electron 中验证毛玻璃开/关、液态材质在关闭和重启后仍存在、实际 blur 计算值、reducedMotion 下动画为 `none`，以及开关关闭后 `.ft-app` 内没有非 `none` 的 backdrop-filter。
 - 发布审计（本地证据，不占 E2E 数量）：`scripts/acceptance-v260/visual-audit.mjs` 生成 1440×920 的毛玻璃开/关浅/深截图和指标；`scripts/acceptance-v260/contrast-audit.mjs` 对浅/深、六配色、毛玻璃开/关、纯黑/纯白最坏壁纸共 108 个实际像素样本测量对比度，最小 **5.22:1**、失败 0。截图与报告在 `.dsh/evidence/v2.6.0/`，不随源码提交。
+
+## 10. v2.6.1：补齐可复跑的非功能审计与窄窗口修复
+
+- 新增 `scripts/acceptance-v261/layout-audit.mjs`：在 1180×720、1366×705、1440×920 三个真实内容视口下巡检任务总览、任务详情、风暴列表/画布、认知、交付门禁、模板、日志、MCP、DSH 插件、设置共 11 个页面和新建根任务弹层（36 个检查点）。断言根文档无横向溢出、可见控件不越出视口、dialog 完全在视口内，并保存截图与 `report.json`。
+- 首次运行在 1180×720 的日志页面复现真实回归：`.ft-logtable` 最小宽度使“查看”操作列越出视口。已加 ≤1250px 的响应式规则（表格 min-width:0/width:100%，操作列 112px，摘要 160px），重建后 36 个检查点 0 失败。
+- 新增 `scripts/acceptance-v261/contrast-audit.mjs`：用真实 1672×941 内置壁纸 + 纯黑/纯白最坏壁纸，浅/深 × 六套配色 × blur 0/16/32 × 毛玻璃开/关，共 720 个实际像素样本（432 正文、144 控件文字、144 焦点环令牌）；实测最小正文 **4.64:1**、控件文字 **6.51:1**、焦点环 **8.18:1**，失败 0。v2.6.0 的旧脚本把 `@napi-rs/image` 的 3 字节 RGB `rawPixels()` 当成 RGBA 以 stride 4 取样，样本颜色不可信；v2.6.1 已改为 RGB stride 并重新采样。
+- 新增 `scripts/acceptance-v261/performance-audit.mjs`：稳定后以 CDP `Performance.getMetrics` 采样 20 秒（41 次）。实测主线程 TaskDuration 占比 0.68%、ScriptDuration 占比 0.14%、JS heap 20.4 MiB → 20.5 MiB（+89,212 B，6 次向上小幅波动，无单调持续增长）、4 个运行中液态动画均只有 transform 属性；阈值（主线程 <5%、脚本 <3%、heap 增长 <8 MiB、斜率 <2 MiB/min、非单调步数 ≤8）全部通过。
+- 复跑说明和阈值见 `scripts/acceptance-v261/README.md`；证据输出在 `.dsh/evidence/v2.6.1/`，不随源码提交。
