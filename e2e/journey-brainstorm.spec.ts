@@ -12,6 +12,19 @@ test('journey 2：头脑风暴审阅、定稿、生成、追溯与来源标记',
     await page.locator('#storm-seed').fill('验证可信头脑风暴闭环')
     await page.getByRole('button', { name: '创建并打开画布' }).click()
     await expect(page.getByRole('heading', { name: 'v2.5 流程' })).toBeVisible()
+    await page.locator('.ft-appearance-island .ts-btn--secondary').first().waitFor()
+    const islandButtonStyle = await page.evaluate(() => {
+      const button = document.querySelector('.ft-appearance-island .ts-btn--secondary') as HTMLElement
+      const style = getComputedStyle(button)
+      return {
+        backgroundImage: style.backgroundImage,
+        boxShadow: style.boxShadow,
+        transitionProperty: style.transitionProperty
+      }
+    })
+    expect(islandButtonStyle.backgroundImage).toBe('none')
+    expect(islandButtonStyle.boxShadow).toBe('none')
+    expect(islandButtonStyle.transitionProperty).not.toContain('transform')
     await ensureBrainstormAsideOpen(page)
     const stormId = page.url().match(/#\/brainstorms\/([0-9a-f-]+)/)?.[1]
     expect(stormId).toBeTruthy()

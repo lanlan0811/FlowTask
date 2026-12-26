@@ -40,4 +40,28 @@ describe('v2.6.0 liquid glass material contract', () => {
     expect(css).toContain('@supports not ((backdrop-filter: blur(1px))')
     expect(css).toContain('.ft-liquid-layer {\n    display: none;')
   })
+
+  it('scopes every v2.6.0 liquid app rule away from the shared appearance island', () => {
+    // 孤岛里还有旧的 glass-on 实色规则（它本身依靠 --ft-glass-* 变量回退为实色），
+    // 但新的 v2.6.0 液态块必须整体排除 .ft-appearance-island 的子树。
+    expect(css).toContain("html[data-liquid='on'] .ft-app .ft-card:not(.ft-appearance-island *)")
+    expect(css).toContain(
+      "html[data-liquid='on'] .ft-app :is(.ts-btn--secondary, .ts-btn--ghost):not(.ft-appearance-island *)"
+    )
+    expect(css).toContain(
+      "html[data-liquid='on'] .ft-app .ts-btn--primary:not(.ft-appearance-island *)"
+    )
+    expect(css).toContain(
+      "html[data-liquid='on'] .ft-app :is(.ts-input, .ts-select, .ft-select-trigger):not(.ft-appearance-island *)"
+    )
+    expect(css).toContain(
+      "html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(.ft-appearance-island *)"
+    )
+    expect(css).toContain(
+      "html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(.ft-appearance-island *):not(:disabled):hover"
+    )
+    // 旧的实色/毛玻璃基础规则仍应命中孤岛（由孤岛变量把自己变成实色）。
+    expect(css).toContain("html[data-liquid='on'] .ft-app .ft-card {\n  background: var(--ft-glass-card);")
+    expect(css.match(/\.ft-appearance-island \*/g)?.length).toBeGreaterThanOrEqual(13)
+  })
 })

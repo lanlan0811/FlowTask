@@ -1122,15 +1122,15 @@ html[data-glass='off'] .ft-liquid-layer {
   animation: ft-liquid-ribbon-turn 30s ease-in-out infinite alternate;
 }
 
-html[data-liquid='on'] .ft-app .ft-card {
+html[data-liquid='on'] .ft-app .ft-card:not(.ft-appearance-island *) {
   background-color: var(--ft-glass-card);
   background-image: var(--ft-liquid-surface-image);
   border-color: var(--ft-liquid-border);
   box-shadow: var(--ft-liquid-shadow);
 }
 
-html[data-liquid='on'] .ft-app .ft-sidebar,
-html[data-liquid='on'] .ft-app .ft-tree {
+html[data-liquid='on'] .ft-app .ft-sidebar:not(.ft-appearance-island *),
+html[data-liquid='on'] .ft-app .ft-tree:not(.ft-appearance-island *) {
   background-color: var(--ft-glass-sidebar);
   background-image: var(--ft-liquid-surface-image);
   border-color: var(--ft-liquid-border);
@@ -1140,7 +1140,7 @@ html[data-liquid='on'] .ft-app .ft-tree {
     0 0 0 1px color-mix(in srgb, var(--ts-color-brand-300) 12%, transparent);
 }
 
-html[data-liquid='on'] .ft-app .ft-topbar {
+html[data-liquid='on'] .ft-app .ft-topbar:not(.ft-appearance-island *) {
   background-color: var(--ft-glass-topbar);
   background-image: var(--ft-liquid-surface-image);
   border-color: var(--ft-liquid-border);
@@ -1149,7 +1149,8 @@ html[data-liquid='on'] .ft-app .ft-topbar {
     0 8px 28px rgba(31, 46, 75, 0.11);
 }
 
-html[data-liquid='on'] :is(.ft-modal, [role='dialog'], [role='alertdialog'], .ft-select-content) {
+html[data-liquid='on']
+  :is(.ft-modal, [role='dialog'], [role='alertdialog'], .ft-select-content):not(.ft-appearance-island *) {
   background-color: var(--ft-glass-raised);
   background-image: var(--ft-liquid-surface-image);
   border-color: var(--ft-liquid-border);
@@ -1158,12 +1159,12 @@ html[data-liquid='on'] :is(.ft-modal, [role='dialog'], [role='alertdialog'], .ft
 
 /* The material stays, but turning off 毛玻璃 must remove every backdrop blur. */
 html[data-liquid='on'][data-glass='off']
-  :is(.ft-modal, [role='dialog'], [role='alertdialog'], .ft-select-content) {
+  :is(.ft-modal, [role='dialog'], [role='alertdialog'], .ft-select-content):not(.ft-appearance-island *) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
-html[data-liquid='on'] .ft-app :is(.ts-btn--secondary, .ts-btn--ghost) {
+html[data-liquid='on'] .ft-app :is(.ts-btn--secondary, .ts-btn--ghost):not(.ft-appearance-island *) {
   background-color: var(--ft-liquid-control);
   background-image: var(--ft-liquid-control-image);
   border-color: var(--ft-liquid-border);
@@ -1172,7 +1173,7 @@ html[data-liquid='on'] .ft-app :is(.ts-btn--secondary, .ts-btn--ghost) {
     0 4px 12px rgba(31, 46, 75, 0.11);
 }
 
-html[data-liquid='on'] .ft-app .ts-btn--primary {
+html[data-liquid='on'] .ft-app .ts-btn--primary:not(.ft-appearance-island *) {
   border-color: color-mix(in srgb, var(--ts-color-action-primary) 64%, white);
   box-shadow:
     0 10px 24px color-mix(in srgb, var(--ts-color-brand-500) 28%, transparent),
@@ -1180,14 +1181,14 @@ html[data-liquid='on'] .ft-app .ts-btn--primary {
     inset 0 -1px 0 rgba(0, 0, 0, 0.12);
 }
 
-html[data-liquid='on'] .ft-app :is(.ts-input, .ts-select, .ft-select-trigger) {
+html[data-liquid='on'] .ft-app :is(.ts-input, .ts-select, .ft-select-trigger):not(.ft-appearance-island *) {
   background-color: var(--ft-liquid-control);
   background-image: var(--ft-liquid-control-image);
   border-color: var(--ft-liquid-border);
   box-shadow: inset 0 1px 0 var(--ft-liquid-rim);
 }
 
-html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn) {
+html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(.ft-appearance-island *) {
   transition:
     transform var(--ts-motion-fast) var(--ts-motion-easing),
     box-shadow var(--ts-motion-fast) var(--ts-motion-easing),
@@ -1195,11 +1196,11 @@ html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn) {
     border-color var(--ts-motion-fast) var(--ts-motion-easing);
 }
 
-html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(:disabled):hover {
+html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(.ft-appearance-island *):not(:disabled):hover {
   transform: translateY(-1px);
 }
 
-html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(:disabled):active {
+html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(.ft-appearance-island *):not(:disabled):active {
   transform: translateY(0) scale(0.985);
 }
 
@@ -1209,12 +1210,12 @@ html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(:disabled):active 
     animation: none !important;
   }
 
-  html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn) {
+  html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(.ft-appearance-island *) {
     transition: none !important;
   }
 
-  html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(:disabled):hover,
-  html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(:disabled):active {
+  html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(.ft-appearance-island *):not(:disabled):hover,
+  html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(.ft-appearance-island *):not(:disabled):active {
     transform: none !important;
   }
 }
