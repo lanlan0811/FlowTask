@@ -32,7 +32,7 @@ FlowTask is a local-first task orchestration hub for Windows desktops. It connec
 
 FlowTask does not bundle a model and does not depend on the cloud: business data is stored in local SQLite, and every write from external AI passes through the same domain rules, audit trail, and invocation logs. Key decisions such as finalization, manual review, and delivery policy are left to you in the desktop UI.
 
-> **v2.6.4 MCP workspace binding, gate stability and UI interaction upgrade**: External AI can bind a gate workspace or register an existing Git repository through MCP when the user explicitly provides an absolute path (still 8 tools). Passed or user-cancelled delivery gates keep a terminal latch so the same completion cycle never reopens in the background; the default FCVM per-task retry budget is now 5; the sidebar can collapse and remembers the choice, the startup screen adds subtle pointer depth and card hover feedback, and the selected task row uses high-contrast styling. See the [release notes](release/release-2.6.4.md) and [v2.6.4 acceptance record](docs/v2.6.4-acceptance.md).
+> **v2.6.5 delivery-gate cancelled-terminal fix**: A user-cancelled delivery gate that includes a required manual review now offers the desktop “Revalidate” action instead of hiding it or showing manual-review controls that the backend must reject. This patch changes no database migration, contract, or MCP tool. See the [release notes](release/release-2.6.5.md) and [v2.6.5 acceptance record](docs/v2.6.5-acceptance.md).
 
 ## How it works
 
