@@ -60,4 +60,8 @@ node scripts/acceptance-v264/packaged-smoke.mjs
 
 ## v2.6.4 最终实跑结果
 
-见 `docs/v2.6.4-acceptance.md` 与各报告 `report.json`。
+- `ui-audit`：24 状态，`failures=0`；选中标题/正文/徽标/进度/悬停按钮最小对比 **6.5066:1**；展开 248px、折叠 72px、主区 +176px；1000px 自动紧凑与手动折叠可切换，700px 按既有规则隐藏，刷新后折叠保持。
+- `startup-audit`：24 状态 + 失败态，`failures=0`；最小文字像素对比 **4.5041:1**；倾角随方向且 ≤1.5°，离开/失焦回正，减少动态效果不倾斜/不上浮，空闲 650ms rAF=0。
+- `migration-fixture` + `packaged-smoke`：`failures=[]`；/health=2.6.4，备份保留 0012 旧库并应用 0013，旧通过/取消终态锁保留且不补开新 run，暂停/升级旧默认会话预算 5 次且状态不变，终态历史与自定义不变，打包态 8 个工具含 `bind_workspace` / `bind_git_repo`。
+
+详细记录见 `docs/v2.6.4-acceptance.md` 与各报告 `report.json`。

@@ -32,7 +32,7 @@ FlowTask is a local-first task orchestration hub for Windows desktops. It connec
 
 FlowTask does not bundle a model and does not depend on the cloud: business data is stored in local SQLite, and every write from external AI passes through the same domain rules, audit trail, and invocation logs. Key decisions such as finalization, manual review, and delivery policy are left to you in the desktop UI.
 
-> **v2.6.3 UI and notification-log upgrade**: Settings, Logs and the startup screen were reworked; the startup screen now follows the saved theme, palette and liquid glass from its first frame; due-date and FCVM escalation notifications are recorded in the notification log; and the DSH plugin no longer declares an `engines.dsh` version gate. See the [release notes](release/release-2.6.3.md) and [v2.6.3 acceptance record](docs/v2.6.3-acceptance.md).
+> **v2.6.4 MCP workspace binding, gate stability and UI interaction upgrade**: External AI can bind a gate workspace or register an existing Git repository through MCP when the user explicitly provides an absolute path (still 8 tools). Passed or user-cancelled delivery gates keep a terminal latch so the same completion cycle never reopens in the background; the default FCVM per-task retry budget is now 5; the sidebar can collapse and remembers the choice, the startup screen adds subtle pointer depth and card hover feedback, and the selected task row uses high-contrast styling. See the [release notes](release/release-2.6.4.md) and [v2.6.4 acceptance record](docs/v2.6.4-acceptance.md).
 
 ## How it works
 
