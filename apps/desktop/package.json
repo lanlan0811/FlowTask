@@ -11,7 +11,7 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "package:win": "electron-builder --win --x64"
+    "package:win": "powershell -NoProfile -ExecutionPolicy Bypass -File installer-shell/build-installer.ps1"
   },
   "dependencies": {
     "@napi-rs/image": "1.16.1",
