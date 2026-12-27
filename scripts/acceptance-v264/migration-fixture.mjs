@@ -37,10 +37,15 @@ try {
   }
 
   const insertTask = sqlite.prepare(
-    "INSERT INTO tasks (id, parent_id, title, description, status, priority, block_deep, position, tags, created_at, updated_at) VALUES (?, NULL, ?, '', 'paused', 'medium', 0, 0, '[]', ?, ?)"
+    "INSERT INTO tasks (id, parent_id, title, description, status, priority, block_deep, position, tags, created_at, updated_at) VALUES (?, NULL, ?, '', 'completed', 'medium', 0, 0, '[]', ?, ?)"
   )
   insertTask.run(passedRoot, '旧已通过门禁（v2.6.3 结构升级演练）', T1, T1)
   insertTask.run(cancelledRoot, '旧已取消门禁（v2.6.3 结构升级演练）', T1, T1)
+  const insertSubmission = sqlite.prepare(
+    "INSERT INTO acceptance_submissions (id, task_id, passed, mode, notes, criteria_results, source, created_at) VALUES (?, ?, 1, 'ai_self', '升级夹具', '[]', 'ui', ?)"
+  )
+  insertSubmission.run('60000000-0000-4000-8000-000000000301', passedRoot, T1)
+  insertSubmission.run('60000000-0000-4000-8000-000000000302', cancelledRoot, T1)
   const insertConfig = sqlite.prepare(
     "INSERT INTO delivery_gate_configs (root_task_id, profile, enforced, policy_origin, workspace_source, policy_version, policy_json, created_at, updated_at) VALUES (?, 'development', 1, 'automatic', 'user', 1, '{}', ?, ?)"
   )
