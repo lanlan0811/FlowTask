@@ -2,6 +2,8 @@
 
 MCP 服务固定提供 8 个粗粒度工具，不提供删除任务、回滚、模板、头脑风暴采纳/拒绝/定稿/生成任务、交付策略的检查/命令/强制模式修改、人工审核裁决或强制通过等需要人判断/仅界面完成的操作。v2.6.4 起外部 AI 可通过两个窄动作绑定用户明确提供的项目工作区与已有 Git 仓库，绑定不授予改策略或绕过门禁的能力。所有规则在服务端强制，工具描述只写关键语义。
 
+**调用节奏（强制）**：FlowTask MCP 工具必须严格串行，一轮只发起一个调用，收到结果后再发下一个；禁止并行、批量或循环轰炸。同一轮不要混发查询、写入、验收与证据；大结果先缩小范围或分页。服务端按 HTTP 会话或 stdio 桥实例提供单飞保护：已有调用在途时，新调用立即失败且不进入处理函数，返回 `CONCURRENT_CALL_REJECTED` 与中文建议；成功、异常、超时都在 `finally` 释放。遇到并发拒绝、超时或暂时失败时不要立即重试，先等待前一个调用结束并按需只读确认；禁止重复创建任务或风暴。
+
 ## 推荐工作流
 
 ```text
@@ -15,7 +17,7 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 4. 执行中每完成一个可验证步骤就调用 `report_progress` 上报 `percent`（0–99）与 `note`，长耗时命令前后和遇到阻塞时也要上报，禁止结束时补报；
 5. 完成后用 `submit_acceptance` 提交；
 6. 未通过时用 `manage_issues` 读取/验收问题；
-7. 可选：用 `record_evidence` 记录执行证据，用 `manage_brainstorms(propose_nodes)` 提议新想法。
+7. 可选：用 `record_evidence` 记录执行证据。仅当用户已明确说出种子想法时，才可用 `manage_brainstorms(action=create, title=..., seedIdea=...)` 新建一条风暴与已接受的用户种子根节点；标题可概括，种子内容必须来自用户，不得凭空编造。超时重试前先用 `list` 查询是否已创建；之后仍只能用 `manage_brainstorms(propose_nodes)` 提议。
 8. 交付门禁默认自动强制：任务树达到完成条件后 Core 自动安装默认策略、创建并开始验证，无需用户启用或 AI 首次调用 start。最后一次验收等业务写操作会附带 `deliveryGate`，据其 status/runId 调用 `get_request` 读取当前清单并提交 AI/回归报告，再读取 `get_status`。只有当前 `status=passed` 且 `completionAllowed=true` 才能报告最终交付完成；workspace_unbound 时若用户已给出明确绝对路径，可用 `manage_delivery_gate(action=bind_workspace)`，不得猜路径；任务仓库可用 `manage_tasks(action=bind_git_repo)` 绑定。failed/blocked/repair_required 按修复关联继续处理。通过或用户手动取消后当前完成周期有终态锁：文件变化、普通字段变化与重复事件不会后台重开；旧 PASS 失效后只提示 `revalidationRequired`，由桌面用户主动“重新验证”，真实新完成周期或显式工作区变更才可自动再开。
 
 ## 1. get_next_task
@@ -110,9 +112,10 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 
 - `list`：status?、cursor?、limit?
 - `get`：brainstormId
+- `create`：title、seedIdea。仅当用户已明确给出种子想法时调用；标题可概括，种子内容必须来自用户。创建 `active / idea` 风暴与“已接受的用户种子”根节点，审计记录真实外部来源与客户端身份并刷新界面；不提供修改状态、采纳其他节点或生成任务的能力。若调用超时，重试前先 `list` 查询避免重复创建。
 - `propose_nodes`：brainstormId、roundId?、nodes（type/content/parentId?/tempId?/positionX?/positionY?）
 
-提议节点固定为 `proposed + source=external`，可引用同批 `tempId` 作为父节点；未传 `roundId` 时若存在开放轮次则归入该轮，否则归未分轮，显式传入已关闭/其他风暴轮次会被拒绝。每次调用生成唯一 `proposalBatchId`，返回节点带 `roundId/proposalBatchId`。`get` 还返回 `rounds`、`drift`、`readiness`、`generations`、`links` 等只读信息。外部 AI 仍只能提议：不能采纳、拒绝、定稿、投票、合并、移动、删除、撤销或生成任务。界面“轮次”页提供可复制的主持提示词（diverge/clarify/risk/structure/five_whys/first_principles/user_journey/devil_advocate/custom）。
+提议节点固定为 `proposed + source=external`，可引用同批 `tempId` 作为父节点；未传 `roundId` 时若存在开放轮次则归入该轮，否则归未分轮，显式传入已关闭/其他风暴轮次会被拒绝。每次调用生成唯一 `proposalBatchId`，返回节点带 `roundId/proposalBatchId`。`get` 还返回 `rounds`、`drift`、`readiness`、`generations`、`links` 等只读信息。除用户已说出种子时的 `create` 外，外部 AI 始终只能提议：不能采纳、拒绝、定稿、投票、合并、移动、删除、撤销或生成任务。界面“轮次”页提供可复制的主持提示词（diverge/clarify/risk/structure/five_whys/first_principles/user_journey/devil_advocate/custom）。
 
 ## 8. manage_delivery_gate
 
@@ -166,6 +169,7 @@ AI 正常使用 8 个工具即可；交付门禁默认自动强制，由 Core �
 - 请求头：`Authorization: Bearer <token>` 或 `x-flowtask-token: <token>`
 - 可附加 `x-flowtask-client: <客户端标识>` 用于调用日志
 - `GET /health` 不需要 token
+- 同一 MCP 会话已有调用在途时，并行/批量发起的新调用立即返回 `CONCURRENT_CALL_REJECTED`，不排队、不执行；按依赖逐次调用。
 
 ### stdio
 
@@ -189,11 +193,14 @@ MCP 配置页生成的配置以 Electron 可执行文件启动单文件桥：
 
 stdio 配置不含令牌。桥进程每次调用读取 `config.json` 的令牌与 `server.json` 的实际端口，通过本地 REST 转发到主进程。主程序必须正在运行。
 
+stdio 桥为每个桥进程生成稳定实例标识，API 服务据此识别同一桥的在途调用；并行/批量调用同样立即返回 `CONCURRENT_CALL_REJECTED`，不排队、不执行。调用结束或异常时释放单飞状态。
+
 Windows 上，安装、更新或卸载 FlowTask 时，NSIS 安装器会在 `%LOCALAPPDATA%\flowtask-installer-stop.pid` 写入自身 PID。stdio 桥从启动起每 250ms 检查该标记，发现存活的安装器 PID 就退出以释放被其占用的 `简程 FlowTask.exe`，让安装器能替换可执行文件；安装成功后标记被删除。标记缺失、内容非法或 PID 已退出的陈旧标记不会阻止桥启动。2.3.1 的旧桥不认识此标记，首次升级到 2.3.2 前需先结束旧桥或退出持有它的 MCP 客户端；2.3.2 起更新会中断 stdio MCP 连接，安装后由客户端重新连接。
 
 ## 错误与日志
 
 - 工具错误以 `isError: true` 的 CallToolResult 返回，内容是 JSON 错误包 `{ error: { code, message, details? } }`；
 - 未知工具、参数校验失败、领域错误都走同一格式；
+- 并发拒绝返回 `CONCURRENT_CALL_REJECTED` 并写入集成日志；不要立即重试或并行补发，先等待并只读确认。
 - 每次调用都写入 `integration_logs`，包含客户端、耗时、成功与否、错误码和参数摘要；
 - 结果超过 512KB 时返回 `RESULT_TOO_LARGE`，需收窄查询条件。

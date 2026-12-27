@@ -67,6 +67,8 @@ Electron main：窗口 / 托盘 / 通知 / 外观文件服务；领域事件 ─
 
 所有写操作写 `audit_logs`，包含来源（ui/rest/mcp）、操作者、动作、摘要与可选快照。
 
+模板服务在数据库外维护 5 个固定 UUID 的内置只读虚拟模板，定义由共享 Schema 校验；首次列表请求前置返回且不参与游标分页，更新/删除内置模板被 `FORBIDDEN` 拒绝，应用时与用户模板走同一条任务树插入与审计路径。
+
 ### 审计快照
 
 任务相关写操作把受影响任务的聚合快照放入审计 `before/after`：
@@ -105,7 +107,9 @@ Electron main：窗口 / 托盘 / 通知 / 外观文件服务；领域事件 ─
 - 使用官方 `@modelcontextprotocol/sdk` 的底层 `Server` 与 `StreamableHTTPServerTransport`。
 - 每个会话一个 MCP Server；`POST /mcp` 初始化/调用，`GET /mcp` 与 `DELETE /mcp` 支持会话流与关闭。
 - 工具定义共享注册表：`packages/api/src/tool-registry.ts`，恰好 8 个工具（第 8 个 `manage_delivery_gate` 只提交验证证据/读取状态，不提供策略、人工裁决或强制完成入口）。
+- `manage_brainstorms(action=create)` 仅在用户已明确给出种子想法时可用：经独立外部创建入口写入 `active / idea` 风暴与已接受用户种子根节点，审计记录真实外部来源与客户端身份并发出领域事件；外部 AI 后续仍只能 `propose_nodes`，不能裁决或生成任务。
 - `packages/mcp-stdio` 以 stdio 暴露同样工具，内部通过 `GET /api/mcp/tools` 和 `POST /api/mcp/call` 走本地 REST。
+- 工具入口按连接做单飞保护：HTTP 以 MCP 会话、stdio 桥以实例标识隔离，在途调用期间的新调用在进入处理函数前立即返回 `CONCURRENT_CALL_REJECTED` 与中文建议，不排队；成功、异常、超时均在 `finally` 释放并记录集成日志。Skill、协议文档和 MCP 页面统一要求严格串行、禁止批量/并行、拒绝后先等待确认。
 - 每次工具调用记录 `integration_logs`：来源 MCP、工具名、客户端、耗时、成功与否、错误码、参数摘要；结果超过 512KB 报 `RESULT_TOO_LARGE`。
 - 任务相关的成功 MCP 写操作会在返回结果前触发 Core 内部 FCVM 自动编排，不新增工具、不改变入参或返回结构；只读、头脑风暴、失败/校验失败调用与普通 UI/REST 写入不触发。自动编排失败只写审计与集成日志，不影响已成功的 MCP 返回（详见 `docs/fcvm-architecture.md` 第 12 节）。
 
@@ -121,6 +125,7 @@ Electron main：窗口 / 托盘 / 通知 / 外观文件服务；领域事件 ─
 - `contextIsolation: true`、`sandbox: true`、`nodeIntegration: false`、`webviewTag: false`；
 - 预加载只暴露白名单 IPC 方法，并接收领域事件与更新状态事件；
 - 主进程校验 IPC 方法、参数 schema 与来源窗口；
+- `skillDocs.get` / `skillDocs.downloadZip` 是只读文档域，两个入口只接受空对象；主进程从打包资源读取内置 Skill 并沿用 frontmatter/归属标记校验，按需生成只含 `flowtask/SKILL.md` 的确定性 ZIP（UTF-8 文件名、固定顺序与 DOS 时间、标准 CRC32、stored），下载只经系统保存对话框写入用户选择位置，渲染层不能传路径、文件名或内容。
 - 壁纸只经 `appearance.*` 桌面 IPC 管理：原生文件选择、Worker 隔离解码、`dataDir/appearance` 原子落盘、`flowtask-wallpaper` 只读协议（白名单 ID/variant、仅 WebP、nosniff/CSP/不可变缓存）；渲染层不接触文件系统路径；主进程不接收视频或主动 SVG 内容。该协议和壁纸资产不暴露给本地 REST/MCP；
 - 严格 CSP 由构建插件注入 HTML（生产环境 `script-src 'self'`；开发环境为 Vite HMR 放宽）；
 - 禁止任意导航与 webview 附加，外链只打开 http/https；
@@ -145,7 +150,8 @@ Electron main：窗口 / 托盘 / 通知 / 外观文件服务；领域事件 ─
 - `packages/contracts` 产出 CJS + ESM + 类型；`core`、`api` 产出 CJS 与类型；`mcp-stdio` 为单文件 CJS。
 - Electron main 与 preload 由 electron-vite 构建；main 打包内联工作区包，只外置原生 `better-sqlite3`。
 - renderer 由 Vite 构建为单页应用。
-- electron-builder 生成 NSIS 安装包；`better-sqlite3` 使用 N-API 预构建二进制，打包时不再现场重建，其 `.node` 由 `asarUnpack` 解包；单文件 MCP 桥作为 extraResource 放到 `resources/mcp-stdio/index.cjs`。
+- electron-builder 生成内层 NSIS 安装器并输出到隔离目录；`better-sqlite3` 使用 N-API 预构建二进制，打包时不再现场重建，其 `.node` 由 `asarUnpack` 解包；单文件 MCP 桥作为 extraResource 放到 `resources/mcp-stdio/index.cjs`。
+- 2.6.6 起 `apps/desktop/installer-shell/build-installer.ps1` 用系统 .NET Framework 4.8 `csc.exe` 编译纯代码 WPF 外壳，把内层 NSIS 与其 SHA-256 作为嵌入资源，校验 PE FileVersion/ProductVersion 与内嵌摘要后输出唯一最终 `FlowTask-<版本>-x64.exe` 并清理隔离内层目录。外壳负责四态界面、当前用户/所有用户选择、真实阶段与不确定进度、安装中关闭保护、失败退出码/日志/重试、完成页可选启动与无令牌的本地日志；执行时解出内层到随机临时目录、校验哈希、静默调用 NSIS、等待真实退出码并清理。`/S`、`/D=`、`/currentuser`、`/allusers` 与更新器参数按原意转发，explicit 模式不覆盖，`/D=` 保持末尾无引号；静默模式不创建窗口并传播内层退出码。外壳退出码 `1` 为未预期错误、`2` 为嵌入校验失败、`3` 为无法启动内层安装器。
 - Windows NSIS 自定义 include `apps/desktop/resources/installer.nsh` 在 electron-builder 的运行进程检查前写入 `%LOCALAPPDATA%\flowtask-installer-stop.pid`（当前安装器/卸载器 PID）。mcp-stdio 桥以 250ms 周期检查该标记，发现存活的安装器 PID 就退出并释放被占用的 `简程 FlowTask.exe`；安装/卸载成功后清理标记，取消或异常退出留下的标记因 PID 已不存在而被忽略并清理。2.3.2 起安装版使用 `com.flowtask.desktop`（与 `build.appId` 一致），未打包的 dev/E2E 使用独立的 `com.flowtask.desktop.dev`，避免 Windows 通知快捷方式与正式安装共用 AUMID 导致任务栏图标或通知归属错误。
 - 应用图标与托盘图标使用项目 `resources/` 中的 PNG/ICO；界面图标全部使用 SVG（lucide）。
 

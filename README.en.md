@@ -32,7 +32,7 @@ FlowTask is a local-first task orchestration hub for Windows desktops. It connec
 
 FlowTask does not bundle a model and does not depend on the cloud: business data is stored in local SQLite, and every write from external AI passes through the same domain rules, audit trail, and invocation logs. Key decisions such as finalization, manual review, and delivery policy are left to you in the desktop UI.
 
-> **v2.6.5 delivery-gate cancelled-terminal fix**: A user-cancelled delivery gate that includes a required manual review now offers the desktop “Revalidate” action instead of hiding it or showing manual-review controls that the backend must reject. This patch changes no database migration, contract, or MCP tool. See the [release notes](release/release-2.6.5.md) and [v2.6.5 acceptance record](docs/v2.6.5-acceptance.md).
+> **v2.6.6 external AI, resources, and installer experience**: External AI can create a brainstorm when the user has explicitly supplied the seed idea; MCP calls gain server-side single-flight protection, and the MCP page adds a safe setup prompt. This release also adds five read-only built-in templates, a skills page with a deterministic ZIP, a 5° startup depth tilt, and a WPF liquid-glass installer shell. It adds no database migration or MCP tool. See the [release notes](release/release-2.6.6.md) and [v2.6.6 acceptance record](docs/v2.6.6-acceptance.md).
 
 ## How it works
 
@@ -52,6 +52,7 @@ Idea
 - The task tree is the single work structure. Sibling order is determined solely by `position`; tasks with unmet dependencies and their subtrees are skipped, and `blockDeep` runs the task itself before entering its child tasks.
 - A task with acceptance criteria can be completed only when all criteria pass and no open issues remain; only in-progress tasks can report live progress from 0–99, and progress does not affect scheduling or acceptance.
 - You can also save a task subtree as a template and apply it, or preview Markdown lists / indented outlines and batch-decompose them into tasks; a parse failure writes no tasks.
+- The templates page includes five read-only virtual templates (Research & Review, Feature Delivery, Bug Fix Loop, Review & Security Hardening, Release Checklist) with search, source filtering, stage previews, and preselected application. Built-in templates never write to the database and cannot be renamed or deleted; your own templates remain separately manageable.
 
 ### Appearance and wallpaper
 
@@ -70,7 +71,7 @@ Idea
 - On the React Flow canvas and in the outline, turn ideas into requirements, acceptance points, constraints, and risks. The four stages (Idea → Clarify → Structure → Finalized) are advanced by a human, and “drift” from the latest version is computed separately.
 - Rounds and copyable stage prompts; proposal review / edit-then-adopt / rejection reasons; atomic subtree adoption; voting; similar-node merging; soft delete with single-step undo; version comparison; fork; and bidirectional traceability.
 - Readiness is checked before finalization, and the finalized snapshot is immutable. Task generation is reproducible from the snapshot, persisted batches and `requestKey` are idempotent, and you can jump from a task back to its source brainstorm or from a requirement to the task status of every batch.
-- External AI can only query and propose; it cannot adopt, reject, edit, finalize, vote, merge, move, delete, undo, or generate tasks. Prompts are generated locally without calling a model.
+- When the user has explicitly stated a seed idea, external AI can call `manage_brainstorms(action=create)` to create one storm with an accepted user-seed root. After that it can only query and propose; it cannot adopt, reject, edit, finalize, vote, merge, move, delete, undo, or generate tasks. Prompts are generated locally without calling a model.
 - Since 2.5.3, the “Integrations & Settings → DSH Plugin” page lets you install or update the DSH plugin bundled with the installer in one click, with no need to copy directories; installation is performed by the official DSH Desktop plugin CLI and verified by reading back the result. The one-time pairing code and the configuration on the Settings page can be copied directly to the system clipboard with the copy button, after which you connect using the pairing code. The “FlowTask Brainstorm” panel in DSH reuses the full canvas workbench; the desktop and DSH sides sync in real time through optimistic revision concurrency and a same-origin bridge, and neither disconnections nor conflicts cause silent overwrites.
 - Since 2.5.4, the brainstorming canvas expands left and right according to parent-child relationships into a readable mind map: the root node is centered, branches are allotted space according to full subtree height, dedicated left and right connection points use smooth curves, filtering does not reorder nodes, and manually dragged coordinates are preserved. The canvas uses neutral paper white / charcoal black, branch accent colors, and a dedicated, readable initial viewport, and fixes the search icon overlapping the text; the desktop app and the DSH plugin share the same implementation. Since 2.6.3, the DSH plugin declares neither `engines.dsh` nor a DSH peer version range, so it can load on any DSH version under DSH's rules (verified in this release on `0.4.0-alpha.2`).
 
@@ -94,6 +95,9 @@ For detailed rules, see [Delivery Gate](docs/delivery-gate.md), [FCVM Architectu
 
 - Tray, due-date reminders, API token view / rotation, local port, data directory and instant backup, and sidebar activity counts; the sidebar counts only pending / in-progress tasks, unarchived brainstorms, and unfinished cognitive sessions, and hides a count when it is 0.
 - Auto-update: after startup and every 24 hours, it probes GitHub and GitCode Releases concurrently, takes the highest stable version among reachable sources, chooses a download source by response latency, and falls back on failure; it verifies SHA-256 both after download and before launching the installer, and cross-checks hashes between the two sources. In Settings you can switch the update source or disable automatic checks.
+- Resources → Skills shows the built-in `flowtask` Skill with a focusable table of contents, full raw copying, and deterministic `flowtask-skill.zip` download from the same source used by one-click installation on the MCP page. The page is read-only and accepts no arbitrary file or save path.
+- The startup page adds a depth tilt of at most 5° inside the main frame with background parallax; leaving, cancelling, blurring, hiding, reduced motion, startup failure, or recovery resets it. The 5° effect never applies to failure prompts or normal work pages.
+- The Windows installer uses a WPF liquid-glass shell around the embedded NSIS engine: preparing, installing, complete, and failed states; closing is blocked during installation; real stages, exit code, public log location, retry, and optional launch are shown. Installation, upgrade, uninstall, shortcuts, process shutdown, MCP bridge protection, and data retention remain owned by NSIS.
 
 ## Mind maps
 
@@ -119,6 +123,8 @@ Windows 10/11 x64. Go to [GitHub Releases](https://github.com/lanlan0811/FlowTas
 
 Run the setup wizard and choose an installation location as needed. You can verify the installer hash with the `.sha256` file for the same version. On first launch, the data directory and API token are generated on this machine; auto-update is enabled by default and can be switched to another update source or turned off in Settings.
 
+The current setup wizard shows preparing, installing, complete, or failed state; a fresh install defaults to the current user and also offers all users. `/S`, `/D=`, `/currentuser`, `/allusers`, and updater arguments are forwarded faithfully to the embedded NSIS, and silent mode shows no window.
+
 ### Run from source
 
 Requirements: Node.js >= 22.12, npm >= 10, and Windows 10/11; Git-related features require a local `git` installation.
@@ -142,12 +148,16 @@ FlowTask provides local REST and MCP (stdio / Streamable HTTP). MCP exposes a fi
 | `submit_acceptance` | Submit task-level acceptance; failures automatically create issues |
 | `manage_issues` | `list` / `get` / `create` / `verify` |
 | `record_evidence` | `note` / `link` / `git_commit` |
-| `manage_brainstorms` | `list` / `get` / `propose_nodes` (external callers can only propose) |
+| `manage_brainstorms` | `list` / `get` / `create` (only when the user supplied a seed) / `propose_nodes` (external callers can only propose afterward) |
 | `manage_delivery_gate` | `get_request` / `start_validation` / `submit_check_result` / `submit_review` / `get_status` (submit evidence and read status only) |
 
 Recommended call order: `get_next_task` → read task details and acceptance criteria → `manage_tasks(in_progress)` → `report_progress` continuously during execution → `record_evidence` → `submit_acceptance`; after fixing and verifying issues created by a failed acceptance, submit acceptance again. Once task-level acceptance is complete, continue delivery validation according to the `deliveryGate` in the receipt — task completion does not equal delivery completion. For the full guide, see [MCP Tool Reference](docs/mcp-tools.md).
 
+FlowTask MCP tools must be called strictly in series: one call per round, wait for its result before sending the next; parallel, batched, or loop-flooded calls are forbidden. The server also applies single-flight protection per HTTP session or stdio bridge instance: a new call while one is in flight fails immediately with `CONCURRENT_CALL_REJECTED`, without queueing or entering the handler. After a rejection, timeout, or transient failure, wait and verify with a read-only query before retrying; never duplicate create operations.
+
 On the desktop “MCP Configuration” page you can generate both `stdio` and Streamable HTTP configurations and connect Trae CN, DSH, Codex (ChatGPT), and their `flowtask` Skill with one click:
+
+The MCP page also provides a copyable “setup prompt for other external AI”, generated for the current transport and free of tokens, configuration secrets, or executable paths. To inspect or save the Skill document, open Resources → Skills to copy the raw Markdown, save `flowtask-skill.zip`, or use one-click installation on the MCP page.
 
 | Agent | MCP configuration | Skill |
 | --- | --- | --- |
@@ -178,7 +188,7 @@ One-click setup updates only FlowTask's own entries and preserves other MCP serv
 | `npm test` | Vitest domain / service / contract tests (real SQLite, Git, and child processes) |
 | `npm run test:e2e` | Build, then run Playwright Electron E2E |
 | `npm run build` | Build all packages and the desktop app |
-| `npm run package:win` | Build and package the Windows NSIS installer into `apps/desktop/release/` |
+| `npm run package:win` | Build and package the Windows WPF-shell + embedded-NSIS installer into `apps/desktop/release/` |
 
 - Unit tests use real temporary SQLite databases, real temporary Git repositories, and a real child-process Runner, covering scheduling, acceptance, brainstorming, audit rollback, FCVM, the delivery gate, and auto-update.
 - Contract tests use Fastify inject, the official MCP SDK client, real Streamable HTTP connections, and a stdio subprocess smoke test launched with the Electron executable.
