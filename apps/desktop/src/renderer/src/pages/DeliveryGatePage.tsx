@@ -473,6 +473,11 @@ export function DeliveryGatePage() {
   }
 
   const ready = overview?.readiness.ready ?? false
+  const cancelledTerminal = Boolean(
+    activeRun &&
+      activeRun.status === 'blocked' &&
+      overview?.autoRevalidationSuppressedReason === 'cancelled'
+  )
   const manualPending = Boolean(
     activeRun?.checks.some(
       (check) =>
@@ -481,13 +486,14 @@ export function DeliveryGatePage() {
         (check.status === 'pending' || check.status === 'blocked')
     )
   )
+  const manualReviewActionable = Boolean(manualPending && !cancelledTerminal)
   const canReview = Boolean(
     isCurrent &&
       overview?.currentSnapshotAvailable &&
       overview.snapshotMatches &&
       activeRun &&
       (activeRun.status === 'validating' || activeRun.status === 'blocked') &&
-      manualPending
+      manualReviewActionable
   )
   const counts = activeRun
     ? {
@@ -511,7 +517,7 @@ export function DeliveryGatePage() {
       overview?.currentSnapshotAvailable &&
       activeRun &&
       ready &&
-      !manualPending &&
+      (!manualPending || cancelledTerminal) &&
       (activeRun.status === 'blocked' ||
         activeRun.status === 'repair_required' ||
         (activeRun.status === 'stale' && overview.revalidationRequired))

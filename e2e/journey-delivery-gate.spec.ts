@@ -88,10 +88,9 @@ async function savePolicy(page: Page): Promise<void> {
   await expect(page.getByRole('dialog')).toBeHidden({ timeout: 15_000 })
 }
 
-async function configureCustomWithOnly(
+async function configureCustomManualWithSlowRunner(
   page: Page,
-  workspaceRoot: string,
-  wanted: 'manual_review' | 'unit_test'
+  workspaceRoot: string
 ): Promise<void> {
   await openConfigure(page, workspaceRoot)
   await page.getByTestId('gate-policy-profile').selectOption('custom')
@@ -99,11 +98,14 @@ async function configureCustomWithOnly(
     const checkbox = page.getByTestId(`gate-check-toggle-${key}`)
     if (await checkbox.isChecked()) await checkbox.uncheck()
   }
-  await page.getByTestId(`gate-check-toggle-${wanted}`).check()
+  await page.getByTestId('gate-check-toggle-manual_review').check()
+  await page.getByTestId('gate-check-toggle-unit_test').check()
+  await page.getByTestId('gate-command-exe-unit_test').fill(process.execPath)
+  await page
+    .getByTestId('gate-command-args-unit_test')
+    .fill("-e\nsetTimeout(() => {}, 3000); console.log('cancel-before-complete')")
   await savePolicy(page)
-  await expect(page.getByTestId(`delivery-gate-check-status-${wanted}`)).toBeVisible({
-    timeout: 15_000
-  })
+  await expect(page.getByTestId('delivery-gate-cancel')).toBeVisible({ timeout: 15_000 })
 }
 
 function gateReview(): Record<string, unknown> {
@@ -195,10 +197,22 @@ test('journey 4：真实门禁 Runner、结构化审查与人工审核边界', a
     manualContext = await launchApp()
     await createReadyRoot(manualContext, 'E2E 人工审核根任务')
     await manualContext.page.getByTestId('nav-delivery-gate').click()
-    await configureCustomWithOnly(manualContext.page, manualWorkspace.dir, 'manual_review')
+    await configureCustomManualWithSlowRunner(manualContext.page, manualWorkspace.dir)
+    await manualContext.page.getByTestId('delivery-gate-cancel').click()
+    await expect(manualContext.page.getByTestId('delivery-gate-revalidation-needed')).toContainText(
+      '已由用户取消',
+      { timeout: 15_000 }
+    )
+    await expect(manualContext.page.getByTestId('delivery-gate-retry')).toBeVisible({
+      timeout: 15_000
+    })
+    await expect(manualContext.page.getByTestId('delivery-gate-manual-approve')).toHaveCount(0)
+    await expect(manualContext.page.getByTestId('delivery-gate-manual-reject')).toHaveCount(0)
+    await manualContext.page.getByTestId('delivery-gate-retry').click()
     await expect(manualContext.page.getByTestId('delivery-gate-manual-approve')).toBeVisible({
       timeout: 15_000
     })
+    await expect(manualContext.page.getByTestId('delivery-gate-revalidation-needed')).toHaveCount(0)
     await expect(manualContext.page.getByTestId('delivery-gate-completion')).toHaveText('门禁尚未通过')
     await manualContext.page.getByTestId('delivery-gate-manual-approve').click()
     await expect(manualContext.page.getByRole('heading', { name: '记录人工审核' })).toBeVisible()

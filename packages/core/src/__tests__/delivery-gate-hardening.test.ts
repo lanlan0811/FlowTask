@@ -222,6 +222,13 @@ describe('交付门禁加固回归', () => {
     await core.deliveryGate.startValidation(run.id, mcp())
     const cancelled = core.deliveryGate.cancelValidation(run.id, mcp())
     expect(cancelled.status).toBe('blocked')
+    const cancelledOverview = core.deliveryGate.getOverview(rootId)
+    expect(cancelledOverview.revalidationRequired).toBe(true)
+    expect(cancelledOverview.autoRevalidationSuppressedReason).toBe('cancelled')
+    expect(cancelledOverview.currentRun?.status).toBe('blocked')
+    expect(
+      cancelledOverview.currentRun?.checks.find((check) => check.checkKey === 'manual_review')
+    ).toMatchObject({ status: 'blocked', details: { code: 'cancelled' } })
     await waitFor(
       () => core.deliveryGate.getRunDetail(run.id),
       (detail) => detail.executions.every((execution) => execution.status !== 'running'),
@@ -250,6 +257,7 @@ describe('交付门禁加固回归', () => {
     expect(retried.attempt).toBe(3)
     expect(retried.status).toBe('requested')
     expect(core.deliveryGate.getRunDetail(run.id).status).toBe('stale')
+    expect(core.deliveryGate.getOverview(rootId).autoRevalidationSuppressedReason).toBeNull()
     // 新 attempt 会被自动启动，测试结束前取消它，避免运行中的子进程占住临时工作区。
     core.deliveryGate.cancelValidation(retried.id, mcp())
     await waitFor(

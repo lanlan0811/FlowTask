@@ -121,7 +121,7 @@
 - 失败后 `prepareRepairs` 对每个失败必检项幂等建立一条 repair：优先关联同一任务域中的原任务/相关文件所属任务；找不到时创建 pending 的 `delivery-gate-repair` 子任务并创建问题。不会把已完成任务重置为 in_progress。修复与问题验收完成后 `readiness.ready` 重新为真，同步生成新 attempt 与新快照。
 - 审计与 `delivery_gate.changed` 事件覆盖自动安装、工作区解析、请求、开始、评估、失效、修复、取消、重试与恢复；`check_changed` 携带根任务作用域，恢复中断额外发 `delivery_gate.interrupted`。Core watcher 协调顶层根任务，覆盖 MCP、UI、REST、内部写入与启动恢复，不依赖 MCP 的 FCVM 自动触发开关或手动调用 manage_delivery_gate；协调期间到达的事件以可重入队列合并，不能丢失。
 - `recover`：pending → requested；仍为 requested 的自动运行在启动恢复后补自动 start；validating 时仍在运行的 execution 标为 `interrupted`、必检项/运行进入 blocked；validating 但没有运行中 execution 且仍有待启动 Runner 检查时同样置 blocked（`runner_interrupted`），不自动重跑被中断命令；其他状态残留的 running execution 也清理为 interrupted。所有已终态的 validating 在启动时重评；passed 会重新捕获当前快照/策略并失效过期结果，但终态锁使升级/重启后不会补开一次新验证；已有修复继续保留。旧记录从不删除。
-- `cancel` 会取消在跑/排队进程，记录 timed_out/cancelled/interrupted 等真实状态，run 为 blocked 并写入 `cancelled_at`；被取消的 Runner 检查保持 blocked，之后人工批准也不会把它直接变回 pending 或跳过，迟到命令结果或评估不能覆盖取消，仍须由用户显式 `retry` 创建新 attempt。取消不是跳过，不是通过。`retry` 只对满足前提的 blocked/repair_required/stale 生成新 attempt，并解除当前完成周期的终态锁。
+- `cancel` 会取消在跑/排队进程，记录 timed_out/cancelled/interrupted 等真实状态，run 为 blocked 并写入 `cancelled_at`；被取消的 Runner 检查保持 blocked，之后人工批准也不会把它直接变回 pending 或跳过，迟到命令结果或评估不能覆盖取消，仍须由用户显式 `retry` 创建新 attempt。取消不是跳过，不是通过。`retry` 只对满足前提的 blocked/repair_required/stale 生成新 attempt，并解除当前完成周期的终态锁。取消终态即使包含必检 `manual_review`，桌面端也只提供重新验证，不显示人工审核入口；非取消的待人工审核 blocked 运行仍保持人工审核入口并隐藏重新验证。
 - 门禁没有“强制通过”“把某项标为 skipped”“忽略失败”按钮或 API。
 
 ### FCVM COMPLETE 硬保护
@@ -139,7 +139,7 @@
 侧栏“工作 → 交付门禁”（路由 `/delivery-gate`）按根任务查看：
 
 - 自动/用户策略来源、profile、强制/提示模式、版本、工作区快照一致性与当前 run 状态；默认显示“自动强制”，不再出现“未配置/启用交付策略”；
-- 概览每秒轮询并监听 `delivery_gate.changed`（按当前根任务过滤），外部验证、Runner 或人工审核推进状态后自动更新概览与历史；工作区快照不可用时显示“不可用”与 `workspaceError` 详情，不提供人工通过/拒绝或重新验证入口；终态锁存在且 `revalidationRequired=true` 时显示“需要重新验证/自动验证被抑制及原因”，由桌面用户点击“重新验证”解除；
+- 概览每秒轮询并监听 `delivery_gate.changed`（按当前根任务过滤），外部验证、Runner 或人工审核推进状态后自动更新概览与历史；工作区快照不可用时显示“不可用”与 `workspaceError` 详情，不提供人工通过/拒绝或重新验证入口；终态锁存在且 `revalidationRequired=true` 时显示“需要重新验证/自动验证被抑制及原因”，由桌面用户点击“重新验证”解除；取消终态不因必检人工审核检查被置为 blocked 而重新出现人工通过/拒绝入口，非取消的待人工审核运行保持原有边界；
 - 必检/选检标识、check 状态、证据类型、退出码、失败/阻断原因、是否仍为当前快照；
 - 可展开的证据内容（JSON 转义显示，不执行其中内容）、修复关联与“在任务详情查看”跳转；
 - 受控 execution 状态、真实退出码、截断提示与 stdout/stderr 日志对话框（仅按 executionId 从数据目录固定路径读取，不接受任意文件路径）；
