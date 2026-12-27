@@ -181,6 +181,43 @@ test('journey 2：头脑风暴审阅、定稿、生成、追溯与来源标记',
     })
 
     await test.step('进行中整条从列表删除，刷新后不复活', async () => {
+      await test.step('外部 AI 经 MCP 按用户种子新建后实时出现在列表', async () => {
+        const mcp = await connectMcp(context, 'e2e-brainstorm-create')
+        try {
+          const created = parseTextResult<{
+            brainstorm: { id: string; title: string; seedIdea: string; stage: string; status: string }
+            nodes: Array<{ content: string; status: string; source: string }>
+          }>(await mcp.callTool({
+            name: 'manage_brainstorms',
+            arguments: {
+              action: 'create',
+              title: '外部新建议程',
+              seedIdea: '用户希望把会议记录自动整理成可追踪任务'
+            }
+          }))
+          expect(created.brainstorm).toMatchObject({
+            title: '外部新建议程',
+            stage: 'idea',
+            status: 'active'
+          })
+          expect(created.nodes).toEqual([
+            expect.objectContaining({
+              content: '用户希望把会议记录自动整理成可追踪任务',
+              status: 'accepted',
+              source: 'user'
+            })
+          ])
+          const card = page.locator('.ft-storm').filter({ hasText: '外部新建议程' })
+          await expect(card).toBeVisible()
+          await page.getByTestId(`storm-delete-${created.brainstorm.id}`).click()
+          await expect(page.getByRole('alertdialog')).toBeVisible()
+          await page.getByRole('button', { name: '确认删除' }).click()
+          await expect(card).toHaveCount(0)
+        } finally {
+          await mcp.close()
+        }
+      })
+
       await page.getByRole('button', { name: '新建头脑风暴' }).first().click()
       await page.locator('#storm-title').fill('进行中待删')
       await page.locator('#storm-seed').fill('进行中种子')

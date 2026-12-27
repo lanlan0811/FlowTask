@@ -46,6 +46,7 @@ import type {
   UndoBrainstormInput,
   WriteContext
 } from '@flowtask/contracts'
+import { CreateBrainstormInputSchema } from '@flowtask/contracts'
 import type { CoreContext } from '../context'
 import { FlowTaskError } from '../errors'
 import {
@@ -976,6 +977,31 @@ export class BrainstormsService {
 
   create(input: CreateBrainstormInput, wc: WriteContext): BrainstormDetail {
     assertUiOnly(wc, '头脑风暴只能由界面创建')
+    return this.insertCreatedStorm(input, wc)
+  }
+
+  /**
+   * 外部 AI 只能在用户已经说出种子想法后新建风暴。它不会获得采纳、定稿、
+   * 归档或生成任务权限，种子根节点仍代表用户输入，审计记录真实外部来源。
+   */
+  createFromExternal(input: CreateBrainstormInput, wc: WriteContext): BrainstormDetail {
+    if (wc.source === 'ui') {
+      throw new FlowTaskError('FORBIDDEN', '外部创建入口不接受界面来源')
+    }
+    const parsed = CreateBrainstormInputSchema.safeParse(input)
+    if (!parsed.success) {
+      throw new FlowTaskError(
+        'VALIDATION_FAILED',
+        parsed.error.issues[0]?.message ?? '头脑风暴标题和种子想法不能为空'
+      )
+    }
+    return this.insertCreatedStorm(parsed.data, wc)
+  }
+
+  private insertCreatedStorm(
+    input: CreateBrainstormInput,
+    wc: WriteContext
+  ): BrainstormDetail {
     return this.ctx.runWrite(() => {
       const id = newId()
       const now = this.ctx.nowIso()

@@ -6,6 +6,7 @@ import {
   BindGitRepoInputSchema,
   BrainstormIdInputSchema,
   CreateIssueInputSchema,
+  CreateBrainstormInputSchema,
   CreateTaskInputSchema,
   CriterionOperationSchema,
   DeliveryGateLookupInputSchema,
@@ -137,6 +138,7 @@ const RecordEvidenceInput = z.discriminatedUnion('kind', [
 const ManageBrainstormsInput = z.discriminatedUnion('action', [
   ListBrainstormsInputSchema.extend({ action: z.literal('list') }),
   BrainstormIdInputSchema.extend({ action: z.literal('get') }),
+  CreateBrainstormInputSchema.extend({ action: z.literal('create') }),
   ProposeNodesInputSchema.extend({ action: z.literal('propose_nodes') })
 ])
 
@@ -343,7 +345,7 @@ export function createTools(core: FlowTaskCore): ToolDefinition[] {
     tool(
       'manage_brainstorms',
       '管理头脑风暴',
-      'action=list 列出风暴；get 读取节点图、阶段与待处理提议；propose_nodes 批量创建 proposed 节点（可引用同批 tempId 作为父节点）。外部只能提议，不能采纳、拒绝、定稿或生成任务。',
+      'action=list 列出风暴；get 读取节点图、阶段与待处理提议；create 仅在用户已明确说出种子想法后，用 title 与 seedIdea 新建风暴；propose_nodes 批量创建 proposed 节点（可引用同批 tempId 作为父节点）。外部只能新建用户种子风暴与提议，不能采纳、拒绝、定稿、归档、修改或生成任务。',
       ManageBrainstormsInput,
       { title: '管理头脑风暴', ...WRITE },
       async (args: z.infer<typeof ManageBrainstormsInput>, wc) => {
@@ -352,6 +354,12 @@ export function createTools(core: FlowTaskCore): ToolDefinition[] {
           return core.brainstorms.list(input)
         }
         if (args.action === 'get') return core.brainstorms.get(args.brainstormId)
+        if (args.action === 'create') {
+          return core.brainstorms.createFromExternal(
+            { title: args.title, seedIdea: args.seedIdea },
+            wc
+          )
+        }
         return core.brainstorms.proposeNodes(
           { brainstormId: args.brainstormId, nodes: args.nodes },
           wc
