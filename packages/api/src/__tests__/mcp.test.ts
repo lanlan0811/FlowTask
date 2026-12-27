@@ -84,6 +84,8 @@ describe('MCP Streamable HTTP（官方 SDK）', () => {
     const client = await connectHttp(test, 'mcp-http-test')
     try {
       expect(client.getServerVersion()).toMatchObject({ name: 'flowtask', version: 'test-version' })
+      expect(client.getInstructions()).toContain('严格串行')
+      expect(client.getInstructions()).toContain('manage_brainstorms(action=create')
       const tools = await client.listTools()
       expect(tools.tools.map((tool) => tool.name)).toEqual(EXPECTED_TOOLS)
       for (const tool of tools.tools) {
@@ -475,6 +477,8 @@ describe('stdio 桥（子进程 → REST → 主服务）', () => {
     })
     try {
       await client.connect(transport)
+      expect(client.getInstructions()).toContain('严格串行')
+      expect(client.getInstructions()).toContain('CONCURRENT_CALL_REJECTED')
       const tools = await client.listTools()
       expect(tools.tools.map((tool) => tool.name)).toEqual(EXPECTED_TOOLS)
       const created = await client.callTool({

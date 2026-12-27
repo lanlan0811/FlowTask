@@ -11,11 +11,15 @@ import {
   CriterionOperationSchema,
   DeliveryGateLookupInputSchema,
   DeliveryGateRunIdInputSchema,
+  FLOWTASK_MCP_BRAINSTORM_CREATE_RULE,
+  FLOWTASK_MCP_SERIAL_RULE,
   ISODateTimeSchema,
   IssueIdInputSchema,
   ListBrainstormsInputSchema,
   ListIssuesInputSchema,
   ListTasksInputSchema,
+  MCP_CONCURRENT_CALL_REJECTED_CODE,
+  MCP_CONCURRENT_CALL_REJECTED_MESSAGE,
   ProposeNodesInputSchema,
   ReportTaskProgressInputSchema,
   SubmitDeliveryCheckResultInputSchema,
@@ -60,10 +64,22 @@ export interface ToolCallResult {
 
 export interface ToolExecuteContext {
   client: string
+  /** MCP 连接标识：HTTP 按会话，stdio 按桥进程；直接调用时回退到客户端标识。 */
+  connectionKey?: string
 }
 
 const MAX_TOOL_RESULT_BYTES = 512 * 1024
 const TOOL_TIMEOUT_MS = 30000
+const activeToolConnections = new WeakMap<FlowTaskCore, Set<string>>()
+
+function activeConnectionsFor(core: FlowTaskCore): Set<string> {
+  let active = activeToolConnections.get(core)
+  if (!active) {
+    active = new Set<string>()
+    activeToolConnections.set(core, active)
+  }
+  return active
+}
 
 const tagsSchema = z.array(z.string().trim().min(1).max(50)).max(20)
 
@@ -345,7 +361,7 @@ export function createTools(core: FlowTaskCore): ToolDefinition[] {
     tool(
       'manage_brainstorms',
       '管理头脑风暴',
-      'action=list 列出风暴；get 读取节点图、阶段与待处理提议；create 仅在用户已明确说出种子想法后，用 title 与 seedIdea 新建风暴；propose_nodes 批量创建 proposed 节点（可引用同批 tempId 作为父节点）。外部只能新建用户种子风暴与提议，不能采纳、拒绝、定稿、归档、修改或生成任务。',
+      `action=list 列出风暴；get 读取节点图、阶段与待处理提议；create 仅在用户已明确说出种子想法后，用 title 与 seedIdea 新建风暴；propose_nodes 批量创建 proposed 节点（可引用同批 tempId 作为父节点）。${FLOWTASK_MCP_BRAINSTORM_CREATE_RULE} ${FLOWTASK_MCP_SERIAL_RULE}`,
       ManageBrainstormsInput,
       { title: '管理头脑风暴', ...WRITE },
       async (args: z.infer<typeof ManageBrainstormsInput>, wc) => {
@@ -532,54 +548,86 @@ export async function executeTool(
     return result
   }
 
-  const wc: WriteContext = {
-    source: 'mcp',
-    actor: context.client === 'unknown' ? 'mcp' : context.client
-  }
-  try {
-    const outcome = await Promise.race([
-      (async () => {
-        const value = await Promise.resolve(definition.handler(parsed.data, wc))
-        // FCVM V2：自动触发由 Core 事务 outbox + 提交后轻量注册完成；这里只保留
-        // Delivery Gate 的只读回执，不再按工具名同步启动认知周期。
-        const deliveryGate = deliveryGateGuidanceForMcpWrite(core, name, parsed.data, value)
-        const payload =
-          deliveryGate && isPlainRecord(value) ? { ...value, deliveryGate } : value
-        const text = JSON.stringify(payload ?? null)
-        if (Buffer.byteLength(text, 'utf8') > MAX_TOOL_RESULT_BYTES) {
-          throw new FlowTaskError('RESULT_TOO_LARGE', '结果过大，请收窄查询条件或降低 maxDepth')
-        }
-        return { text }
-      })(),
-      new Promise<never>((_resolve, reject) => {
-        setTimeout(
-          () => reject(new FlowTaskError('INTERNAL_ERROR', '工具调用超时')),
-          TOOL_TIMEOUT_MS
-        ).unref()
-      })
-    ])
-    core.logs.recordIntegration({
-      kind: 'mcp',
-      toolOrRoute: name,
-      client: context.client,
-      durationMs: Math.round(performance.now() - startedAt),
-      ok: true,
-      errorCode: null,
-      requestSummary: JSON.stringify(parsed.data).slice(0, 1000)
-    })
-    return { content: [{ type: 'text', text: outcome.text }] }
-  } catch (error) {
-    const { result, code } = errorResult(error)
+  const activeConnections = activeConnectionsFor(core)
+  const connectionKey = context.connectionKey ?? `client:${context.client}`
+  if (activeConnections.has(connectionKey)) {
     core.logs.recordIntegration({
       kind: 'mcp',
       toolOrRoute: name,
       client: context.client,
       durationMs: Math.round(performance.now() - startedAt),
       ok: false,
-      errorCode: code,
-      requestSummary: JSON.stringify(parsed.data).slice(0, 1000)
+      errorCode: MCP_CONCURRENT_CALL_REJECTED_CODE,
+      requestSummary: JSON.stringify({ name, rejected: 'concurrent' }).slice(0, 500)
     })
-    return result
+    return {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            error: {
+              code: MCP_CONCURRENT_CALL_REJECTED_CODE,
+              message: MCP_CONCURRENT_CALL_REJECTED_MESSAGE
+            }
+          })
+        }
+      ]
+    }
+  }
+  activeConnections.add(connectionKey)
+  try {
+    const wc: WriteContext = {
+      source: 'mcp',
+      actor: context.client === 'unknown' ? 'mcp' : context.client
+    }
+    try {
+      const outcome = await Promise.race([
+        (async () => {
+          const value = await Promise.resolve(definition.handler(parsed.data, wc))
+          // FCVM V2：自动触发由 Core 事务 outbox + 提交后轻量注册完成；这里只保留
+          // Delivery Gate 的只读回执，不再按工具名同步启动认知周期。
+          const deliveryGate = deliveryGateGuidanceForMcpWrite(core, name, parsed.data, value)
+          const payload =
+            deliveryGate && isPlainRecord(value) ? { ...value, deliveryGate } : value
+          const text = JSON.stringify(payload ?? null)
+          if (Buffer.byteLength(text, 'utf8') > MAX_TOOL_RESULT_BYTES) {
+            throw new FlowTaskError('RESULT_TOO_LARGE', '结果过大，请收窄查询条件或降低 maxDepth')
+          }
+          return { text }
+        })(),
+        new Promise<never>((_resolve, reject) => {
+          setTimeout(
+            () => reject(new FlowTaskError('INTERNAL_ERROR', '工具调用超时')),
+            TOOL_TIMEOUT_MS
+          ).unref()
+        })
+      ])
+      core.logs.recordIntegration({
+        kind: 'mcp',
+        toolOrRoute: name,
+        client: context.client,
+        durationMs: Math.round(performance.now() - startedAt),
+        ok: true,
+        errorCode: null,
+        requestSummary: JSON.stringify(parsed.data).slice(0, 1000)
+      })
+      return { content: [{ type: 'text', text: outcome.text }] }
+    } catch (error) {
+      const { result, code } = errorResult(error)
+      core.logs.recordIntegration({
+        kind: 'mcp',
+        toolOrRoute: name,
+        client: context.client,
+        durationMs: Math.round(performance.now() - startedAt),
+        ok: false,
+        errorCode: code,
+        requestSummary: JSON.stringify(parsed.data).slice(0, 1000)
+      })
+      return result
+    }
+  } finally {
+    activeConnections.delete(connectionKey)
   }
 }
 

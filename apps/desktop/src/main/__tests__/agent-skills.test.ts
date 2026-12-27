@@ -97,6 +97,14 @@ describe('Agent Skill 安装', () => {
     expect(content).toContain('任务级完成、请求已生成、命令已发起都不等于交付通过')
     expect(content).toContain('deterministic 证据只能由 DeliveryRunner')
     expect(content).toContain('manual_review')
+    expect(content).toContain('## 调用节奏（必须）')
+    expect(content).toContain('一轮只发起一个调用')
+    expect(content).toContain('禁止并行工具调用、批量调用或循环轰炸')
+    expect(content).toContain('CONCURRENT_CALL_REJECTED')
+    expect(content).toContain('不要立即重试')
+    expect(content).toContain('manage_brainstorms(action=create, title=..., seedIdea=...)')
+    expect(content).toContain('只有用户已明确说出种子想法时')
+    expect(content).toContain('不得凭空创建或替用户编造种子')
   })
 
   it('无效模板被拒绝，不写入任何 Agent 目录', async () => {

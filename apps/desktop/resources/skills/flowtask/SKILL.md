@@ -1,6 +1,6 @@
 ---
 name: flowtask
-description: 当需要与 FlowTask 交互时使用：查看或领取任务、开始或更新任务、执行中实时汇报进度、记录证据、提交验收、处理问题、执行 FCVM 交付门禁验证，或向 FlowTask 提交头脑风暴提议。通过 FlowTask MCP 工具完成，不要只在对话里更新进度。
+description: 当需要与 FlowTask 交互时使用：查看或领取任务、开始或更新任务、执行中实时汇报进度、记录证据、提交验收、处理问题、执行 FCVM 交付门禁验证，或按用户明确说出的种子想法新建头脑风暴并提交提议。通过 FlowTask MCP 工具完成，不要只在对话里更新进度。
 ---
 
 <!-- managed-by: flowtask-skill -->
@@ -17,6 +17,13 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
 
 - 如果当前工具列表没有 FlowTask MCP 工具，明确告诉用户：FlowTask 的 MCP 尚未连接，请到 FlowTask 的“MCP 配置”页配置；不要假装调用成功，也不要凭猜测更新任务。
 - 工具结果才是事实来源。不要臆造 taskId、criterionId、issueId 或验收结果。
+
+## 调用节奏（必须）
+
+- FlowTask MCP 工具调用必须严格串行：一轮只发起一个调用，收到结果后再发起下一个；禁止并行工具调用、批量调用或循环轰炸，禁止把多个 FlowTask 工具塞进同一个并行工具批次。
+- 同一轮不要混发查询、写入、验收或证据；多个操作按依赖逐次执行。大结果先缩小范围或分页，避免并发拉取大任务树。
+- 遇到 `CONCURRENT_CALL_REJECTED`、超时或连接暂时失败时不要立即重试；先等待前一个调用真正结束，必要时只读查询确认状态。禁止重复创建任务、风暴或验收记录。
+- 正常调用 8 个 FlowTask MCP 工具即可，不要为了更快而同时开启多个 FlowTask MCP 会话或连接。
 
 ## 标准流程
 
@@ -49,7 +56,8 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
    - 验收失败自动创建的问题、已有问题都用 `manage_issues` 查看和处理。
    - `fatal`/`serious` 问题需要用户人工验收；AI 不能绕过。
 7. 头脑风暴
-   - 外部 AI 只能通过 `manage_brainstorms(action=propose_nodes)` 提议节点。
+   - 只有用户已明确说出种子想法时，才能调用 `manage_brainstorms(action=create, title=..., seedIdea=...)` 新建头脑风暴；标题可以概括，种子内容必须来自用户，不得凭空创建或替用户编造种子。
+   - 创建后外部 AI 仍只能通过 `manage_brainstorms(action=propose_nodes)` 提议节点，不能采纳、拒绝、定稿、归档、修改或生成任务。
    - 需要引导时，让用户在界面的“轮次”页开始一轮并复制提示词；用 `get` 读取 `rounds`，提议时传当前 `roundId`（未传时若开放轮次存在会自动归入），每次提议会返回 `proposalBatchId`。`get` 的提升度/漂移等只读字段可帮助理解上下文。
    - 不得采纳、拒绝、定稿、投票、合并、移动、删除、撤销或生成任务；这些只能在界面完成。
    - 采纳、拒绝、定稿、生成任务等操作只能由用户在界面完成，不要尝试代做。
@@ -66,6 +74,7 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
 
 - 不要在对话里模拟 FlowTask 状态；所有状态变更都要落到 MCP 工具结果。
 - 执行任务时必须按第 3 步持续上报进度，禁止只在开始和结束时调用 MCP。
+- 不要并行或批量调用 FlowTask MCP 工具；FlowTask 一次只处理一个工具调用，并发调用会被拒绝并可能影响稳定性。
 - 不要调用 FlowTask 不提供的操作：MCP 不提供删除任务、回滚、模板管理，也不允许 AI 修改门禁检查/命令/强制模式、进行人工复核或头脑风暴裁决。MCP 仅支持上述窄范围的工作区与 Git 仓库绑定。
 - 不要重复领取或修改无关任务；只在用户要求或任务明确属于 FlowTask 时操作。
 - 调用失败或工具不可用时，如实报告，不要编造成功结果。
@@ -81,5 +90,5 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
 - `submit_acceptance`：提交验收结果；失败会自动生成问题。
 - `manage_issues`：查看、创建、验收问题。
 - `record_evidence`：记录笔记、链接或 Git 提交证据。
-- `manage_brainstorms`：查看/编辑头脑风暴，外部 AI 只能提议节点。
+- `manage_brainstorms`：查看头脑风暴；仅在用户已明确说出种子想法时 `create` 新建，外部 AI 之后只能 `propose_nodes` 提议节点。
 - `manage_delivery_gate`：`bind_workspace`、`get_request`、`start_validation`、`submit_check_result`、`submit_review`、`get_status`；只绑定工作区、提交证据并读取判定，不能设置最终 PASS 或修改策略。

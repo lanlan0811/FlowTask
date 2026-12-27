@@ -96,6 +96,14 @@ function clientOfHeaders(headers: Record<string, unknown>): string {
   return 'api-client'
 }
 
+function mcpCallConnectionKey(headers: Record<string, unknown>, client: string): string {
+  const instance = headerValue(
+    headers['x-flowtask-mcp-instance'] as string | string[] | undefined
+  )?.trim()
+  if (instance && /^[A-Za-z0-9_-]{8,128}$/.test(instance)) return `stdio:${instance}`
+  return `call-client:${client}`
+}
+
 function extractToken(headers: Record<string, unknown>): string | null {
   const authorization = headerValue(headers.authorization as string | string[] | undefined)
   if (authorization?.toLowerCase().startsWith('bearer ')) {
@@ -493,8 +501,10 @@ function registerRestRoutes(
       request.body,
       '工具调用参数'
     )
+    const client = requestState(request).client
     return executeTool(core, tools, body.name, body.arguments ?? {}, {
-      client: requestState(request).client
+      client,
+      connectionKey: mcpCallConnectionKey(request.headers as Record<string, unknown>, client)
     })
   })
 }
