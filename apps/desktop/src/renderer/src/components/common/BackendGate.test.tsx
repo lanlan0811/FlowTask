@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { BackendPhase, BackendStatus } from '@flowtask/contracts'
 import { BackendGate } from './BackendGate'
@@ -52,7 +52,49 @@ function mount(initial: BackendStatus, retryResult: BackendStatus = makeStatus('
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
 })
+
+function stubPointerEnvironment(options: { fine?: boolean; reduced?: boolean } = {}) {
+  const { fine = true, reduced = false } = options
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: query.includes('prefers-reduced-motion') ? reduced : query.includes('pointer: fine') ? fine : false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }))
+  )
+  const frames: FrameRequestCallback[] = []
+  const requestAnimationFrame = vi.fn((callback: FrameRequestCallback) => {
+    frames.push(callback)
+    return frames.length
+  })
+  const cancelAnimationFrame = vi.fn()
+  vi.stubGlobal('requestAnimationFrame', requestAnimationFrame)
+  vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrame)
+  return { frames, requestAnimationFrame, cancelAnimationFrame }
+}
+
+function pointerAt(frame: HTMLElement, x: number, y: number) {
+  vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({
+    left: 100,
+    top: 100,
+    right: 700,
+    bottom: 500,
+    width: 600,
+    height: 400,
+    x: 100,
+    y: 100,
+    toJSON: () => ({})
+  } as DOMRect)
+  fireEvent.pointerMove(frame, { clientX: x, clientY: y, pointerType: 'mouse' })
+}
 
 describe('BackendGate 启动工作台', () => {
   it('真实阶段推进三阶段轨道，ready 后进入业务内容', async () => {
@@ -151,5 +193,90 @@ describe('BackendGate 启动工作台', () => {
     expect(screen.getByTestId('backend-gate-attempt').textContent).toContain('自动恢复第 2/6 次')
     expect(screen.queryByTestId('backend-gate-retry')).toBeNull()
     expect(screen.getByText(/后台服务就绪后会自动进入任务页面/)).toBeTruthy()
+  })
+
+  it('等待阶段按帧合并指针位置并限制倾角，离开、失焦后立即回正', async () => {
+    const env = stubPointerEnvironment()
+    const view = mount(makeStatus('starting-core'))
+    await screen.findByTestId('backend-gate')
+    const gate = screen.getByTestId('backend-gate')
+    await waitFor(() => expect(gate.getAttribute('data-phase')).toBe('starting-core'))
+    expect(gate.classList.contains('ft-backend-gate--interactive')).toBe(true)
+    const frame = screen.getByTestId('startup-frame')
+
+    pointerAt(frame, 650, 100)
+    pointerAt(frame, 680, 120)
+    expect(env.requestAnimationFrame).toHaveBeenCalledTimes(1)
+    expect(frame.style.getPropertyValue('--ft-startup-ry')).toBe('')
+    act(() => env.frames.shift()?.(0))
+    const rotateY = Number.parseFloat(frame.style.getPropertyValue('--ft-startup-ry'))
+    const rotateX = Number.parseFloat(frame.style.getPropertyValue('--ft-startup-rx'))
+    expect(rotateY).toBeGreaterThan(0)
+    // 写入 DOM 时保留三位小数，允许显示精度带来的极小舍入差。
+    expect(Math.hypot(rotateX, rotateY)).toBeLessThanOrEqual(1.5 + 0.001)
+    expect(Number.parseFloat(document.documentElement.style.getPropertyValue('--ft-startup-parallax-x'))).toBeLessThan(0)
+    expect(frame.dataset.pointerActive).toBe('true')
+    expect(document.documentElement.dataset.startupPointer).toBe('active')
+
+    fireEvent.pointerOut(frame, { relatedTarget: document.body })
+    expect(frame.style.getPropertyValue('--ft-startup-rx')).toBe('')
+    expect(frame.style.getPropertyValue('--ft-startup-ry')).toBe('')
+    expect(frame.dataset.pointerActive).toBeUndefined()
+    expect(document.documentElement.dataset.startupPointer).toBeUndefined()
+    expect(document.documentElement.style.getPropertyValue('--ft-startup-parallax-x')).toBe('')
+
+    pointerAt(frame, 620, 300)
+    act(() => env.frames.shift()?.(0))
+    expect(frame.dataset.pointerActive).toBe('true')
+    act(() => {
+      window.dispatchEvent(new Event('blur'))
+    })
+    expect(frame.dataset.pointerActive).toBeUndefined()
+    expect(document.documentElement.dataset.startupPointer).toBeUndefined()
+
+    view.emit(makeStatus('failed', { revision: 2 }))
+    await waitFor(() =>
+      expect(screen.getByTestId('backend-gate').classList.contains('ft-backend-gate--interactive')).toBe(false)
+    )
+    const failedFrame = screen.getByTestId('startup-frame')
+    pointerAt(failedFrame, 650, 200)
+    expect(env.requestAnimationFrame).toHaveBeenCalledTimes(2)
+  })
+
+  it('失败、阻断、恢复期间不启用倾斜，减少动态效果与粗指针同样不启用', async () => {
+    const env = stubPointerEnvironment()
+    mount(makeStatus('recovering', { revision: 2 }))
+    const gate = await screen.findByTestId('backend-gate')
+    await waitFor(() => expect(gate.getAttribute('data-phase')).toBe('recovering'))
+    expect(gate.classList.contains('ft-backend-gate--interactive')).toBe(false)
+    pointerAt(screen.getByTestId('startup-frame'), 650, 200)
+    expect(env.requestAnimationFrame).not.toHaveBeenCalled()
+
+    for (const phase of ['blocked', 'failed', 'restarting', 'stopped'] as const) {
+      cleanup()
+      vi.clearAllMocks()
+      mount(makeStatus(phase, { revision: 3 }))
+      const phaseGate = await screen.findByTestId('backend-gate')
+      await waitFor(() => expect(phaseGate.getAttribute('data-phase')).toBe(phase))
+      expect(phaseGate.classList.contains('ft-backend-gate--interactive')).toBe(false)
+      pointerAt(screen.getByTestId('startup-frame'), 650, 200)
+      expect(env.requestAnimationFrame).not.toHaveBeenCalled()
+    }
+    cleanup()
+    vi.clearAllMocks()
+
+    const reduced = stubPointerEnvironment({ reduced: true })
+    mount(makeStatus('starting-core'))
+    await screen.findByTestId('backend-gate')
+    pointerAt(screen.getByTestId('startup-frame'), 650, 200)
+    expect(reduced.requestAnimationFrame).not.toHaveBeenCalled()
+    cleanup()
+    vi.clearAllMocks()
+
+    const coarse = stubPointerEnvironment({ fine: false })
+    mount(makeStatus('starting-core'))
+    await screen.findByTestId('backend-gate')
+    pointerAt(screen.getByTestId('startup-frame'), 650, 200)
+    expect(coarse.requestAnimationFrame).not.toHaveBeenCalled()
   })
 })

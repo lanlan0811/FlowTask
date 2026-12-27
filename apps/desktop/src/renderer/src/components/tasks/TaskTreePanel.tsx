@@ -114,6 +114,7 @@ function TaskTreeRow({
               type="button"
               className="flex min-w-0 flex-1 items-center gap-2 text-left"
               onClick={() => navigate(`/tasks/${node.id}`)}
+              aria-current={isSelected ? 'page' : undefined}
             >
               <span className={cn('ft-dot', STATUS_DOT[node.status])} />
               <span className="ft-treetitle" title={node.title}>
@@ -141,7 +142,7 @@ function TaskTreeRow({
             </button>
             <button
               type="button"
-              className="absolute right-1 top-1/2 z-10 hidden size-5 -translate-y-1/2 items-center justify-center rounded bg-card text-muted-foreground shadow-sm hover:bg-background hover:text-foreground group-hover:flex"
+              className="ft-treerow-action absolute right-1 top-1/2 z-10 hidden size-5 -translate-y-1/2 items-center justify-center rounded bg-card text-muted-foreground shadow-sm hover:bg-background hover:text-foreground group-hover:flex group-focus-within:flex"
               onClick={(event) => {
                 event.stopPropagation()
                 actions.onCreateChild(node)

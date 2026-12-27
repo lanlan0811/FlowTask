@@ -2150,6 +2150,9 @@ html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(.ft-appearance-isl
   display: flex;
   align-items: center;
   gap: 13px;
+  margin: -8px -10px;
+  padding: 8px 10px;
+  border-radius: 16px;
 }
 
 .ft-startup__mark {
@@ -2478,8 +2481,209 @@ html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(.ft-appearance-isl
   }
 }
 
+/* ---------- v2.6.4 startup pointer depth and hover feedback ---------- */
+
+.ft-backend-gate {
+  perspective: 1600px;
+}
+
+.ft-startup__frame {
+  transform-origin: center;
+  backface-visibility: hidden;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .ft-liquid-layer {
+    transition: transform 220ms ease-out;
+  }
+
+  html[data-startup-pointer='active'] .ft-liquid-layer {
+    transform: translate3d(
+        var(--ft-startup-parallax-x, 0px),
+        var(--ft-startup-parallax-y, 0px),
+        0
+      )
+      scale(1.015);
+  }
+
+  .ft-startup__frame {
+    transition: transform 180ms ease-out;
+  }
+
+  .ft-backend-gate--interactive .ft-startup__frame[data-pointer-active='true'] {
+    transform: rotateX(var(--ft-startup-rx, 0deg)) rotateY(var(--ft-startup-ry, 0deg));
+    transition: transform 80ms linear;
+  }
+
+  .ft-startup__step,
+  .ft-startup__facts > span,
+  .ft-startup__brandline {
+    transition:
+      transform 160ms ease-out,
+      border-color 160ms ease-out,
+      box-shadow 160ms ease-out,
+      background-color 160ms ease-out;
+  }
+
+  .ft-backend-gate--interactive .ft-startup__step:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--ts-color-action-primary) 58%, var(--ts-color-border-default));
+    background: color-mix(in srgb, var(--ts-color-action-primary) 8%, var(--ts-color-bg-surface));
+    box-shadow: 0 8px 20px color-mix(in srgb, var(--ts-color-bg-inverse) 12%, transparent);
+  }
+
+  .ft-backend-gate--interactive .ft-startup__facts > span:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--ts-color-action-primary) 52%, var(--ts-color-border-default));
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--ts-color-bg-inverse) 10%, transparent);
+  }
+
+  .ft-backend-gate--interactive .ft-startup__brandline:hover {
+    transform: translateY(-2px);
+    background: color-mix(in srgb, var(--ts-color-action-primary) 7%, transparent);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--ts-color-action-primary) 34%, transparent),
+      0 6px 16px color-mix(in srgb, var(--ts-color-bg-inverse) 8%, transparent);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ft-backend-gate .animate-spin {
     animation: none !important;
   }
+}
+
+/* ---------- v2.6.4 sidebar: explicit collapse with narrow-screen fallback ---------- */
+
+.ft-sidebar {
+  position: relative;
+}
+
+.ft-sidebar-toggle {
+  position: absolute;
+  z-index: 2;
+  top: 20px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ts-radius-sm);
+}
+
+.ft-sidebar-toggle:focus-visible {
+  outline: var(--ts-border-thick) solid var(--ts-color-border-focus);
+  outline-offset: 2px;
+}
+
+/* Width is released by the field the shell already owns, not by the page. */
+.ft-app:has(.ft-sidebar[data-collapsed='true']) {
+  grid-template-columns: 72px minmax(0, 1fr);
+}
+
+.ft-sidebar[data-collapsed='true'] {
+  align-items: center;
+  padding: var(--ts-space-4) var(--ts-space-2);
+}
+
+.ft-sidebar[data-collapsed='true'] .ft-brand {
+  width: 100%;
+  justify-content: center;
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.ft-sidebar[data-collapsed='true'] .ft-brandtext,
+.ft-sidebar[data-collapsed='true'] .ft-newtask span,
+.ft-sidebar[data-collapsed='true'] .ft-navtext,
+.ft-sidebar[data-collapsed='true'] .ft-navlabel,
+.ft-sidebar[data-collapsed='true'] .ft-navcount,
+.ft-sidebar[data-collapsed='true'] .ft-navattention {
+  display: none;
+}
+
+.ft-sidebar[data-collapsed='true'] .ft-sidebar-toggle {
+  position: static;
+  flex: none;
+  margin-top: var(--ts-space-1);
+}
+
+.ft-sidebar[data-collapsed='true'] .ft-newtask {
+  width: var(--ts-size-control-md);
+  justify-content: center;
+  margin-bottom: var(--ts-space-3);
+  padding: 0;
+}
+
+.ft-sidebar[data-collapsed='true'] .ft-nav {
+  width: 100%;
+  align-items: center;
+}
+
+.ft-sidebar[data-collapsed='true'] .ft-navitem {
+  width: var(--ts-size-control-md);
+  justify-content: center;
+  padding: var(--ts-space-2);
+}
+
+/* Below 1024px the automatic 72px rail is the only compact rule, so the
+   manual toggle never stacks a second collapsed layout on top of it. */
+@media (max-width: 1024px) {
+  .ft-sidebar-toggle,
+  .ft-sidebar[data-collapsed='true'] .ft-sidebar-toggle {
+    position: static;
+    flex: none;
+    margin-top: var(--ts-space-1);
+  }
+}
+
+@media (max-width: 760px) {
+  .ft-app:has(.ft-sidebar[data-collapsed='true']) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- v2.6.4 selected task row: solid high-contrast selection ---------- */
+
+.ft-treerow.ft-treerow--active,
+.ft-treerow.ft-treerow--active:hover {
+  background: var(--ts-color-action-primary);
+  color: var(--ts-color-action-primary-text);
+  box-shadow: inset 3px 0 0 var(--ts-color-action-primary-text);
+  font-weight: var(--ts-weight-bold);
+}
+
+.ft-treerow--active .ft-treetitle,
+.ft-treerow--active .ft-treecount,
+.ft-treerow--active .ft-chev {
+  color: var(--ts-color-action-primary-text);
+}
+
+/* Status keeps its semantic fill; the contrasting ring keeps the 8px dot visible. */
+.ft-treerow--active .ft-dot {
+  box-shadow: 0 0 0 1.5px var(--ts-color-action-primary-text);
+}
+
+.ft-treerow--active .ft-treecount {
+  font-weight: var(--ts-weight-medium);
+}
+
+.ft-treerow--active .ts-badge {
+  background: var(--ts-color-action-primary-text);
+  color: var(--ts-color-action-primary);
+}
+
+.ft-treerow--active .ft-treerow-action {
+  background: var(--ts-color-action-primary-text);
+  color: var(--ts-color-action-primary);
+  box-shadow: none;
+}
+
+.ft-treerow--active .ft-treerow-action:hover {
+  background: var(--ts-color-action-primary-text);
+  color: var(--ts-color-action-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ts-color-action-primary-text) 42%, transparent);
+}
+
+.ft-treerow--active button:focus-visible {
+  outline: var(--ts-border-thick) solid var(--ts-color-action-primary-text);
+  outline-offset: 1px;
 }

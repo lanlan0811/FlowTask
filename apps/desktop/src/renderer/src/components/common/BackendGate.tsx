@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode
+} from 'react'
 import {
   AlertTriangle,
   BrainCircuit,
@@ -13,6 +20,7 @@ import type { BackendPhase, BackendStatus } from '@flowtask/contracts'
 import { BrandMark } from '@/components/common/BrandMark'
 import { errorMessage } from '@/lib/format'
 import { chooseBackendStatus } from '@/lib/backend-status-order'
+import { startupTiltForPointer } from '@/lib/startup-tilt'
 import { cn } from '@/lib/utils'
 
 const PHASE_LABEL: Record<BackendPhase, string> = {
@@ -46,6 +54,13 @@ const STARTUP_STEPS = [
   }
 ] as const
 
+const TILTABLE_PHASES: ReadonlySet<BackendPhase> = new Set([
+  'idle',
+  'starting-core',
+  'starting-api',
+  'starting-bridge'
+])
+
 function activeStepIndex(phase: BackendPhase | 'loading'): number {
   if (phase === 'starting-api') return 1
   if (phase === 'starting-bridge') return 2
@@ -68,6 +83,9 @@ export function BackendGate({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [retrying, setRetrying] = useState(false)
   const mounted = useRef(true)
+  const frameRef = useRef<HTMLDivElement>(null)
+  const tiltFrameRequest = useRef<number | null>(null)
+  const pointerPosition = useRef<{ x: number; y: number } | null>(null)
 
   const acceptStatus = useCallback((next: BackendStatus): void => {
     setStatus((previous) => chooseBackendStatus(previous, next))
@@ -110,6 +128,94 @@ export function BackendGate({ children }: { children: ReactNode }) {
     }
   }, [acceptStatus, retrying])
 
+  // 只在真正的等待启动阶段提供景深反馈；失败、阻断、重试、恢复与停止状态
+  // 一律保持静止，优先保证错误信息和操作按钮稳定。
+  const interactive =
+    !loadError && !retrying && (status === null || TILTABLE_PHASES.has(status.phase))
+
+  const resetTilt = useCallback(() => {
+    if (tiltFrameRequest.current !== null) {
+      window.cancelAnimationFrame?.(tiltFrameRequest.current)
+      tiltFrameRequest.current = null
+    }
+    pointerPosition.current = null
+    const frame = frameRef.current
+    if (frame) {
+      frame.style.removeProperty('--ft-startup-rx')
+      frame.style.removeProperty('--ft-startup-ry')
+      delete frame.dataset.pointerActive
+    }
+    const root = document.documentElement
+    root.style.removeProperty('--ft-startup-parallax-x')
+    root.style.removeProperty('--ft-startup-parallax-y')
+    delete root.dataset.startupPointer
+  }, [])
+
+  const canTilt = useCallback((): boolean => {
+    if (typeof window.matchMedia !== 'function') return false
+    return (
+      window.matchMedia('(hover: hover) and (pointer: fine)').matches &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+  }, [])
+
+  const applyTilt = useCallback(() => {
+    tiltFrameRequest.current = null
+    const frame = frameRef.current
+    const pointer = pointerPosition.current
+    if (!frame || !pointer || !canTilt()) return
+    const rect = frame.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const normalizedX = ((pointer.x - rect.left) / rect.width) * 2 - 1
+    const normalizedY = ((pointer.y - rect.top) / rect.height) * 2 - 1
+    const tilt = startupTiltForPointer(normalizedX, normalizedY)
+    frame.style.setProperty('--ft-startup-rx', `${tilt.rotateX.toFixed(3)}deg`)
+    frame.style.setProperty('--ft-startup-ry', `${tilt.rotateY.toFixed(3)}deg`)
+    frame.dataset.pointerActive = 'true'
+    const root = document.documentElement
+    root.style.setProperty('--ft-startup-parallax-x', `${tilt.parallaxX.toFixed(2)}px`)
+    root.style.setProperty('--ft-startup-parallax-y', `${tilt.parallaxY.toFixed(2)}px`)
+    root.dataset.startupPointer = 'active'
+  }, [canTilt])
+
+  const handlePointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (!interactive || event.pointerType === 'touch' || !canTilt()) return
+      pointerPosition.current = { x: event.clientX, y: event.clientY }
+      if (tiltFrameRequest.current === null) {
+        tiltFrameRequest.current = window.requestAnimationFrame(applyTilt)
+      }
+    },
+    [applyTilt, canTilt, interactive]
+  )
+
+  useEffect(() => {
+    if (!interactive) {
+      resetTilt()
+      return
+    }
+    const handleBlur = (): void => resetTilt()
+    const handleVisibility = (): void => {
+      if (document.hidden) resetTilt()
+    }
+    const motionQuery =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null
+    const handleMotionChange = (): void => {
+      if (motionQuery?.matches) resetTilt()
+    }
+    window.addEventListener('blur', handleBlur)
+    document.addEventListener('visibilitychange', handleVisibility)
+    motionQuery?.addEventListener?.('change', handleMotionChange)
+    return () => {
+      window.removeEventListener('blur', handleBlur)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      motionQuery?.removeEventListener?.('change', handleMotionChange)
+      resetTilt()
+    }
+  }, [interactive, resetTilt])
+
   if (status?.phase === 'ready') return <>{children}</>
 
   const blocked = status?.phase === 'blocked'
@@ -137,14 +243,22 @@ export function BackendGate({ children }: { children: ReactNode }) {
       className={cn(
         'ft-backend-gate',
         failure && 'ft-backend-gate--failure',
-        recovering && 'ft-backend-gate--recovering'
+        recovering && 'ft-backend-gate--recovering',
+        interactive && 'ft-backend-gate--interactive'
       )}
       data-testid="backend-gate"
       data-phase={phase}
       data-revision={status?.revision ?? 0}
       data-generation={status?.generation ?? 0}
     >
-      <div className="ft-startup__frame">
+      <div
+        className="ft-startup__frame"
+        ref={frameRef}
+        data-testid="startup-frame"
+        onPointerMove={handlePointerMove}
+        onPointerLeave={resetTilt}
+        onPointerCancel={resetTilt}
+      >
         <aside className="ft-startup__brand" aria-hidden="true">
           <div className="ft-startup__brandline">
             <BrandMark className="ft-startup__mark" />

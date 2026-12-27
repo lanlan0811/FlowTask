@@ -1,4 +1,4 @@
-import { Fragment } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -6,6 +6,8 @@ import {
   Layers,
   ListTodo,
   MessageCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
   PlugZap,
   Plus,
   RefreshCw,
@@ -14,7 +16,6 @@ import {
   SquareTerminal
 } from 'lucide-react'
 import { BrandMark } from '@/components/common/BrandMark'
-import { useSettings } from '@/hooks/useSettings'
 import {
   ACTIVE_COGNITIVE_STATUSES,
   countActiveBrainstorms,
@@ -52,9 +53,26 @@ const NAV_GROUPS = [
   }
 ] as const
 
+const SIDEBAR_COLLAPSED_KEY = 'flowtask.sidebar.collapsed'
+
+function readCollapsedPreference(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 export function Sidebar({ onNewTask }: { onNewTask: () => void }) {
-  const settings = useSettings()
-  const running = settings.data?.serverRunning
+  const [collapsed, setCollapsed] = useState(readCollapsedPreference)
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? '1' : '0')
+    } catch {
+      // 本地偏好不可写时仍允许折叠当前会话，不阻塞界面。
+    }
+  }, [collapsed])
 
   async function countActiveBrainstormPages(): Promise<number> {
     let count = 0
@@ -114,8 +132,17 @@ export function Sidebar({ onNewTask }: { onNewTask: () => void }) {
   }
 
   return (
-    <aside className="ts-sidebar ft-sidebar">
-      <Link to="/tasks" className="ft-brand">
+    <aside
+      className="ts-sidebar ft-sidebar"
+      data-collapsed={collapsed ? 'true' : 'false'}
+      data-testid="primary-sidebar"
+    >
+      <Link
+        to="/tasks"
+        className="ft-brand"
+        aria-label="简程 FlowTask，返回任务页"
+        title={collapsed ? '简程 FlowTask' : undefined}
+      >
         <span className="ft-brandmark" style={{ background: 'transparent', boxShadow: 'none' }}>
           <BrandMark className="size-9" />
         </span>
@@ -125,12 +152,36 @@ export function Sidebar({ onNewTask }: { onNewTask: () => void }) {
         </span>
       </Link>
 
-      <button className="ts-btn ts-btn--primary ft-newtask" type="button" onClick={onNewTask} data-testid="sidebar-new-task">
+      <button
+        type="button"
+        className="ts-icon-btn ft-sidebar-toggle"
+        aria-expanded={!collapsed}
+        aria-controls="ft-primary-nav"
+        aria-label={collapsed ? '展开侧边栏' : '折叠侧边栏'}
+        title={collapsed ? '展开侧边栏' : '折叠侧边栏'}
+        data-testid="sidebar-collapse-toggle"
+        onClick={() => setCollapsed((value) => !value)}
+      >
+        {collapsed ? (
+          <PanelLeftOpen className="ts-icon" aria-hidden="true" />
+        ) : (
+          <PanelLeftClose className="ts-icon" aria-hidden="true" />
+        )}
+      </button>
+
+      <button
+        className="ts-btn ts-btn--primary ft-newtask"
+        type="button"
+        onClick={onNewTask}
+        data-testid="sidebar-new-task"
+        aria-label="新建任务"
+        title={collapsed ? '新建任务' : undefined}
+      >
         <Plus className="ts-icon" />
         <span>新建任务</span>
       </button>
 
-      <nav className="ft-nav" aria-label="主导航">
+      <nav className="ft-nav" id="ft-primary-nav" aria-label="主导航">
         {NAV_GROUPS.map((group) => (
           <Fragment key={group.label}>
             <p className="ft-navlabel">{group.label}</p>
@@ -142,6 +193,8 @@ export function Sidebar({ onNewTask }: { onNewTask: () => void }) {
                   key={item.to}
                   to={item.to}
                   data-testid={`nav-${item.key}`}
+                  aria-label={collapsed ? item.label : undefined}
+                  title={collapsed ? item.label : undefined}
                   className={({ isActive }) =>
                     cn('ts-sidebar__item ft-navitem', isActive && 'ft-navitem--active')
                   }
@@ -155,7 +208,7 @@ export function Sidebar({ onNewTask }: { onNewTask: () => void }) {
                   ) : null}
                   {item.key === 'cognitive' && escalatedCount > 0 ? (
                     <span
-                      className="ml-1 rounded bg-amber-500/20 px-1.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                      className="ft-navattention ml-1 rounded bg-amber-500/20 px-1.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
                       data-testid="nav-cognitive-attention"
                       title="待人工处理的认知会话"
                     >
@@ -168,22 +221,6 @@ export function Sidebar({ onNewTask }: { onNewTask: () => void }) {
           </Fragment>
         ))}
       </nav>
-
-      <div className="ft-sidebar-foot">
-        <div className="ft-statusline">
-          <span
-            className={cn(
-              'ft-dot',
-              running === true && 'ft-dot--green',
-              running === false && 'ft-dot--red'
-            )}
-          />
-          <strong>
-            {running === true ? '本地服务运行中' : running === false ? '本地服务未运行' : '数据只在本机'}
-          </strong>
-        </div>
-        <p>数据保存在本机 SQLite；外部 AI 仅通过本地令牌接口接入。</p>
-      </div>
     </aside>
   )
 }
