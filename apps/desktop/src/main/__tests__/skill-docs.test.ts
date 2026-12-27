@@ -206,14 +206,25 @@ describe('内置 Skill 文档与确定性 ZIP', () => {
       const archivePath = path.join(root, SKILL_ZIP_FILENAME)
       const destination = path.join(root, 'expanded')
       await fs.writeFile(archivePath, buildSkillZip(original.text))
+      const archiveModule = path.join(
+        process.env.SystemRoot ?? 'C:\\Windows',
+        'System32',
+        'WindowsPowerShell',
+        'v1.0',
+        'Modules',
+        'Microsoft.PowerShell.Archive',
+        'Microsoft.PowerShell.Archive.psd1'
+      )
+      // 固定使用 Windows PowerShell 自带模块，避免 CI 的 PSModulePath 误加载
+      // PowerShell 7 模块后 Expand-Archive 以 0 退出却什么都不解压。
+      const script = [
+        "$ErrorActionPreference = 'Stop'",
+        `Import-Module ${psQuote(archiveModule)} -Force`,
+        `Expand-Archive -LiteralPath ${psQuote(archivePath)} -DestinationPath ${psQuote(destination)} -Force -ErrorAction Stop`
+      ].join('; ')
       execFileSync(
         'powershell.exe',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
-          `Expand-Archive -LiteralPath ${psQuote(archivePath)} -DestinationPath ${psQuote(destination)} -Force`
-        ],
+        ['-NoProfile', '-NonInteractive', '-Command', script],
         { windowsHide: true, stdio: 'pipe', timeout: 30_000 }
       )
       expect(await fs.readdir(destination)).toEqual(['flowtask'])
