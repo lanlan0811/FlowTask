@@ -21,12 +21,14 @@ export function TemplateApplyDialog({
   open,
   onOpenChange,
   tree,
-  defaultParentId
+  defaultParentId,
+  defaultTemplateId
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   tree: TaskTreeNode[]
   defaultParentId?: string | null
+  defaultTemplateId?: string | null
 }) {
   const queryClient = useQueryClient()
   const [templateId, setTemplateId] = useState('')
@@ -40,9 +42,9 @@ export function TemplateApplyDialog({
 
   useEffect(() => {
     if (!open) return
-    setTemplateId('')
+    setTemplateId(defaultTemplateId ?? '')
     setParentId(defaultParentId ?? null)
-  }, [open, defaultParentId])
+  }, [open, defaultParentId, defaultTemplateId])
 
   const apply = async () => {
     if (!templateId) {
@@ -80,6 +82,7 @@ export function TemplateApplyDialog({
                 {(templates.data?.items ?? []).map((template) => (
                   <SelectItem key={template.id} value={template.id}>
                     {template.name} · {template.nodeCount} 个节点
+                    {template.builtIn ? ' · 内置' : ''}
                   </SelectItem>
                 ))}
               </SelectContent>

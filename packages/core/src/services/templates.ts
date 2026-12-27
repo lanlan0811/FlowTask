@@ -25,6 +25,11 @@ import {
   writeTaskAudit
 } from './shared'
 import { insertTaskTree, type NewTaskNode } from './task-creation'
+import {
+  BUILT_IN_TEMPLATES,
+  builtInTemplate,
+  isBuiltInTemplateId
+} from './builtin-templates'
 
 function assertUiOnly(wc: WriteContext): void {
   if (wc.source !== 'ui') {
@@ -42,7 +47,7 @@ function countDefinitionNodes(definition: TemplateTaskDefinition): number {
 function definitionToDto(
   row: typeof taskTemplates.$inferSelect
 ): TaskTemplate {
-  return { ...row, nodeCount: countDefinitionNodes(row.definition) }
+  return { ...row, nodeCount: countDefinitionNodes(row.definition), builtIn: false }
 }
 
 function definitionToNewTask(node: TemplateTaskDefinition): NewTaskNode {
@@ -84,7 +89,10 @@ export class TemplatesService {
     const page = rows.slice(0, limit)
     const last = page[page.length - 1]
     return {
-      items: page.map(definitionToDto),
+      items: [
+        ...(cursor ? [] : BUILT_IN_TEMPLATES),
+        ...page.map(definitionToDto)
+      ],
       nextCursor:
         hasMore && last
           ? encodeListCursor({ createdAt: last.updatedAt, id: last.id })
@@ -93,6 +101,8 @@ export class TemplatesService {
   }
 
   get(templateId: string): TaskTemplate {
+    const builtIn = builtInTemplate(templateId)
+    if (builtIn) return builtIn
     const row = this.ctx.db
       .select()
       .from(taskTemplates)
@@ -152,6 +162,9 @@ export class TemplatesService {
 
   update(input: UpdateTemplateInput, wc: WriteContext): TaskTemplate {
     assertUiOnly(wc)
+    if (isBuiltInTemplateId(input.templateId)) {
+      throw new FlowTaskError('FORBIDDEN', '内置模板为只读，不能修改')
+    }
     return this.ctx.runWrite(() => {
       const row = this.ctx.db
         .select()
@@ -188,6 +201,9 @@ export class TemplatesService {
 
   delete(templateId: string, wc: WriteContext): void {
     assertUiOnly(wc)
+    if (isBuiltInTemplateId(templateId)) {
+      throw new FlowTaskError('FORBIDDEN', '内置模板为只读，不能删除')
+    }
     this.ctx.runWrite(() => {
       const row = this.ctx.db
         .select()
@@ -213,21 +229,16 @@ export class TemplatesService {
   apply(input: ApplyTemplateInput, wc: WriteContext): TemplateApplicationResult {
     assertUiOnly(wc)
     return this.ctx.runWrite(() => {
-      const row = this.ctx.db
-        .select()
-        .from(taskTemplates)
-        .where(eq(taskTemplates.id, input.templateId))
-        .get()
-      if (!row) throw new FlowTaskError('NOT_FOUND', '模板不存在')
+      const template = this.get(input.templateId)
       const parentId = input.parentTaskId ?? null
       if (parentId) getTaskOrThrow(this.ctx, parentId)
-      const nodes = definitionToNewTask(row.definition)
+      const nodes = definitionToNewTask(template.definition)
       const created = insertTaskTree(this.ctx, parentId, [nodes])
       const after = buildTaskSnapshots(this.ctx, created.createdTaskIds)
       writeTaskAudit(this.ctx, {
         action: 'template.apply',
         entityId: created.rootTaskIds[0] ?? 'template',
-        summary: `应用模板「${row.name}」新建 ${created.createdTaskIds.length} 个任务`,
+        summary: `应用模板「${template.name}」新建 ${created.createdTaskIds.length} 个任务`,
         before: [],
         after,
         wc
@@ -240,7 +251,7 @@ export class TemplatesService {
         created.createdTaskIds
       )
       return {
-        templateId: row.id,
+        templateId: template.id,
         rootTaskIds: created.rootTaskIds,
         createdTaskIds: created.createdTaskIds
       }

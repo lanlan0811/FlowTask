@@ -21,15 +21,27 @@ const template = {
     children: []
   },
   nodeCount: 2,
+  builtIn: false,
   createdAt: '2026-12-26T00:00:00.000Z',
   updatedAt: '2026-12-26T00:00:00.000Z'
+}
+
+const builtInTemplate = {
+  ...template,
+  id: '33333333-3333-4333-8333-333333333333',
+  name: '内置发布检查',
+  builtIn: true
 }
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn()
 })
 
-function mount(listResult: unknown, apply = vi.fn()) {
+function mount(
+  listResult: unknown,
+  apply = vi.fn(),
+  options: { defaultTemplateId?: string | null } = {}
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
   })
@@ -39,7 +51,12 @@ function mount(listResult: unknown, apply = vi.fn()) {
   } as unknown as typeof window.flowtask
   render(
     <QueryClientProvider client={queryClient}>
-      <TemplateApplyDialog open onOpenChange={onOpenChange} tree={[]} />
+      <TemplateApplyDialog
+        open
+        onOpenChange={onOpenChange}
+        tree={[]}
+        defaultTemplateId={options.defaultTemplateId}
+      />
     </QueryClientProvider>
   )
   return { queryClient, onOpenChange, apply }
@@ -88,5 +105,31 @@ describe('TemplateApplyDialog', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(toast.error.mock.calls[0]?.[0]).toContain('模板数据损坏')
     expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('接收具体模板并预选内置模板，无需再次选择即可应用', async () => {
+    const user = userEvent.setup()
+    const apply = vi.fn().mockResolvedValue({
+      templateId: builtInTemplate.id,
+      rootTaskIds: ['root'],
+      createdTaskIds: ['a']
+    })
+    mount({ items: [template, builtInTemplate], nextCursor: null }, apply, {
+      defaultTemplateId: builtInTemplate.id
+    })
+    const trigger = await screen.findByTestId('template-select')
+    await waitFor(() => expect(trigger.textContent).toContain('内置发布检查'))
+    expect(trigger.textContent).toContain('内置')
+    const submit = screen.getByTestId('template-apply-submit') as HTMLButtonElement
+    expect(submit.disabled).toBe(false)
+    await user.click(submit)
+
+    await waitFor(() =>
+      expect(apply).toHaveBeenCalledWith({
+        templateId: builtInTemplate.id,
+        parentTaskId: null
+      })
+    )
+    expect(toast.success).toHaveBeenCalledWith('模板已应用，新建 1 个任务')
   })
 })

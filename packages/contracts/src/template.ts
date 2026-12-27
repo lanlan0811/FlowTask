@@ -32,6 +32,7 @@ export const TaskTemplateSchema = z.object({
   description: z.string(),
   definition: TemplateTaskDefinitionSchema,
   nodeCount: z.number().int(),
+  builtIn: z.boolean().default(false),
   createdAt: ISODateTimeSchema,
   updatedAt: ISODateTimeSchema
 })
