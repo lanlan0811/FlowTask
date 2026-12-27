@@ -20,10 +20,25 @@ function tempDir(prefix: string, files: Record<string, string> = {}): string {
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.writeFileSync(target, content, 'utf8')
   }
-  cleanups.push(() =>
+  cleanups.push(() => {
+    makeWritableTree(dir)
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
-  )
+  })
   return dir
+}
+
+function makeWritableTree(target: string): void {
+  try {
+    const stat = fs.lstatSync(target)
+    if (stat.isDirectory()) {
+      fs.chmodSync(target, 0o777)
+      for (const entry of fs.readdirSync(target)) makeWritableTree(path.join(target, entry))
+    } else if (!stat.isSymbolicLink()) {
+      fs.chmodSync(target, 0o666)
+    }
+  } catch {
+    // Git 对象在 Windows 带只读属性；清理时忽略已经消失或无法修改的节点。
+  }
 }
 
 function git(cwd: string, args: string[]): string {
@@ -278,9 +293,10 @@ describe('MCP 项目工作区绑定（需求 1）', () => {
 describe('MCP 任务 Git 仓库绑定（需求 2）', () => {
   it('绑定真实仓库根且幂等、不写工作树；下游任务继承并可显式覆盖', async () => {
     const context = createApiContext()
-    cleanups.push(context.cleanup)
     const repo = gitRepo('flowtask-bind-git-a-')
     const repo2 = gitRepo('flowtask-bind-git-b-')
+    // 先关闭 Core 释放工作区监听句柄，再清理带只读属性的 Git 临时仓库。
+    cleanups.push(context.cleanup)
     const core = context.core
     const root = core.tasks.create({ title: 'Git 绑定根任务' }, ui())
     const child = core.tasks.create({ title: 'Git 继承子任务', parentId: root.id }, ui())
@@ -343,9 +359,10 @@ describe('MCP 任务 Git 仓库绑定（需求 2）', () => {
 
   it('唯一仓库经 MCP 绑定后驱动自动门禁；通过后显式换仓库只重开一次，重复同路径不重开', async () => {
     const context = createApiContext()
-    cleanups.push(context.cleanup)
     const repoA = gitRepo('flowtask-bind-gate-a-')
     const repoB = gitRepo('flowtask-bind-gate-b-')
+    // 先关闭 Core 释放工作区监听句柄，再清理带只读属性的 Git 临时仓库。
+    cleanups.push(context.cleanup)
     const core = context.core
     const rootId = readyRoot(context)
     const initial = core.deliveryGate.getOverview(rootId)

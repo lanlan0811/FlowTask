@@ -133,7 +133,8 @@ describe('迁移、备份与配置', () => {
       '0009_brainstorm_traceability',
       '0010_dsh_brainstorm_bridge',
       '0011_brainstorm_soft_delete',
-      '0012_notification_history'
+      '0012_notification_history',
+      '0013_delivery_gate_terminal_latch'
     ])
     expect(second.migrationBackupPath).toBeNull()
   })
@@ -188,7 +189,8 @@ describe('迁移、备份与配置', () => {
       '0009_brainstorm_traceability',
       '0010_dsh_brainstorm_bridge',
       '0011_brainstorm_soft_delete',
-      '0012_notification_history'
+      '0012_notification_history',
+      '0013_delivery_gate_terminal_latch'
     ])
     expect(migrated.tasks.list().items.find((task) => task.title === '旧任务')).toMatchObject({
       progressPercent: null,
@@ -358,7 +360,8 @@ describe('迁移、备份与配置', () => {
       '0009_brainstorm_traceability',
       '0010_dsh_brainstorm_bridge',
       '0011_brainstorm_soft_delete',
-      '0012_notification_history'
+      '0012_notification_history',
+      '0013_delivery_gate_terminal_latch'
     ])
     migrated.close()
 
@@ -490,7 +493,8 @@ describe('迁移、备份与配置', () => {
       '0009_brainstorm_traceability',
       '0010_dsh_brainstorm_bridge',
       '0011_brainstorm_soft_delete',
-      '0012_notification_history'
+      '0012_notification_history',
+      '0013_delivery_gate_terminal_latch'
     ])
     migrated.close()
 
