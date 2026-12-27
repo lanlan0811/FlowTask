@@ -2,6 +2,8 @@ import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ArrowUpRight,
+  BookOpen,
   CheckCircle2,
   CircleAlert,
   Copy,
@@ -10,7 +12,9 @@ import {
   Loader2,
   Lock,
   Plus,
-  Settings2
+  Settings2,
+  ShieldCheck,
+  SquareTerminal
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
@@ -26,6 +30,7 @@ import { ErrorState, LoadingState } from '@/components/common/EmptyState'
 import { AgentPickerDialog } from '@/components/mcp/AgentPickerDialog'
 import { useSettings } from '@/hooks/useSettings'
 import { copyText, errorMessage } from '@/lib/format'
+import { buildExternalAiConfigPrompt } from '@/lib/mcp-prompt'
 import { cn } from '@/lib/utils'
 
 type BadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info'
@@ -53,45 +58,6 @@ const SKILL_STATUS_META: Record<AgentSkillStatus, StatusMeta> = {
   conflict: { label: '存在冲突', tone: 'danger' },
   invalid: { label: '配置无效', tone: 'danger' }
 }
-
-interface McpToolInfo {
-  name: string
-  summary: string
-  wide?: boolean
-}
-
-// 与 packages/api/src/tool-registry.ts 的固定工具清单保持一致，只读展示。
-const MCP_TOOLS: readonly McpToolInfo[] = [
-  {
-    name: 'get_next_task',
-    summary: '按 position、依赖、blockDeep 与子树回溯规则返回下一个可执行任务及路径；不修改任务状态。'
-  },
-  {
-    name: 'query_tasks',
-    summary: '按 detail / tree / list 查询任务详情、任务树或筛选列表。'
-  },
-  {
-    name: 'manage_tasks',
-    summary: '创建、更新、移动任务，设置依赖、维护验收标准并上报进度。'
-  },
-  {
-    name: 'submit_acceptance',
-    summary: '提交任务级验收；失败标准会自动生成问题。'
-  },
-  {
-    name: 'manage_issues',
-    summary: '查询、获取、创建与验证问题。'
-  },
-  {
-    name: 'record_evidence',
-    summary: '记录笔记、链接与 Git 提交证据。'
-  },
-  {
-    name: 'manage_brainstorms',
-    summary: '查看头脑风暴与节点；外部 AI 只能提议，采纳后才进入正式内容。',
-    wide: true
-  }
-]
 
 const WRITE_SCOPE = [
   '只更新 FlowTask 自己的 MCP 条目，不覆盖其他 MCP 配置。',
@@ -204,6 +170,8 @@ export function McpConfigPage() {
   const port = data.actualPort ?? data.configuredPort
   const endpoint = `http://127.0.0.1:${port}/mcp`
   const running = data.serverRunning
+  const transportLabel = mcpTransport === 'stdio' ? 'stdio' : 'Streamable HTTP'
+  const externalPrompt = buildExternalAiConfigPrompt(mcpTransport)
   const skillState = summarizeSkillStatus(
     agentSkills.data?.agents,
     agentSkills.isPending,
@@ -253,72 +221,129 @@ export function McpConfigPage() {
   }
 
   return (
-    <div className="ft-content h-full">
-      <div className="ft-page-head">
-        <div>
+    <div className="ft-content h-full ft-mcp-page">
+      <div className="ft-page-head ft-mcp-head">
+        <div className="ft-mcp-heading">
+          <span className="ft-mcp-eyebrow">
+            <SquareTerminal aria-hidden="true" />
+            接入与配置
+          </span>
           <h2>MCP 配置</h2>
           <p>
-            将外部 IDE 与 AI 客户端接入本地 FlowTask MCP 服务，并安装 Skill 让 AI
-            知道如何调用。复制配置不会写入文件；一键配置会写入所选 Agent
-            的全局配置，不会写入工作区文件。
+            让其他 IDE 与 AI 客户端接入只监听本机的 FlowTask MCP 服务。复制配置不会写入文件；一键配置只更新所选
+            Agent 的全局配置，不覆盖其他 MCP 条目，也不改动工作区文件。
           </p>
+        </div>
+        <div className="ft-btnrow">
+          <Link to="/skills" className="ts-btn ts-btn--secondary ts-btn--sm">
+            <BookOpen className="ts-icon" aria-hidden="true" />
+            查看 Skill 文档
+            <ArrowUpRight className="ts-icon" aria-hidden="true" />
+          </Link>
+          <button
+            type="button"
+            className="ts-btn ts-btn--primary ts-btn--sm"
+            data-testid="mcp-one-click"
+            onClick={() => setAgentPickerOpen(true)}
+          >
+            <Plus className="ts-icon" aria-hidden="true" />
+            一键配置
+          </button>
         </div>
       </div>
 
-      <div className="ft-card ft-statusbar">
-        <div className="ft-statuscell">
-          <span className="ft-statuslabel">本地 MCP 服务</span>
-          <span className="ft-statusvalue">
-            <span
-              className={cn(
-                'ft-dot',
-                running ? 'ft-dot--green' : 'ft-dot--red'
-              )}
-            />
-            {running ? '运行中' : '未运行'}
+      <section className="ft-card ft-mcp-overview" aria-label="MCP 接入概览">
+        <div className={cn('ft-mcp-signal', running && 'ft-mcp-signal--running')}>
+          <span className="ft-mcp-signalicon" aria-hidden="true">
+            <SquareTerminal />
           </span>
-          <span className="ft-statusnote ft-mono">
-            {running ? endpoint : `服务未运行 · 配置端口 ${data.configuredPort}`}
-          </span>
+          <div className="ft-mcp-signalcopy">
+            <span className="ft-mcp-kicker">本地 MCP 服务</span>
+            <strong>
+              <span className={cn('ft-dot', running ? 'ft-dot--green' : 'ft-dot--red')} />
+              {running ? '运行中' : '未运行'}
+            </strong>
+            <code>{running ? endpoint : `已停止 · 配置端口 ${data.configuredPort}`}</code>
+          </div>
         </div>
-        <div className="ft-statuscell">
-          <span className="ft-statuslabel">接入方式</span>
-          <span className="ft-statusvalue">stdio · Streamable HTTP</span>
-          <span className="ft-statusnote">
-            stdio 不写令牌；HTTP 请求头携带当前令牌
-          </span>
+        <div className="ft-mcp-metric">
+          <span className="ft-mcp-kicker">可用传输方式</span>
+          <strong>stdio · Streamable HTTP</strong>
+          <span>stdio 不携带令牌；HTTP 请求头携带当前本地令牌。</span>
         </div>
-        <div className="ft-statuscell">
-          <span className="ft-statuslabel">工具边界</span>
-          <span className="ft-statusvalue">
-            固定 {MCP_TOOLS.length} 个粗粒度工具
-          </span>
-          <span className="ft-statusnote">
-            外部 AI 只能提议，不能越过人工验收边界
-          </span>
+        <div className="ft-mcp-metric">
+          <span className="ft-mcp-kicker">已接入 AI 的 Skill</span>
+          <strong>
+            <span className={badgeClassName(skillState.tone)}>{skillState.label}</span>
+          </strong>
+          <span>工具接入与调用规范相互独立，可在技能页查看详情与归档。</span>
         </div>
-      </div>
+      </section>
 
       <div className="ft-mcp-grid">
         <div className="ft-stack">
-          <section className="ft-card" aria-labelledby="mcp-config-title">
+          <section
+            className="ft-card ft-mcp-promptcard"
+            aria-labelledby="mcp-prompt-title"
+          >
             <div className="ft-card-head">
-              <h3 id="mcp-config-title">MCP 接入配置</h3>
+              <div className="ft-mcp-cardtitle">
+                <span className="ft-mcp-step" aria-hidden="true">
+                  01
+                </span>
+                <div>
+                  <h3 id="mcp-prompt-title">给其他外部 AI 的配置提示词</h3>
+                  <p>
+                    把这段提示词和当前 MCP 配置一起发给其他 AI。提示词不读取也不包含配置内容、令牌或本机路径。
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
-                className="ts-btn ts-btn--primary ts-btn--sm"
-                data-testid="mcp-one-click"
-                onClick={() => setAgentPickerOpen(true)}
+                className="ts-btn ts-btn--secondary ts-btn--sm"
+                data-testid="mcp-prompt-copy"
+                onClick={() => void copy(externalPrompt, '配置提示词')}
               >
-                <Plus className="ts-icon" />
-                一键配置
+                <Copy className="ts-icon" aria-hidden="true" />
+                复制提示词
               </button>
             </div>
             <div className="ft-cardbody">
-              <p className="ft-configdesc">
-                按当前选中的传输方式生成配置。一键配置会按 Agent
-                写入全局配置并保留已有条目；复制配置不会修改任何本地文件。
-              </p>
+              <div className="ft-mcp-promptwrap">
+                <pre className="ft-mcp-prompt" aria-label="外部 AI 配置提示词">
+                  {externalPrompt}
+                </pre>
+              </div>
+              <div className="ft-mcp-promptnotes">
+                <span>
+                  <ShieldCheck aria-hidden="true" />
+                  提示词不含令牌、配置路径或可执行文件路径
+                </span>
+                <span>
+                  <Lock aria-hidden="true" />
+                  涉及 HTTP 令牌的配置由用户单独粘贴，不进入提示词
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <section
+            className="ft-card ft-mcp-configcard"
+            aria-labelledby="mcp-config-title"
+          >
+            <div className="ft-card-head">
+              <div className="ft-mcp-cardtitle">
+                <span className="ft-mcp-step" aria-hidden="true">
+                  02
+                </span>
+                <div>
+                  <h3 id="mcp-config-title">MCP 接入配置</h3>
+                  <p>选择传输方式，复制完整配置，或直接写入受支持的 Agent 用户级配置。</p>
+                </div>
+              </div>
+              <span className="ts-badge">当前 · {transportLabel}</span>
+            </div>
+            <div className="ft-cardbody">
               <Tabs
                 value={mcpTransport}
                 onValueChange={(value) => setMcpTransport(value as McpTransport)}
@@ -345,8 +370,8 @@ export function McpConfigPage() {
                 </TabsList>
                 <TabsContent value="stdio" className="ft-codepanel">
                   <p className="ft-codehint">
-                    无需填写令牌。适合 Trae CN、Cursor 等支持 command / args / env
-                    的 MCP 客户端。
+                    无需填写令牌，适合支持 command / args / env 的 MCP 客户端。配置内容由用户复制，一键配置只写所选
+                    Agent 的用户级配置。
                   </p>
                   <ConfigBlock
                     label="mcp.json · stdio"
@@ -358,18 +383,14 @@ export function McpConfigPage() {
                   <div className="ft-codenote">
                     <Info className="ts-icon" aria-hidden="true" />
                     <span>
-                      stdio
-                      配置以 Electron
-                      可执行文件启动单文件桥接脚本；桥进程通过 FLOWTASK_DATA_DIR
-                      读取本机配置，不在配置中携带令牌。复制不会写入任何文件，一键配置写入所选
-                      Agent 的全局配置。
+                      stdio 配置以 Electron 可执行文件启动单文件桥接脚本，桥进程通过
+                      FLOWTASK_DATA_DIR 读取本机配置，不在配置中携带令牌。复制不会写入任何文件。
                     </span>
                   </div>
                 </TabsContent>
                 <TabsContent value="http" className="ft-codepanel">
                   <p className="ft-codehint">
-                    使用 Streamable HTTP
-                    传输，请求头携带当前令牌。令牌轮换或端口变更后需要重新复制。
+                    使用 Streamable HTTP 传输，请求头携带当前令牌。令牌轮换或端口变更后需要重新复制配置。
                   </p>
                   <ConfigBlock
                     label="mcp.json · Streamable HTTP"
@@ -381,30 +402,12 @@ export function McpConfigPage() {
                   <div className="ft-codenote">
                     <Lock className="ts-icon" aria-hidden="true" />
                     <span>
-                      令牌保存在本机 config.json，不会写入数据库或日志。此配置包含当前
-                      API 令牌，令牌轮换或端口变更后请重新复制或一键更新对应配置。
+                      令牌保存在本机 config.json，不写入数据库或日志。此配置包含当前 API
+                      令牌；复制前请确认接收方可信，令牌轮换或端口变更后请重新复制或一键更新。
                     </span>
                   </div>
                 </TabsContent>
               </Tabs>
-            </div>
-          </section>
-
-          <section className="ft-card" aria-labelledby="mcp-tools-title">
-            <div className="ft-card-head">
-              <h3 id="mcp-tools-title">{MCP_TOOLS.length} 个固定工具</h3>
-              <span className="ts-badge">只读目录</span>
-            </div>
-            <div className="ft-toolgrid">
-              {MCP_TOOLS.map((tool) => (
-                <div
-                  key={tool.name}
-                  className={cn('ft-tool', tool.wide && 'ft-tool--wide')}
-                >
-                  <strong>{tool.name}</strong>
-                  <span>{tool.summary}</span>
-                </div>
-              ))}
             </div>
           </section>
         </div>
@@ -419,9 +422,8 @@ export function McpConfigPage() {
             </div>
             <div className="ft-cardbody">
               <p className="ft-configdesc">
-                MCP 提供工具，但 AI 还需要 Skill
-                才知道何时领取任务、更新状态、记录证据、提交验收和处理问题。两个步骤相互独立；已完成
-                MCP 一键配置的 Agent，直接安装 Skill 即可。
+                MCP 提供工具，Skill 让 AI 知道何时领取任务、持续上报、提交验收与遵守调用节奏。两个步骤相互独立；已配置
+                MCP 的 Agent 直接安装 Skill 即可。
               </p>
               <div className="ft-skill-state">
                 <strong>
@@ -433,16 +435,20 @@ export function McpConfigPage() {
                   data-testid="agent-skill-install"
                   onClick={() => setSkillPickerOpen(true)}
                 >
-                  <Download className="ts-icon" />
+                  <Download className="ts-icon" aria-hidden="true" />
                   一键安装 Skill
                 </button>
               </div>
+              <div className="ft-mcp-skilllinks">
+                <Link to="/skills" className="ft-mcp-inline-link">
+                  打开技能页
+                  <ArrowUpRight className="ts-icon" aria-hidden="true" />
+                </Link>
+                <span>可复制 Markdown 原文或保存 flowtask-skill.zip</span>
+              </div>
               <p className="ft-tiny ft-muted">
-                FlowTask 的{' '}
-                <code className="rounded bg-muted px-1">flowtask</code> Skill
-                会写入所选 Agent 的全局 skills
-                目录。安装后请新开对话；如果 Agent 没有显示 Skill，请完全退出并重启该
-                Agent。
+                一键安装会写入所选 Agent 的全局 skills 目录。安装后请新开对话；如果 Agent
+                没有显示 Skill，请完全退出并重启该 Agent。
               </p>
             </div>
           </section>
@@ -554,8 +560,7 @@ export function McpConfigPage() {
 
           <div className="ft-endnote">
             <span>
-              API
-              令牌与本地服务端口在设置中管理；旋转令牌或修改端口后，请回到这里重新复制或一键更新对应配置。
+              API 令牌与本地服务端口在设置中管理；旋转令牌或修改端口后，请回到这里重新复制或一键更新对应配置。
             </span>
             <Link
               to="/settings"
