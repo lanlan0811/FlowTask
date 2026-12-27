@@ -1,6 +1,6 @@
 # FCVM Delivery Gate（简程交付门禁）
 
-**版本：** v2.5.0
+**版本：** v2.6.4
 
 **状态：** Implemented
 
@@ -34,15 +34,15 @@
 约束：
 
 - 顶层根任务由 Core 自动安装 `development` 默认策略（`policy_origin=automatic`），默认必检为 §3 的基础六项，不自动加入人工项、回归项或 Runner 命令。无配置的完成判定、认知摘要与数据库完成触发器全部 fail-closed，不再存在“缺配置保持旧行为”的放行路径。
-- 自动策略只从根任务或子树内的 Git 仓库绑定解析工作区：唯一路径自动绑定；0 个或多个不同仓库保持 `workspaceRoot=null`，运行进入 `blocked/workspace_unbound`，不能完成。不会从进程 cwd、任务文字或 AI 报告猜路径；绑定变化后自动升级策略版本、失效旧 run 并生成新 attempt。桌面 UI 保存的策略（`policy_origin=user`）拥有自己选择的工作区，不被自动覆盖。
-- 外部 MCP/REST 仍不存在策略写入、删除或豁免入口。桌面端“门禁设置”只修改要求，不充当启用开关；只有桌面用户显式保存 custom 非强制策略才表示本任务不适用强制门禁（必须留审计），缺配置永远不是这一例外。恢复自动默认会替换用户工作区/检查项/命令但仍保持强制，旧 PASS 失效，历史保留。
+- 自动策略只从根任务或子树内的 Git 仓库绑定解析工作区：唯一路径自动绑定；0 个或多个不同仓库保持 `workspaceRoot=null`，运行进入 `blocked/workspace_unbound`，不能完成。不会从进程 cwd、任务文字或 AI 报告猜路径；显式绑定确实改变有效工作区时升级策略版本、失效旧 run，并在当前完成周期未锁定或由显式操作解除锁定时生成新 attempt。桌面 UI 保存的策略（`policy_origin=user`）拥有自己选择的工作区，不被自动覆盖；显式门禁工作区绑定后即使 Git 自动发现变化也不会改回。
+- 外部 MCP/REST 仍不存在策略整体写入、删除或豁免入口；v2.6.4 仅新增窄绑定：MCP `manage_delivery_gate(action=bind_workspace)` 只修改工作区路径与来源，MCP `manage_tasks(action=bind_git_repo)` 只登记已有 Git 仓库，均不授予修改检查项、命令、强制模式或人工裁决的能力。桌面端“门禁设置”只修改要求，不充当启用开关；只有桌面用户显式保存 custom 非强制策略才表示本任务不适用强制门禁（必须留审计），缺配置永远不是这一例外。恢复自动默认会替换用户工作区/检查项/命令但仍保持强制，旧 PASS 失效，历史保留。
 - 自动策略不阻止正常调整任务层级：根任务变成子任务时先失效旧运行并解除其自动策略，由新的顶层根统一接管。用户明确保存的策略仍绑定根任务，不能经 `move` 逃逸；认知会话以子任务为目标边界时，门禁与完成保护会向上解析实际顶层根任务的策略。
 - `allowUnverifiedChecks` 只能是 `false`。强制策略的必检项不能被跳过，也不能用“待验证/运行中”当作通过。
 - development/bugfix 的基础项由服务归一化强制存在；bugfix 的回归命令、报告、快照绑定都必需。
 - 必检 Runner/回归项选中但未配置可执行命令时，策略仍可保存，以便先看到缺口；run 会明确进入 `blocked / configuration_missing`，不是 skipped。
 - 每次保存重建派生 flags（`requireTaskAcceptance`、`requireIssueClosure`、`requireEvidenceCoverage`、`requireManualReview`、`requireCodeReview`、`requireRegressionTest`），它们必须与必检集合一致；版本递增，内容与命令进入规范化 fingerprint。
 - 保存输入拒绝重复必检、重复选检以及同一项同时必检和选检，不再静默去重。
-- 用户保存策略时 `workspaceRoot` 仍必须是现存绝对目录，并在保存时规范化 realpath；只有自动默认策略可以为 `null` 表示尚未绑定。include/exclude 路径是工作区相对路径，不能越界。
+- 用户保存策略或 MCP 绑定工作区时 `workspaceRoot` 必须来自用户明确提供的现存绝对目录，并在落库前规范化 realpath；Windows 比较忽略大小写，符号链接解析到真实目录，盘符根/UNC 根拒绝；重复绑定同一真实路径为无副作用成功，失败不留下半成品。只有自动默认策略可以为 `null` 表示尚未绑定。include/exclude 路径是工作区相对路径，不能越界。
 - 每条命令含 `checkKey / executable / args / cwd / timeoutMs / maxOutputBytes`。可执行文件必须是现存绝对文件，Windows 仅接受 `.exe` 或 `.com`（不会通过 cmd/bat/ps1 间接执行）；cwd 解析后必须在工作区内。默认超时 300000ms（范围 1000–3600000），默认输出上限 2MiB（范围 4096–8MiB），每策略最多 32 条命令，参数最多 128 个且每个最多 4096 字符。
 
 ## 3. 检查项目录
@@ -89,13 +89,13 @@
 
 `snapshotHash` 排除 `capturedAt`，相同内容重复捕获得到相同哈希。策略内容/版本和命令指纹进入快照；运行日志保存在数据目录的 `delivery-gate-logs/`，不在工作区中，不改变快照。快照不可读取时不能判通过，策略保存时不可读工作区会被拒绝。
 
-桌面端通过 `deliveryGate.overview` 读取概览时，若已满足工作完成条件但当前快照与最新 run 不一致，会经 `refreshOverview` 主动同步根任务（失效旧结果并按当前快照重建 attempt 或 blocked 状态）。外部 REST GET 与 MCP 查询保持只读，不会触发写操作。
+桌面端通过 `deliveryGate.overview` 读取概览时，若已满足工作完成条件但当前快照与最新 run 不一致，会经 `refreshOverview` 主动同步根任务：旧 PASS 标记失效并保留历史；通过或用户取消后的当前完成周期受终态锁保护，只进入需要重新验证，不自动重建 attempt。外部 REST GET 与 MCP 查询保持只读，不会触发写操作。
 
 有效性规则：
 
 - 证据必须 `valid=true`、绑定本次 run/check 与 `snapshotHash`，并重算 `contentHash` 等于保存值。旧快照、无效证据、标记为 passed 但证据验证失败的检查都阻断 PASS。
 - Core 验收证据必须来源为 `core`，人工证据必须来源为 `ui`；确定性/回归证据必须来源为 `delivery_runner`，并由 evaluator 对照同一 run/check 的 execution 记录、快照、真实 exited/exitCode=0/未取消未超时、stdout/stderr 散列以及按冻结策略命令重算的命令指纹。单写一条伪 deterministic JSON 不再能通过。
-- 代码、任务、依赖、验收、问题、证据、策略变化会让旧 PASS 失效：旧 run 与证据保留但标 `stale`/`invalidated`，系统为当前根任务创建新 attempt。
+- 代码、任务、依赖、验收、问题、证据、策略变化会让旧 PASS 失效：旧 run 与证据保留但标 `stale`/`invalidated`。首次达到完成条件、失败/待修复后的重试仍自动创建新 attempt；通过或用户取消后的当前完成周期由终态锁阻止后台自动重开，旧 PASS 失效时 `completionAllowed=false` 且概览给出 `revalidationRequired=true` 与 `autoRevalidationSuppressedReason`，只有桌面主动“重新验证”、用户/AI 明确改变有效工作区或保存门禁策略，或工作先真实退出完成态再形成新的完成周期，才可再次自动创建运行。文件编辑和普通任务字段变化不算新的完成周期。
 - `evaluateDeliveryGate` 是纯函数：有必检项 pending/running 时结果 `incomplete`（run 保持 validating）；必检人工审核未提交时为 blocked（`check_blocked` / `manual_review_pending`），快照/策略不一致或工作区不可用也先 blocked；所有必检项终态后按 missing → failed → blocked → passed 的优先级判定。失败不因另有 blocked 而消失。
 - 工作区快照不可用（`workspaceAvailable=false`）时，新 run 直接进入 `blocked` 并记录 `workspaceError`；已有 run 会被取消或失效，不能继续判通过。DeliveryRunner 在真正启动排队命令前以 `beforeStart` 再次同步当前根任务，若 run 已不在 validating、已被取代或快照不可用，则取消该 execution 且不执行命令。
 - 选检项的结果保存在 run 中供查看，但不阻断 PASS；必检项 skipped 也不等于通过。
@@ -115,13 +115,13 @@
 
 服务路径为 `ensurePolicy → create/request → 自动 startValidation → evaluate → invalidate / retry / recover`：
 
-- 每次根任务同步在写事务中等价于 CAS/revision 检查；同快照/同策略只会复用当前 run，不重复尝试。每个根任务一个开放 run 与 `(root, attempt)` 唯一由部分唯一索引/唯一约束兜底。
+- 每次根任务同步在写事务中等价于 CAS/revision 检查与完成周期准入；同快照/同策略只会复用当前 run，不重复尝试；多个事件并发时在同一事务内判断终态锁，最多产生一个运行。每个根任务一个开放 run 与 `(root, attempt)` 唯一由部分唯一索引/唯一约束兜底。
 - 系统创建 `requested` 后会在微任务中自动调用内部 `startValidation`，无需用户点击或外部 AI 首次调用；自动启动与显式/并发 start 共用同一幂等入口，同一条命令仍只会有一个 execution。旧 run、旧快照、旧 revision 与迟到 execution 回调不能污染新 run。DeliveryRunner 在实例内使用全局队列，同一时刻只实际执行一个项目命令（全局并发 1）；超时/取消/输出上限会终止主进程及按 Win32_Process 父子链补杀的脱离后代，并在限时内落成非通过终态，不能因后代持有管道而永久悬挂。
 - 证据提交按 `(run, idempotencyKey)` 幂等：同内容返回原结果，同 key 不同内容返回 `DELIVERY_GATE_IDEMPOTENCY_CONFLICT`。Runner 按同 run/check 未完成 execution 去重，避免一个回归报告循环触发命令。
 - 失败后 `prepareRepairs` 对每个失败必检项幂等建立一条 repair：优先关联同一任务域中的原任务/相关文件所属任务；找不到时创建 pending 的 `delivery-gate-repair` 子任务并创建问题。不会把已完成任务重置为 in_progress。修复与问题验收完成后 `readiness.ready` 重新为真，同步生成新 attempt 与新快照。
 - 审计与 `delivery_gate.changed` 事件覆盖自动安装、工作区解析、请求、开始、评估、失效、修复、取消、重试与恢复；`check_changed` 携带根任务作用域，恢复中断额外发 `delivery_gate.interrupted`。Core watcher 协调顶层根任务，覆盖 MCP、UI、REST、内部写入与启动恢复，不依赖 MCP 的 FCVM 自动触发开关或手动调用 manage_delivery_gate；协调期间到达的事件以可重入队列合并，不能丢失。
-- `recover`：pending → requested；仍为 requested 的自动运行在启动恢复后补自动 start；validating 时仍在运行的 execution 标为 `interrupted`、必检项/运行进入 blocked；validating 但没有运行中 execution 且仍有待启动 Runner 检查时同样置 blocked（`runner_interrupted`），不自动重跑被中断命令；其他状态残留的 running execution 也清理为 interrupted。所有已终态的 validating 在启动时重评；passed 会重新捕获当前快照/策略并失效过期结果；已有修复继续保留。旧记录从不删除。
-- `cancel` 会取消在跑/排队进程，记录 timed_out/cancelled/interrupted 等真实状态，run 为 blocked；被取消的 Runner 检查保持 blocked，之后人工批准也不会把它直接变回 pending 或跳过，仍须由用户显式 `retry` 创建新 attempt。取消不是跳过，不是通过。`retry` 只对满足前提的 blocked/repair_required 生成新 attempt。
+- `recover`：pending → requested；仍为 requested 的自动运行在启动恢复后补自动 start；validating 时仍在运行的 execution 标为 `interrupted`、必检项/运行进入 blocked；validating 但没有运行中 execution 且仍有待启动 Runner 检查时同样置 blocked（`runner_interrupted`），不自动重跑被中断命令；其他状态残留的 running execution 也清理为 interrupted。所有已终态的 validating 在启动时重评；passed 会重新捕获当前快照/策略并失效过期结果，但终态锁使升级/重启后不会补开一次新验证；已有修复继续保留。旧记录从不删除。
+- `cancel` 会取消在跑/排队进程，记录 timed_out/cancelled/interrupted 等真实状态，run 为 blocked 并写入 `cancelled_at`；被取消的 Runner 检查保持 blocked，之后人工批准也不会把它直接变回 pending 或跳过，迟到命令结果或评估不能覆盖取消，仍须由用户显式 `retry` 创建新 attempt。取消不是跳过，不是通过。`retry` 只对满足前提的 blocked/repair_required/stale 生成新 attempt，并解除当前完成周期的终态锁。
 - 门禁没有“强制通过”“把某项标为 skipped”“忽略失败”按钮或 API。
 
 ### FCVM COMPLETE 硬保护
@@ -139,13 +139,13 @@
 侧栏“工作 → 交付门禁”（路由 `/delivery-gate`）按根任务查看：
 
 - 自动/用户策略来源、profile、强制/提示模式、版本、工作区快照一致性与当前 run 状态；默认显示“自动强制”，不再出现“未配置/启用交付策略”；
-- 概览每秒轮询并监听 `delivery_gate.changed`（按当前根任务过滤），外部验证、Runner 或人工审核推进状态后自动更新概览与历史；工作区快照不可用时显示“不可用”与 `workspaceError` 详情，不提供人工通过/拒绝或重新验证入口；
+- 概览每秒轮询并监听 `delivery_gate.changed`（按当前根任务过滤），外部验证、Runner 或人工审核推进状态后自动更新概览与历史；工作区快照不可用时显示“不可用”与 `workspaceError` 详情，不提供人工通过/拒绝或重新验证入口；终态锁存在且 `revalidationRequired=true` 时显示“需要重新验证/自动验证被抑制及原因”，由桌面用户点击“重新验证”解除；
 - 必检/选检标识、check 状态、证据类型、退出码、失败/阻断原因、是否仍为当前快照；
 - 可展开的证据内容（JSON 转义显示，不执行其中内容）、修复关联与“在任务详情查看”跳转；
 - 受控 execution 状态、真实退出码、截断提示与 stdout/stderr 日志对话框（仅按 executionId 从数据目录固定路径读取，不接受任意文件路径）；
 - “查看验证请求”对话框展示当前 run 冻结的 requirementChecklist、必检/选检项、evidenceTypes、配置命令、instructions 与完整请求；
 - 历史 attempt 列表、失效原因与只读历史检查详情；
-- 正常流程由系统自动创建并开始验证，页面不再提供“开始验证”前置按钮；保留取消验证、阻断后的安全重新验证、人工通过/拒绝（必须填写说明并绑定当前 run/snapshot）。人工操作没有跳过、强制 PASS 或 AI 代理入口。自动策略无唯一 Git 工作区时显示 `workspace_unbound` 与绑定指引；历史已完成且从未门禁的记录明确标记“历史未门禁”，不能显示成已通过。
+- 正常流程由系统自动创建并开始验证，页面不再提供“开始验证”前置按钮；保留取消验证、阻断/需要重验时的安全“重新验证”、人工通过/拒绝（必须填写说明并绑定当前 run/snapshot）。人工操作没有跳过、强制 PASS 或 AI 代理入口。自动策略无唯一 Git 工作区时显示 `workspace_unbound` 与绑定指引；策略弹窗说明用户明确提供绝对路径时也可由外部 AI 调用绑定动作，路径不得猜测。历史已完成且从未门禁的记录明确标记“历史未门禁”，不能显示成已通过。
 
 “门禁设置”对话框可编辑 profile、强制开关（custom 的显式例外）、工作区（目录选择器）、必检项、仅记录的选检项、命令（可执行文件选择器、逐行 args、cwd、超时、输出上限）、快照 include/exclude。development/bugfix 强制与基础项锁定；未配置命令的必检项明确警告运行时会阻断。“恢复自动默认”需二次确认：它替换用户设置但仍保持强制、失效旧 PASS 并保留历史，不再删除策略回到“未配置”。
 
@@ -161,19 +161,20 @@
 
 ### MCP：第 8 个粗粒度工具 `manage_delivery_gate`
 
-不改变原有 7 个工具的 schema/行为。五个 action：
+仍为 8 个粗粒度工具，不新增第九个。`manage_delivery_gate` 的 action：
 
 | action | 用途 |
 | --- | --- |
+| `bind_workspace` | 仅已认证 MCP 来源可用：按 `rootTaskId + workspaceRoot` 绑定用户明确提供的绝对目录，只修改工作区路径/来源与策略版本，保留 profile、强制/提示模式、必检/选检项、命令与 include/exclude；有效工作区改变时失效旧快照并解除当前终态锁，交由后台协调一次完整验证；无配置时先安装自动默认强制策略。 |
 | `get_request` | 按 rootTaskId（或 runId，严格二选一）读取最新验证请求、必检/选检项、允许证据类型、配置命令、requirementChecklist 与 instructions；没有则返回 null/不可用。 |
 | `start_validation` | 恢复/重试路径下对合法 requested run 幂等开始；正常首次验证由系统自动调用，不再依赖 AI 或用户触发。不会把请求当成通过。 |
 | `submit_check_result` | 提交 `ai_review` 或 `regression` 结构化候选证据，触发 evaluator；不会直接设置最终状态。 |
 | `submit_review` | 提交代码审查或需求覆盖报告，可映射到对应 ai_review 必检项。 |
 | `get_status` | 按 runId 或 rootTaskId（严格二选一）只读 overview 与当前判定；按 runId 只接受该根最新 run，旧 run 返回 `DELIVERY_GATE_STALE`，不混拼新旧或跨根状态。 |
 
-权限边界：`deterministic`、`manual`、`environment` 以及直接 status/最终 pass 的提交对 MCP/REST 均不存在或返回 `DELIVERY_GATE_FORBIDDEN`。没有策略修改、人工审核、强制通过或豁免入口。旧 run/快照返回 `DELIVERY_GATE_STALE`；跨根任务/未知 run 被拒绝；重复 idempotencyKey 同内容返回原结果、不同内容冲突。`get_status` 的 `passed` 只是服务端派生结果，AI 必须用它核实而不是自宣。
+权限边界：`deterministic`、`manual`、`environment` 以及直接 status/最终 pass 的提交对 MCP/REST 均不存在或返回 `DELIVERY_GATE_FORBIDDEN`。没有策略整体修改、人工审核、强制通过或豁免入口；`bind_workspace` 只接受已认证 MCP 来源，不能改检查、命令、模式、人工审核，也不在 MCP 请求线程扫描工作区。旧 run/快照返回 `DELIVERY_GATE_STALE`；跨根任务/未知 run 被拒绝；重复 idempotencyKey 同内容返回原结果、不同内容冲突。`get_status` 的 `passed` 只是服务端派生结果，AI 必须用它核实而不是自宣。
 
-门禁已自动出现时，业务写操作（尤其最后一次 `submit_acceptance`）的 MCP 结果会追加兼容字段 `deliveryGate`：`runId / status / attempt / snapshotHash / policyOrigin / workspaceBound / completionAllowed / blockingCodes / nextAction`。`get_next_task` 非空结果也附带同样只读指引。它只描述当前自动门禁状态，不修改策略，也不允许跳过；AI 据此调用 `get_request` 提交余下证据。正常流程不再要求 AI 首次调用 `start_validation`，仅在恢复/重试输入仍为 requested 时可用。
+门禁已自动出现时，业务写操作（尤其最后一次 `submit_acceptance`）的 MCP 结果会追加兼容字段 `deliveryGate`：`runId / status / attempt / snapshotHash / policyOrigin / workspaceBound / completionAllowed / revalidationRequired / autoRevalidationSuppressedReason / blockingCodes / nextAction`。`get_next_task` 非空结果也附带同样只读指引。它只描述当前自动门禁状态，不修改策略，也不允许跳过；AI 据此调用 `get_request` 提交余下证据。正常流程不再要求 AI 首次调用 `start_validation`，仅在恢复/重试输入仍为 requested 时可用；`revalidationRequired=true` 时 AI 必须等待桌面重新验证，不得自行或等待后台重开。
 
 ### 认证 REST
 
@@ -190,7 +191,7 @@ POST /api/delivery-gates/runs/:runId/reviews
 POST /api/delivery-gates/runs/:runId/cancel
 ```
 
-POST body 的 `runId` 来自路径；`source` 由传输层写入，不接受客户端伪造。没有人工审核、策略、强制完成或任意日志端点。外部 AI 的约定流程：读取业务回执 `deliveryGate → get_request → 提交 AI/回归证据 → get_status`；正常首次验证已由系统自动开始，`start_validation` 仅作恢复入口。只有当前 `status=passed` 且 `completionAllowed=true` 才可向用户报告最终交付完成；无工作区时等待用户在桌面端绑定，不能自行修改策略。
+POST body 的 `runId` 来自路径；`source` 由传输层写入，不接受客户端伪造。没有人工审核、策略、工作区绑定、强制完成或任意日志端点。外部 AI 的约定流程：读取业务回执 `deliveryGate → get_request → 提交 AI/回归证据 → get_status`；正常首次验证已由系统自动开始，`start_validation` 仅作恢复入口。只有当前 `status=passed` 且 `completionAllowed=true` 才可向用户报告最终交付完成；无工作区时等待用户在桌面端绑定，或由用户在对话中明确给出绝对路径后经已认证 MCP 调用 `bind_workspace`（REST 不提供该入口）；不能自行猜测路径或修改策略。终态锁使通过/取消后的当前周期不会后台自动重开。
 
 ## 8. DeliveryRunner 信任与限制
 
@@ -210,17 +211,21 @@ POST body 的 `runId` 来自路径；`source` 由传输层写入，不接受客�
 
 `delivery_gate_configs / delivery_gate_runs / delivery_gate_checks / delivery_gate_evidence / delivery_gate_runner_executions / delivery_gate_repairs`。
 
-关键约束：每根一份策略；每根一个开放 run 的部分唯一索引；`(root, attempt)` 与 `(run, checkKey)` 唯一；运行证据 `(run, idempotencyKey)` 唯一；运行/检查/执行/修复随 run 级联清理，但 run 自身不随任务删除级联消失，保留审计历史；完成保护触发器见上。旧库在应用迁移前自动 `VACUUM INTO` 备份，`PRAGMA integrity_check=ok`，原任务数据不变。升级后只为仍在办/有活跃门禁的根安装自动策略；已完成且从未门禁的历史根保留为“历史未门禁”，不会补造 PASS，重新打开后自动安装。
+关键约束：每根一份策略；每根一个开放 run 的部分唯一索引；`(root, attempt)` 与 `(run, checkKey)` 唯一；运行证据 `(run, idempotencyKey)` 唯一；运行/检查/执行/修复随 run 级联清理，但 run 自身不随任务删除级联消失，保留审计历史；完成保护触发器见上。旧库在应用迁移前自动 `VACUUM INTO` 备份，`PRAGMA integrity_check=ok`，原任务数据不变。升级后只为仍在办/有活跃门禁的根安装自动策略；已完成且从未门禁的历史根保留为“历史未门禁”，不会补造 PASS，重新打开后自动安装。迁移 `0013_delivery_gate_terminal_latch` 为门禁配置增加完成周期/终态锁列、为运行增加 `cancelled_at`，回填升级前最新 run 为 passed 或用户取消的终态锁（升级后首次启动不补开验证），并一次性把非终态且策略完全等于旧默认值的 FCVM 会话预算升为 5（不改状态、已用次数或重试时间；自定义策略与终态历史不变）。
 
 ## 10. 验证
 
 门禁相关自动化覆盖位于：
 
 - `packages/core/src/__tests__/delivery-gate-*.test.ts`：策略归一化/迁移/权限、快照与内容哈希、evaluator 纯函数矩阵、Runner 真实子进程、生命周期/幂等/修复/恢复、FCVM 决策与 COMPLETE 硬保护；
+- `delivery-gate-terminal-repeat.test.ts`：通过后改文件/任务事件不再自动重开、取消后文件变化仍保持取消终态、真实退出并重新完成形成新周期只自动验证一次、终态锁跨重启保留且桌面可主动重验；`delivery-gate-terminal-migration.test.ts`：0013 从 v2.6.3 旧库升级回填通过/取消锁与 FCVM 预算升级边界（只读来源、不改状态/已用次数、终态历史不变）；
+- `packages/api/src/__tests__/workspace-bindings.test.ts`：MCP `bind_workspace` / `bind_git_repo` 的绝对路径、真实目录、拒绝夹带策略字段与非 MCP 来源、策略不变性、审计、幂等、重复绑定、显式换工作区/仓库后重开与多仓库阻断，以及工具数仍为 8；
 - `delivery-gate-auto-enforcement.test.ts`：事故复现（创建即自动策略、无工作区阻断、唯一 Git 绑定后自动开始、AI 证据齐全后自动完成）、自动执行只一次、缺配置 DB 触发器拒绝、历史未门禁标记；`delivery-gate-auto-guidance.test.ts` 验证 MCP 回执不依赖 FCVM 自动开关；
 - `delivery-gate-links.test.ts`：6 项符号链接回归（工作区内文件/目录链接与 Windows Junction 目标内容入快照、目标变化改哈希、工作区外/目标被排除/断链/循环阻断、多级链接与嵌套相对链接解析）。
 - `packages/api/src/__tests__/delivery-gate-api.test.ts`：第 8 MCP 工具与 REST 权限、来源绑定、无人工/策略路由；
 - `apps/desktop/src/main/__tests__/delivery-gate-ipc.test.ts`、`agent-skills.test.ts`：IPC 白名单、严格输入、Skill 工作流；
 - `e2e/delivery-gate.spec.ts`：真实 Electron + 临时 Git/非 Git workspace + 真实 Runner；不点击启用/开始，自动强制策略后自动验证 → UI PASS、UI 人工审核、缺命令 blocked、失败修复/历史/任务跳转、查看验证请求、取消后人工复核保持 blocked 并重试，以及设置对话框显式配置选检项；恢复/中断/并发/外部依赖与根身份加固由 Core 交付门禁加固测试覆盖。
+
+界面、启动页与迁移的独立 Electron 验收脚本位于 `scripts/acceptance-v264/`：`ui-audit.mjs` 覆盖 24 个主题/配色/玻璃组合的侧栏折叠、持久化、键盘焦点、窄屏、选中行对比度与悬停操作；`startup-audit.mjs` 覆盖 24 个组合的倾角上限、反向光层、卡片悬浮、离开/失焦回正、减少动态效果、失败态与空闲无持续 rAF，并记录像素对比度。详细结果见 `docs/v2.6.4-acceptance.md`。
 
 完整验收结果、命令、基线与发布记录见 `release/release-2.4.4.md`。门禁不替代 CI、代码审查、测试设计或发布资产校验；它是本地 FCVM 完成决策的必要条件，不是所有验证的替代品。
