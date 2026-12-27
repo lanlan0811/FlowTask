@@ -2872,7 +2872,7 @@ svg {
 .ft-tpl-toolbar {
   position: sticky;
   z-index: 2;
-  top: 0;
+  top: calc(-1 * var(--ts-space-6));
   display: flex;
   align-items: center;
   justify-content: space-between;
