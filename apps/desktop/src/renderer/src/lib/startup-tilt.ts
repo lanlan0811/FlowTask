@@ -5,7 +5,7 @@ export interface StartupTilt {
   parallaxY: number
 }
 
-const MAX_ROTATION_DEG = 1.5
+const MAX_ROTATION_DEG = 5
 const MAX_PARALLAX_X_PX = 5
 const MAX_PARALLAX_Y_PX = 4
 
@@ -15,8 +15,8 @@ function clampUnit(value: number): number {
 }
 
 /**
- * 启动页的轻幅景深只做视觉反馈：总旋转量不超过 1.5°，
- * 背景光层向鼠标反方向轻微位移，不参与布局。
+ * 启动页的轻幅景深只做视觉反馈：总旋转量不超过 5°，
+ * 轴边缘约 5°，四角按总旋转量统一缩放；背景光层向鼠标反方向轻微位移，不参与布局。
  */
 export function startupTiltForPointer(normalizedX: number, normalizedY: number): StartupTilt {
   const x = clampUnit(normalizedX)

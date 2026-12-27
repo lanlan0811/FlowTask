@@ -56,15 +56,31 @@ afterEach(() => {
 })
 
 function stubPointerEnvironment(options: { fine?: boolean; reduced?: boolean } = {}) {
-  const { fine = true, reduced = false } = options
+  const { fine = true } = options
+  let reduced = options.reduced ?? false
+  const motionListeners: Array<() => void> = []
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
-      matches: query.includes('prefers-reduced-motion') ? reduced : query.includes('pointer: fine') ? fine : false,
+      get matches() {
+        return query.includes('prefers-reduced-motion')
+          ? reduced
+          : query.includes('pointer: fine')
+            ? fine
+            : false
+      },
       media: query,
       onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
+      addEventListener: vi.fn((type: string, listener: () => void) => {
+        if (type === 'change' && query.includes('prefers-reduced-motion')) {
+          motionListeners.push(listener)
+        }
+      }),
+      removeEventListener: vi.fn((type: string, listener: () => void) => {
+        if (type !== 'change') return
+        const index = motionListeners.indexOf(listener)
+        if (index >= 0) motionListeners.splice(index, 1)
+      }),
       addListener: vi.fn(),
       removeListener: vi.fn(),
       dispatchEvent: vi.fn()
@@ -78,7 +94,15 @@ function stubPointerEnvironment(options: { fine?: boolean; reduced?: boolean } =
   const cancelAnimationFrame = vi.fn()
   vi.stubGlobal('requestAnimationFrame', requestAnimationFrame)
   vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrame)
-  return { frames, requestAnimationFrame, cancelAnimationFrame }
+  return {
+    frames,
+    requestAnimationFrame,
+    cancelAnimationFrame,
+    setReduced(next: boolean) {
+      reduced = next
+      for (const listener of [...motionListeners]) listener()
+    }
+  }
 }
 
 function pointerAt(frame: HTMLElement, x: number, y: number) {
@@ -213,7 +237,7 @@ describe('BackendGate 启动工作台', () => {
     const rotateX = Number.parseFloat(frame.style.getPropertyValue('--ft-startup-rx'))
     expect(rotateY).toBeGreaterThan(0)
     // 写入 DOM 时保留三位小数，允许显示精度带来的极小舍入差。
-    expect(Math.hypot(rotateX, rotateY)).toBeLessThanOrEqual(1.5 + 0.001)
+    expect(Math.hypot(rotateX, rotateY)).toBeLessThanOrEqual(5 + 0.001)
     expect(Number.parseFloat(document.documentElement.style.getPropertyValue('--ft-startup-parallax-x'))).toBeLessThan(0)
     expect(frame.dataset.pointerActive).toBe('true')
     expect(document.documentElement.dataset.startupPointer).toBe('active')
@@ -278,5 +302,77 @@ describe('BackendGate 启动工作台', () => {
     await screen.findByTestId('backend-gate')
     pointerAt(screen.getByTestId('startup-frame'), 650, 200)
     expect(coarse.requestAnimationFrame).not.toHaveBeenCalled()
+  })
+
+  it('真实启动框轴边缘写入 5°，四角合计不超过 5°，取消、隐藏、减少动态与恢复均会复位', async () => {
+    const env = stubPointerEnvironment()
+    const view = mount(makeStatus('starting-bridge'))
+    await screen.findByTestId('backend-gate')
+    const frame = screen.getByTestId('startup-frame')
+    const root = document.documentElement
+
+    // 主框矩形为 left=100/top=100/width=600/height=400；右下轴边缘对应 x=1, y=0。
+    pointerAt(frame, 700, 300)
+    act(() => env.frames.shift()?.(0))
+    expect(Number.parseFloat(frame.style.getPropertyValue('--ft-startup-ry'))).toBe(5)
+    expect(Number.parseFloat(frame.style.getPropertyValue('--ft-startup-rx'))).toBe(0)
+    expect(root.style.getPropertyValue('--ft-startup-parallax-x')).toBe('-5.00px')
+    expect(root.style.getPropertyValue('--ft-startup-parallax-y')).toBe('0.00px')
+    expect(frame.dataset.pointerActive).toBe('true')
+
+    // 左上角 x=-1, y=-1：两个轴各约 3.536°，三位小数写入后合成角仍受 5° 约束。
+    pointerAt(frame, 100, 100)
+    act(() => env.frames.shift()?.(0))
+    const cornerX = Number.parseFloat(frame.style.getPropertyValue('--ft-startup-rx'))
+    const cornerY = Number.parseFloat(frame.style.getPropertyValue('--ft-startup-ry'))
+    expect(cornerX).toBeGreaterThan(0)
+    expect(cornerY).toBeLessThan(0)
+    expect(Math.hypot(cornerX, cornerY)).toBeLessThanOrEqual(5 + 0.002)
+    expect(root.style.getPropertyValue('--ft-startup-parallax-x')).toBe('5.00px')
+    expect(root.style.getPropertyValue('--ft-startup-parallax-y')).toBe('4.00px')
+
+    fireEvent.pointerCancel(frame)
+    expect(frame.style.getPropertyValue('--ft-startup-rx')).toBe('')
+    expect(frame.style.getPropertyValue('--ft-startup-ry')).toBe('')
+    expect(frame.dataset.pointerActive).toBeUndefined()
+    expect(root.dataset.startupPointer).toBeUndefined()
+
+    pointerAt(frame, 700, 300)
+    act(() => env.frames.shift()?.(0))
+    expect(frame.dataset.pointerActive).toBe('true')
+    env.setReduced(true)
+    expect(frame.style.getPropertyValue('--ft-startup-rx')).toBe('')
+    expect(frame.style.getPropertyValue('--ft-startup-ry')).toBe('')
+    expect(frame.dataset.pointerActive).toBeUndefined()
+    expect(root.style.getPropertyValue('--ft-startup-parallax-x')).toBe('')
+    env.setReduced(false)
+
+    pointerAt(frame, 700, 300)
+    act(() => env.frames.shift()?.(0))
+    expect(frame.dataset.pointerActive).toBe('true')
+    const originalHidden = Object.getOwnPropertyDescriptor(document, 'hidden')
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    try {
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(frame.style.getPropertyValue('--ft-startup-ry')).toBe('')
+      expect(frame.dataset.pointerActive).toBeUndefined()
+      expect(root.dataset.startupPointer).toBeUndefined()
+    } finally {
+      if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden)
+      else delete (document as unknown as { hidden?: boolean }).hidden
+    }
+
+    pointerAt(frame, 700, 300)
+    act(() => env.frames.shift()?.(0))
+    expect(frame.dataset.pointerActive).toBe('true')
+    view.emit(makeStatus('recovering', { revision: 2 }))
+    await waitFor(() =>
+      expect(screen.getByTestId('backend-gate').classList.contains('ft-backend-gate--interactive')).toBe(false)
+    )
+    const recoveringFrame = screen.getByTestId('startup-frame')
+    expect(recoveringFrame.style.getPropertyValue('--ft-startup-ry')).toBe('')
+    expect(recoveringFrame.dataset.pointerActive).toBeUndefined()
+    expect(root.style.getPropertyValue('--ft-startup-parallax-x')).toBe('')
+    expect(root.dataset.startupPointer).toBeUndefined()
   })
 })
