@@ -66,12 +66,16 @@ function skills() {
   }
 }
 
-function mount() {
-  const writeText = vi.fn().mockResolvedValue(undefined)
-  const mcpConfig = vi.fn(async ({ transport }: { transport: 'stdio' | 'http' }) => ({
-    transport,
-    json: transport === 'stdio' ? STDIO_JSON : HTTP_JSON
-  }))
+function mount(options: { rejectConfig?: boolean; rejectCopy?: boolean } = {}) {
+  const writeText = options.rejectCopy
+    ? vi.fn().mockRejectedValue(new Error('clipboard denied'))
+    : vi.fn().mockResolvedValue(undefined)
+  const mcpConfig = options.rejectConfig
+    ? vi.fn().mockRejectedValue(new Error('配置服务不可用'))
+    : vi.fn(async ({ transport }: { transport: 'stdio' | 'http' }) => ({
+        transport,
+        json: transport === 'stdio' ? STDIO_JSON : HTTP_JSON
+      }))
   const get = vi.fn().mockResolvedValue({
     version: '2.6.6',
     configuredPort: 3456,
@@ -150,5 +154,17 @@ describe('McpConfigPage 接入信息与外部 AI 提示词', () => {
     expect(httpPrompt).not.toContain('token-that-must-never-enter-prompt')
     expect(HTTP_JSON).toContain('token-that-must-never-enter-prompt')
     expect(toast.success).toHaveBeenCalledWith('配置提示词已复制')
+  })
+
+  it('配置生成失败时禁用配置复制并保留提示词入口，剪贴板失败给出重试提示', async () => {
+    const user = userEvent.setup()
+    mount({ rejectConfig: true, rejectCopy: true })
+    await screen.findByRole('heading', { name: '给其他外部 AI 的配置提示词' })
+    expect(await screen.findByText(/配置生成失败：配置服务不可用/)).toBeTruthy()
+    const configCopy = screen.getByRole('button', { name: '复制配置' }) as HTMLButtonElement
+    expect(configCopy.disabled).toBe(true)
+    await user.click(screen.getByTestId('mcp-prompt-copy'))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('复制失败，请重试'))
+    expect(toast.success).not.toHaveBeenCalledWith('配置提示词已复制')
   })
 })
