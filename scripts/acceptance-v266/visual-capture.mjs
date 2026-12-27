@@ -1,3 +1,4 @@
+/* global window, document, getComputedStyle */
 // v2.6.6 T08 视觉验收素材：真实 Electron 页面截图与启动页 5° 倾斜实测。
 import fs from 'node:fs'
 import os from 'node:os'
