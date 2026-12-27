@@ -35,6 +35,9 @@ const BrainstormCanvasPage = lazyRoute(() =>
 const TemplatesPage = lazyRoute(() =>
   import('@/pages/TemplatesPage').then((m) => ({ default: m.TemplatesPage }))
 )
+const SkillsPage = lazyRoute(() =>
+  import('@/pages/SkillsPage').then((m) => ({ default: m.SkillsPage }))
+)
 const LogsPage = lazyRoute(() => import('@/pages/LogsPage').then((m) => ({ default: m.LogsPage })))
 const SettingsPage = lazyRoute(() =>
   import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
@@ -128,6 +131,7 @@ function AppShell() {
             <Route path="/delivery-gate" element={<DeliveryGatePage />} />
             <Route path="/brainstorms/:brainstormId" element={<BrainstormCanvasPage />} />
             <Route path="/templates" element={<TemplatesPage />} />
+            <Route path="/skills" element={<SkillsPage />} />
             <Route path="/logs" element={<LogsPage />} />
             <Route path="/mcp" element={<McpConfigPage />} />
             <Route path="/dsh-plugin" element={<DshPluginPage />} />

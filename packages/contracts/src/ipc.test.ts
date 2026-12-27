@@ -75,3 +75,19 @@ describe('桌面外观 IPC 契约', () => {
     ).toBe(false)
   })
 })
+
+describe('技能文档 IPC 契约', () => {
+  it('只暴露 get 与 downloadZip，两个入口都只接受空对象，不能传文件路径', () => {
+    expect(IPC_DOMAINS.skillDocs).toEqual(['get', 'downloadZip'])
+    for (const method of ['skillDocs.get', 'skillDocs.downloadZip'] as const) {
+      const schema = IPC_METHOD_INPUT_SCHEMAS[method]
+      expect(schema.safeParse({}).success).toBe(true)
+      expect(schema.safeParse(undefined).success).toBe(false)
+      expect(schema.safeParse({ path: 'C:\\Users\\private-user\\flowtask-skill.zip' }).success).toBe(
+        false
+      )
+      expect(schema.safeParse({ destination: '../outside' }).success).toBe(false)
+      expect(schema.safeParse({ content: 'renderer supplied content' }).success).toBe(false)
+    }
+  })
+})

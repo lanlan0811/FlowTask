@@ -27,6 +27,11 @@ const SECTIONS = [
     description: '把可复用任务子树保存下来，下次一次展开'
   },
   {
+    prefix: '/skills',
+    label: '技能',
+    description: '查看、复制、下载或一键安装 FlowTask Skill'
+  },
+  {
     prefix: '/logs',
     label: '日志',
     description: '所有写操作与外部调用都有记录'

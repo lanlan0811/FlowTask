@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 import {
+  app,
   clipboard,
   dialog,
   ipcMain,
@@ -13,6 +14,7 @@ import {
   IPC_METHOD_INPUT_SCHEMAS,
   IpcInvokeRequestSchema,
   CANVAS_BRIDGE_PROTOCOL_VERSION,
+  SKILL_ZIP_FILENAME,
   type IpcMethod,
   type McpTransport,
   type WriteContext
@@ -22,6 +24,7 @@ import type { CanvasBridgeServer, LocalApiServer } from '@flowtask/api'
 import { buildMcpConfig } from './mcp-config'
 import { configureMcpAgent, listMcpAgents } from './mcp-agents'
 import { installAgentSkill, listAgentSkills } from './agent-skills'
+import { buildSkillDocView, saveSkillZipWithDialog } from './skill-docs'
 import { createDshDesktopController, type DshDesktopController } from './dsh-desktop-controller'
 import type { UpdaterManager } from './updater'
 import { UpdaterCoreError } from './updater-core'
@@ -374,6 +377,16 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'settings.agentSkills': async () => listAgentSkills(await loadSkillTemplate()),
     'settings.installAgentSkill': async (input) =>
       installAgentSkill(input.agent, await loadSkillTemplate()),
+    'skillDocs.get': async () => buildSkillDocView(await loadSkillTemplate()),
+    'skillDocs.downloadZip': async () => {
+      const content = await loadSkillTemplate()
+      const window = getWindow()
+      return saveSkillZipWithDialog(content, {
+        defaultPath: path.join(app.getPath('downloads'), SKILL_ZIP_FILENAME),
+        choosePath: (options) =>
+          window ? dialog.showSaveDialog(window, options) : dialog.showSaveDialog(options)
+      })
+    },
     'dsh.info': () => dshInfo(),
     'dsh.desktopStatus': () => dshDesktopController.status(),
     'dsh.installPlugin': () => dshDesktopController.install(),

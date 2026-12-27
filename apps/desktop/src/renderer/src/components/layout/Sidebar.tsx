@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
+  BookOpen,
   Clock,
   Layers,
   ListTodo,
@@ -40,6 +41,7 @@ const NAV_GROUPS = [
     label: '资源',
     items: [
       { to: '/templates', key: 'templates', label: '模板', icon: Layers },
+      { to: '/skills', key: 'skills', label: '技能', icon: BookOpen },
       { to: '/logs', key: 'logs', label: '日志', icon: Clock }
     ]
   },

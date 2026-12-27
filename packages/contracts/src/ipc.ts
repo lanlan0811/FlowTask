@@ -164,6 +164,11 @@ import {
   type SettingsView
 } from './settings'
 import {
+  SkillDocsInputSchema,
+  type SkillDocView,
+  type SkillZipDownloadResult
+} from './skill-docs'
+import {
   UpdaterCheckInputSchema,
   UpdaterDownloadInputSchema,
   UpdaterInstallInputSchema,
@@ -307,6 +312,8 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'settings.configureMcpAgent': ConfigureMcpAgentInputSchema,
   'settings.agentSkills': AgentSkillsInputSchema,
   'settings.installAgentSkill': InstallAgentSkillInputSchema,
+  'skillDocs.get': SkillDocsInputSchema,
+  'skillDocs.downloadZip': SkillDocsInputSchema,
   'dsh.info': z.object({}).strict(),
   'dsh.desktopStatus': z.object({}).strict(),
   'dsh.installPlugin': z.object({}).strict(),
@@ -488,6 +495,10 @@ export interface FlowTaskApi {
       input: InstallAgentSkillInputSchemaInput
     ): Promise<AgentSkillInstallResult>
   }
+  skillDocs: {
+    get(input?: SkillDocsInputSchemaInput): Promise<SkillDocView>
+    downloadZip(input?: SkillDocsInputSchemaInput): Promise<SkillZipDownloadResult>
+  }
   cognitive: {
     list(
       input?: ListCognitiveSessionsInputSchemaInput
@@ -642,6 +653,7 @@ type McpAgentsInputSchemaInput = IpcInput<'settings.mcpAgents'>
 type ConfigureMcpAgentInputSchemaInput = IpcInput<'settings.configureMcpAgent'>
 type AgentSkillsInputSchemaInput = IpcInput<'settings.agentSkills'>
 type InstallAgentSkillInputSchemaInput = IpcInput<'settings.installAgentSkill'>
+type SkillDocsInputSchemaInput = IpcInput<'skillDocs.get'>
 type ListCognitiveSessionsInputSchemaInput = IpcInput<'cognitive.list'>
 type CognitiveSessionIdInputSchemaInput = IpcInput<'cognitive.get'>
 type CreateCognitiveSessionInputSchemaInput = IpcInput<'cognitive.create'>
@@ -735,6 +747,7 @@ export const IPC_DOMAINS = {
     'agentSkills',
     'installAgentSkill'
   ],
+  skillDocs: ['get', 'downloadZip'],
   dsh: ['info', 'desktopStatus', 'installPlugin', 'createPairing', 'revokeClient'],
   updater: ['status', 'check', 'download', 'install'],
   memory: ['status', 'optimize'],

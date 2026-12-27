@@ -80,7 +80,7 @@ describe('侧栏计数与导航入口', () => {
     const { onNewTask } = mountSidebar()
     await user.click(screen.getByTestId('sidebar-new-task'))
     expect(onNewTask).toHaveBeenCalledTimes(1)
-    for (const href of ['/tasks', '/brainstorms', '/logs', '/settings', '/dsh-plugin']) {
+    for (const href of ['/tasks', '/brainstorms', '/templates', '/skills', '/logs', '/settings', '/dsh-plugin']) {
       expect(document.querySelector(`a[href="${href}"]`)).toBeTruthy()
     }
     expect(screen.getByRole('navigation', { name: '主导航' })).toBeTruthy()
