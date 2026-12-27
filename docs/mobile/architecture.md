@@ -1,14 +1,13 @@
 # FlowTask Mobile — 架构设计
 
-> 状态：供实施规划使用的草案  
-> 范围：现有 FlowTask Windows 桌面应用的移动端配套客户端  
+> 状态：v1 架构草案（Android / uni-app x 基线）；范围：仅 Android，最低 Android 12（API 31），作为现有 FlowTask Windows 桌面应用的移动端配套客户端<br>
 > 架构决策：Mobile Gateway 是由桌面应用托管、具有独立模块边界的组件，**不是单独部署的服务器项目**。
 
 ## 1. 目标与非目标
 
 ### 目标
 
-- 提供原生 iOS/Android 客户端，通过可信局域网监控和远程管理 FlowTask 任务。
+- 提供基于 uni-app x 的 Android 客户端（仅 Android，最低 Android 12 / API 31），通过可信局域网监控和远程管理 FlowTask 任务。
 - Windows 桌面应用继续作为宿主、系统事实来源、任务调度中心和 AI 执行环境。
 - 让桌面 UI、MCP 集成和移动端共享同一套 Core 领域规则。
 - SQLite 继续作为唯一权威业务数据存储。
@@ -46,7 +45,7 @@
                          │ 局域网 HTTPS + WebSocket
                          ▼
                   FlowTask 移动端 App
-                    （iOS / Android）
+                    （Android）
 ```
 
 该图表达的是预期依赖方向。正式实施前，必须对照当前仓库确认具体的内部调用路径。
@@ -60,7 +59,7 @@
 | Mobile Gateway | 局域网监听、配对、设备认证、权限校验、移动端 DTO 适配、WebSocket 事件推送 |
 | `packages/core` | 权威领域规则、校验、状态流转、应用服务和数据访问 |
 | SQLite | 唯一权威业务数据存储 |
-| 移动端 App | 原生界面、设备凭证本地安全存储、只读缓存、用户主动发起的远程操作 |
+| 移动端 App | 基于 uni-app x 的 Android 界面、设备凭证本地安全存储、只读缓存、用户主动发起的远程操作 |
 
 ### 核心架构规则
 
@@ -68,9 +67,9 @@ Mobile Gateway 是**桌面产品运行时和生命周期中的一个模块**。�
 
 Gateway 必须调用 Core 应用服务/领域服务，不得复制业务规则，也不得直接写入 SQLite。桌面 UI、MCP 和 Mobile Gateway 因此共享同一套 Core 规则，同时保留各自不同的传输适配层和授权策略。
 
-## 3. 建议的仓库目录
+## 3. 仓库目录与工程边界
 
-以下是目标目录结构，并不代表当前仓库已经采用这些确切目录。实施前应遵循仓库现有约定调整名称和位置。
+`apps/mobile` 是已初始化的 uni-app x Android 工程。以下结构以当前初始化工程为基线，业务页面与原生插件按阶段补充；未列出的业务页面不代表已经实现。
 
 ```text
 FlowTask/
@@ -78,40 +77,23 @@ FlowTask/
     desktop/
       src/
         ...
-      # Mobile Gateway 由桌面进程托管并负责启动。
+      # Mobile Gateway 由桌面进程托管并负责启动
     mobile/
-      app/
-        _layout.tsx
-        connect/
-        (tabs)/
-          index.tsx
-          tasks/
-          agents/
-          activity/
-          settings/
-      src/
-        api/
-        components/
-        features/
-          dashboard/
-          tasks/
-          issues/
-          agents/
-          cognitive/
-          activity/
-        hooks/
-        stores/
-        services/
-        theme/
-        utils/
-      app.json
-      package.json
-      tsconfig.json
+      App.uvue                    # 应用入口与全局生命周期
+      main.ts                     # 创建 Vue 应用实例
+      manifest.json               # Android 发布配置；最低 API 31
+      pages.json                  # 页面路由与全局样式
+      platformConfig.json         # targets 仅包含 APP-ANDROID
+      uni.scss
+      static/                     # 图标等静态资源
+      pages/
+        index/index.uvue          # 初始占位页
+      uni_modules/                # HBuilderX 管理的 uni-app x 组件与 UTS 插件
   packages/
     core/
     contracts/
     api/
-    # 可选：如果希望隔离移动端 DTO，可增加 packages/mobile-contracts。
+    # 可选：如果希望隔离移动端 DTO，可增加 packages/mobile-contracts
   docs/
     mobile/
       architecture.md
@@ -125,7 +107,7 @@ FlowTask/
 - 与传输方式无关的领域规则保留在 `packages/core`。
 - 只有真正需要跨端共享的、与传输方式无关的类型，才放入 `packages/contracts`。
 - 移动端专用请求/响应 DTO 应放在独立的移动端契约模块或清晰隔离的目录中。不要把移动端展示 DTO 泄漏到 Core 领域模型。
-- `apps/mobile` 是独立的客户端应用，不是 Gateway 的替代宿主。
+- `apps/mobile` 是独立的 uni-app x 客户端工程，不是 Gateway 的替代宿主。页面使用 `.uvue` 与 `pages.json` 组织，Android 原生能力优先封装为 `uni_modules` 下的 UTS 插件。
 
 ## 4. 运行生命周期与网络监听
 
@@ -142,22 +124,24 @@ Gateway 应共享桌面进程的生命周期、配置、日志和关闭流程。
 
 ## 5. 移动端技术基线
 
-建议 v1 客户端技术栈：
+v1 客户端技术栈已经确定为 uni-app x，且只面向 Android：
 
-| 领域 | 建议方案 |
+| 领域 | 选定方案 |
 |---|---|
-| 运行环境 | Expo + React Native + TypeScript |
-| 导航 | Expo Router |
-| 服务端状态管理 | TanStack Query |
-| 轻量客户端状态 | Zustand |
-| HTTP | 基于 Fetch 封装类型安全的 API Client |
-| 实时更新 | WebSocket |
-| 凭证安全存储 | Expo SecureStore 或同等平台安全存储 |
-| 校验 | 在 API 边界按需使用 Zod |
-| UI | 优先使用原生风格组件；NativeWind 可选 |
-| 图标 | 兼容 React Native 的 Lucide 图标包 |
+| 平台范围 | 仅 Android；最低 Android 12（API 31）；不交付 iOS、HarmonyOS、Web 或小程序 |
+| 工程与运行框架 | uni-app x 蒸汽（Vapor）模式，Vue 3 + TypeScript，`.uvue` 页面，工程位于 `apps/mobile` |
+| 导航 | `pages.json` 声明式页面路由 + uni-app x 页面栈；主界面采用底部五栏导航 |
+| 服务端状态管理 | 类型化 REST Client、轻量查询缓存与失效机制；基于 Vue 响应式能力实现，或选用经 Android Vapor 真机验证的库 |
+| 轻量客户端状态 | Vue `ref`/`reactive` 与组合式函数（composables），按需封装跨页状态 |
+| HTTP | 基于 `uni.request` 的类型安全 API Client；若二维码绑定的证书固定要求无法由内置网络 API 满足，则使用 UTS Android 网络插件实现并保持同一接口边界 |
+| 实时更新 | 基于 `uni.connectSocket` 的 WebSocket 客户端，认证与证书校验策略必须和 REST 一致 |
+| 凭证安全存储 | Android UTS 插件：以 Android Keystore 管理的密钥加密凭证，再保存密文；禁止放入 `uni.setStorage` 的明文 DCStorage、普通文件或日志 |
+| 校验 | TypeScript 类型检查 + API 边界的运行时校验；复用经安全评审的纯契约定义，不信任客户端或网络输入 |
+| UI | uni-app x 内置组件、工程内现有 `uni-ui-x` 与自研 `.uvue` 组件（包括 `GlassSurface`） |
+| 图标 | 项目内 SVG 资产；确需 PNG 的原生配置由同一 SVG 源导出，不使用 emoji 作图标 |
+| 构建与调试 | HBuilderX 5.34+（初始化工程当前基线为 5.34）进行 Android 真机调试与云打包；原生配置和原生插件需自定义基座或正式打包后生效 |
 
-在平台兼容的前提下，复用纯 TypeScript 契约和校验 Schema。不要将 `packages/core` 导入 React Native 包：Core 使用面向 Node.js 的依赖，并负责手机端不应承担的持久化和运行时职责。
+移动端可复用经安全评审、且不依赖 Node.js/Electron 的纯类型和契约；不要直接导入 `packages/core` 或桌面端代码。Vapor 模式的页面脚本使用 JS/TS 运行；Android Keystore、证书固定、AGSL 折射等原生能力通过 `uni_modules` 中的 UTS Android 插件提供，并保持最小接口边界。
 
 ## 6. 连接与配对流程
 
@@ -201,7 +185,7 @@ Gateway 应共享桌面进程的生命周期、配置、日志和关闭流程。
 4. **动态**：任务、Agent、问题、FCVM 和 Delivery Gate 事件。
 5. **设置**：配对、已连接主机/设备、权限、撤销/断开连接、诊断。
 
-任务层级应使用原生可展开/折叠列表。v1 不要在手机上复刻桌面端自由布局的图形画布。
+任务层级应使用 uni-app x 列表与可展开/折叠组件实现。v1 不要在手机上复刻桌面端自由布局的图形画布。
 
 ## 9. 数据归属、缓存与离线行为
 
@@ -214,7 +198,7 @@ Gateway 应共享桌面进程的生命周期、配置、日志和关闭流程。
 
 ## 10. 后台与实时能力预期
 
-App 处于前台且连接正常时，支持通过 WebSocket 实时监控。iOS 和 Android 可能暂停后台网络活动，因此 v1 不得承诺锁屏后 WebSocket 仍持续送达。
+App 处于前台且连接正常时，支持通过 WebSocket 实时监控。Android 可能暂停后台网络活动，因此 v1 不得承诺锁屏后 WebSocket 仍持续送达。
 
 本地通知或平台推送能力可以在后续评估。不能假设仅局域网可访问的桌面主机，在手机离开局域网或桌面休眠时仍能发送远程通知。
 
@@ -249,7 +233,9 @@ Gateway 应输出结构化日志，至少覆盖：
 - 增加由桌面端托管的 Mobile Gateway 模块。
 - 增加默认关闭的局域网 HTTPS 监听配置。
 - 实现配对、设备凭证签发、设备列表和撤销。
-- 增加移动端连接页面和认证后的健康检查。
+- 在已初始化的 `apps/mobile` 工程上增加移动端连接页面和认证后的健康检查。
+- 验证 Android 网络栈的证书固定能力；不满足安全要求时以 UTS Android 网络插件实现。
+- 以 UTS 插件接入 Android Keystore 保护设备凭证，并验证撤销与本地清除流程。
 - 保持现有 REST API 仅监听本机回环地址。
 
 ### P0 — Core 任务管理
@@ -262,7 +248,7 @@ Gateway 应输出结构化日志，至少覆盖：
 
 ### P1 — 监控能力
 
-- WebSocket 事件流和重连机制。
+- 基于 `uni.connectSocket` 的 WebSocket 事件流和重连机制。
 - Agent 活动和报告。
 - 只有在确认存在受支持的 Core 查询/服务边界后，才提供 FCVM 只读页面。
 - 审计和 Delivery Gate 只读页面。
@@ -277,12 +263,15 @@ Gateway 应输出结构化日志，至少覆盖：
 
 ## 13. 架构验收标准
 
+- 移动端仅以 Android 为目标，最低 Android 12（API 31），且不包含 iOS、HarmonyOS、Web 或小程序发布目标。
+- `apps/mobile` 使用 uni-app x 蒸汽模式；`platformConfig.json` 仅启用 `APP-ANDROID`，`manifest.json` 的 `minSdkVersion` 为 `31`。
 - Mobile Gateway 随桌面应用启动和停止。
 - 不需要单独部署服务器，也不需要第二套业务数据库。
 - 现有 REST API 继续仅监听本机回环地址。
 - Gateway 调用 Core 服务，不重复实现状态流转规则。
 - 移动端不能直接访问 SQLite、Electron IPC 或 MCP。
 - 每台移动设备拥有可单独撤销的凭证。
+- 移动端凭证不以明文保存在 `uni.setStorage`、普通文件、日志或崩溃报告中。
 - 局域网访问必须由用户主动启用，并通过 TLS 服务端身份验证保护。
 - v1 离线模式只读。
 - 桌面端专属验收和特权执行边界保持不变。

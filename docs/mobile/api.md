@@ -1,7 +1,8 @@
 # FlowTask Mobile — API 契约（提案）
 
 > 状态：v1 API 契约提案，**尚未核实是否与现有路由一一对应**。  
-> 宿主：由 FlowTask 桌面进程托管的 Mobile Gateway 模块。  
+> 宿主：由 FlowTask 桌面进程托管的 Mobile Gateway 模块。<br>
+> 客户端：`apps/mobile` 中的 uni-app x Android 客户端，仅 Android，最低 Android 12（API 31）。
 > 基础路径：`/mobile/v1`
 
 ## 1. 契约原则
@@ -18,6 +19,7 @@
 ## 2. 传输与通用行为
 
 - 仅允许 HTTPS。
+- Android 客户端不得为联调关闭 TLS 校验或启用全局明文流量；证书固定要求见 [安全设计](security.md)。
 - 除非某个接口明确规定其他内容类型，否则请求和响应均使用 JSON。
 - 需要认证的接口必须携带设备凭证，例如 `Authorization: Bearer <device-token>`。
 - Token 必须属于单独配对的设备，不能使用桌面用户的通用 Token。
@@ -73,7 +75,7 @@
   "oneTimeSecret": "...",
   "device": {
     "name": "My phone",
-    "platform": "ios",
+    "platform": "android",
     "appVersion": "1.0.0"
   }
 }
@@ -96,7 +98,7 @@
 {
   "deviceId": "device_...",
   "name": "My phone",
-  "platform": "ios",
+  "platform": "android",
   "status": "active",
   "permissions": [
     "projects:read",

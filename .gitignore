@@ -14,9 +14,14 @@ AGENTS.md
 **/dist/
 **/out/
 **/build/
+**/unpackage/
 apps/desktop/release/
 test-results/
 playwright-report/
+
+# Android signing material
+*.keystore
+*.jks
 
 # TypeScript
 *.tsbuildinfo
