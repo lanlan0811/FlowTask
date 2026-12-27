@@ -1,13 +1,7 @@
 import type { CognitivePolicy, CognitivePolicyInput } from '@flowtask/contracts'
-import { COGNITIVE_SCHEMA_VERSION } from '@flowtask/contracts'
+import { COGNITIVE_SCHEMA_VERSION, DEFAULT_COGNITIVE_POLICY } from '@flowtask/contracts'
 
-export const DEFAULT_COGNITIVE_POLICY: CognitivePolicy = {
-  schemaVersion: COGNITIVE_SCHEMA_VERSION,
-  maxRetriesPerTask: 5,
-  retryBaseDelayMs: 60_000,
-  stallThresholdMs: 900_000,
-  maxCyclesPerSession: 1000
-}
+export { DEFAULT_COGNITIVE_POLICY }
 
 export const MAX_RETRY_DELAY_MS = 86_400_000
 

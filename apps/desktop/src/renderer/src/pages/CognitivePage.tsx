@@ -43,6 +43,7 @@ import { ErrorState, LoadingState } from '@/components/common/EmptyState'
 import { TaskSelect } from '@/components/common/TaskSelect'
 import { cn } from '@/lib/utils'
 import { errorMessage, formatDateTime, formatShortTime, shortId, truncateText } from '@/lib/format'
+import { describeCognitivePolicy } from '@/lib/cognitive-policy'
 import {
   COGNITIVE_AUTOMATION_JOB_STATUS_LABEL,
   COGNITIVE_AUTOMATION_MODE_LABEL,
@@ -1494,7 +1495,7 @@ export function CognitivePage() {
               />
             )}
             <p className="text-xs text-muted-foreground">
-              默认策略：每任务最多重试 3 次，退避基数 60 秒，停滞阈值 15 分钟，最多 1000 个认知周期。
+              默认策略：{describeCognitivePolicy()}
             </p>
           </div>
           <DialogFooter>

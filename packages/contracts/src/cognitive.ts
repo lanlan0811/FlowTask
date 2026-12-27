@@ -132,6 +132,15 @@ export const CognitivePolicySchema = z.object({
 })
 export type CognitivePolicy = z.infer<typeof CognitivePolicySchema>
 
+/** Core 与界面共用的新建会话默认策略，避免两边各自硬编码默认数字。 */
+export const DEFAULT_COGNITIVE_POLICY: CognitivePolicy = {
+  schemaVersion: COGNITIVE_SCHEMA_VERSION,
+  maxRetriesPerTask: 5,
+  retryBaseDelayMs: 60_000,
+  stallThresholdMs: 900_000,
+  maxCyclesPerSession: 1000
+}
+
 export const CognitivePolicyInputSchema = z.object({
   maxRetriesPerTask: z.number().int().min(0).max(50).optional(),
   retryBaseDelayMs: z.number().int().min(1).max(86_400_000).optional(),

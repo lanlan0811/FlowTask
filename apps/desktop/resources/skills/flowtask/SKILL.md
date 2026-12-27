@@ -77,9 +77,9 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
 
 - `get_next_task`：读取下一个可执行任务，不改变状态。
 - `query_tasks`：`detail`、`tree`、`list` 查询。
-- `manage_tasks`：`create`、`update`、`move`、`set_dependencies`、`update_criteria`、`report_progress`。
+- `manage_tasks`：`create`、`update`、`move`、`set_dependencies`、`update_criteria`、`report_progress`、`bind_git_repo`。
 - `submit_acceptance`：提交验收结果；失败会自动生成问题。
 - `manage_issues`：查看、创建、验收问题。
 - `record_evidence`：记录笔记、链接或 Git 提交证据。
 - `manage_brainstorms`：查看/编辑头脑风暴，外部 AI 只能提议节点。
-- `manage_delivery_gate`：`get_request`、`start_validation`、`submit_check_result`、`submit_review`、`get_status`；只提交证据并读取判定，不能设置最终 PASS 或修改策略。
+- `manage_delivery_gate`：`bind_workspace`、`get_request`、`start_validation`、`submit_check_result`、`submit_review`、`get_status`；只绑定工作区、提交证据并读取判定，不能设置最终 PASS 或修改策略。
