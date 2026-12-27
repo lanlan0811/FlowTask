@@ -49,17 +49,38 @@ function regQuery(key, valueName) {
   const result = run('reg', ['query', key, ...(valueName ? ['/v', valueName] : [])])
   return { ok: result.status === 0, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
 }
+function registryProviderPath(key) {
+  return key.replace(/^HKCU\\/i, 'HKCU:\\').replace(/^HKLM\\/i, 'HKLM:\\')
+}
+function readRegistryString(key, valueName) {
+  const script = [
+    `$value = Get-ItemPropertyValue -LiteralPath ${psQuote(registryProviderPath(key))} -Name ${psQuote(valueName)} -ErrorAction SilentlyContinue`,
+    "if ($null -eq $value) { [Console]::Out.Write('__ABSENT__') } else { [Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value))) }"
+  ].join('; ')
+  const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script])
+  if (result.status !== 0) return undefined
+  const output = (result.stdout ?? '').trim()
+  if (output === '__ABSENT__') return null
+  try {
+    return Buffer.from(output, 'base64').toString('utf8')
+  } catch {
+    return undefined
+  }
+}
+function writeRegistryString(key, valueName, value) {
+  const encoded = Buffer.from(value, 'utf8').toString('base64')
+  const script = `$value = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(${psQuote(encoded)})); New-ItemProperty -LiteralPath ${psQuote(registryProviderPath(key))} -Name ${psQuote(valueName)} -Value $value -PropertyType String -Force | Out-Null`
+  return run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script])
+}
 function readInstallLocation() {
-  const result = regQuery(installRegistryKey, 'InstallLocation')
-  if (!result.ok) return null
-  const match = /InstallLocation\s+REG_\w+\s+(.+)/i.exec(result.stdout)
-  return match ? match[1].trim() : null
+  const value = readRegistryString(installRegistryKey, 'InstallLocation')
+  return typeof value === 'string' ? value : null
 }
 function deleteRegistryKey(key) {
   run('reg', ['delete', key, '/f'])
 }
 function readVersionInfo(filePath) {
-  const script = `(Get-Item -LiteralPath ${psQuote(filePath)}).VersionInfo | Select-Object FileVersion,ProductVersion,ProductName | ConvertTo-Json -Compress`
+  const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-Item -LiteralPath ${psQuote(filePath)}).VersionInfo | Select-Object FileVersion,ProductVersion,ProductName | ConvertTo-Json -Compress`
   const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script])
   try {
     return JSON.parse((result.stdout ?? '').trim())
@@ -77,10 +98,8 @@ function shortcuts() {
   ]
 }
 function readAutostartValue() {
-  const result = regQuery(runRegistryKey, runValueName)
-  if (!result.ok) return null
-  const match = /com\.flowtask\.desktop\s+REG_\w+\s+(.*)/i.exec(result.stdout)
-  return match ? match[1].trim() : null
+  const value = readRegistryString(runRegistryKey, runValueName)
+  return typeof value === 'string' ? value : null
 }
 
 fs.rmSync(outDir, { recursive: true, force: true })
@@ -143,10 +162,8 @@ function restoreEnvironment() {
     }
   }
   if (backup.autostart !== null) {
-    const add = run('reg', [
-      'add', runRegistryKey, '/v', runValueName, '/t', 'REG_SZ', '/d', backup.autostart, '/f'
-    ])
-    if (add.status !== 0) errors.push(`恢复自启动值失败：${add.stderr || add.stdout}`)
+    const restored = writeRegistryString(runRegistryKey, runValueName, backup.autostart)
+    if (restored.status !== 0) errors.push(`恢复自启动值失败：${restored.stderr || restored.stdout}`)
   } else {
     run('reg', ['delete', runRegistryKey, '/v', runValueName, '/f'])
   }
@@ -470,9 +487,27 @@ function scanInstaller(filePath) {
     }
   }
   if (!mp) return { available: false, reason: 'MpCmdRun.exe not found' }
+  const service = run('powershell.exe', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    "(Get-Service WinDefend -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Status).ToString()"
+  ])
+  const serviceStatus = (service.stdout ?? '').trim()
   const result = run(mp, ['-Scan', '-ScanType', '3', '-File', filePath], { timeout: 300000 })
+  const combined = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
+  const featureDisabled =
+    result.status === 2 &&
+    /Product\/Feature disabled|0x80004005/i.test(combined) &&
+    /^Stopped$/i.test(serviceStatus)
   return {
-    available: true,
+    available: !featureDisabled,
+    attempted: true,
+    featureDisabled,
+    unavailableReason: featureDisabled
+      ? 'Windows Defender 服务 WinDefend 处于 Stopped，MpCmdRun 报告 Product/Feature disabled（0x80004005）'
+      : null,
+    serviceStatus,
     executable: mp,
     status: result.status,
     stdout: (result.stdout ?? '').slice(-4000),
