@@ -206,7 +206,7 @@ describe('FCVM 交付门禁决策与 COMPLETE 硬保护', () => {
     ).toBe(true)
   })
 
-  it('PASS 后真实代码变化进入等待，旧 PASS 失效并生成新的 requested attempt', async () => {
+  it('PASS 后真实代码变化进入等待，旧 PASS 失效但不自动新开，需桌面重验', async () => {
     const test = createTestCore()
     cleanups.push(test.cleanup)
     const workspace = makeTempDir('flowtask-gate-complete-stale-', { 'src/a.txt': 'v1' })
@@ -238,14 +238,17 @@ describe('FCVM 交付门禁决策与 COMPLETE 硬保护', () => {
     const changed = core.cognitive.step(session.session.id, 'step-after-code-change', fcvm())
     expect(changed.session.status).toBe('waiting')
     expect(changed.state?.state.control.lastDecision).toBe('wait')
-    expect(changed.state?.state.control.waitReason).toBe('delivery_gate_requested')
+    expect(changed.state?.state.control.waitReason).toBe('delivery_gate_stale')
     const old = core.deliveryGate.getRunDetail(run.id)
     expect(old.status).toBe('stale')
     expect(old.evidence.every((item) => !item.valid)).toBe(true)
-    const next = core.deliveryGate.getOverview(rootId).currentRun!
-    expect(next.attempt).toBe(3)
-    expect(next.status).toBe('requested')
-    expect(core.deliveryGate.getOverview(rootId).completionAllowed).toBe(false)
+    const held = core.deliveryGate.getOverview(rootId)
+    expect(held.currentRun?.id).toBe(run.id)
+    expect(held.currentRun?.attempt).toBe(run.attempt)
+    expect(held.currentRun?.status).toBe('stale')
+    expect(held.completionAllowed).toBe(false)
+    expect(held.revalidationRequired).toBe(true)
+    expect(held.autoRevalidationSuppressedReason).toBe('passed')
   })
 
   it('custom 非强制策略仅提示，不阻断 COMPLETE', () => {

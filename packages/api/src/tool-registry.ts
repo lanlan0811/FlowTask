@@ -2,6 +2,8 @@ import { performance } from 'node:perf_hooks'
 import { z } from 'zod'
 import {
   AddEvidenceInputSchema,
+  BindDeliveryWorkspaceInputSchema,
+  BindGitRepoInputSchema,
   BrainstormIdInputSchema,
   CreateIssueInputSchema,
   CreateTaskInputSchema,
@@ -80,6 +82,9 @@ const QueryTasksInput = z.discriminatedUnion('mode', [
 
 const ManageTasksInput = z.discriminatedUnion('action', [
   CreateTaskInputSchema.omit({ position: true }).extend({ action: z.literal('create') }),
+  z
+    .object({ action: z.literal('bind_git_repo'), ...BindGitRepoInputSchema.shape })
+    .strict(),
   z.object({
     action: z.literal('update'),
     taskId: UUIDSchema,
@@ -141,6 +146,9 @@ const DeliveryGateLookupShape = {
 }
 
 const ManageDeliveryGateInput = z.discriminatedUnion('action', [
+  z
+    .object({ action: z.literal('bind_workspace'), ...BindDeliveryWorkspaceInputSchema.shape })
+    .strict(),
   z
     .object({ action: z.literal('get_request'), ...DeliveryGateLookupShape })
     .strict(),
@@ -230,13 +238,16 @@ export function createTools(core: FlowTaskCore): ToolDefinition[] {
     tool(
       'manage_tasks',
       '管理任务',
-      'action=create/update/move/set_dependencies/update_criteria/report_progress。执行任务时每完成一个步骤就调用 report_progress（percent 0–99、note）立即上报；不要在结束时补报。update 可修改字段与状态，状态迁移受状态机与验收/问题约束；不提供删除任务。',
+      'action=create/update/move/set_dependencies/update_criteria/report_progress/bind_git_repo。bind_git_repo 只登记用户明确提供的本机绝对仓库路径，复用真实仓库根解析与祖先继承，不创建仓库、不提交、不修改工作树。执行任务时每完成一个步骤就调用 report_progress（percent 0–99、note）立即上报；不要在结束时补报。update 可修改字段与状态，状态迁移受状态机与验收/问题约束；不提供删除任务。',
       ManageTasksInput,
       { title: '管理任务', ...WRITE_DESTRUCTIVE },
       async (args: z.infer<typeof ManageTasksInput>, wc) => {
         if (args.action === 'create') {
           const { action: _action, ...input } = args
           return core.tasks.create(input, wc)
+        }
+        if (args.action === 'bind_git_repo') {
+          return core.git.bindRepo({ taskId: args.taskId, path: args.path }, wc)
         }
         if (args.action === 'update') {
           const { action: _action, ...input } = args
@@ -350,10 +361,16 @@ export function createTools(core: FlowTaskCore): ToolDefinition[] {
     tool(
       'manage_delivery_gate',
       '管理交付门禁',
-      'FCVM Delivery Gate 验证协议。门禁默认自动创建并由 Core 自动开始，不再需要用户启用或人工点击开始。达到完成条件后先读取业务写操作返回的 deliveryGate，再以 manage_delivery_gate get_request/get_status 获取当前清单并提交结构化证据。get_request/get_status 只读；start_validation 仅作幂等恢复入口；submit_check_result/submit_review 只提交结构化证据，由 Core evaluator 判定，不能直接设置 PASS，不能提交 deterministic/manual 证据或修改策略。任务级完成不等于交付完成；只有门禁 PASSED 且快照有效才能向用户报告最终交付完成。',
+      'FCVM Delivery Gate 验证协议。门禁默认自动创建并由 Core 自动开始。get_request/get_status 只读；start_validation 仅作幂等恢复入口；submit_check_result/submit_review 只提交结构化证据，由 Core evaluator 判定，不能直接设置 PASS，不能提交 deterministic/manual 证据。action=bind_workspace 仅用用户明确提供的绝对路径绑定根任务工作区，保留全部检查、命令与强制模式，绑定后由后台协调快照；不能借此关闭门禁、改命令或豁免必检项。达到完成条件后先读取业务写操作返回的 deliveryGate，再读取清单并提交证据；任务级完成不等于交付完成，只有当前有效 PASSED 且 completionAllowed=true 才能报告最终交付完成。门禁通过或用户取消后，同一完成周期不会后台自动重开，需用户桌面重新验证或真实新完成周期。',
       ManageDeliveryGateInput,
       { title: '管理交付门禁', ...WRITE },
       async (args: z.infer<typeof ManageDeliveryGateInput>, wc) => {
+        if (args.action === 'bind_workspace') {
+          return core.deliveryGate.bindWorkspace(
+            { rootTaskId: args.rootTaskId, workspaceRoot: args.workspaceRoot },
+            wc
+          )
+        }
         if (args.action === 'get_request') {
           const lookup = DeliveryGateLookupInputSchema.parse({
             runId: args.runId,
@@ -605,6 +622,8 @@ export interface McpDeliveryGateGuidance {
   snapshotHash: string
   workspaceBound: boolean
   completionAllowed: boolean
+  revalidationRequired: boolean
+  autoRevalidationSuppressedReason: 'passed' | 'cancelled' | null
   blockingCodes: string[]
   nextAction: string
 }
@@ -630,7 +649,12 @@ export function deliveryGateGuidanceForTask(
     nextAction = '门禁当前有效 PASS；可核实 status=passed 且 completionAllowed=true 后报告交付完成。'
   } else if (!workspaceBound || overview.blockingCodes.includes('workspace_unbound')) {
     nextAction =
-      '门禁已自动阻断：根任务或子树尚无唯一 Git 工作区。请用户在桌面端绑定工作区；不要绕过策略，系统会在绑定后自动生成新 attempt。'
+      '门禁已自动阻断：根任务或子树尚无唯一 Git 工作区。调用 manage_delivery_gate(action=bind_workspace, rootTaskId, workspaceRoot) 绑定用户明确提供的项目目录；不要绕过策略，绑定改变有效工作区后会生成新 attempt。'
+  } else if (overview.revalidationRequired && overview.autoRevalidationSuppressedReason) {
+    nextAction =
+      overview.autoRevalidationSuppressedReason === 'cancelled'
+        ? '本次交付验证已由用户手动取消，当前完成周期不会后台自动重开。请用户在桌面端确认并点击“重新验证”；不要自行恢复或伪造证据。'
+        : '旧 PASS 因快照或策略变化已失效，当前完成周期不会后台自动重开。请用户核对当前内容后在桌面端点击“重新验证”；不要报告旧通过有效。'
   } else if (run.status === 'requested') {
     nextAction =
       '门禁请求已自动创建并排队自动开始。可立即调用 manage_delivery_gate(action=get_request, runId) 读取清单并准备证据，无需等待用户点击。'
@@ -645,7 +669,7 @@ export function deliveryGateGuidanceForTask(
   } else if (run.status === 'failed' || run.status === 'repair_required') {
     nextAction = '按失败检查项关联的修复任务或问题完成修复与验收；系统会在条件重新满足时创建新 attempt。'
   } else if (run.status === 'stale') {
-    nextAction = '该运行已失效，等待当前快照的新请求；不要向旧 run 提交证据。'
+    nextAction = '该运行已失效；不要向旧 run 提交证据。只有桌面明确重验、显式配置变更或真实的新完成周期才会生成新请求。'
   } else {
     nextAction = '读取当前请求和 get_status，按状态处理；只有当前有效 PASS 才能报告最终交付完成。'
   }
@@ -659,6 +683,8 @@ export function deliveryGateGuidanceForTask(
     snapshotHash: run.snapshotHash,
     workspaceBound,
     completionAllowed: overview.completionAllowed,
+    revalidationRequired: overview.revalidationRequired,
+    autoRevalidationSuppressedReason: overview.autoRevalidationSuppressedReason,
     blockingCodes: overview.blockingCodes,
     nextAction
   }

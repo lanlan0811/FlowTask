@@ -235,9 +235,9 @@ export function PolicyDialog({
         <DialogHeader>
           <DialogTitle>门禁设置</DialogTitle>
           <DialogDescription>
-            交付门禁默认自动强制，不需要手动启用或开始。这里只调整工作区、检查项与命令；只有桌面用户能修改，外部 AI
-            无法关闭或豁免。development / bugfix 保持强制，必检工程项缺少可执行命令时会进入
-            blocked，不会跳过。
+            交付门禁默认自动强制，不需要手动启用或开始。这里只调整工作区、检查项与命令；外部 AI
+            可通过 MCP 绑定工作区，但不能关闭门禁、修改检查项或命令，也不能替代人工审核。development /
+            bugfix 保持强制，必检工程项缺少可执行命令时会进入 blocked，不会跳过。
           </DialogDescription>
         </DialogHeader>
 

@@ -76,7 +76,9 @@ export class FlowTaskCore {
     this.issues = new IssuesService(this.context)
     this.acceptance = new AcceptanceService(this.context)
     this.evidence = new EvidenceService(this.context)
-    this.git = new GitService(this.context)
+    this.git = new GitService(this.context, (taskId) =>
+      this.deliveryGate.notifyExplicitGitRepoBound(taskId)
+    )
     this.brainstorms = new BrainstormsService(this.context)
     this.templates = new TemplatesService(this.context)
     this.logs = new LogsService(this.context)

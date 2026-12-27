@@ -270,9 +270,9 @@ describe('FCVM 活动门控重试', () => {
     expect(detail.state?.state.execution.retryByTask?.[root.id]?.basisFingerprint).toBeTruthy()
   })
 
-  it('新会话默认策略为 3 次 / 60s 退避 / 15min 停滞 / 1000 周期', () => {
+  it('新会话默认策略为 5 次 / 60s 退避 / 15min 停滞 / 1000 周期', () => {
     expect(DEFAULT_COGNITIVE_POLICY).toMatchObject({
-      maxRetriesPerTask: 3,
+      maxRetriesPerTask: 5,
       retryBaseDelayMs: 60_000,
       stallThresholdMs: 900_000,
       maxCyclesPerSession: 1000
@@ -281,7 +281,7 @@ describe('FCVM 活动门控重试', () => {
     const root = test.core.tasks.create({ title: '默认策略' }, ui())
     const detail = test.core.cognitive.createSession({ rootTaskId: root.id }, fcvm())
     expect(detail.session.policy).toMatchObject({
-      maxRetriesPerTask: 3,
+      maxRetriesPerTask: 5,
       retryBaseDelayMs: 60_000,
       stallThresholdMs: 900_000,
       maxCyclesPerSession: 1000

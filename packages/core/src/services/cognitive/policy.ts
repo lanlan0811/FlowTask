@@ -3,7 +3,7 @@ import { COGNITIVE_SCHEMA_VERSION } from '@flowtask/contracts'
 
 export const DEFAULT_COGNITIVE_POLICY: CognitivePolicy = {
   schemaVersion: COGNITIVE_SCHEMA_VERSION,
-  maxRetriesPerTask: 3,
+  maxRetriesPerTask: 5,
   retryBaseDelayMs: 60_000,
   stallThresholdMs: 900_000,
   maxCyclesPerSession: 1000

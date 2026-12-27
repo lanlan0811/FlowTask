@@ -126,7 +126,7 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     expect(request?.instructions.join('\n')).toContain('只有明确 PASSED')
   })
 
-  it('PASS 后工作区/代码快照变化会使旧 PASS 与证据失效并创建新 attempt，旧 attempt 结果仍保留', async () => {
+  it('PASS 后代码快照变化使旧 PASS 与证据失效但不自动重开，桌面重新验证才创建新 attempt', async () => {
     const flow = setupBaseFlow()
     const core = flow.test.core
     await startFlow(flow)
@@ -136,8 +136,8 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
 
     fs.writeFileSync(path.join(flow.workspaceRoot, 'src/a.txt'), 'changed after pass', 'utf8')
     const synced = core.deliveryGate.syncForRoot(flow.rootId)
-    expect(synced?.attempt).toBe(3)
-    expect(synced?.status).toBe('requested')
+    expect(synced?.id).toBe(flow.run.id)
+    expect(synced?.status).toBe('stale')
 
     const old = core.deliveryGate.getRunDetail(flow.run.id)
     expect(old.status).toBe('stale')
@@ -147,16 +147,27 @@ describe('交付门禁服务、幂等、失效与修复闭环', () => {
     expect(old.evidence.map((item) => item.id)).toEqual(oldEvidenceIds)
     const afterInvalidation = core.deliveryGate.getOverview(flow.rootId)
     expect(afterInvalidation.completionAllowed).toBe(false)
-    expect(afterInvalidation.currentRun?.attempt).toBe(3)
-    expect(afterInvalidation.currentRun?.status).toBe('requested')
-    expect(afterInvalidation.snapshotMatches).toBe(true)
+    expect(afterInvalidation.revalidationRequired).toBe(true)
+    expect(afterInvalidation.autoRevalidationSuppressedReason).toBe('passed')
+    expect(afterInvalidation.currentRun?.attempt).toBe(flow.run.attempt)
+    expect(afterInvalidation.currentRun?.status).toBe('stale')
+    expect(afterInvalidation.snapshotMatches).toBe(false)
 
-    // 旧 run 的迟到报告不能写入新 attempt。
+    // 旧 run 的迟到报告不能写入，也不能借事件自动创建新 attempt。
     expect(
       errorCode(() =>
         core.deliveryGate.submitReview(reviewInput(flow, 'late-report-001'), mcp())
       )
     ).toBe('DELIVERY_GATE_STALE')
+    expect(core.deliveryGate.listRuns({ rootTaskId: flow.rootId }).items).toHaveLength(flow.run.attempt)
+
+    // 只有桌面显式重验才开启一个完整的新 attempt。
+    const retried = core.deliveryGate.retryRun(flow.run.id, ui())
+    expect(retried.attempt).toBe(flow.run.attempt + 1)
+    expect(retried.status).toBe('requested')
+    const retriedOverview = core.deliveryGate.getOverview(flow.rootId)
+    expect(retriedOverview.snapshotMatches).toBe(true)
+    expect(retriedOverview.autoRevalidationSuppressedReason).toBeNull()
   })
 
   it('验证过程中快照变化：报告不能通过，运行自动失效并由新快照重新请求', async () => {

@@ -886,6 +886,15 @@ export const deliveryGateConfigs = sqliteTable(
       .$type<'automatic' | 'user'>()
       .notNull()
       .default('user'),
+    // 终态锁：通过或用户手动取消后，当前完成周期不允许后台自动重开。
+    // 只有工作先退出完成态（完成周期递增）、显式重新验证或显式配置变更才解冻。
+    completionEpoch: integer('completion_epoch').notNull().default(0),
+    observedWorkReady: integer('observed_work_ready', { mode: 'boolean' }).notNull().default(false),
+    terminalLatchEpoch: integer('terminal_latch_epoch'),
+    terminalLatchRunId: text('terminal_latch_run_id'),
+    terminalLatchReason: text('terminal_latch_reason', {
+      enum: ['passed', 'cancelled']
+    }).$type<'passed' | 'cancelled'>(),
     policyVersion: integer('policy_version').notNull(),
     policyJson: text('policy_json', { mode: 'json' }).$type<DeliveryPolicy>().notNull(),
     createdAt: text('created_at').notNull(),
@@ -929,7 +938,9 @@ export const deliveryGateRuns = sqliteTable(
     startedAt: text('started_at'),
     completedAt: text('completed_at'),
     invalidatedAt: text('invalidated_at'),
-    invalidationReason: text('invalidation_reason')
+    invalidationReason: text('invalidation_reason'),
+    // 内部取消标记，不进入公开 DTO；迟到的 Runner/评估不得覆盖用户取消。
+    cancelledAt: text('cancelled_at')
   },
   (table) => [
     uniqueIndex('delivery_gate_runs_root_attempt_unique').on(table.rootTaskId, table.attempt),

@@ -1,6 +1,6 @@
 # MCP 工具参考
 
-MCP 服务固定提供 8 个粗粒度工具，不提供删除任务、回滚、模板、头脑风暴采纳/拒绝/定稿/生成任务、交付策略修改、人工审核裁决或强制通过等需要人判断/仅界面完成的操作。所有规则在服务端强制，工具描述只写关键语义。
+MCP 服务固定提供 8 个粗粒度工具，不提供删除任务、回滚、模板、头脑风暴采纳/拒绝/定稿/生成任务、交付策略的检查/命令/强制模式修改、人工审核裁决或强制通过等需要人判断/仅界面完成的操作。v2.6.4 起外部 AI 可通过两个窄动作绑定用户明确提供的项目工作区与已有 Git 仓库，绑定不授予改策略或绕过门禁的能力。所有规则在服务端强制，工具描述只写关键语义。
 
 ## 推荐工作流
 
@@ -16,7 +16,7 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 5. 完成后用 `submit_acceptance` 提交；
 6. 未通过时用 `manage_issues` 读取/验收问题；
 7. 可选：用 `record_evidence` 记录执行证据，用 `manage_brainstorms(propose_nodes)` 提议新想法。
-8. 交付门禁默认自动强制：任务树达到完成条件后 Core 自动安装默认策略、创建并开始验证，无需用户启用或 AI 首次调用 start。最后一次验收等业务写操作会附带 `deliveryGate`，据其 status/runId 调用 `get_request` 读取当前清单并提交 AI/回归报告，再读取 `get_status`。只有当前 `status=passed` 且 `completionAllowed=true` 才能报告最终交付完成；workspace_unbound 请用户在桌面端绑定工作区；failed/blocked/repair_required 按修复关联继续处理。
+8. 交付门禁默认自动强制：任务树达到完成条件后 Core 自动安装默认策略、创建并开始验证，无需用户启用或 AI 首次调用 start。最后一次验收等业务写操作会附带 `deliveryGate`，据其 status/runId 调用 `get_request` 读取当前清单并提交 AI/回归报告，再读取 `get_status`。只有当前 `status=passed` 且 `completionAllowed=true` 才能报告最终交付完成；workspace_unbound 时若用户已给出明确绝对路径，可用 `manage_delivery_gate(action=bind_workspace)`，不得猜路径；任务仓库可用 `manage_tasks(action=bind_git_repo)` 绑定。failed/blocked/repair_required 按修复关联继续处理。通过或用户手动取消后当前完成周期有终态锁：文件变化、普通字段变化与重复事件不会后台重开；旧 PASS 失效后只提示 `revalidationRequired`，由桌面用户主动“重新验证”，真实新完成周期或显式工作区变更才可自动再开。
 
 ## 1. get_next_task
 
@@ -52,8 +52,11 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 | `set_dependencies` | taskId、dependsOnTaskIds | 完整替换，拒绝自依赖/成环/不存在 |
 | `update_criteria` | taskId、operations | 批量 add/update/delete；重置已通过标准规则同界面 |
 | `report_progress` | taskId、percent、note | 执行中实时上报；仅 `in_progress` 任务可调用 |
+| `bind_git_repo` | taskId、path | 绑定用户明确提供的已有 Git 仓库绝对路径；解析真实仓库根，幂等，不写工作树，不改门禁豁免 |
 
 不提供删除任务。
+
+`bind_git_repo` 沿用“任务自身绑定优先、否则继承最近祖先”的现有规则；同一路径重复绑定无副作用。绑定实际改变自动发现的门禁唯一工作区时会解除当前终态锁并交由后台协调一次完整验证；显式门禁工作区不被覆盖，子树出现多个不同仓库时门禁仍保持未绑定阻断。
 
 `report_progress` 的 `percent` 为 0–99 的整数、`note` 为 1–500 字；100 只在任务完成时由系统写入。上报会写审计并立即触发界面刷新，但不改变任务状态、不参与调度，也不能替代验收。待办、已完成或已取消任务调用会返回 `STATE_CONFLICT`。
 
@@ -119,6 +122,7 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 
 | action | 关键参数 | 说明 |
 | --- | --- | --- |
+| `bind_workspace` | `rootTaskId`、`workspaceRoot` | 外部 AI 用用户明确提供的绝对目录绑定根任务工作区。只更新工作区与来源，保留全部检查项、命令、强制模式和策略归属；路径存在且为目录，不变更则幂等；有效工作区改变会失效旧快照并允许后台协调一次新验证。 |
 | `get_request` | `rootTaskId` 或 `runId`（严格二选一） | 读取当前最新验证请求：runId/rootTaskId/sessionId/attempt/profile/status/snapshotHash/policyVersion/workspaceRoot、必检/选检项的 kind、允许 evidenceTypes、runnerConfigured、冻结 command、requirementChecklist、instructions。没有请求时返回 `{ request: null, available: false }`；旧 run 不作当前请求。 |
 | `start_validation` | `runId` | 正常首次验证已由系统自动开始；该 action 仅作恢复/重试路径的幂等入口。deterministic 项由 DeliveryRunner 执行策略中冻结的命令；AI 不能传命令/路径/参数。 |
 | `submit_check_result` | `runId`、`snapshotHash`、`checkKey`、`reportedStatus`、`evidenceType`、`report`、`relatedTaskIds?`、`filePaths?`、`idempotencyKey` | 只能提交 `ai_review`（结构化审查）或 `regression`（bugfix 报告）候选证据；`reportedStatus` 只是报告，最终状态由 evaluator 派生。 |
@@ -133,6 +137,8 @@ get_next_task → query_tasks → manage_tasks(in_progress/report_progress) → 
 
 - 证据必须绑定当前 run、snapshotHash、checkKey、证据类型并带 content hash；`idempotencyKey` 同内容重复提交返回原证据，同 key 不同内容报 `DELIVERY_GATE_IDEMPOTENCY_CONFLICT`。旧 run/旧快照报 `DELIVERY_GATE_STALE`。`runId` 与 `rootTaskId` 必须且只能提供一个，否则返回 `VALIDATION_FAILED`。
 - 对 core/runner/manual 项提交、传 `deterministic`/`manual`/`environment`、伪造 passed 最终状态或任何策略/人工/强制通过操作都会被 schema 拒绝或返回 `DELIVERY_GATE_FORBIDDEN`。
+- `bind_workspace` 只接受已认证 MCP 来源，不接受 REST/普通写操作；它不能改工作类型、强制/提示模式、必检/选检项、命令、快照包含/排除项或人工审核。同步只校验路径、落库与审计，完整快照扫描由后台协调，不在 MCP 请求内执行。
+- 当前有效 PASS 之前或之后的历史永远可审计；通过后快照/策略变化会把旧运行标为 `stale`、旧证据失效并令 `completionAllowed=false`，但终态锁阻止后台自动再开。`revalidationRequired=true` 时由桌面主动“重新验证”，AI 不得自行恢复、伪造证据或报告旧 PASS 有效。
 - 请求只返回当前最新 run；不提供任意文件读取、命令执行或日志读取的 MCP 入口。Runner 执行日志只在桌面 UI 按 executionId 查看。
 - `start_validation`、`submit_check_result`、`submit_review` 的写入来源由传输层记为 `mcp`/`rest`，不接受客户端指定；该工具不会自动豁免人工边界，也不会把“任务完成”变成“交付通过”。
 

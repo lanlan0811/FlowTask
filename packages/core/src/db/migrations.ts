@@ -405,6 +405,51 @@ export const NOTIFICATION_HISTORY_MIGRATION_SQL: readonly string[] = [
   'CREATE INDEX `notification_logs_kind_fired_idx` ON `notification_logs` (`kind`,`fired_at`);'
 ]
 
+// v2.6.4：交付门禁终态锁与完成周期。只给已有配置补默认值并回填当前终态，
+// 不在迁移中创建运行；门禁恢复由 Core 在启动协调时重新计算快照。
+export const DELIVERY_GATE_TERMINAL_LATCH_MIGRATION_SQL: readonly string[] = [
+  'ALTER TABLE `delivery_gate_configs` ADD `completion_epoch` integer DEFAULT 0 NOT NULL;',
+  'ALTER TABLE `delivery_gate_configs` ADD `observed_work_ready` integer DEFAULT false NOT NULL;',
+  'ALTER TABLE `delivery_gate_configs` ADD `terminal_latch_epoch` integer;',
+  'ALTER TABLE `delivery_gate_configs` ADD `terminal_latch_run_id` text;',
+  'ALTER TABLE `delivery_gate_configs` ADD `terminal_latch_reason` text;',
+  'ALTER TABLE `delivery_gate_runs` ADD `cancelled_at` text;',
+  [
+    "UPDATE `delivery_gate_runs` SET `cancelled_at` = COALESCE(`completed_at`, `created_at`)",
+    "WHERE `status` = 'blocked' AND EXISTS (",
+    '  SELECT 1 FROM `delivery_gate_checks` c',
+    '  WHERE c.`run_id` = `delivery_gate_runs`.`id`',
+    "    AND c.`status` = 'blocked' AND c.`summary` = '验证被用户取消'",
+    ');'
+  ].join('\n'),
+  [
+    'UPDATE `delivery_gate_configs` SET',
+    '  `terminal_latch_epoch` = `completion_epoch`,',
+    "  `terminal_latch_reason` = 'passed',",
+    '  `terminal_latch_run_id` = (SELECT r.`id` FROM `delivery_gate_runs` r WHERE r.`root_task_id` = `delivery_gate_configs`.`root_task_id` ORDER BY r.`attempt` DESC, r.`created_at` DESC LIMIT 1)',
+    'WHERE (SELECT r.`status` FROM `delivery_gate_runs` r WHERE r.`root_task_id` = `delivery_gate_configs`.`root_task_id` ORDER BY r.`attempt` DESC, r.`created_at` DESC LIMIT 1) = \'passed\';'
+  ].join('\n'),
+  [
+    'UPDATE `delivery_gate_configs` SET',
+    '  `terminal_latch_epoch` = `completion_epoch`,',
+    "  `terminal_latch_reason` = 'cancelled',",
+    '  `terminal_latch_run_id` = (SELECT r.`id` FROM `delivery_gate_runs` r WHERE r.`root_task_id` = `delivery_gate_configs`.`root_task_id` ORDER BY r.`attempt` DESC, r.`created_at` DESC LIMIT 1)',
+    "WHERE (SELECT r.`status` FROM `delivery_gate_runs` r WHERE r.`root_task_id` = `delivery_gate_configs`.`root_task_id` ORDER BY r.`attempt` DESC, r.`created_at` DESC LIMIT 1) = 'blocked'",
+    '  AND EXISTS (SELECT 1 FROM `delivery_gate_checks` c WHERE c.`run_id` = (SELECT r.`id` FROM `delivery_gate_runs` r WHERE r.`root_task_id` = `delivery_gate_configs`.`root_task_id` ORDER BY r.`attempt` DESC, r.`created_at` DESC LIMIT 1) AND c.`summary` = \'验证被用户取消\');'
+  ].join('\n'),
+  // v2.6.4 的一次性 FCVM 重试预算升级：仅升级非终态且完全沿用旧默认策略的会话。
+  // 不动状态、已用次数、下一次重试时间与暂停/升级标记，也不补发已错过的重试。
+  [
+    'UPDATE `cognitive_sessions` SET `policy` = json_set(`policy`, \'$.maxRetriesPerTask\', 5)',
+    "WHERE `status` IN ('created', 'running', 'waiting', 'paused', 'escalated')",
+    "  AND json_valid(`policy`)",
+    "  AND json_extract(`policy`, '$.maxRetriesPerTask') = 3",
+    "  AND json_extract(`policy`, '$.retryBaseDelayMs') = 60000",
+    "  AND json_extract(`policy`, '$.stallThresholdMs') = 900000",
+    "  AND json_extract(`policy`, '$.maxCyclesPerSession') = 1000;"
+  ].join('\n')
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
   { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
@@ -418,5 +463,6 @@ export const MIGRATIONS = [
   { id: '0009_brainstorm_traceability', statements: BRAINSTORM_TRACEABILITY_MIGRATION_SQL },
   { id: '0010_dsh_brainstorm_bridge', statements: DSH_BRAINSTORM_BRIDGE_MIGRATION_SQL },
   { id: '0011_brainstorm_soft_delete', statements: BRAINSTORM_SOFT_DELETE_MIGRATION_SQL },
-  { id: '0012_notification_history', statements: NOTIFICATION_HISTORY_MIGRATION_SQL }
+  { id: '0012_notification_history', statements: NOTIFICATION_HISTORY_MIGRATION_SQL },
+  { id: '0013_delivery_gate_terminal_latch', statements: DELIVERY_GATE_TERMINAL_LATCH_MIGRATION_SQL }
 ] as const

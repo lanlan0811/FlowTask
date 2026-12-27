@@ -293,6 +293,15 @@ export const SaveDeliveryPolicyInputSchema = z
   })
 export type SaveDeliveryPolicyInput = z.infer<typeof SaveDeliveryPolicyInputSchema>
 
+/** MCP 只能绑定工作区；检查项、命令与强制模式仍由桌面策略流程管理。 */
+export const BindDeliveryWorkspaceInputSchema = z
+  .object({
+    rootTaskId: UUIDSchema,
+    workspaceRoot: z.string().trim().min(1).max(4096)
+  })
+  .strict()
+export type BindDeliveryWorkspaceInput = z.infer<typeof BindDeliveryWorkspaceInputSchema>
+
 const HashStringSchema = z.string().regex(/^[a-f0-9]{64}$/, '必须是 64 位小写 SHA-256')
 
 export const DeliverySnapshotSchema = z
@@ -651,6 +660,10 @@ export const DeliveryGateOverviewSchema = z
     workspaceError: z.string().max(1000).optional(),
     snapshotMatches: z.boolean(),
     completionAllowed: z.boolean(),
+    /** 当前完成周期已到终态，必须由桌面用户主动重新验证，或等待真实的新完成周期。 */
+    revalidationRequired: z.boolean(),
+    /** 后台自动重验被锁定的原因；无终态锁时为 null。 */
+    autoRevalidationSuppressedReason: z.enum(['passed', 'cancelled']).nullable(),
     blockingCodes: z.array(z.string()),
     counts: z.object({
       required: z.number().int().min(0),

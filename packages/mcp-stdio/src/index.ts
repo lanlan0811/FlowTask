@@ -17,8 +17,8 @@ const INSTRUCTIONS = [
   '外部 AI 只能通过 manage_brainstorms(action=propose_nodes) 提议节点。',
   '任务完成前必须通过任务级验收；验收失败会根据失败标准自动生成问题。',
   'AI 正常调用现有 8 个 MCP 工具即可，无需也不能通过额外工具显式开启、接管、交还或关闭 FCVM。用户开启自动触发开关（默认开启）且任务树处于自动模式时，任务相关的成功写入会先轻量注册自动会话，首轮认知周期由桌面运行时异步启动；自动触发不抢占人工接管会话。get_next_task 非空结果可能附带只读 cognitiveGuidance（最后决策/理由/等待原因/requiresHuman，以及 controller/automationMode/goalEpoch）：它只是建议，不是任务状态或控制命令，读取不推进周期；requiresHuman=true 或人工控制时等待用户处理，不尝试绕过。',
-  'FCVM Delivery Gate 默认自动强制：任务树达到任务级完成条件后，Core 自动安装默认策略、创建并开始验证，不需要用户启用或人工点击开始，也不受 MCP FCVM 自动触发开关影响。先读取业务写操作返回的 deliveryGate，再调用 manage_delivery_gate(action=get_request, runId) 获取完整必检清单并提交证据；只有当前 status=passed、completionAllowed=true 且快照有效时才能报告最终交付完成。无工作区会自动阻断，请用户在桌面端绑定，不能修改或绕过策略。',
-  '外部 AI 只能提交 ai_review/regression 结构化报告；不得伪造 deterministic 执行证据、不得代替用户在桌面端提交人工审核、不得修改强制门禁策略或直接设置最终 PASS。失败后按关联问题/修复任务修复，再等待新的验证请求。',
+  'FCVM Delivery Gate 默认自动强制：任务树达到任务级完成条件后，Core 自动安装默认策略、创建并开始验证。先读取业务写操作返回的 deliveryGate，再调用 manage_delivery_gate(action=get_request, runId) 获取完整必检清单并提交证据；只有当前 status=passed、completionAllowed=true 且快照有效时才能报告最终交付完成。无工作区时，如用户明确给出绝对项目路径，可调用 manage_delivery_gate(action=bind_workspace, rootTaskId, workspaceRoot)；任务仓库可用 manage_tasks(action=bind_git_repo, taskId, path) 绑定。不得猜路径、遍历磁盘、修改检查/命令/强制配置或绕过门禁。',
+  '门禁通过或用户手动取消后，当前完成周期有终态锁，文件、普通元数据、重复事件、刷新或重启都不会后台自动重开；旧 PASS 失效后须由桌面用户主动“重新验证”。外部 AI 只能提交 ai_review/regression 结构化报告；不得伪造 deterministic 执行证据、不得代替用户人工审核、不得直接设置 PASS。失败后按关联问题/修复任务修复，再等待新的验证请求。',
   'stdio 桥不保存令牌；每次调用从 FLOWTASK_DATA_DIR/config.json 读取访问令牌，并通过本地 REST 转发到主进程。'
 ].join('\n')
 

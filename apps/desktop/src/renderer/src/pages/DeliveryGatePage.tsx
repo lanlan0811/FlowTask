@@ -512,7 +512,9 @@ export function DeliveryGatePage() {
       activeRun &&
       ready &&
       !manualPending &&
-      (activeRun.status === 'blocked' || activeRun.status === 'repair_required')
+      (activeRun.status === 'blocked' ||
+        activeRun.status === 'repair_required' ||
+        (activeRun.status === 'stale' && overview.revalidationRequired))
   )
 
   if (rootsQuery.isLoading) {
@@ -715,6 +717,17 @@ export function DeliveryGatePage() {
                 {overview.workspaceError ? (
                   <div role="alert" data-testid="delivery-gate-workspace-error" className="mt-3 break-words rounded-md bg-muted/50 px-3 py-2 text-sm text-warning">
                     交付快照不可用：{overview.workspaceError}
+                  </div>
+                ) : null}
+                {overview.revalidationRequired && overview.autoRevalidationSuppressedReason ? (
+                  <div
+                    role="status"
+                    data-testid="delivery-gate-revalidation-needed"
+                    className="mt-3 rounded-md border border-warning/40 bg-warning-bg/30 px-3 py-2 text-xs text-foreground"
+                  >
+                    {overview.autoRevalidationSuppressedReason === 'cancelled'
+                      ? '本次验证已由用户取消，系统不会在后台自动重开；确认需要继续时请点击“重新验证”。'
+                      : '此前通过的交付快照已经变化，旧 PASS 已失效；系统不会自动重开，请确认当前内容后点击“重新验证”。'}
                   </div>
                 ) : null}
                 {!ready && overview.readiness.reasons.length > 0 ? (

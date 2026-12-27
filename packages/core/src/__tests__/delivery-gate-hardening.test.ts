@@ -97,7 +97,7 @@ describe('交付门禁加固回归', () => {
     expect(core.cognitive.getSession(session.session.id).session.status).not.toBe('completed')
   })
 
-  it('完成 guard 在事务内拒绝时，回滚补偿会持久化 stale 与新 attempt', async () => {
+  it('完成 guard 在事务内拒绝时，回滚补偿持久化 stale 与终态锁，桌面重验才开新 attempt', async () => {
     const test = createTestCore()
     cleanups.push(test.cleanup)
     const ws = makeTempDir('flowtask-hardening-rollback-', { 'src/a.txt': 'v1' })
@@ -132,7 +132,13 @@ describe('交付门禁加固回归', () => {
     expect(old.status).toBe('stale')
     expect(old.invalidatedAt).not.toBeNull()
     expect(old.evidence.every((item) => !item.valid)).toBe(true)
-    const next = core.deliveryGate.getOverview(rootId).currentRun!
+    const held = core.deliveryGate.getOverview(rootId)
+    expect(held.currentRun?.attempt).toBe(run.attempt)
+    expect(held.currentRun?.status).toBe('stale')
+    expect(held.completionAllowed).toBe(false)
+    expect(held.revalidationRequired).toBe(true)
+    expect(held.autoRevalidationSuppressedReason).toBe('passed')
+    const next = core.deliveryGate.retryRun(run.id, ui())
     expect(next.attempt).toBe(3)
     expect(next.status).toBe('requested')
   })
@@ -201,7 +207,7 @@ describe('交付门禁加固回归', () => {
     expect(completed.state?.state.control.lastDecision).toBe('complete')
   })
 
-  it('取消后人工批准保持 blocked，可创建新 attempt 重新验证', async () => {
+  it('取消终结后迟到的人工批准被拒绝，桌面重验才创建新 attempt', async () => {
     const test = createTestCore()
     cleanups.push(test.cleanup)
     const ws = makeTempDir('flowtask-hardening-cancel-manual-', { 'src/a.txt': 'v1' })
@@ -222,18 +228,23 @@ describe('交付门禁加固回归', () => {
       10_000
     )
 
-    const approved = core.deliveryGate.submitManualReview(
-      {
-        runId: run.id,
-        snapshotHash: run.snapshotHash,
-        decision: 'approved',
-        note: '取消后人工审核',
-        idempotencyKey: 'hardening-cancel-then-approve'
-      },
-      ui('reviewer')
-    )
-    expect(approved.status).toBe('blocked')
-    expect(approved.checks.find((check) => check.checkKey === 'unit_test')?.status).toBe('blocked')
+    expect(
+      errorCode(() =>
+        core.deliveryGate.submitManualReview(
+          {
+            runId: run.id,
+            snapshotHash: run.snapshotHash,
+            decision: 'approved',
+            note: '取消后迟到的人工审核',
+            idempotencyKey: 'hardening-cancel-then-approve'
+          },
+          ui('reviewer')
+        )
+      )
+    ).toBe('STATE_CONFLICT')
+    const cancelDetail = core.deliveryGate.getRunDetail(run.id)
+    expect(cancelDetail.status).toBe('blocked')
+    expect(cancelDetail.checks.find((check) => check.checkKey === 'unit_test')?.status).toBe('blocked')
 
     const retried = core.deliveryGate.retryRun(run.id, ui())
     expect(retried.attempt).toBe(3)

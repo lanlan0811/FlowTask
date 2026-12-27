@@ -79,6 +79,8 @@ describe('DeliveryGatePage 阻断状态的呈现边界', () => {
       workspaceError: '尚未绑定交付工作区',
       snapshotMatches: false,
       completionAllowed: false,
+      revalidationRequired: false,
+      autoRevalidationSuppressedReason: null,
       blockingCodes: ['WORKSPACE_UNBOUND'],
       counts: {
         required: 1,
@@ -102,5 +104,107 @@ describe('DeliveryGatePage 阻断状态的呈现边界', () => {
     expect(screen.getByText('WORKSPACE_UNBOUND')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /强制通过/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /跳过/ })).toBeNull()
+  })
+
+  it('取消终态与失效旧 PASS 不自动重开，显示原因并只提供桌面主动重新验证', async () => {
+    const policy = {
+      schemaVersion: 1,
+      profile: 'development',
+      version: 2,
+      requiredChecks: ['task_tree', 'code_review'],
+      optionalChecks: [],
+      requireTaskAcceptance: true,
+      requireIssueClosure: true,
+      requireEvidenceCoverage: true,
+      requireManualReview: false,
+      requireCodeReview: true,
+      requireRegressionTest: false,
+      allowUnverifiedChecks: false,
+      workspaceRoot: 'D:\\project',
+      snapshotIncludePaths: [],
+      snapshotExcludePaths: [],
+      commands: []
+    }
+    const hash = 'a'.repeat(64)
+    const runId = '22222222-2222-4222-8222-222222222222'
+    mount({
+      rootTaskId: rootId,
+      rootTitle: '已取消门禁根任务',
+      rootExists: true,
+      required: true,
+      enforced: true,
+      policy,
+      policyOrigin: 'automatic',
+      workspaceSource: 'user',
+      legacyUngated: false,
+      currentRun: {
+        id: runId,
+        rootTaskId: rootId,
+        sessionId: null,
+        status: 'blocked',
+        outcome: 'blocked',
+        profile: 'development',
+        snapshotHash: hash,
+        snapshot: {},
+        policyVersion: 2,
+        policySnapshot: policy,
+        policyHash: 'b'.repeat(64),
+        attempt: 1,
+        revision: 1,
+        createdAt: '2026-12-27T00:00:00.000Z',
+        startedAt: '2026-12-27T00:00:01.000Z',
+        completedAt: '2026-12-27T00:00:02.000Z',
+        invalidatedAt: null,
+        invalidationReason: null,
+        checks: [
+          {
+            id: '33333333-3333-4333-8333-333333333333',
+            runId,
+            checkKey: 'code_review',
+            title: 'AI 交付审查',
+            required: true,
+            kind: 'ai_review',
+            status: 'blocked',
+            evidenceType: null,
+            exitCode: null,
+            startedAt: null,
+            completedAt: '2026-12-27T00:00:02.000Z',
+            summary: '验证被用户取消',
+            details: { code: 'cancelled' },
+            position: 0,
+            revision: 1
+          }
+        ],
+        evidence: [],
+        executions: [],
+        repairs: []
+      },
+      readiness: { ready: true, reasons: [] },
+      currentSnapshotHash: hash,
+      currentSnapshotAvailable: true,
+      snapshotMatches: true,
+      completionAllowed: false,
+      revalidationRequired: true,
+      autoRevalidationSuppressedReason: 'cancelled',
+      blockingCodes: ['delivery_gate_blocked'],
+      counts: {
+        required: 2,
+        total: 2,
+        passed: 1,
+        failed: 0,
+        blocked: 1,
+        pending: 0,
+        running: 0,
+        skipped: 0
+      }
+    })
+
+    await waitFor(() =>
+      expect(screen.getByTestId('delivery-gate-revalidation-needed').textContent).toContain(
+        '不会在后台自动重开'
+      )
+    )
+    expect(screen.getByTestId('delivery-gate-retry')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /强制通过/ })).toBeNull()
   })
 })

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import {
+  BindDeliveryWorkspaceInputSchema,
   DeliveryGateBugfixReportSchema,
   DeliveryGateReviewReportSchema,
   SaveDeliveryPolicyInputSchema,
@@ -10,6 +11,7 @@ import {
   SubmitDeliveryReviewInputSchema,
   getDeliveryCheckDefinition,
   type CognitiveDeliveryGateSummary,
+  type BindDeliveryWorkspaceInput,
   type DeliveryCheckStatus,
   type DeliveryGateCheck,
   type DeliveryGateEvaluation,
@@ -675,6 +677,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
           })
           .run()
       }
+      this.clearTerminalLatch(parsed.rootTaskId)
       writeAudit(this.ctx, {
         entityType: 'delivery_gate_config',
         entityId: parsed.rootTaskId,
@@ -697,6 +700,160 @@ export class DeliveryGateService implements DeliveryGatePortal {
       ])
     })
     return this.getOverview(parsed.rootTaskId)
+  }
+
+  /**
+   * 外部 AI 只能做这一项狭窄的门禁工作区绑定：不触碰检查项、命令、强制模式
+   * 或人工审核。显式绑定会取代 Git 自动发现并保留为工作区来源，后台快照由
+   * 正常协调队列执行，不在 MCP 请求线程里同步扫描整个项目。
+   */
+  bindWorkspace(
+    input: BindDeliveryWorkspaceInput,
+    wc: WriteContext
+  ): {
+    rootTaskId: string
+    workspaceRoot: string
+    workspaceSource: 'user'
+    policyVersion: number
+    changed: boolean
+    pinned: boolean
+    validationScheduled: boolean
+    message: string
+  } {
+    if (wc.source !== 'mcp') {
+      throw new FlowTaskError('DELIVERY_GATE_FORBIDDEN', '门禁工作区绑定 MCP 动作只接受已认证的外部 AI 调用')
+    }
+    const parsedResult = BindDeliveryWorkspaceInputSchema.safeParse(input)
+    if (!parsedResult.success) {
+      throw new FlowTaskError('VALIDATION_FAILED', '工作区绑定参数校验失败', {
+        issues: parsedResult.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message
+        }))
+      })
+    }
+    const parsed = parsedResult.data
+    const root = getTaskById(this.ctx, parsed.rootTaskId)
+    if (!root) throw new FlowTaskError('NOT_FOUND', '根任务不存在')
+    if (root.parentId !== null) {
+      throw new FlowTaskError('VALIDATION_FAILED', '交付门禁工作区只能绑定到根任务')
+    }
+    if (!path.isAbsolute(parsed.workspaceRoot)) {
+      throw new FlowTaskError('VALIDATION_FAILED', '工作区必须是绝对路径')
+    }
+    let resolved: string
+    try {
+      const stat = fs.statSync(parsed.workspaceRoot)
+      if (!stat.isDirectory()) throw new FlowTaskError('VALIDATION_FAILED', '工作区路径不是目录')
+      resolved = fs.realpathSync.native(parsed.workspaceRoot)
+    } catch (error) {
+      if (error instanceof FlowTaskError) throw error
+      throw new FlowTaskError('VALIDATION_FAILED', '工作区路径不存在或不可访问')
+    }
+    if (path.dirname(resolved) === resolved) {
+      throw new FlowTaskError('VALIDATION_FAILED', '不能把磁盘根目录绑定为项目工作区')
+    }
+
+    // 没有配置时先由 Core 幂等安装强制默认策略，再只替换它的工作区相关字段。
+    this.ensureAutomaticPolicyForRoot(parsed.rootTaskId, wc)
+    let changed = false
+    let pinned = false
+    let policyVersion = 0
+    this.ctx.runWrite(() => {
+      const existing = this.getConfigRow(parsed.rootTaskId)
+      if (!existing) throw new FlowTaskError('INTERNAL_ERROR', '门禁默认策略建立失败')
+      policyVersion = existing.policyVersion
+      const current =
+        existing.policyJson.workspaceRoot === null
+          ? null
+          : (() => {
+              try {
+                return fs.realpathSync.native(existing.policyJson.workspaceRoot)
+              } catch {
+                return path.resolve(existing.policyJson.workspaceRoot)
+              }
+            })()
+      const pathKey = (value: string): string =>
+        process.platform === 'win32' ? value.toLowerCase() : value
+      const sameWorkspace = current !== null && pathKey(current) === pathKey(resolved)
+      const alreadyExplicit = existing.workspaceSource === 'user'
+      if (sameWorkspace && alreadyExplicit) return
+      const now = this.ctx.nowIso()
+      if (!sameWorkspace) {
+        changed = true
+        policyVersion = existing.policyVersion + 1
+        const policy: DeliveryPolicy = {
+          ...existing.policyJson,
+          version: policyVersion,
+          workspaceRoot: resolved
+        }
+        this.ctx.db
+          .update(deliveryGateConfigs)
+          .set({
+            workspaceSource: 'user',
+            policyVersion,
+            policyJson: policy,
+            updatedAt: now
+          })
+          .where(eq(deliveryGateConfigs.rootTaskId, parsed.rootTaskId))
+          .run()
+        this.clearTerminalLatch(parsed.rootTaskId)
+      } else {
+        pinned = true
+        this.ctx.db
+          .update(deliveryGateConfigs)
+          .set({ workspaceSource: 'user', updatedAt: now })
+          .where(eq(deliveryGateConfigs.rootTaskId, parsed.rootTaskId))
+          .run()
+      }
+      writeAudit(this.ctx, {
+        entityType: 'delivery_gate_config',
+        entityId: parsed.rootTaskId,
+        action: 'delivery_gate.workspace.bind',
+        summary: changed
+          ? `外部 AI 绑定交付工作区为 ${resolved}，仅更新工作区并保留全部检查与命令`
+          : '外部 AI 将自动发现的同一工作区固定为显式来源',
+        before: {
+          workspaceRoot: existing.policyJson.workspaceRoot,
+          workspaceSource: existing.workspaceSource,
+          policyVersion: existing.policyVersion
+        },
+        after: {
+          workspaceRoot: resolved,
+          workspaceSource: 'user',
+          policyVersion,
+          changed
+        },
+        wc
+      })
+    })
+
+    if (changed || pinned) {
+      // 配置事件异步触发协调，避免仓库很大时把快照扫描塞进 MCP 超时预算。
+      queueMicrotask(() => {
+        this.ctx.emitEvent(
+          'delivery_gate.changed',
+          'delivery_gate.config_changed',
+          wc.source,
+          parsed.rootTaskId,
+          [parsed.rootTaskId]
+        )
+      })
+    }
+    return {
+      rootTaskId: parsed.rootTaskId,
+      workspaceRoot: resolved,
+      workspaceSource: 'user',
+      policyVersion,
+      changed,
+      pinned,
+      validationScheduled: changed,
+      message: changed
+        ? '工作区已绑定，后台将按现有策略重新采集快照并协调验证；可随后调用 get_status 查询。'
+        : pinned
+          ? '工作区路径未变化，已从自动来源固定为显式来源，不额外创建运行。'
+          : '工作区路径与来源均未变化，无需重复写入。'
+    }
   }
 
   removePolicy(rootTaskId: string, wc: WriteContext): DeliveryGateOverview {
@@ -749,6 +906,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
           })
           .run()
       }
+      this.clearTerminalLatch(rootTaskId)
       writeAudit(this.ctx, {
         entityType: 'delivery_gate_config',
         entityId: rootTaskId,
@@ -785,6 +943,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
         | 'completedAt'
         | 'invalidatedAt'
         | 'invalidationReason'
+        | 'cancelledAt'
         | 'sessionId'
       >
     >,
@@ -942,6 +1101,105 @@ export class DeliveryGateService implements DeliveryGatePortal {
   }
 
   /**
+   * 终态锁只属于当前完成周期。读取或后台事件都不能清除它；
+   * 显式重新验证、显式配置变更或工作先退出完成态才会解除。
+   */
+  private setTerminalLatch(
+    rootTaskId: string,
+    runId: string,
+    reason: 'passed' | 'cancelled'
+  ): void {
+    const config = this.getConfigRow(rootTaskId)
+    if (!config) return
+    this.ctx.db
+      .update(deliveryGateConfigs)
+      .set({
+        terminalLatchEpoch: config.completionEpoch,
+        terminalLatchRunId: runId,
+        terminalLatchReason: reason,
+        updatedAt: this.ctx.nowIso()
+      })
+      .where(eq(deliveryGateConfigs.rootTaskId, rootTaskId))
+      .run()
+  }
+
+  private clearTerminalLatch(rootTaskId: string): void {
+    const config = this.getConfigRow(rootTaskId)
+    if (!config || config.terminalLatchReason === null) return
+    this.ctx.db
+      .update(deliveryGateConfigs)
+      .set({
+        terminalLatchEpoch: null,
+        terminalLatchRunId: null,
+        terminalLatchReason: null,
+        updatedAt: this.ctx.nowIso()
+      })
+      .where(eq(deliveryGateConfigs.rootTaskId, rootTaskId))
+      .run()
+  }
+
+  /**
+   * 显式工作区绑定或桌面重验可解除当前终态锁；仍须重新经过完整验证，
+   * 不会产生 PASS 或跳过任何必检项。
+   */
+  rearmForExplicitChange(rootTaskId: string): void {
+    this.ctx.runWrite(() => this.clearTerminalLatch(rootTaskId))
+  }
+
+  /**
+   * Git 绑定本身是显式配置动作，但只有它真正改变自动发现的有效门禁工作区时
+   * 才解除终态锁；绑定到显式门禁工作区之外的仓库不会动既有终态。
+   * 由 GitService 在已写入新绑定、同一写事务内调用。
+   */
+  notifyExplicitGitRepoBound(taskId: string): void {
+    const rootTaskId = this.resolveGateRootId(taskId)
+    const config = this.getConfigRow(rootTaskId)
+    if (!config || config.workspaceSource !== 'automatic') return
+    const nextWorkspace = this.resolveAutomaticWorkspace(rootTaskId)
+    const key = (value: string | null): string =>
+      value === null ? '' : process.platform === 'win32' ? value.toLowerCase() : value
+    if (key(config.policyJson.workspaceRoot) === key(nextWorkspace)) return
+    this.clearTerminalLatch(rootTaskId)
+  }
+
+  /**
+   * 只有真实完成状态发生变化才推进周期：工作从“可完成”退出时推进一次，
+   * 同一周期内改文件、改普通字段、补证据都不能重新武装自动验证。
+   */
+  private observeCompletionCycle(rootTaskId: string, workReady: boolean): ConfigRow | null {
+    const config = this.getConfigRow(rootTaskId)
+    if (!config) return null
+    if (!workReady) {
+      if (config.observedWorkReady || config.terminalLatchReason !== null) {
+        this.ctx.db
+          .update(deliveryGateConfigs)
+          .set({
+            completionEpoch: config.observedWorkReady
+              ? config.completionEpoch + 1
+              : config.completionEpoch,
+            observedWorkReady: false,
+            terminalLatchEpoch: null,
+            terminalLatchRunId: null,
+            terminalLatchReason: null,
+            updatedAt: this.ctx.nowIso()
+          })
+          .where(eq(deliveryGateConfigs.rootTaskId, rootTaskId))
+          .run()
+      }
+      return this.getConfigRow(rootTaskId)
+    }
+    if (!config.observedWorkReady) {
+      this.ctx.db
+        .update(deliveryGateConfigs)
+        .set({ observedWorkReady: true, updatedAt: this.ctx.nowIso() })
+        .where(eq(deliveryGateConfigs.rootTaskId, rootTaskId))
+        .run()
+      return this.getConfigRow(rootTaskId)
+    }
+    return config
+  }
+
+  /**
    * 依据根任务当前事实同步门禁状态；由 Core watcher、认知周期和完成守护共同调用。
    * 只在真的满足工作完成条件时创建验证请求；快照/策略变化先使旧 run 失效。
    */
@@ -955,19 +1213,35 @@ export class DeliveryGateService implements DeliveryGatePortal {
       }
       // 缺策略本身永远不是放行原因：同步时由 Core 幂等补装默认策略。
       this.ensureAutomaticPolicyForRoot(rootTaskId, wc)
-      const config = this.getConfigRow(rootTaskId)
+      let config = this.getConfigRow(rootTaskId)
       if (!config) return null
       const policy = config.policyJson
       const facts = computeCoreCheckFacts(this.ctx, rootTaskId)
+      config = this.observeCompletionCycle(rootTaskId, facts.workReady) ?? config
+      const terminalLatched =
+        config.terminalLatchReason !== null &&
+        config.terminalLatchEpoch === config.completionEpoch
       const snapshot = captureDeliverySnapshot(this.ctx, rootTaskId, policy)
       const currentHash = snapshotHashOf(snapshot)
       if (latest && latest.status !== 'stale') {
         const policyChanged = latest.policyVersion !== policy.version
         const snapshotChanged = latest.snapshotHash !== currentHash
         const repairing = latest.status === 'repair_required' || latest.status === 'failed'
+        // 用户取消的运行保留取消终态供界面辨认；同一完成周期内快照漂移不把它
+        // 改写成 stale，也不产生新运行。显式重验/配置变更或新周期才使其失效。
+        const protectedCancellation = Boolean(
+          latest.cancelledAt &&
+            terminalLatched &&
+            config.terminalLatchReason === 'cancelled'
+        )
         // 修复要求本身（自动创建修复问题/任务）会改变快照；修复期间保持 repair_required，
         // 等工作完成条件重新成立时才关闭旧运行并创建新 attempt。
-        const mustInvalidate = policyChanged || (!repairing && snapshotChanged) || (repairing && facts.workReady)
+        const mustInvalidate =
+          !protectedCancellation &&
+          (policyChanged ||
+            (!repairing && snapshotChanged) ||
+            (repairing && facts.workReady) ||
+            Boolean(latest.cancelledAt))
         if (mustInvalidate) {
           const reason = policyChanged
             ? 'policy_changed'
@@ -975,7 +1249,9 @@ export class DeliveryGateService implements DeliveryGatePortal {
               ? 'snapshot_changed'
               : repairing
                 ? 'repair_completed'
-                : 'snapshot_changed'
+                : latest.cancelledAt
+                  ? 'revalidation_requested'
+                  : 'snapshot_changed'
           this.invalidateRunInternal(latest, reason, wc)
         }
       }
@@ -994,6 +1270,13 @@ export class DeliveryGateService implements DeliveryGatePortal {
           }, wc, 'blocked', snapshot.workspaceError ?? '工作区不可用')
         }
         return this.getRunDetail(activeLatest.id)
+      }
+      if (terminalLatched) {
+        return activeLatest && activeLatest.status !== 'stale'
+          ? this.getRunDetail(activeLatest.id)
+          : activeLatest
+            ? this.getRunDetail(activeLatest.id)
+            : null
       }
       const created = this.createRunRow(rootTaskId, policy, snapshot, sessionId, wc)
       return this.getRunDetail(created.id)
@@ -1101,6 +1384,11 @@ export class DeliveryGateService implements DeliveryGatePortal {
     const completionAllowed = !required
       ? true
       : Boolean(detail && detail.status === 'passed' && snapshotMatches && evaluation?.result === 'passed')
+    const terminalLatched = Boolean(
+      config &&
+        config.terminalLatchReason !== null &&
+        config.terminalLatchEpoch === config.completionEpoch
+    )
     const blockingCodes = new Set<string>()
     for (const reason of evaluation?.blockingReasons ?? []) blockingCodes.add(reason.code)
     if (legacyUngated) {
@@ -1139,6 +1427,10 @@ export class DeliveryGateService implements DeliveryGatePortal {
       ...(currentSnapshot?.workspaceError ? { workspaceError: currentSnapshot.workspaceError } : {}),
       snapshotMatches,
       completionAllowed,
+      revalidationRequired: Boolean(
+        required && terminalLatched && facts.workReady && !completionAllowed
+      ),
+      autoRevalidationSuppressedReason: terminalLatched ? config?.terminalLatchReason ?? null : null,
       blockingCodes: [...blockingCodes],
       counts
     }
@@ -1401,6 +1693,9 @@ export class DeliveryGateService implements DeliveryGatePortal {
 
   private requireRunIdentityForSubmission(runId: string, snapshotHash: string): RunRow {
     const run = this.getRunRow(runId)
+    if (run.cancelledAt) {
+      throw new FlowTaskError('STATE_CONFLICT', '该门禁运行已被用户取消，不能继续提交证据')
+    }
     const latest = this.latestRunRow(run.rootTaskId)
     if (!latest || latest.id !== run.id) throw new FlowTaskError('DELIVERY_GATE_STALE', '只能向最新门禁运行提交证据')
     if (run.status === 'stale' || run.invalidatedAt) {
@@ -1741,7 +2036,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
     let needsSyncRoot: string | null = null
     this.ctx.runWrite(() => {
       let run = this.getRunRow(runId)
-      if (run.status === 'stale') return
+      if (run.status === 'stale' || run.cancelledAt) return
       if (run.status === 'requested' || run.status === 'pending') return
       if (run.status === 'failed' || run.status === 'repair_required') return
       const config = this.getConfigRow(run.rootTaskId)
@@ -1801,6 +2096,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
           'passed',
           '全部强制检查、证据和快照均通过交付门禁'
         )
+        this.setTerminalLatch(run.rootTaskId, run.id, 'passed')
         return
       }
       if (result.result === 'failed') {
@@ -2215,11 +2511,12 @@ export class DeliveryGateService implements DeliveryGatePortal {
       }
       this.updateRunRow(
         run,
-        { status: 'blocked', outcome: 'blocked', completedAt: now },
+        { status: 'blocked', outcome: 'blocked', completedAt: now, cancelledAt: now },
         wc,
         'blocked',
         '交付验证被取消，未通过门禁'
       )
+      this.setTerminalLatch(run.rootTaskId, run.id, 'cancelled')
       this.runner.cancelRun(run.id)
     })
     return this.getRunDetail(runId)
@@ -2230,8 +2527,8 @@ export class DeliveryGateService implements DeliveryGatePortal {
     let newRunId: string | null = null
     this.ctx.runWrite(() => {
       const run = this.getRunRow(runId)
-      if (run.status !== 'blocked' && run.status !== 'repair_required') {
-        throw new FlowTaskError('STATE_CONFLICT', '只有阻塞或待修复的门禁才能重新验证')
+      if (run.status !== 'blocked' && run.status !== 'repair_required' && run.status !== 'stale') {
+        throw new FlowTaskError('STATE_CONFLICT', '只有阻塞、需重验或待修复的门禁才能重新验证')
       }
       const latest = this.latestRunRow(run.rootTaskId)
       if (!latest || latest.id !== run.id) throw new FlowTaskError('DELIVERY_GATE_STALE', '只能重试最新门禁运行')
@@ -2240,6 +2537,7 @@ export class DeliveryGateService implements DeliveryGatePortal {
         throw new FlowTaskError('STATE_CONFLICT', `当前工作尚未达到重新验证条件：${readiness.reasons.join('；')}`)
       }
       this.invalidateRunInternal(run, 'manual_retry', wc)
+      this.clearTerminalLatch(run.rootTaskId)
       const synced = this.syncForRoot(run.rootTaskId, run.sessionId, wc)
       if (!synced) throw new FlowTaskError('STATE_CONFLICT', '未生成新的交付验证请求')
       newRunId = synced.id

@@ -56,6 +56,9 @@ function runGit(repoPath: string, args: string[]): Promise<string> {
 }
 
 async function resolveGitRoot(repoPath: string): Promise<string> {
+  if (!path.isAbsolute(repoPath)) {
+    throw new FlowTaskError('VALIDATION_FAILED', '仓库路径必须是绝对路径')
+  }
   const absolute = path.resolve(repoPath)
   let stat: fs.Stats
   try {
@@ -68,7 +71,7 @@ async function resolveGitRoot(repoPath: string): Promise<string> {
   }
   const top = (await runGit(absolute, ['rev-parse', '--show-toplevel'])).trim()
   if (!top) throw new FlowTaskError('VALIDATION_FAILED', '路径不是有效的 Git 仓库')
-  return path.resolve(top)
+  return fs.realpathSync.native(path.resolve(top))
 }
 
 function parseBranchFromDecorations(decorations: string): string | null {
@@ -154,7 +157,10 @@ function parseNumstat(output: string): { filesChanged: number; insertions: numbe
 }
 
 export class GitService {
-  constructor(private readonly ctx: CoreContext) {}
+  constructor(
+    private readonly ctx: CoreContext,
+    private readonly onRepoBound?: (taskId: string) => void
+  ) {}
 
   resolveEffectiveRepo(taskId: string): { repo: GitRepo; ownerTaskId: string } | null {
     const visited = new Set<string>()
@@ -189,9 +195,14 @@ export class GitService {
         .where(eq(gitRepos.taskId, input.taskId))
         .get()
       if (existing) {
+        const existingKey =
+          process.platform === 'win32' ? existing.path.toLowerCase() : existing.path
+        const rootKey = process.platform === 'win32' ? root.toLowerCase() : root
+        if (existingKey === rootKey) return existing
         this.ctx.db.update(gitRepos).set({ path: root }).where(eq(gitRepos.id, existing.id)).run()
         const updated = this.ctx.db.select().from(gitRepos).where(eq(gitRepos.id, existing.id)).get()
         if (!updated) throw new FlowTaskError('INTERNAL_ERROR', 'Git 仓库绑定更新失败')
+        this.onRepoBound?.(input.taskId)
         writeAudit(this.ctx, {
           entityType: 'git_repo',
           entityId: updated.id,
@@ -211,6 +222,7 @@ export class GitService {
         createdAt: this.ctx.nowIso()
       }
       this.ctx.db.insert(gitRepos).values(row).run()
+      this.onRepoBound?.(input.taskId)
       writeAudit(this.ctx, {
         entityType: 'git_repo',
         entityId: row.id,

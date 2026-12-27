@@ -37,6 +37,7 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
    - 上报进度不会改变任务状态，也不能代替验收；工作结束后仍要按下面的流程提交验收。
 4. 正常执行工作
    - 创建任务用 `manage_tasks(action=create)`；调整层级用 `move`，依赖用 `set_dependencies`，验收标准用 `update_criteria`。
+   - 用户明确给出项目仓库路径时，可用 `manage_tasks(action=bind_git_repo, taskId=..., path=...)` 绑定已有 Git 仓库：只登记绑定，不创建仓库、不提交、不修改工作树；下游任务沿用最近祖先绑定。不要猜路径或遍历磁盘，路径只能来自用户授权信息。
    - 把真实完成情况写进去，不要只回复“已完成”。
    - 只记录真实证据：`record_evidence` 支持 `note`、`link`、`git_commit`。附件上传只能由用户在界面完成，MCP 不提供。
    - Git 证据只在提交真实存在后记录；先完成提交，再传真实 SHA。
@@ -54,7 +55,8 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
    - 采纳、拒绝、定稿、生成任务等操作只能由用户在界面完成，不要尝试代做。
 8. FCVM 交付门禁验证
    - 交付门禁默认自动强制。任务树达到任务级完成条件后，Core 自动安装默认策略、创建并开始验证，不需要用户先启用策略，也不需要人工点击开始或由 AI 首次调用 `start_validation`。`submit_acceptance` 等写操作返回的 `deliveryGate` 是下一步依据；也可调用 `manage_delivery_gate(action=get_request, runId 或 rootTaskId=...)` 获取当前验证请求、完整必检清单和允许的证据类型。
-   - 若 `deliveryGate` 显示 `workspace_unbound` 或 blocked：请求用户在桌面端绑定唯一工作区。不要擅自修改策略、命令或绕过；绑定后系统会自动生成新 attempt。若请求为 `null`，不要伪造任务或跳过门禁。
+   - 若 `deliveryGate` 显示 `workspace_unbound`：用户已明确指定项目目录时，调用 `manage_delivery_gate(action=bind_workspace, rootTaskId=..., workspaceRoot=...)`；只接受绝对存在的目录，只改变工作区绑定，保留全部检查、命令和强制模式，后台随后协调快照与新 attempt。若用户没有给出路径，请询问，不要猜当前目录或遍历磁盘。若请求为 `null`，不要伪造任务或跳过门禁。
+   - 通过或用户手动取消后，同一完成周期有终态锁，文件变化、重复事件、刷新或重启都不会后台自动重开。`revalidationRequired=true` 时请用户在桌面端确认并点击“重新验证”，不要自行重开、复用旧 PASS 或伪造证据；真实的新完成周期、显式工作区变更或桌面重验才可创建新 attempt。
    - 门禁已自动开始时，按请求用 `submit_review` 提交结构化 AI 审查、用 `submit_check_result` 提交 bugfix 报告；所有提交必须带 runId、snapshotHash 和唯一 idempotencyKey。`start_validation` 仅用于恢复/重试路径下仍为 requested 的运行，不是正常流程的前置步骤；deterministic 命令仍只由 DeliveryRunner 按用户配置执行。
    - 用 `manage_delivery_gate(action=get_status, runId 或 rootTaskId)` 读取最终判定。只有 `status=passed`、`completionAllowed=true` 且快照仍一致时，才能向用户报告最终交付完成；任务级完成、请求已生成、命令已发起都不等于交付通过。
    - 门禁 failed/repair_required 时查看关联问题或修复任务，完成修复并走现有任务/问题验收，等待新的 attempt 与快照验证；不能复用旧 PASS、不能修改快照或策略绕过。
@@ -64,12 +66,12 @@ FlowTask 是本机优先的任务调度中心。它通过 MCP 服务 `flowtask` 
 
 - 不要在对话里模拟 FlowTask 状态；所有状态变更都要落到 MCP 工具结果。
 - 执行任务时必须按第 3 步持续上报进度，禁止只在开始和结束时调用 MCP。
-- 不要调用 FlowTask 不提供的操作：MCP 不提供删除任务、回滚、模板管理，也不允许 AI 进行人工复核和头脑风暴裁决。
+- 不要调用 FlowTask 不提供的操作：MCP 不提供删除任务、回滚、模板管理，也不允许 AI 修改门禁检查/命令/强制模式、进行人工复核或头脑风暴裁决。MCP 仅支持上述窄范围的工作区与 Git 仓库绑定。
 - 不要重复领取或修改无关任务；只在用户要求或任务明确属于 FlowTask 时操作。
 - 调用失败或工具不可用时，如实报告，不要编造成功结果。
 - AI 正常调用 8 个 MCP 工具即可，不能通过额外工具显式开启、接管、交还或关闭 FCVM。用户开启自动触发开关（默认开启）且任务树处于自动模式时，任务相关的成功写入会先轻量注册自动会话，首轮认知周期由桌面运行时异步启动；自动触发不抢占人工接管会话。
 - 交付门禁是默认强制的独立闭环：即使 MCP 的 FCVM 自动触发开关关闭，或任务由 UI/REST/内部写入完成，门禁仍会自动安装策略、创建并开始验证；只有显式保存在桌面端的 custom 非强制策略可以仅提示。
-- `get_next_task` 的非空结果可能附带只读 `cognitiveGuidance`（FCVM 最后决策、理由、等待原因、是否需要人工、会话控制者、根自动化模式与目标周期）；它只是建议，不是任务状态或控制命令。读取 guidance 不会修改任务或推进认知周期。`requiresHuman=true`、`controller=user` 或根为人工模式时等待用户在桌面处理，不要尝试恢复、接管或绕过。`manage_delivery_gate` 用于履行 FCVM 自动创建的交付验证请求，不允许更改策略或人工审核。
+- `get_next_task` 的非空结果可能附带只读 `cognitiveGuidance`（FCVM 最后决策、理由、等待原因、是否需要人工、会话控制者、根自动化模式与目标周期）；它只是建议，不是任务状态或控制命令。读取 guidance 不会修改任务或推进认知周期。`requiresHuman=true`、`controller=user` 或根为人工模式时等待用户在桌面处理，不要尝试恢复、接管或绕过。`manage_delivery_gate` 用于履行 FCVM 自动创建的交付验证请求及绑定工作区，不允许更改检查/命令/强制模式、人工审核或直接设置 PASS。
 
 ## 工具速查
 
