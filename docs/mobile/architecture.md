@@ -1,277 +1,154 @@
-# FlowTask Mobile — 架构设计
+# FlowTask Mobile — 架构设计（Android 1.0.0）
 
-> 状态：v1 架构草案（Android / uni-app x 基线）；范围：仅 Android，最低 Android 12（API 31），作为现有 FlowTask Windows 桌面应用的移动端配套客户端<br>
-> 架构决策：Mobile Gateway 是由桌面应用托管、具有独立模块边界的组件，**不是单独部署的服务器项目**。
+> 状态：**1.0.0 架构基线（M0 冻结）**。基线 `main=6c53b27`、桌面版本 2.6.6。
+> 当前事实：`apps/mobile` 仍是 uni-app x（Vapor）占位工程；Mobile Gateway、原生安全插件、移动 API/客户端业务与 `ci-app.yml`/`release-app.yml` 均未实现。M0 真实工具链门禁通过前不得开始业务页面。
+> 目标：Android 12（API 31）及以上正式签名 APK 1.0.0；手机通过局域网 HTTPS/WSS 连接桌面托管的 Mobile Gateway，完成授权范围内任务管理、只读运行监控和前台实时刷新。桌面端继续是唯一数据源与规则执行者。
+> 配套契约：[API 契约](api.md)、[安全基线](security.md)、[UI/UX 设计](FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)、[M0 Core 映射](m0-core-mapping.md)。本文与计划 `.dsh/plans/mobile-android-1.0.0.md` 不一致时以计划为准。
 
 ## 1. 目标与非目标
 
-### 目标
+### 1.0.0 目标
 
-- 提供基于 uni-app x 的 Android 客户端（仅 Android，最低 Android 12 / API 31），通过可信局域网监控和远程管理 FlowTask 任务。
-- Windows 桌面应用继续作为宿主、系统事实来源、任务调度中心和 AI 执行环境。
-- 让桌面 UI、MCP 集成和移动端共享同一套 Core 领域规则。
-- SQLite 继续作为唯一权威业务数据存储。
-- 提供精简、面向移动端的 API，并采用设备级身份认证与权限控制。
-- 保留现有安全边界和人工审批边界。
+- 正式包名 `cn.flowtask.mobile`，`versionName=1.0.0`，`minSdk=31`，仅 Android、uni-app x 蒸汽模式、Vue 3 + TypeScript + UTS、SVG 图标。
+- P0 + P1 全部形成真实可用端到端功能：配对/重连/撤销、首页、任务、问题与文本/链接证据、运行只读、动态实时刷新、Gate/审计只读、设置/诊断、离线只读缓存。
+- 安全、真机矩阵、性能与可访问性门槛全部通过；无已知严重安全问题；正式 APK 由固定证书签署，经 `release-app.yml` 核验并人工批准后发布 GitHub Release。
 
-### v1 非目标
+### 1.0.0 非目标与延后
 
-- 不将桌面应用替换为独立服务器产品。
-- 不把任务执行、调度、Agent 运行时或 SQLite 的所有权迁移到手机。
-- 不允许移动端直接访问 SQLite、Electron IPC 或 MCP。
-- 不将现有桌面 REST API 整体暴露到局域网。
-- 不实现离线写入或冲突解决队列。
-- 不允许移动端执行 Runner 命令、控制 FCVM 会话、修改 Delivery Gate 策略，或执行仅限桌面端的特权验收操作。
+- 不新增“项目”“负责人”“我的任务”等领域；任务按根任务分组、任务树、标签、状态、优先级组织。
+- 不展示 Agent 在线数、进程存活推断或虚构运行状态。第三 Tab 名为“运行”，只展示 Core 已有认知会话/FCVM 与真实执行记录，明确“最近上报”和数据时间。
+- 不开放移动端：人工验收、问题验证/关闭、FCVM 控制、Runner 命令、任务删除/移动/依赖编辑、验收标准写操作、Gate 管理/验证/放行/重试/回滚、数据库回滚、应用设置/模板/头脑风暴/设备管理等桌面或管理能力。
+- 不做文件证据上传/下载；仅文本/链接证据新增与证据元数据/Git 证据只读。
+- 不做本地通知、生物识别、多主机、完整离线增强、后台常驻实时连接、持久事件回放；AGSL 折射是可选增强，未通过验证不启用且不阻塞 1.0.0。
 
-## 2. 系统上下文
-
-桌面应用仍然是系统宿主和事实来源：
+## 2. 进程与信任边界
 
 ```text
-┌──────────────────────────── FlowTask Windows 桌面端 ────────────────────────────┐
-│                                                                                  │
-│  桌面 Renderer          MCP Server             Mobile Gateway                   │
-│       │                      │                        │                         │
-│       └──────────────┬───────┴────────────────────────┘                         │
-│                      ▼                                                           │
-│              packages/core（领域规则 / 应用服务）                                │
-│                      │                                                           │
-│                      ▼                                                           │
-│                  SQLite                                                         │
-│                                                                                  │
-│  现有 REST API：仅监听本机回环地址（127.0.0.1）                                    │
-└──────────────────────────────────────────────────────────────────────────────────┘
-                         ▲
-                         │ 局域网 HTTPS + WebSocket
-                         ▼
-                  FlowTask 移动端 App
-                    （Android）
+Android App（uni-app x / UTS 原生边界）
+  → HTTPS + WSS（选定私有 IPv4，TLS 1.2+，固定本地 CA）
+  → Mobile Gateway（Electron 主进程边界内独立 Fastify 实例，独立端口）
+  → BackendHost 私有 RPC（core.call / 移动门面白名单）
+  → utilityProcess：FlowTaskCore 应用/查询服务 + 本地 Fastify（仅 127.0.0.1）+ 认知运行时
+  → SQLite（仅 utilityProcess 中的 Core 访问）
 ```
 
-该图表达的是预期依赖方向。正式实施前，必须对照当前仓库确认具体的内部调用路径。
+- **进程归属**：`FlowTaskCore`、SQLite、本机 REST/MCP 与认知运行时位于唯一的 Electron `utilityProcess`（`apps/desktop/src/main/backend-entry.ts`）。桌面主进程经 `BackendHost` 的私有 RPC 访问 Core。
+- **Gateway 位置**：Mobile Gateway 是桌面主进程边界内的独立 Fastify 实例，源码位于 `apps/desktop/src/main/mobile-gateway/`；不是独立部署服务器，不持有第二套业务数据库，也不把本机 `/api/*`、`/mcp` 改为局域网监听。
+- **依赖方向**：Gateway 只通过 Core 新移动门面调用业务；不得导入 `better-sqlite3`、Drizzle 表、`CoreContext`、Repository 或直接读/写 SQLite；不得通过通用 RPC 调用未列入移动白名单的方法。渲染层 IPC 不暴露移动门面。
+- **安全状态隔离**：CA 私钥、设备 Token 哈希、设备权限与到期信息在 Gateway 自己的安全状态中，由 Windows DPAPI/严格 ACL 保护，放在 Core 业务数据库及其回滚/备份范围之外，避免恢复 Core 备份复活已撤销设备；设备 Token 明文不落盘。
+- **生命周期**：Gateway 默认关闭；桌面用户主动启用并选定私有 IPv4 网卡后才监听；关闭开关或桌面退出/重启时立即停止监听、关闭连接并清理资源；无有效私有网卡时 fail closed，绝不回退 `0.0.0.0`、公网、UPnP 或端口转发。
+- **本机边界**：现有 REST 继续只绑定 `127.0.0.1`；MCP 不暴露到局域网；桌面 UI 仍是人工验收、Gate 策略/人工审核与 FCVM 控制的唯一可信入口。
 
-### 职责边界
-
-| 组件 | 职责 |
-|---|---|
-| 桌面 Renderer | 现有桌面用户界面，以及仅限桌面端的可信交互 |
-| MCP Server | 现有 MCP 能力入口，不作为移动端通信通道 |
-| Mobile Gateway | 局域网监听、配对、设备认证、权限校验、移动端 DTO 适配、WebSocket 事件推送 |
-| `packages/core` | 权威领域规则、校验、状态流转、应用服务和数据访问 |
-| SQLite | 唯一权威业务数据存储 |
-| 移动端 App | 基于 uni-app x 的 Android 界面、设备凭证本地安全存储、只读缓存、用户主动发起的远程操作 |
-
-### 核心架构规则
-
-Mobile Gateway 是**桌面产品运行时和生命周期中的一个模块**。它可以拥有独立的内部包/模块边界和测试，但 v1 不需要独立可执行程序、独立部署、第二套数据库或单独运维的服务器。
-
-Gateway 必须调用 Core 应用服务/领域服务，不得复制业务规则，也不得直接写入 SQLite。桌面 UI、MCP 和 Mobile Gateway 因此共享同一套 Core 规则，同时保留各自不同的传输适配层和授权策略。
-
-## 3. 仓库目录与工程边界
-
-`apps/mobile` 是已初始化的 uni-app x Android 工程。以下结构以当前初始化工程为基线，业务页面与原生插件按阶段补充；未列出的业务页面不代表已经实现。
+## 3. 仓库结构与模块边界
 
 ```text
 FlowTask/
   apps/
-    desktop/
-      src/
-        ...
-      # Mobile Gateway 由桌面进程托管并负责启动
-    mobile/
-      App.uvue                    # 应用入口与全局生命周期
-      main.ts                     # 创建 Vue 应用实例
-      manifest.json               # Android 发布配置；最低 API 31
-      pages.json                  # 页面路由与全局样式
-      platformConfig.json         # targets 仅包含 APP-ANDROID
-      uni.scss
-      static/                     # 图标等静态资源
-      pages/
-        index/index.uvue          # 初始占位页
-      uni_modules/                # HBuilderX 管理的 uni-app x 组件与 UTS 插件
+    desktop/src/main/
+      backend-entry.ts / backend-host.ts / backend-protocol.ts   # 现有 utilityProcess RPC
+      mobile-gateway/                                           # 新增（M1/M2）：TLS、配对、设备状态、REST/WSS、QR
+    mobile/                                                      # 现有 uni-app x Android 工程（占位）
+      App.uvue / main.ts / manifest.json / pages.json / platformConfig.json
+      uni_modules/                                               # 现有组件；新增 UTS 原生插件
+      pages/ + components/ + composables/ + services/            # M3/M4 按阶段增加
   packages/
-    core/
-    contracts/
-    api/
-    # 可选：如果希望隔离移动端 DTO，可增加 packages/mobile-contracts
-  docs/
-    mobile/
-      architecture.md
-      api.md
-      security.md
+    mobile-contracts/                                           # 新增（M2-01）：纯 TS/JSON，无 Node/Electron/Core 依赖
+    core/src/services/mobile/                                   # 新增（M1/M2）：移动受限查询、可信写入与移动 DTO 投影
+    contracts/                                                   # 现有 domains；扩展 source=mobile、revision、deviceId
+    api/                                                         # 现有本机 API/MCP，保持 127.0.0.1
+  docs/mobile/
+    architecture.md / api.md / security.md / FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md
+    m0-core-mapping.md
 ```
 
-### 模块放置决策
+- `packages/mobile-contracts` 是 `/mobile/v1` DTO、错误码、能力目录、枚举、分页/幂等/修订语义的唯一来源，桌面 Gateway 与手机端共享样例/校验器，CI 做漂移检查。
+- Core 领域规则、状态机、权限相关不变量和持久化仍集中在 `packages/core`；Gateway 仅做认证、能力检查、传输校验/限流、DTO 投影和错误脱敏，不复制规则。
+- 手机业务页面不直接依赖原生凭证/扫码/证书固定细节；这些能力封装在 `uni_modules` 与 `services/` 适配层，只暴露最小接口边界。
 
-- 除非仓库已有更合适的模块约定，否则将 Mobile Gateway 源码放在桌面应用边界内，例如 `apps/desktop/src/main/mobile-gateway/`。
-- 与传输方式无关的领域规则保留在 `packages/core`。
-- 只有真正需要跨端共享的、与传输方式无关的类型，才放入 `packages/contracts`。
-- 移动端专用请求/响应 DTO 应放在独立的移动端契约模块或清晰隔离的目录中。不要把移动端展示 DTO 泄漏到 Core 领域模型。
-- `apps/mobile` 是独立的 uni-app x 客户端工程，不是 Gateway 的替代宿主。页面使用 `.uvue` 与 `pages.json` 组织，Android 原生能力优先封装为 `uni_modules` 下的 UTS 插件。
+## 4. TLS、配对与设备凭证（架构摘要）
 
-## 4. 运行生命周期与网络监听
+详细安全要求见 [security.md](security.md)，接口见 [api.md](api.md)。
 
-1. 桌面应用按当前本地模式正常启动。
-2. 默认关闭局域网访问。
-3. 用户在桌面端设置中主动启用“移动端访问”。
-4. 桌面进程启动 Gateway 监听器，并发布可连接信息。
-5. Gateway 只绑定选定的局域网网卡，不绑定不受限制的公共网络接口。实现时必须校验网卡选择，禁止静默回退到 `0.0.0.0`。
-6. 现有 REST API 继续绑定 `127.0.0.1`；不得为了支持移动端而修改其监听地址。
-7. 用户关闭“移动端访问”时，停止监听并关闭现有移动端会话。
-8. 桌面应用退出或挂起时，手机应显示宿主不可用；桌面恢复后再尝试重连。
+1. 每次桌面安装生成独立本地 CA；CA 私钥由 Windows DPAPI 保护。为当前选定私有 IPv4 签发带 IP SAN 的短期叶证书；REST 与 WSS 共用同一证书链/有效期/IP SAN/主机名与 CA 公钥指纹校验。
+2. 二维码由桌面本地生成，只含 `host/port/apiVersion/serverId/challengeId/challengeSecret/caFingerprint`，绝不包含设备 Token 或长期凭证。挑战 2 分钟有效、单次使用、原子消费、错误次数限制、按设备和 IP 限速。
+3. 桌面 UI 明确批准后，手机凭请求专属轮询秘密一次领取设备 Token；Token 为 256 位随机值，无刷新 Token，90 天到期，Gateway 只存哈希。未批准/被拒绝不签发。领取成功响应丢失时必须重新配对。
+4. 设备凭证由 Android Keystore 中不可导出的密钥做 AES-GCM 加密；明文不得进入 `uni.setStorage`、普通文件、日志、崩溃报告、二维码或系统备份。Keystore 失效/密文损坏 fail closed，清除凭证并重新配对。Android release 禁用明文流量。
+5. 撤销由 Gateway 负责并立即生效：REST 请求拒绝、现有 WSS 立即关闭；设备状态/权限/哈希/到期存在 Gateway 安全状态，不进入 Core 可回滚数据和备份。业务审计经 Core 可信入口记录 `source=mobile`、稳定 `deviceId` 与动作。
 
-Gateway 应共享桌面进程的生命周期、配置、日志和关闭流程。桌面应用退出后，不得留下孤立运行的 Gateway 进程。
+## 5. API 与事件架构
 
-## 5. 移动端技术基线
+- **REST 是权威**：基础路径 `/mobile/v1`；组别为配对/设备/连接、Dashboard/Attention/Activity、Tasks、Issues/Evidence/Git、Cognitive 只读、Gate/Audit 只读。完整路由、能力、错误、幂等、修订、上限见 [api.md](api.md)。
+- **移除的旧路由**：`/projects`、`/agents`、`/agents/activity`、问题验证/关闭、文件证据上传/下载/附件、Gate/FCVM 控制、任务验收/删除/移动/依赖/验收标准写入等一律不实现。
+- **Core 新增能力**（M1/M2）：
+  - 可信 `source=mobile` + `deviceId` 写入/审计入口（M1-04 打基础，M2-02 完整增加任务/问题修订号并在事务内 CAS）；
+  - 任务创建、进度、问题创建、证据提交的 `Idempotency-Key` 幂等结果表（M2-03）；
+  - 受限查询服务：Dashboard 统计、关注项、动态、受限任务树、分页证据/Git、运行页/Gate/审计移动投影（M2-03/M2-04）；
+  - 所有移动读取只返回移动 DTO 白名单，不返回原始数据库行、文件/Git 绝对或相对路径、策略命令、Runner 原始日志、原始审计快照。
+- **写规则**：写操作经 Core 服务并强制 `expectedRevision`/幂等键；状态流转与人工验收/Gate/FCVM 边界仍由 Core 强制；冲突返回 409，不静默覆盖。
+- **WSS**：`GET /mobile/v1/events` 仅发送变更通知（`task.changed`、`issue.changed`、`evidence.changed`、`git.changed`、`cognitive.changed`、`delivery_gate.changed`、`dashboard.changed`、`activity.changed`）；不发送完整敏感资源、不做持久回放、不接受客户端任意订阅扩权。客户端收到事件仅失效相关查询并通过 REST 重取。撤销/关闭/权限变更立即关闭连接；前台恢复/重连先重新认证与刷新。
+- **错误与诊断**：统一错误体、`requestId`、白名单错误码与脱敏；不泄露堆栈、SQL、路径、Token、环境变量。限流、超时、请求/响应大小上限与分页上限见 API 文档。
 
-v1 客户端技术栈已经确定为 uni-app x，且只面向 Android：
+## 6. Android 客户端架构
 
-| 领域 | 选定方案 |
+### 6.1 平台与技术
+
+| 领域 | 1.0.0 选定 |
 |---|---|
-| 平台范围 | 仅 Android；最低 Android 12（API 31）；不交付 iOS、HarmonyOS、Web 或小程序 |
-| 工程与运行框架 | uni-app x 蒸汽（Vapor）模式，Vue 3 + TypeScript，`.uvue` 页面，工程位于 `apps/mobile` |
-| 导航 | `pages.json` 声明式页面路由 + uni-app x 页面栈；主界面采用底部五栏导航 |
-| 服务端状态管理 | 类型化 REST Client、轻量查询缓存与失效机制；基于 Vue 响应式能力实现，或选用经 Android Vapor 真机验证的库 |
-| 轻量客户端状态 | Vue `ref`/`reactive` 与组合式函数（composables），按需封装跨页状态 |
-| HTTP | 基于 `uni.request` 的类型安全 API Client；若二维码绑定的证书固定要求无法由内置网络 API 满足，则使用 UTS Android 网络插件实现并保持同一接口边界 |
-| 实时更新 | 基于 `uni.connectSocket` 的 WebSocket 客户端，认证与证书校验策略必须和 REST 一致 |
-| 凭证安全存储 | Android UTS 插件：以 Android Keystore 管理的密钥加密凭证，再保存密文；禁止放入 `uni.setStorage` 的明文 DCStorage、普通文件或日志 |
-| 校验 | TypeScript 类型检查 + API 边界的运行时校验；复用经安全评审的纯契约定义，不信任客户端或网络输入 |
-| UI | uni-app x 内置组件、工程内现有 `uni-ui-x` 与自研 `.uvue` 组件（包括 `GlassSurface`） |
-| 图标 | 项目内 SVG 资产；确需 PNG 的原生配置由同一 SVG 源导出，不使用 emoji 作图标 |
-| 构建与调试 | HBuilderX 5.34+（初始化工程当前基线为 5.34）进行 Android 真机调试与云打包；原生配置和原生插件需自定义基座或正式打包后生效 |
+| 平台 | 仅 Android；最低 API 31（Android 12）；不维护 iOS/HarmonyOS/Web/小程序 |
+| 工程 | `apps/mobile`，uni-app x 蒸汽模式，Vue 3 + TypeScript（`.uvue`） |
+| 原生边界 | UTS Android 插件封装：安全网络（HTTPS/WSS 固定）、Keystore 凭证/缓存加密、相机扫码与本地解码、Glass 材质增强；业务页面不接触底层细节 |
+| 网络 | 原生固定校验网络层；`sslVerify:false`、信任所有证书、用户 CA 绕过、明文放行一律禁止；release Android Manifest 禁止明文流量 |
+| 凭证/缓存 | Android Keystore 不可导出密钥 AES-GCM；只读缓存加密，显示最后成功同步时间与过期标记 |
+| 状态/查询 | 类型化 REST Client + 轻量查询缓存/失效；WSS 仅做失效通知；UI 状态用 Vue 响应式 |
+| UI | uni-app x 内置组件 + 自研 Glass 组件与 Solid 降级；项目内 SVG 图标，不使用 emoji；M3-01 验证五 Tab 悬浮导航/返回/键盘/Insets |
+| 构建 | 锁定 HBuilder V 5.41+ 实际版本（M0 确认），本机云打包；CI 只做无头编译检查，不执行云打包、不持签名证书 |
 
-移动端可复用经安全评审、且不依赖 Node.js/Electron 的纯类型和契约；不要直接导入 `packages/core` 或桌面端代码。Vapor 模式的页面脚本使用 JS/TS 运行；Android Keystore、证书固定、AGSL 折射等原生能力通过 `uni_modules` 中的 UTS Android 插件提供，并保持最小接口边界。
+### 6.2 信息架构
 
-## 6. 连接与配对流程
+导航固定为五个主 Tab：**首页、任务、运行、动态、设置**。
 
-首次连接优先采用由桌面端发起的二维码配对。
+- 首页：连接状态、最后同步、真实任务状态计数、依赖阻塞计数、待处理事项、最近动态；不显示项目数/Agent 在线数。
+- 任务：按根任务分组、筛选/搜索、任务树、任务详情、新建、编辑、进度；没有“项目筛选”“负责人”“我的任务”。问题与文本/链接证据在任务/问题关联入口中；不提供删除/移动/依赖编辑/验收标准编辑。
+- 运行：认知会话/FCVM 只读列表与详情、真实周期/内环记录，以及 Gate 运行元数据入口；明确“最近上报”和数据时间，无 Agent 在线数/存活推断/控制按钮。
+- 动态：Core 权威活动聚合历史与前台 WSS 失效刷新；不拉回用户滚动位置，不展示虚构 Agent 活动。
+- 设置：当前主机/当前设备/权限、重新配对、断开并清除本机凭证、撤销当前设备、诊断摘要、关于、减少动效；其他已配对设备仅在桌面端管理；无通知/多主机/生物识别等 P2 空壳开关。
 
-1. 用户打开桌面端“设置 → 移动端访问 → 启用”。
-2. 桌面端生成短时有效、只能使用一次的配对挑战。
-3. 桌面端显示二维码，内容包含：
-   - 局域网服务地址/主机和端口；
-   - 配对挑战 ID 和一次性密钥；
-   - 协议/API 版本；
-   - 用于验证证书身份的服务端身份信息。
-4. 手机扫描二维码并验证服务端身份。
-5. 手机通过 HTTPS 提交配对挑战。
-6. 桌面端弹出确认窗口，展示发起请求的设备信息。
-7. 用户在桌面端批准或拒绝该请求。
-8. 批准后，Gateway 签发该设备专属凭证，并返回授予的权限集合。
-9. 手机将凭证保存到安全存储，并执行一次经过认证的连接检查。
+### 6.3 离线与缓存
 
-二维码内容不得包含可长期复用的 Bearer Token。配对密钥必须短时有效、单次使用、具备速率限制，并在成功、过期或失败次数过多后失效。
+- 1.0.0 采用“只读离线缓存，不做离线写入队列”：缓存经 Keystore 加密，只保存已成功同步的只读数据；显示最后成功同步时间、数据时间与“可能已过期”。
+- 主机不可用、TLS 不匹配、设备撤销、权限不足、版本不兼容分别给出可执行反馈；任何离线/未认证状态禁用全部写操作。
+- 恢复连接或回到前台：先重新认证（固定 CA/设备状态）并刷新关键数据，再恢复写。清除凭证时同步清理相应缓存；Keystore 失效/密文损坏 fail closed。
+- 不承诺后台/锁屏期间实时连接；不做本地通知与持久事件回放。
 
-可以增加 mDNS/DNS-SD（`_flowtask._tcp.local`）作为发现已启用主机的便利方式，但它不是身份认证机制，不能替代二维码验证。
+### 6.4 Glass 与可访问性
 
-## 7. API 与事件架构
+- Android 12 使用经真机验证的磨砂/实色降级（保持布局、圆角、颜色语义与交互反馈，不弹打扰提示）；Android 13+ 仅在背景采样、滚动、触摸、性能全部通过后启用 AGSL，未通过不启用、不宣传为真实折射。
+- `Glass Playground` 仅开发验收入口，不进正式导航；玻璃不用于密集长文本/列表主体；状态不能只靠颜色表达。
+- TalkBack 可访问名称/语义、字体放大不截断关键状态、触控目标至少 48dp、系统返回键/弹层关闭顺序、键盘不遮挡输入/确认、减少动效、对比度与长任务树/长列表性能在 API31/33+ 真机验收。
 
-- REST 是读写请求/响应的权威接口。
-- WebSocket 负责推送事件通知，不应演变为第二套业务 API。
-- 移动端事件通常只需标识变更资源、事件类型、时间戳和游标/版本。客户端随后通过 REST 获取规范资源数据。
-- 重连时，如果支持事件游标，则使用游标补取事件；否则对相关页面执行有边界的数据刷新。
-- 事件投递属于尽力而为。客户端必须能够处理重复、乱序和漏收。
-- 所有写请求都必须经过 Gateway 身份认证和权限校验，然后调用 Core 应用服务。
-- Gateway 将 Core 结果适配为稳定的移动端 DTO，不得暴露原始数据库行或 Core 内部对象。
+## 7. 实施阶段与退出条件
 
-## 8. 移动端信息架构
+实施顺序以 `.dsh/plans/mobile-android-1.0.0.md` §4 与 FlowTask M0–M6 任务树为准：
 
-建议采用底部五栏导航：
+| 阶段 | 目标 | 退出条件摘要 |
+|---|---|---|
+| M0 | 工具链与契约冻结 | 真实签名测试 APK、AppID、HBuilder/UTS/无头编译、runner、设备矩阵；路由映射与契约冻结。**未退出不得开始业务页面** |
+| M1 | 安全连接 | Gateway 生命周期/私有网卡/TLS/配对/设备权限/即时撤销/审计/桌面 UI；Android 安全网络/Keystore/扫码与连接页；安全真机验收 |
+| M2 | Core 与移动 API | mobile-contracts、source=mobile、修订/CAS、幂等、受限查询、REST/WSS、迁移与桌面零破坏 |
+| M3 | 任务管理与 UI 基础 | Glass/五 Tab、加密只读缓存、首页、任务、问题/证据、Android 12 可访问性完整验收 |
+| M4 | 实时与运行监控 | WSS 重连/失效、动态、运行/FCVM/Gate/审计只读、设置/诊断；P1 全页面可达与实时一致性 |
+| M5 | 加固与候选版 | 安全/功能/设备矩阵/性能/热量/功耗/可访问性、文档、AGSL 决策、候选版用户确认 |
+| M6 | 1.0.0 发布 | ci-app.yml/ci.yml 全绿、release-app.yml 核验、人工审批、正式 APK 发布后复验与 FlowTask 交付门禁 |
 
-1. **首页**：连接状态、项目/任务概览、待处理事项、最近动态。
-2. **任务**：项目、可展开的任务树、我的任务、问题、任务详情和编辑。
-3. **Agent**：Agent 活动和执行报告；v1 中 FCVM 会话信息只读。
-4. **动态**：任务、Agent、问题、FCVM 和 Delivery Gate 事件。
-5. **设置**：配对、已连接主机/设备、权限、撤销/断开连接、诊断。
+P2（本地通知、生物识别、多主机、完整离线增强、后台常驻实时、未通过验证的 AGSL 等）不阻塞 1.0.0；未进入实现，不得以空壳/开关出现。
 
-任务层级应使用 uni-app x 列表与可展开/折叠组件实现。v1 不要在手机上复刻桌面端自由布局的图形画布。
+## 8. 架构验收标准
 
-## 9. 数据归属、缓存与离线行为
-
-- 桌面端 SQLite 是唯一权威业务数据存储。
-- 移动端可以缓存读取响应，以便快速显示和应对短暂断网。
-- 缓存内容必须明确显示最后一次成功同步时间。
-- 断开连接时禁用写操作，并提示当前显示的数据可能已过期。
-- v1 不排队保存离线写操作，避免过期状态流转或冲突编辑被静默重放。
-- 重连后，先使相关查询缓存失效并重新获取数据，再重新启用写操作。
-
-## 10. 后台与实时能力预期
-
-App 处于前台且连接正常时，支持通过 WebSocket 实时监控。Android 可能暂停后台网络活动，因此 v1 不得承诺锁屏后 WebSocket 仍持续送达。
-
-本地通知或平台推送能力可以在后续评估。不能假设仅局域网可访问的桌面主机，在手机离开局域网或桌面休眠时仍能发送远程通知。
-
-## 11. 故障处理与可观测性
-
-Gateway 应输出结构化日志，至少覆盖：
-
-- 监听器启动/停止及绑定网卡；
-- 配对尝试及批准/拒绝；
-- 设备认证和撤销；
-- 权限拒绝；
-- API 错误和 Core 服务失败；
-- WebSocket 连接/断开及事件游标进度。
-
-绝不能记录配对密钥、设备 Token、私钥或完整敏感业务载荷。
-
-移动端 UI 至少应区分以下状态：
-
-- 未发现主机；
-- 主机不可用/桌面未运行；
-- TLS 身份不匹配；
-- 配对已过期或被拒绝；
-- 设备已撤销；
-- 权限不足；
-- 请求校验失败；
-- 服务端操作失败。
-
-## 12. 交付阶段
-
-### P0 — 安全连接能力
-
-- 增加由桌面端托管的 Mobile Gateway 模块。
-- 增加默认关闭的局域网 HTTPS 监听配置。
-- 实现配对、设备凭证签发、设备列表和撤销。
-- 在已初始化的 `apps/mobile` 工程上增加移动端连接页面和认证后的健康检查。
-- 验证 Android 网络栈的证书固定能力；不满足安全要求时以 UTS Android 网络插件实现。
-- 以 UTS 插件接入 Android Keystore 保护设备凭证，并验证撤销与本地清除流程。
-- 保持现有 REST API 仅监听本机回环地址。
-
-### P0 — Core 任务管理
-
-- 首页概览。
-- 项目列表和任务列表/树。
-- 任务详情及受支持字段的编辑。
-- 进度更新、问题创建，以及 Core 已支持的证据提交/查看。
-- 将每项操作明确映射到 Core 应用服务。
-
-### P1 — 监控能力
-
-- 基于 `uni.connectSocket` 的 WebSocket 事件流和重连机制。
-- Agent 活动和报告。
-- 只有在确认存在受支持的 Core 查询/服务边界后，才提供 FCVM 只读页面。
-- 审计和 Delivery Gate 只读页面。
-
-### P2 — 体验增强
-
-- 在技术上可靠的前提下增加本地通知。
-- 生物识别解锁 App。
-- 更完整的离线只读缓存。
-- 多桌面主机支持。
-- 只有经过单独安全设计后，才重新评估可信移动端审批流程。
-
-## 13. 架构验收标准
-
-- 移动端仅以 Android 为目标，最低 Android 12（API 31），且不包含 iOS、HarmonyOS、Web 或小程序发布目标。
-- `apps/mobile` 使用 uni-app x 蒸汽模式；`platformConfig.json` 仅启用 `APP-ANDROID`，`manifest.json` 的 `minSdkVersion` 为 `31`。
-- Mobile Gateway 随桌面应用启动和停止。
-- 不需要单独部署服务器，也不需要第二套业务数据库。
-- 现有 REST API 继续仅监听本机回环地址。
-- Gateway 调用 Core 服务，不重复实现状态流转规则。
-- 移动端不能直接访问 SQLite、Electron IPC 或 MCP。
-- 每台移动设备拥有可单独撤销的凭证。
-- 移动端凭证不以明文保存在 `uni.setStorage`、普通文件、日志或崩溃报告中。
-- 局域网访问必须由用户主动启用，并通过 TLS 服务端身份验证保护。
-- v1 离线模式只读。
-- 桌面端专属验收和特权执行边界保持不变。
+- Android 仅 API 31+；`apps/mobile` 仅 `APP-ANDROID`、Vapor 模式、`minSdkVersion=31`；包名/版本由单一来源生成并校验。
+- Gateway 默认关闭、由桌面进程托管、只绑定用户选定私有 IPv4；关闭/退出立即停监听并断开；现有本机 REST/MCP 仍仅监听回环。
+- Gateway 只通过 Core 移动门面调用业务服务，不直接访问 SQLite；`source=mobile`、设备 ID 与审计归属由 Core/Gateway 可信构造，客户端不可伪造。
+- `/mobile/v1` 只包含冻结路由；所有移动路由执行设备认证、到期检查、能力检查、Schema/上限/限流/超时/脱敏；移除旧 `projects/agents/验证/文件证据/管理控制` 路由。
+- 配对 2 分钟、一次性、原子消费、审批后领取一次 Token；Token 只存哈希、无 refresh、90 天到期；撤销后 REST 立即拒绝且 WSS 立即关闭。
+- Android 凭证 Keystore AES-GCM，明文不入 Storage/普通文件/日志/备份；Keystore/密文异常 fail closed；TLS 固定/链/有效期/IP SAN/主机名与明文拒绝通过真机验收。
+- 五 Tab 页面与 P0/P1 功能在 API31/33+ 真机可用；离线只读、过期标记、断线禁写、恢复先认证刷新；冲突不覆盖；无空壳/死按钮；TalkBack/字体缩放/触控/返回/键盘/减少动效达标。
+- 文档现状、API 契约、Core 映射、验收证据与正式 APK 一致；CI/发布均对应当前 `main` 提交，人工发布审批与 FlowTask 交付门禁真实通过。

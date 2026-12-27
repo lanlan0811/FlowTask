@@ -1,342 +1,335 @@
-# FlowTask Mobile — API 契约（提案）
+# FlowTask Mobile — API 契约（1.0.0，M0 冻结）
 
-> 状态：v1 API 契约提案，**尚未核实是否与现有路由一一对应**。  
-> 宿主：由 FlowTask 桌面进程托管的 Mobile Gateway 模块。<br>
-> 客户端：`apps/mobile` 中的 uni-app x Android 客户端，仅 Android，最低 Android 12（API 31）。
-> 基础路径：`/mobile/v1`
+> 状态：**1.0.0 契约基线（M0-01 冻结）**；`/mobile/v1` 的业务实现位于 M1–M4，当前仓库中尚未实现移动网关或这些端点。
+> 基线：2026-12-28，`main=6c53b27`、桌面版本 2.6.6。
+> 唯一共享实现来源：M2-01 新建的 `packages/mobile-contracts`（纯 TypeScript，不依赖 Node/Electron/Core）。
+> 每个端点的现有 Core 服务、新增缺口与阶段见 [M0 Core 映射](m0-core-mapping.md)。本文与计划 `.dsh/plans/mobile-android-1.0.0.md` 冲突时以计划为准；实现状态在 M5 最终文档中回填。
 
-## 1. 契约原则
+## 1. 目标、范围与冻结原则
 
-1. 本文定义的是面向移动端的适配层契约，不是 Core 内部 API。
-2. 实施前，必须将每项操作映射到现有 Core 应用服务；如果没有对应能力，应明确记录需要在 Core 中新增的能力。
-3. 不得将现有桌面 REST API 整体暴露出去。
-4. 不得暴露原始 SQLite 数据行、Core 内部实体、Electron IPC 消息或 MCP 工具 Schema。
-5. 所有写操作都必须由 Gateway 校验和授权，并通过 Core 服务执行。
-6. 移动端 DTO 应保持稳定、明确、有版本管理，并与数据库 Schema 解耦。
-7. JSON 响应中的时间戳统一使用 ISO-8601 UTC 格式。
-8. 在适用时沿用 FlowTask 已有的不透明标识符；不要为服务端管理的记录擅自生成客户端 ID。
+1. 手机通过桌面端托管的 Mobile Gateway，经局域网 HTTPS + WSS 访问授权范围内的任务管理、只读运行监控与前台实时刷新；桌面端 Core/SQLite 是唯一权威数据源。
+2. 1.0.0 只覆盖 P0 + P1：配对/连接、首页、任务、问题与文本/链接证据、运行（认知会话/FCVM 与真实记录只读）、动态、Gate/审计只读、设置/诊断、加密只读离线缓存。
+3. **明确不包含**：项目、负责人、“我的任务”、Agent 在线/存活模型、文件证据上传/下载、问题验证/关闭、任务删除/移动/依赖/验收标准/任务级验收写操作、Gate 管理/验证/放行/重试/回滚、FCVM 控制、Runner 命令、模板/头脑风暴/通知/多主机/设备管理控制面。
+4. 所有业务读写都通过 Core 服务/受限查询/可信移动写入入口完成；Gateway 不直接查询或写入业务 SQLite，不在适配层聚合原始行或复制状态机规则。
+5. 「运行」只展示 Core 已有认知会话/FCVM 记录与真实执行记录（周期/内环与 Gate 运行元数据），必须明确标注“最近上报”与数据时间；不把最近上报解释为进程存活，不显示虚构在线数。
+6. 旧 `api.md` 的提案内容（`/projects`、`/agents`、问题验证、文件证据、项目/负责人 DTO 等）已在本版本移除；处置清单见 [M0 Core 映射 §3.7](m0-core-mapping.md#37-旧草案路由处置)。
 
-## 2. 传输与通用行为
+## 2. 传输、认证与通用响应
 
-- 仅允许 HTTPS。
-- Android 客户端不得为联调关闭 TLS 校验或启用全局明文流量；证书固定要求见 [安全设计](security.md)。
-- 除非某个接口明确规定其他内容类型，否则请求和响应均使用 JSON。
-- 需要认证的接口必须携带设备凭证，例如 `Authorization: Bearer <device-token>`。
-- Token 必须属于单独配对的设备，不能使用桌面用户的通用 Token。
-- 使用标准 HTTP 状态码和统一错误响应结构。
-- 增加请求 ID，便于诊断和审计关联。
-- 只有底层 Core 操作提供可靠的版本/修订号时，才使用乐观并发控制。不要在适配层虚构版本语义。
+- **基础路径**：`/mobile/v1`。本机桌面 API `/api/*`、`/mcp` 继续只监听 `127.0.0.1`；移动网关使用独立端口、独立认证，只允许 HTTPS/WSS，不提供 HTTP 回退。
+- **TLS**：每次桌面安装生成独立本地 CA，CA 私钥由 Windows DPAPI 保护；为选定私有 IPv4 签发带 IP SAN 的短期叶证书。QR 固定 CA 公钥指纹（`sha256:` + CA SubjectPublicKeyInfo DER 的 SHA-256 小写十六进制）。手机必须校验：证书链到该 CA、CA 公钥指纹、有效期、IP SAN/主机名、TLS 1.2+；REST 与 WSS 共用同一策略。**禁止** `sslVerify:false`、信任所有证书、用户 CA 绕过、Android 全局明文放行；release 包禁止明文流量。CA 轮换要求所有设备重新配对。
+- **鉴权**：需要设备凭证的请求携带 `Authorization: Bearer <device-token>`；不接受查询参数/URL 中的 Token，不使用 Cookie，不使用桌面通用 Token。每请求都重新检查设备状态、到期与权限；撤销立即生效。Token 为 256 位随机不透明值（32 字节 base64url），只返回给领取请求一次，Gateway 仅存哈希；有效期 90 天、无 refresh Token。
+- **内容类型**：请求/响应均为 UTF-8 JSON，`Content-Type: application/json`；请求体不得超过 256 KiB（262144 字节），认证业务查询响应不得超过 1 MiB；对于超过防御性上限的响应，服务端返回脱敏错误，不截断 JSON 假装成功。
+- **时间/ID**：时间统一 ISO-8601 UTC；ID 沿用 Core 的不透明 UUID（不复用 Token/秘密）；游标为不透明字符串，客户端不得解析。
+- **请求 ID**：每个响应带 `X-Request-Id`（服务端生成）；错误体 `error.requestId` 与之相同。客户端不得依赖/提交自定义内部请求 ID。
+- **输出与错误**：只返回白名单 DTO；不返回原始数据库行、内部类型、堆栈、SQL、文件系统路径、环境变量、密钥、Token、配对秘密或完整审计快照。错误统一为：
+  ```json
+  {
+    "error": {
+      "code": "REVISION_CONFLICT",
+      "message": "数据已被其他端更新，请刷新后重试。",
+      "requestId": "req_...",
+      "details": { "currentRevision": 8 }
+    }
+  }
+  ```
+  `details` 可选且必须脱敏；不得依赖 `message` 做程序分支。
+- **超时/限速**：网关和 Core RPC 均有超时；限速按设备/IP 施加，超限返回 `429 RATE_LIMITED` 并带 `Retry-After` 秒数。配对挑战和领取另有更严格限速（见 §3）。具体限速阈值由 M1 安全实现确定并记录，接口语义固定。
+- **幂等/修订/分页**：见 §5。
 
-### 通用错误结构
+## 3. 二维码与配对
+
+### 3.1 二维码固定载荷
+
+桌面端在本机生成二维码（不调用第三方图片服务），载荷只包含以下 JSON 字段，无长期凭证、无桌面 Token、无 Cookie：
 
 ```json
 {
-  "error": {
-    "code": "INSUFFICIENT_PERMISSION",
-    "message": "This device is not allowed to perform this operation.",
-    "requestId": "req_..."
-  }
+  "host": "192.168.1.20",
+  "port": 47443,
+  "apiVersion": 1,
+  "serverId": "0b6f7c9e-6b1d-4a4e-9f2a-1a6f3f3b8f11",
+  "challengeId": "c5d4c4e1-0d9c-4ee0-9f0f-bb2b2c1a0001",
+  "challengeSecret": "base64url-32-random-bytes",
+  "caFingerprint": "sha256:64-lowercase-hex"
 }
 ```
 
-建议错误码：
+- `host` 必须是用户选定的私有 IPv4（仅绑定该网卡地址，禁止 `0.0.0.0`/公网/UPnP/端口转发），`port` 为 Gateway HTTPS 端口；`apiVersion` 必须为 1，手机不支持时在发起网络请求前拒绝并提示升级。
+- `challengeSecret` 密码学随机、高熵；挑战 **2 分钟有效、单次使用、原子消费**，错误次数过多即失效，并按设备和 IP 限速。二维码/日志/广播/错误响应绝不包含设备 Token。
+- 手机用 QR 中的 `caFingerprint` 固定 CA 身份；证书链、有效期、IP SAN/主机名、指纹任一失败即终止，不降级 HTTP。
 
-| 错误码 | 含义 |
-|---|---|
-| `UNAUTHENTICATED` | 缺少、无效或已过期的设备凭证 |
-| `DEVICE_REVOKED` | 设备授权已被撤销 |
-| `INSUFFICIENT_PERMISSION` | 设备不具备执行该操作所需的权限 |
-| `PAIRING_EXPIRED` | 配对挑战已过期或已被使用 |
-| `PAIRING_REJECTED` | 桌面端用户拒绝了配对请求 |
-| `VALIDATION_ERROR` | 请求体或查询参数无效 |
-| `NOT_FOUND` | 资源不存在，或该设备无权查看 |
-| `CONFLICT` | Core 检测到状态/版本冲突 |
-| `HOST_UNAVAILABLE` | 桌面宿主正在关闭或不可用 |
-| `CORE_OPERATION_FAILED` | Core 操作失败，且没有更具体的公开错误码 |
+### 3.2 配对请求与领取
 
-不得向客户端泄露堆栈跟踪、SQL 细节、文件系统路径、密钥或内部异常信息。
-
-## 3. 配对与设备接口
-
-配对接口是唯一不要求已有设备 Token 的接口。它们仍然必须验证有效的配对挑战和服务端身份。
-
-| 方法 | 路径 | 用途 |
+| 方法与路径 | 鉴权 | 说明 |
 |---|---|---|
-| `POST` | `/pair` | 提交二维码配对挑战并请求桌面端审批 |
-| `GET` | `/device` | 读取当前设备身份、权限和授权状态 |
-| `DELETE` | `/device` | 撤销/断开当前设备凭证 |
-| `GET` | `/connection` | 检查已认证的主机状态和 API 能力 |
+| `POST /pairing/requests` | 配对挑战 + TLS 固定；无 Bearer | 提交二维码挑战，进入等待桌面 UI 审批。 |
+| `POST /pairing/requests/{requestId}/claim` | 请求专属轮询秘密；无 Bearer | 轮询并在桌面批准后一次领取 Token；未批准不会签发。 |
 
-### `POST /pair` — 请求示例
+`POST /pairing/requests` 请求体（严格 Schema，未知字段拒绝）：
 
 ```json
 {
-  "challengeId": "pair_...",
-  "oneTimeSecret": "...",
+  "challengeId": "c5d4c4e1-0d9c-4ee0-9f0f-bb2b2c1a0001",
+  "challengeSecret": "base64url-32-random-bytes",
   "device": {
-    "name": "My phone",
+    "name": "我的 Android 手机",
     "platform": "android",
     "appVersion": "1.0.0"
   }
 }
 ```
 
-响应应表示“等待审批”状态，不得在桌面端批准之前签发 Token。
+- `device.name` 1–80 字符（UTF-8 控制字符/换行拒绝）；`platform` 固定 `android`；`appVersion` 1–32 可见 ASCII 字符（建议 semver）。桌面审批页显示设备名称/平台/应用版本/请求时间；设备名已由桌面用户确认，可安全显示。
+- 成功响应 `202 Accepted`：`{ "status": "pending_approval", "requestId": "<uuid>", "pollSecret": "<256-bit base64url>", "expiresAt": "<ISO UTC>" }`。`pollSecret` 只存哈希，不出现在日志/二维码/广播；请求与二维码挑战在 `expiresAt`（最迟挑战创建后 2 分钟）失效。
+- 只有桌面 UI 明确批准后才可领取 Token；桌面拒绝后领取返回 `403 PAIRING_REJECTED`，挑战/请求立即失效。挑战在创建配对请求时原子消费，重放/并发不能产生第二个有效请求或 Token。
 
-```json
-{
-  "status": "pending_approval",
-  "requestId": "pair_request_..."
-}
-```
+`POST /pairing/requests/{requestId}/claim` 请求体：`{ "pollSecret": "<256-bit base64url>" }`。同一请求的领取秘密只能成功领取一次；请求体未知字段拒绝。
 
-桌面端批准后，移动端通过安全的完成步骤获取设备凭证。具体采用轮询还是 WebSocket 完成流程，应在实施阶段确定；不得把尚未批准、可重复使用的 Token 放进二维码。
+| 状态 | HTTP | 响应/错误 | 手机处理 |
+|---|---:|---|---|
+| 等待审批 | 202 | `{ "status": "pending_approval", "expiresAt": "..." }` | 按退避继续轮询，不创建新配对请求 |
+| 已批准且首次领取 | 200 | `{ "status": "approved", "deviceId": "...", "token": "<base64url>", "device": {...}, "permissions": [...], "expiresAt": "..." }` | 立即用 Keystore 加密保存凭证，执行 `GET /connection` 验证 |
+| 桌面已拒绝 | 403 | `error.code = PAIRING_REJECTED` | 清理待配对状态，提示重新让桌面生成二维码 |
+| 过期/已领取/重放/挑战失效 | 410 | `error.code = PAIRING_EXPIRED` | 清除待配对状态，重新配对；不得复用 `pollSecret` |
+| 领取秘密错误/未知请求 | 401 | `error.code = UNAUTHENTICATED` | 不泄露请求存在性；提示重新扫描 |
+| 失败过多或限速 | 429 | `error.code = RATE_LIMITED` + `Retry-After` | 等待后重新让桌面生成挑战；不得暴力重试 |
 
-### `GET /device` — 响应示意
+- 领取成功响应是 Token 唯一一次明文出现；Gateway 只存 Token 哈希，无法回显。若手机在收到 200 前断网/丢失响应，必须重新配对，不得期望恢复 Token。
+- Token 过期（90 天）或丢失后重新配对；不提供 refresh 路由。
 
-```json
-{
-  "deviceId": "device_...",
-  "name": "My phone",
-  "platform": "android",
-  "status": "active",
-  "permissions": [
-    "projects:read",
-    "tasks:read"
-  ],
-  "createdAt": "2026-01-01T00:00:00.000Z"
-}
-```
+### 3.3 当前设备与连接检查
 
-### `GET /connection` — 响应示意
-
-```json
-{
-  "status": "connected",
-  "serverId": "server_...",
-  "serverName": "FlowTask Desktop",
-  "apiVersion": "1",
-  "desktopVersion": "x.y.z",
-  "capabilities": [
-    "tasks:read",
-    "tasks:write",
-    "agents:read"
-  ],
-  "serverTime": "2026-01-01T00:00:00.000Z"
-}
-```
-
-只允许公布已经实现、且已授权给当前配对设备的能力。
-
-## 4. 仪表盘
-
-| 方法 | 路径 | 用途 |
+| 方法与路径 | 能力 | 响应摘要 |
 |---|---|---|
-| `GET` | `/dashboard` | 首页概览数据 |
-| `GET` | `/dashboard/activity` | 最近动态 |
-| `GET` | `/dashboard/attention` | 需要关注/处理的事项 |
+| `GET /connection` | 设备固有 `device:read` | `{status:"connected", serverId, serverName, apiVersion:1, desktopVersion, serverTime, capabilities:[...]}`；`capabilities` 只列已实现且授予当前设备的有效能力（包括固有能力） |
+| `GET /device` | 设备固有 `device:read` | `{device:{id,name,platform:"android",createdAt,expiresAt}, permissions:[...], server:{serverId,serverName,apiVersion,desktopVersion}, serverTime}`；不返回 Token 哈希、对端 IP/密钥等内部信息 |
+| `DELETE /device` | 设备固有 `device:revoke-self` | 成功 `204`；Gateway 立即撤销该设备、关闭现有 WSS、拒绝后续请求，并记录可信 `source=mobile` 审计 `device.revoke`。本机应在确认结果后清除凭证；网络失败时不得声称已撤销成功，仍需本地清除并建议桌面端核验 |
 
-仪表盘响应应是专门设计的聚合 DTO。不得要求客户端下载所有任务，再在本地计算全局统计数据。
+`capabilities`/`permissions` 的完整目录、授权默认与事件映射见 §6。桌面端修改权限或撤销设备立即生效；手机应重新请求 `/connection` 与 `/device` 更新 UI。
 
-响应结构示例：
+## 4. 端点清单
 
-```json
-{
-  "generatedAt": "2026-01-01T00:00:00.000Z",
-  "projects": {
-    "total": 0,
-    "active": 0
-  },
-  "tasks": {
-    "total": 0,
-    "todo": 0,
-    "inProgress": 0,
-    "blocked": 0,
-    "completed": 0
-  },
-  "attentionCount": 0
-}
-```
+> 每个端点都先认证（配对端点除外），再检查表中能力；无效/吊销设备在查找业务资源之前拒绝。
+> 标记为“幂等”的端点必填 `Idempotency-Key`；标记为“期望修订”的端点请求体必须携带期望值，事务内 CAS。
+> 所有列表使用不透明游标分页：`limit` 默认 20、最大 50（整数）；`cursor` 来自上一页 `nextCursor`；越界/非法参数返回 `VALIDATION_ERROR`。响应形如 `{ "items": [...], "nextCursor": "..."|null }`，除非另有说明。
+> 下一节给出关键 DTO 语义；精确 TypeScript/Zod Schema 由 `packages/mobile-contracts` M2-01 固化并共享测试样例。
 
-具体计数口径和状态名称，实施时必须与 Core 实际领域模型保持一致。
+### 4.1 配对、设备与连接
 
-## 5. 项目与任务
+已在 §3 定义：
+`POST /pairing/requests`、`POST /pairing/requests/{requestId}/claim`、`GET /connection`、`GET /device`、`DELETE /device`。
 
-| 方法 | 路径 | 用途 |
-|---|---|---|
-| `GET` | `/projects` | 获取当前设备可见的项目列表 |
-| `GET` | `/tasks` | 按受支持的筛选条件和分页参数查询任务 |
-| `GET` | `/tasks/:id` | 获取任务详情 |
-| `GET` | `/tasks/:id/tree` | 获取任务子树/层级结构 |
-| `POST` | `/tasks` | 创建任务 |
-| `PATCH` | `/tasks/:id` | 更新受支持的任务字段 |
-| `POST` | `/tasks/:id/progress` | 提交进度更新 |
-| `POST` | `/tasks/:id/evidence` | 在 Core 支持的前提下附加证据 |
+### 4.2 首页、关注项、动态
 
-### 查询参数约定
+| 方法 | 路径 | 能力 | 说明 |
+|---|---|---|---|
+| GET | `/dashboard` | `dashboard:read` | 首页概览：真实计数 + 最近 5 条动态；无项目数/Agent 在线数 |
+| GET | `/dashboard/attention` | `dashboard:read` | 待处理事项分页（分页约定） |
+| GET | `/activity` | `activity:read` | 聚合活动历史分页；只读 |
 
-`GET /tasks` 仅在参数能够清晰映射到现有 Core 查询能力时，才支持以下筛选条件：
+- `GET /dashboard` 响应：
+  ```json
+  {
+    "generatedAt": "2026-12-28T00:00:00.000Z",
+    "taskCounts": {
+      "total": 12, "pending": 3, "inProgress": 2, "completed": 6, "cancelled": 1,
+      "blockedByDependencies": 1
+    },
+    "issueCounts": { "open": 2, "inProgress": 1, "severeOpen": 1 },
+    "attentionCount": 4,
+    "recentActivity": [
+      { "id": "...", "category": "task", "action": "task.update", "summary": "...", "entityId": "...", "taskId": "...", "occurredAt": "...", "source": "ui" }
+    ]
+  }
+  ```
+  计数口径严格采用 [M0 Core 映射 §4.1](m0-core-mapping.md#41-首页关注项和动态口径m2-必须按此从-core-事实计算)：`blockedByDependencies` 是待办/进行中且存在未完成直接依赖的任务数；`severeOpen` 是待办/进行中且严重度 fatal/serious 的问题数；`attentionCount` 与 `/dashboard/attention` 同口径；`recentActivity` 与 `/activity` 同口径且最多 5 条。不得在手机或 Gateway 全量下载任务后统计。
+- `GET /dashboard/attention` 的 item：`{ kind:"issue"|"task", id, title, reason, taskId?, severity?, status?, updatedAt }`；reason 仅允许 `issue_open`、`issue_in_progress`、`unmet_dependency`、`manual_review_pending`。不新增领域状态。
+- `GET /activity` 的 item：`{ id, category:"task"|"issue"|"evidence"|"cognitive_session"|"delivery_gate", action, summary, entityId, taskId: uuid|null, occurredAt, source:"ui"|"rest"|"mcp"|"mobile"|"fcvm" }`；按 `occurredAt DESC, id DESC` 排序；不包含 Agent 活动、不返回原始快照/环境/路径/堆栈。
+- `dashboard:read` 是首页摘要读取能力，包含最多 5 条最近动态摘要与关注项标题；详情/完整历史仍由 `tasks:read`/`issues:read`/`activity:read` 等能力控制。服务端按能力裁剪，不足时返回 403，不静默改口径。
 
-- `projectId`
-- `status`
-- `assignee`
-- `parentId`
-- `updatedAfter`
-- `cursor` / `limit`，或仓库当前已采用的分页约定
+### 4.3 任务
 
-不要增加代价高昂、没有数量上限的列表查询。必须设置合理的默认分页大小和最大分页大小。
+| 方法 | 路径 | 能力 | 幂等/修订 | 说明 |
+|---|---|---|---|---|
+| GET | `/tasks` | `tasks:read` | — | 任务平铺列表。查询：`status`、`priority`、`tag`、`parentId`、`rootOnly`、`search`（≤200）、`dueBefore`、`cursor`、`limit`；不接受 `projectId`/`assignee` |
+| GET | `/tasks/tree` | `tasks:read` | — | 按根任务分组的任务树。查询：`rootTaskId?`、`maxDepth?`（1–10，默认 3）；服务端最多 500 节点，超出返回截断的确定性子树并置 `truncated:true` |
+| GET | `/tasks/{id}` | `tasks:read` | — | 任务详情（白名单，见下） |
+| POST | `/tasks` | `tasks:create` | 幂等；子任务需 `expectedParentRevision` | 创建任务（根任务或子任务）；不接收验收标准/position/依赖/移动字段 |
+| PATCH | `/tasks/{id}` | `tasks:update` | 期望 `expectedRevision` | 编辑受支持字段/状态；Core 状态机；冲突 409 |
+| POST | `/tasks/{id}/progress` | `tasks:progress` | 幂等；期望 `expectedRevision` | 进度 0–99 + note；仅进行中任务 |
 
-### DTO 设计建议
+- 任务摘要/基础字段：`id,parentId,title,description,status,priority,dueAt,blockDeep,position,tags,startedAt,completedAt,progressPercent,progressNote,progressUpdatedAt,createdAt,updatedAt,revision`。没有 `projectId`/`assignee`/负责人字段。
+- `POST /tasks` 严格请求体：`{ "title", "parentId"?: uuid|null, "description"?, "priority"?, "dueAt"?: ISO|null, "blockDeep"?, "tags"?: string[], "expectedParentRevision"?: int }`；`title` 1–500，`description` ≤20000，`tags` 最多 20 个且每个 1–50 字符。仅当 `parentId` 非空时 `expectedParentRevision` **必填**；根任务不允许携带该字段。`parentId:null` 与省略等价。
+- `PATCH /tasks/{id}` 严格请求体：基础字段/状态的可选子集 + 必填 `expectedRevision`；至少修改一个字段。支持 `title/description/priority/dueAt/blockDeep/tags/status`；`status ∈ pending|in_progress|completed|cancelled`，迁移规则由 Core 判断（移动端不能提交验收；不能追加 `acceptance`/`criteria`/`position` 等字段）。`status=completed` 若被 Core 规则拒绝，返回 `STATE_CONFLICT`，不是人工验收。
+- `POST /tasks/{id}/progress` 请求体：`{ "expectedRevision": int, "percent": 0–99, "note": 1–500 }`；同任务 `in_progress` 才能上报，`100` 只由任务完成时 Core 写入。
+- `GET /tasks/tree` 响应：`{ "items": TaskTreeNode[], "truncated": boolean, "maxDepth": number, "maxNodes": 500 }`；`TaskTreeNode` 是任务摘要 + `children: TaskTreeNode[]`；节点只来自 Core `TasksService.tree` 的层级和 `position` 顺序。
+- `GET /tasks/{id}` 响应：`{ task, parent: TaskRef|null, criteria: Criterion[], childSummaries: TaskRef[], childCount, issueSummaries: IssueSummary[], issueCount }`；数组均有上限（M2 契约固定并测试，至少：criteria ≤100、子任务摘要 ≤50、问题摘要 ≤50；超出用对应 `*Count`/独立分页接口获取）。`Criterion` 只读：`{ id, content, status:"pending"|"passed"|"rejected", requireManualReview, position }`；没有验收提交接口。证据与 Git 通过 §4.4 独立只读端点；不包含 `brainstormSources`、artifact 路径、Git 路径、原始审计快照。
+- 任务列表和树不返回证据/问题详情/验收提交全文；需要时调用各自分页端点。
+- 创建接口响应 `201` 返回任务摘要；进度接口返回 200 更新后的任务摘要；PATCH 返回 200 任务摘要。客户端保存成功以服务端响应为准。
 
-任务列表 DTO 只应包含移动端必需字段，例如：
+### 4.4 问题、证据与 Git 证据
 
-```json
-{
-  "id": "task_...",
-  "title": "Example task",
-  "status": "in_progress",
-  "progress": 40,
-  "projectId": "project_...",
-  "parentId": null,
-  "updatedAt": "2026-01-01T00:00:00.000Z"
-}
-```
+| 方法 | 路径 | 能力 | 幂等/修订 | 说明 |
+|---|---|---|---|---|
+| GET | `/issues` | `issues:read` | — | 列表：查询 `taskId?`、`status?`、`severity?`、`cursor`、`limit` |
+| GET | `/issues/{id}` | `issues:read` | — | 详情：描述、严重度、状态、标准、验证记录（白名单/上限）；无验证/关闭/编辑入口 |
+| POST | `/issues` | `issues:create` | 幂等；期望 `expectedTaskRevision` | 创建问题；不允许客户端指定 `acceptanceMode` |
+| GET | `/tasks/{id}/evidence` | `evidence:read` | — | 文本/链接证据与文件证据元数据只读，分页；无上传/下载 URL |
+| POST | `/tasks/{id}/evidence` | `evidence:create` | 幂等；期望 `expectedTaskRevision` | 仅 `kind=note|link`；不接受文件/artifact 字段 |
+| GET | `/tasks/{id}/git-commits` | `evidence:read` | — | Git 证据只读，返回上限内的关联提交元数据；不返回仓库路径/Git 原始输出；无绑定/记录路由 |
 
-确切的状态枚举、进度范围、必填字段和层级语义必须来自当前 Core 契约。以上仅为示例，不构成新的领域定义。
+- 问题摘要：`{ id, taskId, title, description, severity, status, acceptanceMode, revision, createdAt, updatedAt, resolvedAt }`；`IssueSummary` 可另含 criteria。问题详情附 `criteria` 与 `verifications`；验证记录统一只读并带 `source`/`mode`/时间，来源为 UI 的人工记录仅展示，不允许移动端验证。
+- `POST /issues` 严格请求体：`{ "taskId", "expectedTaskRevision": int, "title", "description"?, "severity"?, "criteria"?: string[] }`；`title` 1–500、`description` ≤20000、`severity ∈ fatal|serious|normal|suggestion`（默认 normal）、`criteria` ≤100 条（每条 ≤4000）。**不接受** `acceptanceMode`/`status`/`resolvedAt`/内部字段；Core 按默认策略强制 `fatal/serious` 为人工验收方式。响应 `201` 返回问题详情。
+- 证据只读 item：`{ id, taskId, issueId, criterionId, kind:"note"|"link"|"file", title, content?, source, createdAt, artifact?: { originalName, mime, size, sha256, createdAt } }`。`file` 仅提供安全元数据，**绝不返回** `artifact.relativePath`、存储目录、下载链接或文件内容；`note/link` 的 `content` 可返回；所有字符串做安全输出，前端按纯文本/安全 Markdown 渲染，不执行脚本。
+- `POST /tasks/{id}/evidence` 严格请求体：`{ "expectedTaskRevision": int, "kind":"note"|"link", "title": 1–500, "content": 1–20000, "issueId"?: uuid, "criterionId"?: uuid }`；`link` 内容必须是 `http/https` URL，由 Core 校验。响应 `201` 返回证据元数据。
+- Git 证据 item：`{ id, taskId, sha, branch, subject, author, committedAt, filesChanged, insertions, deletions, source, createdAt }`；一次默认最多 50 条（M2 契约固化并可配为最多 100），超出用查询上限截断并明确标记（不静默丢数据）；不包含 `gitRepo.path`、`repoLog/show` 或任何写路由。
 
-### 写操作安全要求
+### 4.5 运行页（认知会话/FCVM 只读）
 
-- `POST /tasks`、`PATCH /tasks/:id` 以及进度/证据接口必须调用 Core 应用服务。
-- 状态流转、校验、依赖规则和持久化仍由 Core 负责。
-- Gateway 不得接受任意内部字段，也不允许客户端覆盖审计来源元数据。
-- 如果现有服务模型支持，Gateway 应向 Core 调用附加可信的操作者/设备上下文。
-- 如果 Core 因状态过期或流转不合法而拒绝操作，应返回 `CONFLICT`。
+| 方法 | 路径 | 能力 | 说明 |
+|---|---|---|---|
+| GET | `/cognitive/sessions` | `runs:read` | 会话列表；查询 `status?`、`rootTaskId?`、`origin?`、`controller?`、`cursor`、`limit` |
+| GET | `/cognitive/sessions/{id}` | `runs:read` | 会话详情只读；目标、进度、执行/内环最近上报、等待原因、是否需要人工、数据时间 |
+| GET | `/cognitive/sessions/{id}/cycles` | `runs:read` | 真实周期/执行记录分页；触发类型、状态、内环、决策/验证、起止时间 |
 
-## 6. 问题（Issues）
+- 只读数据必须标明“最近上报”和数据时间；不提供任何接管、交还、重跑、暂停、恢复、继续、终止、rearm、Runner 或人工放行接口。
+- `CognitiveSession` 移动投影保留 `id/rootTaskId/status/origin/controller/goalEpoch/objective/revision/createdAt/updatedAt/startedAt/endedAt/lastCycleAt`；`GET .../cycles` 的 item 保留 `id/seq/triggerKind/status/startedAt/finishedAt/attempt/innerLoop/decision/decisionReason/verifyOk` 等安全字段（精确字段由 M2-01 契约锁定，禁止原始触发内部键/内部路径/未白名单状态）。
+- 会话详情可展示 `state` 中的目标、进度、执行（含 `lastReportedAt`/`innerLoop.updatedAt`）、等待原因/是否需要人工；不得把 `updatedAt`/`lastCycleAt` 解释为进程在线或存活。无数据时不伪造会话/周期。
 
-| 方法 | 路径 | 用途 |
-|---|---|---|
-| `GET` | `/issues` | 获取问题列表 |
-| `GET` | `/issues/:id` | 获取问题详情 |
-| `POST` | `/issues` | 创建问题 |
-| `POST` | `/issues/:id/verify` | 仅当存在明确允许移动端调用的 Core 操作时，才可验证/解决问题 |
+### 4.6 Delivery Gate 与审计（只读）
 
-`/verify` 是有条件的路由。不能仅因为提案中列出了它就直接实现。首先必须确认现有问题生命周期、权限模型，以及移动端是否允许执行验证。如果验证属于仅限桌面端的人工验收操作，v1 应删除该路由。
+| 方法 | 路径 | 能力 | 说明 |
+|---|---|---|---|
+| GET | `/tasks/{id}/delivery-gate` | `gates:read` | 解析任务所属根任务的 Gate 概览只读 |
+| GET | `/tasks/{id}/delivery-gate/runs` | `gates:read` | 历史运行摘要只读；`limit` 默认 20 最大 50 |
+| GET | `/delivery-gates/runs/{runId}` | `gates:read` | 运行详情只读（白名单投影） |
+| GET | `/audit` | `audit:read` | 审计摘要列表分页；`entityType?`、`entityId?`、`cursor`、`limit` |
+| GET | `/audit/{id}` | `audit:read` | 单条审计摘要只读，仍不含原始 before/after 快照 |
 
-## 7. Agent 与认知/FCVM 视图
+- `/tasks/{id}/delivery-gate` 由 Core 解析 Gate 根任务并调用只读概览；响应只含脱敏字段：`{ rootTaskId, rootTitle, rootExists, required, enforced, profile, workspaceBound, currentRun: RunSummary|null, readiness:{ready,reasons?}, counts, completionAllowed, snapshotMatches, revalidationRequired, blockingCodes }` 等白名单字段。**不返回** `policy`、`workspaceRoot`、`workspaceError` 路径、命令可执行文件/参数/工作目录或原始快照。
+- Gate 历史项：`{ id, rootTaskId, sessionId, status, outcome, profile, attempt, revision, snapshotHash, policyVersion, createdAt, startedAt, completedAt, invalidatedAt, invalidationReason }`；无策略 JSON/命令/路径。
+- Gate 详情附加：`checks`（id/checkKey/title/required/kind/status/evidenceType/exitCode/times/summary）、`evidence`（id/checkId/evidenceType/valid/invalidatedAt/invalidatedReason/conclusion/summary）、`executions`（id/checkId/status/exitCode/timedOut/cancelled/stdoutBytes/stderrBytes/startedAt/completedAt/errorSummary）、`repairs`（id/checkId/description/targetTaskId/issueId/createdAt）。**不返回**原始 `policySnapshot`、`snapshot` 路径、Runner `environment`/`outputLocation`/原始 stdout/stderr、原始证据 content、可执行命令、重试/取消/提交/人工审核/策略接口。`errorSummary`/summary 必须由 Core/Gateway 脱敏，禁止绝对路径/SQL/堆栈/Token。
+- `/audit` 只允许 `entityType`（`task|issue|evidence|cognitive_session|delivery_gate` 等 Core 白名单）与 `entityId` 过滤；响应 item 仅 `{ id, entityType, entityId, action, source, actor, summary, createdAt }`。`audit:read` 不允许读取原始 before/after 快照、回滚预览或回滚。
+- 手机端 Gate/审计完全只读；不提供启动验证、人工审核、策略修改、放行、重试、取消、回滚、Runner 命令或数据库恢复。
 
-| 方法 | 路径 | 用途 |
-|---|---|---|
-| `GET` | `/agents` | Agent 状态及其分配任务概览 |
-| `GET` | `/agents/activity` | Agent 执行报告/活动记录 |
-| `GET` | `/cognitive/sessions` | FCVM 会话列表，只读 |
-| `GET` | `/cognitive/sessions/:id` | FCVM 会话详情，只读 |
-| `GET` | `/cognitive/sessions/:id/cycles` | FCVM 周期历史，只读 |
+## 5. 幂等、修订与分页
 
-重要约束：
+### 5.1 幂等
 
-- Agent 状态应反映现有 Agent 集成实际上报的信息。不得声称某个上报状态就能证明底层进程仍然存活。
-- v1 的 FCVM 接口全部只读。
-- FCVM 数据必须通过合适的 Core 查询/应用服务边界获取。Gateway 不得直接查询 SQLite。
-- 如果不存在受支持的 Core 查询服务，应先在 Core 中增加查询服务，或暂缓移动端该页面。
-- v1 不得增加接管、控制、干预或执行类接口。
+- 必填 `Idempotency-Key` 的端点：`POST /tasks`、`POST /tasks/{id}/progress`、`POST /issues`、`POST /tasks/{id}/evidence`。缺失/非法（必须 16–128 字符 `[A-Za-z0-9_-]`）返回 400 `VALIDATION_ERROR`。
+- 键作用域为 `(deviceId, method, path, key)`。Core 在同一事务中原子写入业务数据与幂等结果（设备 ID、方法、路径、请求哈希、状态码、响应 JSON、创建/过期时间）；成功结果至少保留 24 小时，独立新表（不进业务回滚快照）。
+- 相同键 + 相同请求内容且之前已成功：返回原 HTTP 状态/响应体，响应头带 `Idempotency-Replayed: true`；相同键 + 不同请求内容：`409 IDEMPOTENCY_CONFLICT`，不执行任何写入。事务失败/未提交不持久化成功结果。超时/结果不确定：返回 `RESULT_UNCERTAIN`，手机必须刷新核实，不自动盲目重试；在 TTL 内用户主动重试相同请求可由幂等表安全返回原结果。
+- 配对请求/Token 领取不使用普通幂等键；`pollSecret` 与挑战单次消费，领取成功响应缺失时必须重新配对，服务端不回显 Token。
 
-## 8. 审计与 Delivery Gate
+### 5.2 修订号与并发控制
 
-| 方法 | 路径 | 用途 |
-|---|---|---|
-| `GET` | `/audit` | 只读审计历史 |
-| `GET` | `/delivery-gates` | 只读 Delivery Gate 列表 |
-| `GET` | `/delivery-gates/:id` | 只读 Delivery Gate 详情 |
+- 每个任务与问题有真实、持久的 `revision`（整数，初始 1，随该实体自身业务字段的成功更新在同一事务内递增；不支持回滚到旧值）。迁移旧库时从 1 起算。
+- 移动端写操作：
+  - `PATCH /tasks/{id}` 与 `POST /tasks/{id}/progress` 必填 `expectedRevision`；
+  - `POST /issues`、`POST /tasks/{id}/evidence` 必填 `expectedTaskRevision`；
+  - `POST /tasks` 若创建子任务（`parentId` 非空）必填 `expectedParentRevision`；根任务无期望修订。
+- 期望修订比较与写入在同一 Core 事务内完成；不匹配返回 `409 REVISION_CONFLICT`、零写入；最新值在 `details.currentRevision`（只给调用者本就有权读取的资源的版本）。客户端必须展示“数据已被其他端更新”，重新加载后再由用户决定是否重试，不静默覆盖。
+- 幂等重放命中先返回历史成功结果，不因后续修订变化误报冲突；新请求严格校验修订。Core 的桌面/REST/MCP/FCVM 写入同样递增修订，不能只在适配层维护版本。状态流转、人工验收等语义仍由 Core 规则决定；`STATE_CONFLICT` 与 `REVISION_CONFLICT` 是不同错误码。
 
-这些接口必须以现有 Core 查询服务和授权规则为前提。v1 不得通过移动端 API 暴露策略修改、Gate 强制放行或回滚操作。
+### 5.3 分页与上限
 
-## 9. WebSocket 事件通道
+- 列表默认 `limit=20`、最大 `50`；`cursor` 不透明，乱序/过长为 400 `VALIDATION_ERROR`。响应 `{ items, nextCursor }`，`nextCursor=null` 表示无更多。
+- 任务树：`maxDepth` 默认 3、范围 1–10；节点上限 500；达到上限时返回按 `position` 顺序确定的截断子树并明确 `truncated:true`（可继续以 `rootTaskId` 请求更小子树）。
+- 证据/Git：证据分页；Git 一次默认/最多 50–100 条（M2-01 锁定具体数值并进入共享契约），超限有明确截断标志，不静默截断无提示。
+- 请求体 256 KiB、响应 1 MiB 上限见 §2；核心字段长度约束沿用 Core 领域校验（标题 500、描述/证据 20000、进度 note 500、问题标准 100 条等），Gateway 必须拒绝尝试扩展这些上限的输入。
+- 列表不接受任意排序/搜索注入；全部条件以白名单 Schema 校验。
 
-建议端点：`GET /mobile/v1/events`。通过设备身份认证后升级为 WebSocket 连接。
+## 6. 能力目录与权限语义
 
-事件结构示意：
+1.0.0 冻结 15 个能力：2 个设备固有能力、4 个普通只读、5 个写入、4 个敏感只读：
 
-```json
-{
-  "eventId": "evt_...",
-  "cursor": "opaque-cursor",
-  "type": "task.updated",
-  "resource": {
-    "type": "task",
-    "id": "task_..."
-  },
-  "occurredAt": "2026-01-01T00:00:00.000Z"
-}
-```
+| 能力 | 类别 | 默认 | 覆盖（摘要） |
+|---|---|---|---|
+| `device:read` | 设备固有 | 自动授予，不可移除 | `/device`、`/connection` |
+| `device:revoke-self` | 设备固有 | 自动授予，不可移除 | `DELETE /device` |
+| `dashboard:read` | 普通只读 | 关闭 | `/dashboard`、`/dashboard/attention` |
+| `activity:read` | 普通只读 | 关闭 | `/activity` |
+| `tasks:read` | 普通只读 | 关闭 | `/tasks`、`/tasks/tree`、`/tasks/{id}` |
+| `tasks:create` | 写入 | 关闭 | `POST /tasks` |
+| `tasks:update` | 写入 | 关闭 | `PATCH /tasks/{id}` |
+| `tasks:progress` | 写入 | 关闭 | `POST /tasks/{id}/progress` |
+| `issues:read` | 普通只读 | 关闭 | `/issues`、`/issues/{id}` |
+| `issues:create` | 写入 | 关闭 | `POST /issues` |
+| `evidence:read` | 敏感只读 | 关闭 | `/tasks/{id}/evidence`、`/tasks/{id}/git-commits` |
+| `evidence:create` | 写入 | 关闭 | `POST /tasks/{id}/evidence` |
+| `runs:read` | 敏感只读 | 关闭 | `/cognitive/sessions*` 三个只读端点 |
+| `gates:read` | 敏感只读 | 关闭 | Gate 三个只读端点 |
+| `audit:read` | 敏感只读 | 关闭 | `/audit`、`/audit/{id}` |
 
-初始事件类型可包括：
+- 默认拒绝：新设备仅拥有两个固有能力；桌面审批 UI 由用户逐项选择其他能力并保存，权限范围是整个工作区（无项目级 ACL）。`GET /connection` 仅公布已实现且已授予的能力，未授予的能力对应的路由返回 403 `INSUFFICIENT_PERMISSION`，服务端不能靠 UI 隐藏控件代替鉴权。
+- 路由未授权时返回 403；资源不存在/被裁剪后不可见返回 404，不泄露资源是否存在。跨设备请求不受理；设备 A 不能撤销/操作设备 B。
+- 权限由桌面端管理并即时生效；手机端仅能查看自己的权限。其他已配对设备列表/管理、权限变更只在桌面端，不提供移动端 `/devices` 管理 API。
 
-- `task.created`、`task.updated`
-- `issue.created`、`issue.updated`
-- `agent.activity`
-- `cognitive.session.updated`
-- `delivery_gate.updated`
+## 7. WebSocket 事件通道
 
-只能发布当前认证设备有权查看的事件。避免在事件载荷中放入完整敏感资源数据；客户端应通过 REST 重新获取资源。
+- 端点：`GET /mobile/v1/events`（`Upgrade: websocket`，HTTPS 之上的 WSS）。握手必须携带与 REST 相同的 Bearer Token，并执行相同的 CA 固定/证书链/有效期/IP SAN/主机名校验；TLS 或设备鉴权失败在升级前拒绝。
+- **仅通知**：服务端只发送最小失效通知，不发送完整任务/问题/证据/认知/Gate 资源或 Token。事件结构：
+  ```json
+  {
+    "eventId": "<uuid>",
+    "type": "task.changed",
+    "resourceType": "task",
+    "resourceId": "<uuid>",
+    "occurredAt": "2026-12-28T00:00:00.000Z"
+  }
+  ```
+  `resourceType`/`resourceId` 在 `dashboard.changed`/`activity.changed` 中为 `null`；`eventId` 可用于短时去重。1.0.0 **没有**事件游标/持久回放，服务端不承诺补发断线期间事件。
+- 事件类型与所需能力：
+  - `task.changed`（tasks:read）；`issue.changed`（issues:read）；`evidence.changed`/`git.changed`（evidence:read）；`cognitive.changed`（runs:read）；`delivery_gate.changed`（gates:read）；`dashboard.changed`（dashboard:read）；`activity.changed`（activity:read）。
+  - 事件按当前设备权限过滤；客户端不能发送任意事件名/主题来订阅或扩大可见范围，也不存在任意订阅特权事件流的授权依据。
+- 客户端收到事件后仅使相关查询失效并通过 REST 重新获取；多重/重复/乱序/漏收事件不得直接改变业务事实。重连或回到前台后先重新认证并刷新关键数据，再恢复写操作。
+- 服务端限制连接数、入站/出站消息大小与空闲时间；入站消息只有协议级心跳/关闭且受严格校验，单条消息上限 4 KiB；连接限制由 M2 安全实现记录并测试。设备撤销/到期/关闭移动访问时立即关闭该设备全部 WSS；权限集合变化时也关闭并让客户端重连刷新。
+- 关闭码：`4401` 设备撤销/到期（清凭证并重新配对）；`4403` 权限变化/不再有权（刷新 `/connection` 与 `/device` 后重连）；`1012` 服务重启/关闭（按退避重连）。`1008` 可用于协议违例；不得把这些码当作业务响应替代 REST。
+- 重连采用有上限指数退避（M4-01 契约测试要求），前台恢复时主动重新认证/刷新；Android 后台/锁屏不保证连接存活，1.0.0 不做本地通知或后台常驻实时。
 
-### 重连机制
+## 8. 错误码表
 
-- 客户端采用有上限的指数退避策略重连。
-- 如果实现了游标回放，服务端应返回最后确认游标之后的事件。
-- 如果游标已过期或不支持回放，客户端应执行数据刷新。
-- 必须能够安全处理重复和乱序事件。
-- WebSocket 是前台增强能力，不保证后台持续送达。
+| 错误码 | HTTP | 含义/客户端动作 |
+|---|---:|---|
+| `VALIDATION_ERROR` | 400 | 输入/游标/上限/未知字段无效；修正输入，不重试相同请求 |
+| `UNAUTHENTICATED` | 401 | 缺少/无效/过期凭证或错误轮询秘密；清除无效凭证并重新配对 |
+| `DEVICE_REVOKED` | 401 | 设备已撤销；立即清凭证与缓存并重新配对，停止自动重试 |
+| `INSUFFICIENT_PERMISSION` | 403 | 能力不足/路由未授权；刷新权限展示，不绕过 |
+| `PAIRING_REJECTED` | 403 | 桌面拒绝；结束配对 |
+| `NOT_FOUND` | 404 | 资源不存在或不可见；不暴露存在性细节 |
+| `STATE_CONFLICT` | 409 | Core 领域状态/流转规则冲突；刷新数据并说明原因 |
+| `REVISION_CONFLICT` | 409 | 期望修订号过期；展示重新加载提示，交用户决定，不覆盖 |
+| `IDEMPOTENCY_CONFLICT` | 409 | 相同幂等键对应不同请求内容；生成新的操作/键，不盲目重试 |
+| `PAIRING_EXPIRED` | 410 | 二维码/请求过期、已用或重放；重新生成/扫描 |
+| `REQUEST_TOO_LARGE` / `RESPONSE_TOO_LARGE` | 413 | 请求/响应超过硬上限；缩小操作或分页；不得截断成功 |
+| `RATE_LIMITED` | 429 | 限速；按 `Retry-After` 退避，不并发轰炸 |
+| `RESULT_UNCERTAIN` | 504 | 写入结果不确定；刷新核实后再由用户决定是否重试（同幂等键安全） |
+| `HOST_UNAVAILABLE` | 503 | 桌面宿主关闭/不可用；离线只读或明确失败，禁止切换明文/降低 TLS |
+| `CORE_OPERATION_FAILED` | 500 | Core 未预期错误；只展示脱敏提示，记录 requestId 供诊断 |
+| `VERSION_UNSUPPORTED` | 426 | API 版本不兼容；提示升级手机 App/桌面端，不继续尝试 |
 
-## 10. 权限模型
+错误响应体固定为 `{ "error": { "code", "message", "requestId", "details"? } }`；手机只按 `code` 分支，未知码按 `CORE_OPERATION_FAILED` 处理并显示脱敏提示。`details` 不允许包含 Token、秘密、原始堆栈/SQL/路径或未授权资源内容。
 
-以下能力名称为建议值，最终名称必须符合仓库现有授权约定：
+## 9. 版本演进与兼容性
 
-| 权限能力 | 含义 | v1 |
-|---|---|---|
-| `projects:read` | 读取项目 | 是 |
-| `tasks:read` | 读取任务和层级 | 是 |
-| `tasks:create` | 创建任务 | 是 |
-| `tasks:update` | 编辑受支持的任务字段 | 是 |
-| `tasks:progress` | 提交进度 | 是 |
-| `issues:read` | 读取问题 | 是 |
-| `issues:create` | 创建问题 | 是 |
-| `evidence:create` | 添加证据 | 是，前提是 Core 支持 |
-| `agents:read` | 读取 Agent 报告 | 是 |
-| `cognitive:read` | 读取 FCVM 数据 | 是，需先具备 Core 查询能力 |
-| `audit:read` | 读取审计记录 | 是，前提是已支持 |
-| `delivery-gates:read` | 读取 Delivery Gate | 是，前提是已支持 |
-| `acceptance:perform` | 执行人工验收 | 否 |
-| `cognitive:control` | 控制 FCVM | 否 |
-| `runner:execute` | 执行命令 | 否 |
-| `delivery-gates:admin` | 修改 Gate 策略 | 否 |
-| `database:rollback` | 回滚数据 | 否 |
+- 当前唯一 API 版本为 `v1`；`apiVersion` 为整数 `1`，基础路径 `/mobile/v1`。新增不破坏兼容的可选字段可在 v1 内加入，手机忽略未知响应字段；删除/重命名/语义变更必须新开 `/mobile/v2`。QR 的 `apiVersion` 与 `/connection.apiVersion` 不一致时，手机拒绝连接并提示升级。
+- 能力名称/错误码属于契约的一部分；变更需同步 `packages/mobile-contracts`、本文、共享样例与 CI 漂移检查，不能只改一端。
+- 桌面版本（`desktopVersion`/`serverVersion`）仅用于诊断与显示，不代替 `apiVersion` 协商；不要求桌面与手机包版本号相同。
+- 1.0.0 不兼容任何旧移动接口；不存在的路由返回 404，未授权路由返回 403，版本不支持返回 426。
 
-每个请求都必须执行权限校验，不能只通过隐藏 UI 控件来实现权限控制。
+## 10. 与实现阶段的对应
 
-## 11. 实施映射检查清单
-
-编写每个路由之前，必须记录：
-
-| 项目 | 必须明确的内容 |
+| 契约区域 | 实现阶段 / 任务 |
 |---|---|
-| 现有 Core 服务 | 精确的服务/函数名称及输入类型 |
-| 领域校验 | 每项规则由哪一层负责 |
-| 授权 | 所需权限能力及资源范围 |
-| 审计 | 可信的操作者/设备归属信息 |
-| DTO 映射 | 明确的请求/响应 Schema |
-| 测试 | 成功、无效输入、权限拒绝、Core 冲突 |
-| 状态 | 已实现 / 延后 / 不支持 |
+| 配对、当前设备、连接检查、TLS/凭证、Capabilities 基础 | M1-01–M1-07；M1-06 原生边界；M1-05 桌面 UI |
+| 共享 `packages/mobile-contracts`、错误码、DTO、样例与漂移检查 | M2-01 |
+| `source=mobile`/设备审计、任务/问题修订与事务内 CAS | M1-04（可信基础）+ M2-02 |
+| 幂等表、Core 受限查询、Dashboard/Attention/Activity/运行/Gate/审计投影 | M2-03 |
+| `/mobile/v1` REST 全部路由、权限/限流/脱敏、Gateway 静态架构 | M2-04–M2-06 |
+| 手机端缓存/状态/五 Tab/任务/问题/证据/UI/可访问性 | M3 |
+| WSS 客户端、动态/运行/Gate/审计/设置与真机验收 | M4 |
+| 完整安全/功能/设备矩阵/性能/文档/候选冻结 | M5 |
+| CI、发布核验、正式 APK、发布后复验 | M6 |
 
-当 Core 服务映射尚不明确时，不得通过直接访问数据库表的方式临时拼出新接口。
-
-## 12. API 验收标准
-
-- 所有路由都位于 `/mobile/v1` 下。
-- 现有桌面 REST 路由和本机回环监听配置保持不变。
-- 未经桌面端批准，配对接口不能签发设备凭证。
-- 每个需要认证的路由都校验设备状态和权限能力。
-- 所有写操作都通过 Core 应用服务执行。
-- v1 中 FCVM、审计和 Delivery Gate 均保持只读。
-- 不得有任何路由绕过桌面端专属验收或执行边界。
-- DTO 和错误码均有文档说明，并通过契约测试。
+**未通过 M0 真实验证前不得开始业务页面。** 本文件冻结的是契约与范围，不是功能完成声明；每项实现完成后需按计划补验收证据，并在 M5 将四份移动端文档状态更新为已实现/延后/不支持。
