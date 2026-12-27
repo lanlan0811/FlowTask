@@ -2073,6 +2073,7 @@ svg {
 
     .ft-mcp-configcard .ft-card-head, .ft-mcp-promptcard .ft-card-head { align-items: flex-start; padding: var(--ts-space-5) var(--ts-space-5) 0; }
     .ft-mcp-configcard .ft-cardbody, .ft-mcp-promptcard .ft-cardbody { padding-top: var(--ts-space-3); }
+    .ft-mcp-promptcard .ft-card-head > .ts-btn { flex: none; white-space: nowrap; }
     .ft-mcp-cardtitle { display: flex; align-items: flex-start; gap: var(--ts-space-3); min-width: 0; }
     .ft-mcp-cardtitle > div { min-width: 0; }
     .ft-mcp-cardtitle p { max-width: 62ch; margin-top: 4px; color: var(--ts-color-text-muted); font-size: var(--ts-fs-xs); line-height: var(--ts-lh-normal); }

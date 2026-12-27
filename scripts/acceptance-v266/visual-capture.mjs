@@ -122,6 +122,17 @@ try {
   await page.waitForTimeout(400)
   await capture(page, 'skills-page.png')
 
+  await page.getByTestId('nav-mcp').click()
+  await page.getByRole('heading', { name: 'MCP 配置' }).waitFor()
+  await page.getByRole('heading', { name: '给其他外部 AI 的配置提示词' }).waitFor()
+  await page.locator('.ft-content').evaluate((element) => element.scrollTo(0, 0))
+  await page.waitForTimeout(400)
+  await capture(page, 'mcp-config-light.png')
+  await resizeWindow(normal.app, page, 1164, 861)
+  await page.locator('.ft-content').evaluate((element) => element.scrollTo(0, 0))
+  await page.waitForTimeout(450)
+  await capture(page, 'mcp-config-compact.png')
+
   await closeLaunch(normal)
   normal = null
 } catch (error) {
