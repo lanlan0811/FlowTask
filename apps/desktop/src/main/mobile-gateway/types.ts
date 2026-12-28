@@ -1,3 +1,5 @@
+import type { FastifyInstance } from 'fastify'
+
 export const DEFAULT_MOBILE_GATEWAY_PORT = 47443
 
 export type MobileGatewayErrorCode =
@@ -48,6 +50,8 @@ export interface MobileGatewayListenOptions {
   host: string
   port: number
   tls: MobileGatewayTlsMaterial
+  /** 供桌面集成注入移动 HTTP 路由；路由在唯一 HTTPS 监听器上注册，不另开端口。 */
+  configureApp?: (app: FastifyInstance) => void | Promise<void>
 }
 
 export interface MobileGatewayTransport {
@@ -60,6 +64,7 @@ export type MobileGatewayTransportFactory = (
 ) => MobileGatewayTransport | Promise<MobileGatewayTransport>
 
 export type MobileGatewayPhase = 'stopped' | 'starting' | 'running' | 'error'
+export type MobileGatewayStopReason = 'disabled' | 'shutdown' | 'network_changed'
 
 export interface MobileGatewayStatus {
   enabled: boolean

@@ -305,6 +305,35 @@ export class MobilePairingService {
     return result.sort((left, right) => left.requestedAt.localeCompare(right.requestedAt))
   }
 
+  /** 刷新二维码/关闭访问时使尚未消费的挑战立即失效，但不影响已创建的待审批请求。 */
+  invalidateChallenges(): void {
+    const nowMs = this.now().getTime()
+    for (const challenge of this.challenges.values()) {
+      if (challenge.consumedAtMs === null && challenge.invalidatedAtMs === null) {
+        challenge.invalidatedAtMs = nowMs
+      }
+    }
+  }
+
+  /**
+   * 关闭监听/网卡变化/重置安全身份时清理瞬态配对状态：未消费挑战失效，
+   * 待审批与已批准未领取的请求立即过期；设备记录不受影响。
+   */
+  invalidateTransientPairings(): void {
+    const nowMs = this.now().getTime()
+    for (const challenge of this.challenges.values()) {
+      if (challenge.consumedAtMs === null && challenge.invalidatedAtMs === null) {
+        challenge.invalidatedAtMs = nowMs
+      }
+    }
+    for (const request of this.requests.values()) {
+      if (request.status === 'pending_approval' || request.status === 'approved') {
+        request.status = 'expired'
+        request.decidedAtMs = nowMs
+      }
+    }
+  }
+
   async createChallenge(input: CreatePairingChallengeInput): Promise<PairingChallengeResult> {
     return this.logged(
       'pairing.challenge.created',

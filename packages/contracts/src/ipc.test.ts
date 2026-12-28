@@ -4,6 +4,11 @@ import {
   IPC_DOMAINS,
   IPC_METHOD_INPUT_SCHEMAS
 } from './ipc'
+import {
+  MobileApproveRequestInputSchema,
+  MobileDeviceIdInputSchema,
+  MobileEnableInputSchema
+} from './mobile'
 
 describe('桌面剪贴板 IPC 契约', () => {
   it('仅暴露写入方法且接受普通文本', () => {
@@ -89,5 +94,71 @@ describe('技能文档 IPC 契约', () => {
       expect(schema.safeParse({ destination: '../outside' }).success).toBe(false)
       expect(schema.safeParse({ content: 'renderer supplied content' }).success).toBe(false)
     }
+  })
+})
+
+describe('桌面移动访问 IPC 契约', () => {
+  it('只暴露移动访问控制方法，输入 schema 拒绝未知字段、非法 ID 与越界权限列表', () => {
+    expect(IPC_DOMAINS.mobile).toEqual([
+      'getStatus',
+      'enable',
+      'disable',
+      'refreshChallenge',
+      'approveRequest',
+      'rejectRequest',
+      'updatePermissions',
+      'revokeDevice',
+      'disconnectDevice',
+      'rotateSecurityIdentity'
+    ])
+    expect(IPC_METHOD_INPUT_SCHEMAS['mobile.getStatus'].safeParse({}).success).toBe(true)
+    expect(IPC_METHOD_INPUT_SCHEMAS['mobile.disable'].safeParse({}).success).toBe(true)
+    expect(IPC_METHOD_INPUT_SCHEMAS['mobile.rotateSecurityIdentity'].safeParse({}).success).toBe(true)
+    expect(
+      IPC_METHOD_INPUT_SCHEMAS['mobile.getStatus'].safeParse({ deviceId: 'x' }).success
+    ).toBe(false)
+    expect(
+      MobileEnableInputSchema.safeParse({
+        interfaceName: 'WLAN 2',
+        address: '192.168.1.20'
+      }).success
+    ).toBe(true)
+    expect(MobileEnableInputSchema.safeParse({ interfaceName: '   ' }).success).toBe(false)
+    expect(
+      MobileEnableInputSchema.safeParse({
+        interfaceName: 'WLAN 2',
+        host: '0.0.0.0'
+      }).success
+    ).toBe(false)
+    expect(
+      MobileApproveRequestInputSchema.safeParse({
+        requestId: 'd0000000-0000-4000-8000-000000000404',
+        permissions: ['tasks:read']
+      }).success
+    ).toBe(true)
+    expect(
+      MobileApproveRequestInputSchema.safeParse({
+        requestId: 'd0000000-0000-4000-8000-000000000404',
+        permissions: ['tasks:read'],
+        deviceName: 'forged'
+      }).success
+    ).toBe(false)
+    expect(
+      MobileApproveRequestInputSchema.safeParse({
+        requestId: 'not-a-uuid',
+        permissions: []
+      }).success
+    ).toBe(false)
+    expect(
+      MobileApproveRequestInputSchema.safeParse({
+        requestId: 'd0000000-0000-4000-8000-000000000404',
+        permissions: Array.from({ length: 16 }, () => 'tasks:read')
+      }).success
+    ).toBe(false)
+    expect(
+      MobileDeviceIdInputSchema.safeParse({ deviceId: 'a0000000-0000-4000-8000-000000000401' })
+        .success
+    ).toBe(true)
+    expect(MobileDeviceIdInputSchema.safeParse({ deviceId: '../devices.json' }).success).toBe(false)
   })
 })

@@ -15,7 +15,8 @@ import {
   Lock,
   Palette,
   RefreshCw,
-  Server
+  Server,
+  Smartphone
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
@@ -31,6 +32,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
 import { AutoStartSetting } from '@/components/settings/AutoStartSetting'
 import { MemorySettings } from '@/components/settings/MemorySettings'
+import { MobileAccessSettings } from '@/components/settings/MobileAccessSettings'
 import { SettingsPanelHeader } from '@/components/settings/SettingsPanelHeader'
 import { useSettings } from '@/hooks/useSettings'
 import { useUpdater } from '@/hooks/useUpdater'
@@ -50,6 +52,7 @@ const SECTION_NAV = [
   { id: 'token', label: 'API 令牌', icon: KeyRound },
   { id: 'preferences', label: '通知与托盘', icon: BellRing },
   { id: 'fcvm', label: 'FCVM 自动触发', icon: Activity },
+  { id: 'mobile', label: '移动端访问', icon: Smartphone },
   { id: 'data', label: '数据与备份', icon: Database },
   { id: 'update', label: '自动更新', icon: RefreshCw },
   { id: 'about', label: '关于', icon: Info }
@@ -57,7 +60,7 @@ const SECTION_NAV = [
 
 const SECTION_GROUPS = [
   { label: '界面与性能', ids: ['appearance', 'memory'] },
-  { label: '连接与自动化', ids: ['service', 'token', 'preferences', 'fcvm'] },
+  { label: '连接与自动化', ids: ['service', 'token', 'preferences', 'fcvm', 'mobile'] },
   { label: '数据与系统', ids: ['data', 'update', 'about'] }
 ] as const
 
@@ -282,7 +285,7 @@ export function SettingsPage() {
             </span>
             <span>
               <strong>仅保存在本机</strong>
-              <span>API 只监听 127.0.0.1；令牌写入 config.json，不写入数据库或日志。</span>
+              <span>API 只监听 127.0.0.1；移动端访问默认关闭，仅在你主动开启后监听选定私有 IPv4 网卡。令牌写入 config.json，不写入数据库或日志。</span>
             </span>
           </div>
         </header>
@@ -589,6 +592,8 @@ export function SettingsPage() {
               </div>
             </section>
             ) : null}
+
+            {activeSection === 'mobile' ? <MobileAccessSettings /> : null}
 
             {activeSection === 'data' ? (
             <section className="ft-card ft-settings-section" id="data">

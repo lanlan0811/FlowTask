@@ -19,7 +19,7 @@ import type {
   BridgeCallParams,
   CoreCallParams
 } from './backend-protocol'
-import { BACKEND_PROTOCOL_VERSION } from './backend-protocol'
+import { BACKEND_PROTOCOL_VERSION, CORE_SERVICE_NAMES } from './backend-protocol'
 import { BackendScheduler } from './backend-scheduler'
 import { DomainEventCoalescer } from './backend-events'
 import {
@@ -36,21 +36,7 @@ interface ParentPort {
 const parentPort = (process as NodeJS.Process & { parentPort?: ParentPort }).parentPort
 if (!parentPort) throw new Error('FlowTask 后台入口只能由 Electron utilityProcess 启动')
 
-const CORE_SERVICES = new Set([
-  'tasks',
-  'acceptance',
-  'issues',
-  'evidence',
-  'git',
-  'brainstorms',
-  'templates',
-  'logs',
-  'settings',
-  'notifications',
-  'cognitive',
-  'deliveryGate',
-  'mobile'
-])
+const CORE_SERVICES = new Set<string>(CORE_SERVICE_NAMES)
 
 let core: ReturnType<typeof createCore> | null = null
 let api: LocalApiServer | null = null

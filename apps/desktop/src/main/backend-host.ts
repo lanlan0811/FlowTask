@@ -21,7 +21,7 @@ import type {
   BackendSnapshot,
   CoreCallParams
 } from './backend-protocol'
-import { BACKEND_PROTOCOL_VERSION } from './backend-protocol'
+import { BACKEND_PROTOCOL_VERSION, CORE_SERVICE_NAMES } from './backend-protocol'
 import { BackendRuntimeLog, boundedErrorText } from './backend-runtime-log'
 
 const DEFAULT_PORT = 3456
@@ -908,21 +908,7 @@ export class BackendHost extends EventEmitter {
   }
 }
 
-const CORE_SERVICES = [
-  'tasks',
-  'acceptance',
-  'issues',
-  'evidence',
-  'git',
-  'brainstorms',
-  'templates',
-  'logs',
-  'settings',
-  'notifications',
-  'cognitive',
-  'deliveryGate',
-  'mobile'
-] as const
+const CORE_SERVICES = CORE_SERVICE_NAMES
 
 function serviceProxy(host: BackendHost, service: string): Record<string, (...args: unknown[]) => Promise<unknown>> {
   return new Proxy(

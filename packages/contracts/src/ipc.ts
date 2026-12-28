@@ -211,6 +211,21 @@ import {
   type TaskListResult,
   type TaskTreeNode
 } from './task'
+import {
+  MobileApproveRequestInputSchema,
+  MobileDeviceIdInputSchema,
+  MobileEmptyInputSchema,
+  MobileEnableInputSchema,
+  MobileRequestIdInputSchema,
+  MobileUpdatePermissionsInputSchema,
+  type MobileAccessSnapshot,
+  type MobileApproveRequestInput,
+  type MobileDeviceIdInput,
+  type MobileEmptyInput,
+  type MobileEnableInput,
+  type MobileRequestIdInput,
+  type MobileUpdatePermissionsInput
+} from './mobile'
 import type { DomainEvent } from './common'
 
 const CLIPBOARD_TEXT_MAX_LENGTH = 256 * 1024
@@ -312,6 +327,16 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'settings.configureMcpAgent': ConfigureMcpAgentInputSchema,
   'settings.agentSkills': AgentSkillsInputSchema,
   'settings.installAgentSkill': InstallAgentSkillInputSchema,
+  'mobile.getStatus': MobileEmptyInputSchema,
+  'mobile.enable': MobileEnableInputSchema,
+  'mobile.disable': MobileEmptyInputSchema,
+  'mobile.refreshChallenge': MobileEmptyInputSchema,
+  'mobile.approveRequest': MobileApproveRequestInputSchema,
+  'mobile.rejectRequest': MobileRequestIdInputSchema,
+  'mobile.updatePermissions': MobileUpdatePermissionsInputSchema,
+  'mobile.revokeDevice': MobileDeviceIdInputSchema,
+  'mobile.disconnectDevice': MobileDeviceIdInputSchema,
+  'mobile.rotateSecurityIdentity': MobileEmptyInputSchema,
   'skillDocs.get': SkillDocsInputSchema,
   'skillDocs.downloadZip': SkillDocsInputSchema,
   'dsh.info': z.object({}).strict(),
@@ -494,6 +519,18 @@ export interface FlowTaskApi {
     installAgentSkill(
       input: InstallAgentSkillInputSchemaInput
     ): Promise<AgentSkillInstallResult>
+  }
+  mobile: {
+    getStatus(input?: MobileEmptyInput): Promise<MobileAccessSnapshot>
+    enable(input: MobileEnableInput): Promise<MobileAccessSnapshot>
+    disable(input?: MobileEmptyInput): Promise<MobileAccessSnapshot>
+    refreshChallenge(input?: MobileEmptyInput): Promise<MobileAccessSnapshot>
+    approveRequest(input: MobileApproveRequestInput): Promise<MobileAccessSnapshot>
+    rejectRequest(input: MobileRequestIdInput): Promise<MobileAccessSnapshot>
+    updatePermissions(input: MobileUpdatePermissionsInput): Promise<MobileAccessSnapshot>
+    revokeDevice(input: MobileDeviceIdInput): Promise<MobileAccessSnapshot>
+    disconnectDevice(input: MobileDeviceIdInput): Promise<MobileAccessSnapshot>
+    rotateSecurityIdentity(input?: MobileEmptyInput): Promise<MobileAccessSnapshot>
   }
   skillDocs: {
     get(input?: SkillDocsInputSchemaInput): Promise<SkillDocView>
@@ -746,6 +783,18 @@ export const IPC_DOMAINS = {
     'configureMcpAgent',
     'agentSkills',
     'installAgentSkill'
+  ],
+  mobile: [
+    'getStatus',
+    'enable',
+    'disable',
+    'refreshChallenge',
+    'approveRequest',
+    'rejectRequest',
+    'updatePermissions',
+    'revokeDevice',
+    'disconnectDevice',
+    'rotateSecurityIdentity'
   ],
   skillDocs: ['get', 'downloadZip'],
   dsh: ['info', 'desktopStatus', 'installPlugin', 'createPairing', 'revokeClient'],

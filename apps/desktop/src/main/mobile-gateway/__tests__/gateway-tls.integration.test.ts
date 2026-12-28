@@ -1,9 +1,15 @@
 import fs from 'node:fs'
 import https from 'node:https'
+import type { IncomingHttpHeaders } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MobileGatewayManager } from '../gateway'
+import { MobileDeviceAccessService } from '../access'
+import { MobileDeviceStore } from '../device-store'
+import { MobileGatewayLogger } from '../logger'
+import { registerMobileApiRoutes } from '../mobile-api'
+import { MobilePairingService } from '../pairing'
 import { listPrivateIPv4Interfaces } from '../network'
 import type { SecretProtector } from '../dpapi'
 import { MobileGatewayTlsService } from '../tls'
@@ -22,8 +28,10 @@ class MemoryProtector implements SecretProtector {
 
 const temporaryDirs: string[] = []
 const managers: MobileGatewayManager[] = []
+const cleanups: Array<() => void> = []
 
 afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
   for (const manager of managers.splice(0)) {
     await manager.shutdown().catch(() => undefined)
   }
@@ -33,6 +41,53 @@ afterEach(async () => {
 })
 
 const localPrivateInterface = listPrivateIPv4Interfaces()[0] ?? null
+
+interface HttpsJsonResponse {
+  status: number
+  headers: IncomingHttpHeaders
+  body: string
+}
+
+function httpsJson(options: {
+  host: string
+  port: number
+  ca: string
+  method: string
+  path: string
+  headers?: Record<string, string>
+  body?: string
+}): Promise<HttpsJsonResponse> {
+  return new Promise((resolve, reject) => {
+    const request = https.request(
+      {
+        host: options.host,
+        port: options.port,
+        path: options.path,
+        method: options.method,
+        ca: options.ca,
+        rejectUnauthorized: true,
+        headers: {
+          ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(options.headers ?? {})
+        }
+      },
+      (response) => {
+        const chunks: Buffer[] = []
+        response.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)))
+        response.on('end', () => {
+          resolve({
+            status: response.statusCode ?? 0,
+            headers: response.headers,
+            body: Buffer.concat(chunks).toString('utf8')
+          })
+        })
+      }
+    )
+    request.on('error', reject)
+    if (options.body !== undefined) request.write(options.body)
+    request.end()
+  })
+}
 
 describe('Mobile Gateway + Fastify HTTPS 集成', () => {
   const integrationIt = localPrivateInterface ? it : it.skip
@@ -118,5 +173,146 @@ describe('Mobile Gateway + Fastify HTTPS 集成', () => {
       expect(afterDisable).not.toContain('unexpected')
     },
     20_000
+  )
+
+  integrationIt(
+    '真实 HTTPS 监听上挂载 /mobile/v1：二维码提交→桌面批准→领取 Token→/connection→/device→DELETE 自撤',
+    async () => {
+      const iface = localPrivateInterface!
+      const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-mobile-api-integration-'))
+      temporaryDirs.push(stateDir)
+      const tlsService = new MobileGatewayTlsService({
+        stateDir,
+        protector: new MemoryProtector(),
+        now: () => new Date()
+      })
+      const logLines: string[] = []
+      const logger = new MobileGatewayLogger({ sink: (line) => logLines.push(line) })
+      const store = new MobileDeviceStore({ securityDir: stateDir })
+      const access = new MobileDeviceAccessService({ store, logger })
+      cleanups.push(() => access.shutdown())
+      const pairing = new MobilePairingService({
+        deviceStore: store,
+        getIdentity: () => tlsService.ensureIdentity(),
+        logger
+      })
+      const manager = new MobileGatewayManager({
+        dataDir: stateDir,
+        port: 0,
+        getTlsMaterial: (binding) => tlsService.getTlsMaterial(binding.address),
+        getNetworkInterfaces: () => os.networkInterfaces(),
+        logFilePath: null,
+        monitorIntervalMs: 0,
+        configureApp: (app) =>
+          registerMobileApiRoutes(app, {
+            pairing,
+            access,
+            getIdentity: () => tlsService.ensureIdentity(),
+            desktopVersion: '2.6.6',
+            serverName: 'FlowTask Integration'
+          })
+      })
+      managers.push(manager)
+      const identity = await tlsService.ensureIdentity()
+      const status = await manager.enable({ interfaceName: iface.name, address: iface.address })
+      expect(status.running).toBe(true)
+      const port = status.port!
+      const challenge = await pairing.createChallenge({ host: iface.address, port })
+      const submitted = await httpsJson({
+        host: iface.address,
+        port,
+        ca: identity.caCertificatePem,
+        method: 'POST',
+        path: '/mobile/v1/pairing/requests',
+        body: JSON.stringify({
+          challengeId: challenge.challengeId,
+          challengeSecret: challenge.payload.challengeSecret,
+          device: { name: 'Vivo Y37', platform: 'android', appVersion: '1.0.0' }
+        })
+      })
+      expect(submitted.status).toBe(202)
+      expect(submitted.headers['cache-control']).toBe('no-store')
+      expect(String(submitted.headers['x-request-id'])).toMatch(/^req_/)
+      const request = JSON.parse(submitted.body) as { requestId: string; pollSecret: string }
+      const pending = await httpsJson({
+        host: iface.address,
+        port,
+        ca: identity.caCertificatePem,
+        method: 'POST',
+        path: `/mobile/v1/pairing/requests/${request.requestId}/claim`,
+        body: JSON.stringify({ pollSecret: request.pollSecret })
+      })
+      expect(pending.status).toBe(202)
+      expect(JSON.parse(pending.body)).toMatchObject({ status: 'pending_approval' })
+      expect(pending.body).not.toContain('token')
+      await pairing.approveRequest(request.requestId, { permissions: ['tasks:read'] })
+      const claimed = await httpsJson({
+        host: iface.address,
+        port,
+        ca: identity.caCertificatePem,
+        method: 'POST',
+        path: `/mobile/v1/pairing/requests/${request.requestId}/claim`,
+        body: JSON.stringify({ pollSecret: request.pollSecret })
+      })
+      expect(claimed.status).toBe(200)
+      const issued = JSON.parse(claimed.body) as {
+        status: string
+        deviceId: string
+        token: string
+      }
+      expect(issued.status).toBe('approved')
+      expect(issued.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+
+      const connection = await httpsJson({
+        host: iface.address,
+        port,
+        ca: identity.caCertificatePem,
+        method: 'GET',
+        path: '/mobile/v1/connection',
+        headers: { authorization: `Bearer ${issued.token}` }
+      })
+      expect(connection.status).toBe(200)
+      expect(JSON.parse(connection.body)).toMatchObject({
+        status: 'connected',
+        serverId: identity.serverId,
+        apiVersion: 1,
+        desktopVersion: '2.6.6',
+        capabilities: ['device:read', 'device:revoke-self']
+      })
+      const device = await httpsJson({
+        host: iface.address,
+        port,
+        ca: identity.caCertificatePem,
+        method: 'GET',
+        path: '/mobile/v1/device',
+        headers: { authorization: `Bearer ${issued.token}` }
+      })
+      expect(device.status).toBe(200)
+      expect(device.body).not.toContain(issued.token)
+      expect(device.body).not.toContain('tokenHash')
+      const revoked = await httpsJson({
+        host: iface.address,
+        port,
+        ca: identity.caCertificatePem,
+        method: 'DELETE',
+        path: '/mobile/v1/device',
+        headers: { authorization: `Bearer ${issued.token}` }
+      })
+      expect(revoked.status).toBe(204)
+      const afterRevoke = await httpsJson({
+        host: iface.address,
+        port,
+        ca: identity.caCertificatePem,
+        method: 'GET',
+        path: '/mobile/v1/connection',
+        headers: { authorization: `Bearer ${issued.token}` }
+      })
+      expect(afterRevoke.status).toBe(401)
+      expect(JSON.parse(afterRevoke.body)).toMatchObject({ error: { code: 'DEVICE_REVOKED' } })
+      expect(store.getDevice(issued.deviceId)?.revokedAt).not.toBeNull()
+      expect(logLines.join('\n')).not.toContain(issued.token)
+      expect(logLines.join('\n')).not.toContain(request.pollSecret)
+    },
+    25_000
   )
 })

@@ -34,9 +34,21 @@ export async function createFastifyHttpsTransport(
     reply.header('Cache-Control', 'no-store')
     return payload
   })
+  if (options.configureApp) {
+    try {
+      await options.configureApp(app)
+    } catch {
+      try {
+        await app.close()
+      } catch {
+        // 路由初始化失败时的清理是尽力而为
+      }
+      throw new MobileGatewayError('START_FAILED', '移动网关路由初始化失败')
+    }
+  }
   try {
     await app.listen({ host: options.host, port: options.port })
-  } catch (error) {
+  } catch {
     try {
       await app.close()
     } catch {
@@ -44,7 +56,7 @@ export async function createFastifyHttpsTransport(
     }
     throw new MobileGatewayError(
       'START_FAILED',
-      error instanceof Error ? `移动网关监听失败：${error.message}` : '移动网关监听失败'
+      '移动网关监听失败，请检查网卡地址与端口是否可用'
     )
   }
   const address = app.server.address()

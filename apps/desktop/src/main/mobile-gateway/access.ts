@@ -103,6 +103,10 @@ export class MobileDeviceAccessService {
     return this.store.listDevices()
   }
 
+  connectionCount(deviceId: string): number {
+    return this.connections.countForDevice(deviceId)
+  }
+
   /**
    * 校验 Authorization: Bearer <device-token>。只接受单个、精确的请求头；
    * 不接受数组、查询参数或 Cookie 中的 Token。每次调用都重新读取设备状态与权限。
@@ -249,6 +253,26 @@ export class MobileDeviceAccessService {
   /** 桌面端撤销任意设备；立即生效并关闭该设备全部现有 WSS。 */
   async revokeDevice(deviceId: string): Promise<MobileDevicePublicInfo> {
     return this.revokeInternal(deviceId, false)
+  }
+
+  /** 桌面端主动断开某设备当前 WSS，但不撤销其设备凭证；设备可重新认证连接。 */
+  disconnectDevice(deviceId: string): number {
+    if (!this.store.getDevice(deviceId)) {
+      throw new MobileGatewayError('DEVICE_NOT_FOUND', '移动设备不存在')
+    }
+    const closed = this.closeWsForDevice(
+      deviceId,
+      MOBILE_WS_CLOSE_GATEWAY_SHUTDOWN,
+      'desktop_disconnect',
+      'ws.desktop_disconnect'
+    )
+    this.logger.log('gateway.device.disconnected', {
+      action: 'device.disconnect',
+      result: closed > 0 ? 'disconnected' : 'none',
+      deviceId,
+      protocol: 'wss'
+    })
+    return closed
   }
 
   /**

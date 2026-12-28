@@ -33,6 +33,7 @@ import type { WallpaperRotationScheduler } from './appearance/wallpaper-rotation
 import type { MemoryManager } from './memory-manager'
 import type { BackendHost } from './backend-host'
 import type { AutoStartService } from './autostart'
+import type { MobileDesktopController } from './mobile-gateway/desktop-controller'
 
 export interface IpcDependencies {
   core: FlowTaskCore
@@ -50,6 +51,8 @@ export interface IpcDependencies {
   memoryManager: MemoryManager
   backendHost: BackendHost
   autoStart: AutoStartService
+  mobile?: MobileDesktopController | null
+  getMobileInitializationError?: () => string | null
 }
 
 interface IpcError {
@@ -102,7 +105,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     wallpaperRotation,
     memoryManager,
     backendHost,
-    autoStart
+    autoStart,
+    mobile,
+    getMobileInitializationError
   } = deps
   const wc: WriteContext = { source: 'ui', actor: 'user' }
   const fcvmWc: WriteContext = { source: 'fcvm', actor: 'user' }
@@ -120,6 +125,15 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     } catch {
       throw new FlowTaskError('INTERNAL_ERROR', '内置 FlowTask Skill 模板缺失，请重新安装 FlowTask')
     }
+  }
+  const mobileService = (): MobileDesktopController => {
+    if (!mobile) {
+      throw new FlowTaskError(
+        'STATE_CONFLICT',
+        getMobileInitializationError?.() ?? '移动端访问服务暂不可用'
+      )
+    }
+    return mobile
   }
   const dshDesktopController = dshDesktop ?? createDshDesktopController(dshPluginPath)
   const dshInfo = async () => {
@@ -369,6 +383,17 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return view()
     },
     'settings.backupNow': () => core.settings.backupNow(wc),
+    'mobile.getStatus': () => mobileService().getSnapshot(),
+    'mobile.enable': async (input) => mobileService().enable(input),
+    'mobile.disable': async () => mobileService().disable(),
+    'mobile.refreshChallenge': async () => mobileService().refreshChallenge(),
+    'mobile.approveRequest': async (input) => mobileService().approveRequest(input),
+    'mobile.rejectRequest': async (input) => mobileService().rejectRequest(input.requestId),
+    'mobile.updatePermissions': async (input) =>
+      mobileService().updatePermissions(input.deviceId, input.permissions),
+    'mobile.revokeDevice': async (input) => mobileService().revokeDevice(input.deviceId),
+    'mobile.disconnectDevice': async (input) => mobileService().disconnectDevice(input.deviceId),
+    'mobile.rotateSecurityIdentity': async () => mobileService().rotateSecurityIdentity(),
     'settings.mcpConfig': (input) => buildMcpConfig(mcpConfigOptions(input.transport)),
     'settings.mcpAgents': (input) =>
       listMcpAgents(mcpConfigOptions(input.transport)),

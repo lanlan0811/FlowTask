@@ -38,6 +38,12 @@ export const INHERENT_DEVICE_PERMISSIONS: readonly MobileCapability[] = MOBILE_C
   (definition) => definition.category === 'inherent'
 ).map((definition) => definition.id)
 
+/** 当前已实现并可通过 /connection 公布的能力；M2 实现业务路由时再扩展。 */
+export const IMPLEMENTED_MOBILE_CAPABILITIES: readonly MobileCapability[] = [
+  'device:read',
+  'device:revoke-self'
+]
+
 export function isMobileCapability(value: unknown): value is MobileCapability {
   return typeof value === 'string' && CAPABILITY_BY_ID.has(value)
 }

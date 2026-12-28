@@ -6,6 +6,7 @@ import type { BackendStatus } from '@flowtask/contracts'
 import {
   BACKEND_STARTUP_TIMING,
   BackendHost,
+  createRemoteCore,
   type BackendChildProcess,
   type BackendHostOptions
 } from '../backend-host'
@@ -445,5 +446,23 @@ describe('BackendHost 单代生命周期', () => {
     } finally {
       await harness.close()
     }
+  })
+
+  it('远程 Core 代理允许主进程通过私有 core.call 使用 mobile.recordAudit', async () => {
+    const call = vi.fn().mockResolvedValue({ id: 'audit-id' })
+    const remote = createRemoteCore({ call } as unknown as BackendHost)
+    const input = {
+      actor: { deviceId: 'e0000000-0000-4000-8000-000000000405', deviceName: 'Vivo Y37' },
+      action: 'device.revoke',
+      entityType: 'device',
+      entityId: 'e0000000-0000-4000-8000-000000000405',
+      summary: '设备主动撤销访问'
+    }
+    await expect(remote.mobile.recordAudit(input)).resolves.toEqual({ id: 'audit-id' })
+    expect(call).toHaveBeenCalledWith('core.call', {
+      service: 'mobile',
+      method: 'recordAudit',
+      args: [input]
+    })
   })
 })

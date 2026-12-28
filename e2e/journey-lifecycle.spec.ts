@@ -122,6 +122,18 @@ test('journey 5：后台恢复、默认关闭的开机自启动与静默托盘�
         JSON.parse(fs.readFileSync(path.join(userDataDir, 'autostart.json'), 'utf8'))
       ).toEqual({ enabled: true })
       await expect(page.getByTestId('autostart-hint')).toContainText('托盘静默启动')
+
+      await page.getByRole('tab', { name: '移动端访问' }).click()
+      const mobileSwitch = page.getByTestId('mobile-access-switch')
+      await expect(mobileSwitch).not.toBeChecked()
+      await expect(page.getByTestId('mobile-access-hint')).toContainText('默认关闭')
+      await expect(page.getByTestId('mobile-qr-image')).toHaveCount(0)
+      await expect(page.getByTestId('mobile-status-error')).toHaveCount(0)
+      const mobileStatus = await page.evaluate(() => window.flowtask.mobile.getStatus({}))
+      expect(mobileStatus.gateway.enabled).toBe(false)
+      expect(mobileStatus.gateway.running).toBe(false)
+      expect(mobileStatus.challenge).toBeNull()
+      expect(mobileStatus.pendingRequests).toEqual([])
     })
     await first.close()
     first = null

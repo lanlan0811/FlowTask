@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import {
   app,
   BrowserWindow,
@@ -30,8 +31,11 @@ import {
   type ConfigStore
 } from '@flowtask/core'
 import { registerIpcHandlers } from './ipc'
-import { MobileGatewayManager } from './mobile-gateway/gateway'
-import { MobileGatewayTlsService } from './mobile-gateway/tls'
+import {
+  createMobileDesktopController,
+  type MobileDesktopController
+} from './mobile-gateway/desktop-controller'
+import { MobileGatewayError } from './mobile-gateway/types'
 import { createDshDesktopTestController } from './dsh-desktop-test-controller'
 import { dispatchCognitiveEscalationNotification } from './cognitive-notification'
 import { UpdaterManager } from './updater'
@@ -90,7 +94,8 @@ let updater: UpdaterManager | null = null
 let wallpaperRotation: WallpaperRotationScheduler | null = null
 let memoryManager: MemoryManager | null = null
 let stopInstanceHeartbeat: (() => void) | null = null
-let mobileGateway: MobileGatewayManager | null = null
+let mobileController: MobileDesktopController | null = null
+let mobileInitError: string | null = null
 
 const isDev = !app.isPackaged
 
@@ -441,8 +446,8 @@ async function shutdown(): Promise<void> {
   memoryManager = null
   tray?.destroy()
   tray = null
-  const shuttingMobileGateway = mobileGateway
-  mobileGateway = null
+  const shuttingMobileGateway = mobileController
+  mobileController = null
   try {
     await shuttingMobileGateway?.shutdown()
   } catch {
@@ -494,15 +499,30 @@ async function bootstrap(): Promise<void> {
   host.start()
   core = createRemoteCore(host)
   configStore = createRemoteConfigStore(host)
-  // 默认关闭的移动网关生命周期；CA/TLS 仅在用户后续启用时签发短时叶证书。
-  // M1-05 接入桌面显式开关与审批 UI，M1-03 接入配对状态机。
-  const mobileTls = new MobileGatewayTlsService({
-    stateDir: resolveMobileSecurityDir()
-  })
-  mobileGateway = new MobileGatewayManager({
-    dataDir,
-    getTlsMaterial: (binding) => mobileTls.getTlsMaterial(binding.address)
-  })
+  // 默认关闭的移动网关；仅在桌面设置中由用户显式开启后才生成二维码并监听私有 IPv4。
+  // 设备安全状态独立于 Core 数据目录，失败时保持关闭并在设置页给出安全反馈。
+  if (core) {
+    const mobileCore = core
+    try {
+      mobileController = createMobileDesktopController({
+        dataDir,
+        securityDir: resolveMobileSecurityDir(),
+        desktopVersion: app.getVersion(),
+        serverName: `FlowTask · ${os.hostname()}`,
+        audit: (event) => {
+          mobileCore.mobile.recordAudit(event)
+        }
+      })
+      mobileInitError = null
+    } catch (error) {
+      mobileController = null
+      mobileInitError =
+        error instanceof MobileGatewayError && error.code === 'DEVICE_STATE_INVALID'
+          ? '设备安全状态文件损坏或被篡改，已拒绝启用移动端访问'
+          : '移动端访问安全状态无法加载，已保持关闭'
+      console.error('[flowtask] 移动端访问初始化失败:', mobileInitError)
+    }
+  }
   const remoteApi = createRemoteApi(host)
   const remoteBridge = createRemoteBridge(host)
   bridgePath = resolveBridgePath()
@@ -621,6 +641,8 @@ async function bootstrap(): Promise<void> {
     memoryManager: memory,
     backendHost: host,
     autoStart,
+    mobile: mobileController,
+    getMobileInitializationError: () => mobileInitError,
     ...(dshDesktopTestController ? { dshDesktop: dshDesktopTestController } : {})
   })
   createTray()

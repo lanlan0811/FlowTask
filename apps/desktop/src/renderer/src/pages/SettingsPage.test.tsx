@@ -27,6 +27,9 @@ vi.mock('@/components/settings/MemorySettings', () => ({
 vi.mock('@/components/settings/AutoStartSetting', () => ({
   AutoStartSetting: () => <div data-testid="autostart-setting-mock">开机自启动</div>
 }))
+vi.mock('@/components/settings/MobileAccessSettings', () => ({
+  MobileAccessSettings: () => <div data-testid="mobile-settings-mock">移动端访问内容</div>
+}))
 
 function LocationProbe() {
   const location = useLocation()
@@ -89,7 +92,7 @@ afterEach(() => {
 })
 
 describe('SettingsPage 分组导航与面板布局', () => {
-  it('显示三组九个标签和本机隐私提示，分区内容有可访问的 tabpanel 关联', async () => {
+  it('显示三组十个标签和本机隐私提示，分区内容有可访问的 tabpanel 关联', async () => {
     mount('/settings?section=token')
     expect(await screen.findByRole('tabpanel', { name: 'API 令牌' })).toBeTruthy()
     expect(screen.getByTestId('settings-privacy').textContent).toContain('仅保存在本机')
@@ -103,6 +106,7 @@ describe('SettingsPage 分组导航与面板布局', () => {
       'API 令牌',
       '通知与托盘',
       'FCVM 自动触发',
+      '移动端访问',
       '数据与备份',
       '自动更新',
       '关于'

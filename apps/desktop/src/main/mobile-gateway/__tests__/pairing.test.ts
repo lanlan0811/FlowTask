@@ -871,4 +871,53 @@ describe('移动端配对挑战、审批与设备 Token 生命周期', () => {
     expect(raw).not.toContain('tokenHash')
     expect(raw).not.toContain('Authorization')
   })
+
+  it('关闭监听/重置时清理瞬态配对：未消费挑战、待审批与已批准请求失效，既有设备 Token 不受影响', async () => {
+    const harness = createHarness()
+    const existing = await createPending(harness)
+    await harness.service.approveRequest(existing.request.requestId, { permissions: ['tasks:read'] })
+    const issued = await harness.service.claimRequest({
+      requestId: existing.request.requestId,
+      pollSecret: existing.request.pollSecret,
+      clientIp: CLIENT_IP
+    })
+    if (issued.status !== 'approved') throw new Error('approved request must issue a token')
+    expect(harness.service.authenticateDevice(issued.token)).not.toBeNull()
+
+    const pending = await createPending(harness)
+    const approved = await createPending(harness)
+    await harness.service.approveRequest(approved.request.requestId, { permissions: ['tasks:read'] })
+    const unconsumed = await harness.service.createChallenge(QR_INPUT)
+    expect(harness.service.listPendingRequests()).toHaveLength(1)
+
+    harness.service.invalidateTransientPairings()
+    expect(harness.service.listPendingRequests()).toEqual([])
+    await expectRejection(
+      harness.service.claimRequest({
+        requestId: pending.request.requestId,
+        pollSecret: pending.request.pollSecret,
+        clientIp: CLIENT_IP
+      }),
+      'PAIRING_EXPIRED'
+    )
+    await expectRejection(
+      harness.service.claimRequest({
+        requestId: approved.request.requestId,
+        pollSecret: approved.request.pollSecret,
+        clientIp: CLIENT_IP
+      }),
+      'PAIRING_EXPIRED'
+    )
+    await expectRejection(
+      harness.service.submitRequest({
+        challengeId: unconsumed.challengeId,
+        challengeSecret: unconsumed.payload.challengeSecret,
+        device: DEVICE,
+        clientIp: CLIENT_IP
+      }),
+      'PAIRING_EXPIRED'
+    )
+    expect(harness.service.authenticateDevice(issued.token)?.id).toBe(issued.deviceId)
+    expect(harness.service.listDevices()).toHaveLength(1)
+  })
 })

@@ -466,6 +466,25 @@ describe('移动设备鉴权、权限即时生效、撤销与 WSS 关闭', () =>
     expect(harness.lines.join('\n')).not.toContain(TOKEN_B)
   })
 
+  it('桌面断开连接仅以 1012 关闭现有 WSS，不撤销设备，设备仍可重新鉴权', async () => {
+    const harness = createHarness()
+    const authA = harness.access.authorizeRequest(bearer(TOKEN_A), 'tasks:read')
+    const connA = new FakeConnection()
+    harness.access.registerConnection(authA, connA)
+    expect(harness.access.connectionCount(DEVICE_A_ID)).toBe(1)
+    expect(harness.access.disconnectDevice(DEVICE_A_ID)).toBe(1)
+    expect(connA.closed).toEqual([{ code: 1012, reason: 'desktop_disconnect' }])
+    expect(harness.access.connectionCount(DEVICE_A_ID)).toBe(0)
+    expect(harness.access.authorizeRequest(bearer(TOKEN_A), 'tasks:read').device.id).toBe(DEVICE_A_ID)
+    expect(harness.access.listDevices().find((item) => item.id === DEVICE_A_ID)?.revokedAt).toBeNull()
+    expectSyncError(
+      () => harness.access.disconnectDevice('f0000000-0000-4000-8000-000000000499'),
+      'DEVICE_NOT_FOUND'
+    )
+    expect(harness.lines.join('\n')).toContain('gateway.device.disconnected')
+    expect(harness.lines.join('\n')).not.toContain(TOKEN_A)
+  })
+
   it('资源级复核：已授权上下文在权限移除或撤销后立即失效，不依赖重新解析 Token', async () => {
     const harness = createHarness()
     const authA = harness.access.authorizeRequest(bearer(TOKEN_A), 'tasks:read')

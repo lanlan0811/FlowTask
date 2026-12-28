@@ -12,7 +12,9 @@ import {
   MobileGatewayError,
   type MobileGatewayErrorCode,
   type MobileGatewayInterfaceSelection,
+  type MobileGatewayListenOptions,
   type MobileGatewayPhase,
+  type MobileGatewayStopReason,
   type MobileGatewayStatus,
   type MobileGatewayTlsMaterial,
   type MobileGatewayTransport,
@@ -33,6 +35,11 @@ export interface MobileGatewayManagerOptions {
   logFilePath?: string | null
   logSink?: (line: string) => void
   monitorIntervalMs?: number
+  configureApp?: MobileGatewayListenOptions['configureApp']
+  onStopped?: (
+    reason: MobileGatewayStopReason,
+    status: MobileGatewayStatus
+  ) => void | Promise<void>
 }
 
 interface ActiveBinding {
@@ -61,6 +68,8 @@ export class MobileGatewayManager {
   private readonly getNetworkInterfaces: NetworkInterfacesProvider
   private readonly now: () => Date
   private readonly monitorIntervalMs: number
+  private readonly configureApp: MobileGatewayListenOptions['configureApp']
+  private readonly onStopped: MobileGatewayManagerOptions['onStopped']
   private readonly logger: MobileGatewayLogger
   private operation: Promise<unknown> = Promise.resolve()
   private enabled = false
@@ -78,6 +87,8 @@ export class MobileGatewayManager {
     this.getNetworkInterfaces = options.getNetworkInterfaces ?? os.networkInterfaces
     this.now = options.now ?? (() => new Date())
     this.monitorIntervalMs = options.monitorIntervalMs ?? 5000
+    this.configureApp = options.configureApp
+    this.onStopped = options.onStopped
     const logFilePath =
       options.logFilePath === undefined
         ? path.join(options.dataDir, 'logs', 'mobile-gateway.log')
@@ -184,7 +195,8 @@ export class MobileGatewayManager {
       transport = await this.createTransport({
         host: iface.address,
         port: this.port,
-        tls
+        tls,
+        ...(this.configureApp ? { configureApp: this.configureApp } : {})
       })
       if (
         !transport ||
@@ -237,7 +249,7 @@ export class MobileGatewayManager {
   }
 
   private async stopInternal(
-    reason: 'disabled' | 'shutdown' | 'network_changed'
+    reason: MobileGatewayStopReason
   ): Promise<MobileGatewayStatus> {
     this.clearMonitor()
     const transport = this.transport
@@ -266,6 +278,16 @@ export class MobileGatewayManager {
       phase: this.phase,
       errorCode: this.lastErrorCode
     })
+    if (this.onStopped) {
+      try {
+        await this.onStopped(reason, this.getStatus())
+      } catch {
+        this.logger.log('gateway.stop_callback.failed', {
+          reason,
+          errorCode: 'START_FAILED'
+        })
+      }
+    }
     return this.getStatus()
   }
 

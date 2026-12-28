@@ -7,6 +7,23 @@ import type { BackendSchedulerStats } from './backend-scheduler'
  */
 export const BACKEND_PROTOCOL_VERSION = 1
 
+/** 主进程可通过私有 core.call 访问的服务白名单（backend-entry 与 remote core 共用）。 */
+export const CORE_SERVICE_NAMES = [
+  'tasks',
+  'acceptance',
+  'issues',
+  'evidence',
+  'git',
+  'brainstorms',
+  'templates',
+  'logs',
+  'settings',
+  'notifications',
+  'cognitive',
+  'deliveryGate',
+  'mobile'
+] as const
+
 export interface BackendSnapshot {
   config: AppConfig
   api: {
