@@ -3,6 +3,7 @@ import {
   type ErrorCode
 } from '@flowtask/contracts'
 import type {
+  DomainEvent,
   MobileAccessSnapshot,
   MobileApproveRequestInput,
   MobileDeviceAccessStatus,
@@ -17,6 +18,7 @@ import type { MobileCoreClient } from './core-client'
 import { MOBILE_CAPABILITY_CATALOG } from './capabilities'
 import { MobileDeviceStore, type MobileDevicePublicInfo } from './device-store'
 import { MobileGatewayManager, type MobileGatewayManagerOptions } from './gateway'
+import type { MobileEventHub } from './events'
 import { MobileGatewayLogger } from './logger'
 import { registerMobileApiRoutes } from './mobile-api'
 import { MobilePairingService } from './pairing'
@@ -136,6 +138,7 @@ export class MobileDesktopController {
   private lastChallenge: MobilePairingChallengeView | null = null
   private lastOperationError: { code: string; message: string } | null = null
   private operation: Promise<unknown> = Promise.resolve()
+  private eventHub: MobileEventHub | null = null
 
   constructor(options: MobileDesktopControllerOptions) {
     this.now = options.now ?? (() => new Date())
@@ -178,8 +181,8 @@ export class MobileDesktopController {
       ...(options.monitorIntervalMs === undefined ? {} : { monitorIntervalMs: options.monitorIntervalMs }),
       now: this.now,
       logFilePath,
-      configureApp: (app) =>
-        registerMobileApiRoutes(app, {
+      configureApp: (app) => {
+        this.eventHub = registerMobileApiRoutes(app, {
           pairing: this.pairing,
           access: this.access,
           getIdentity: () => this.tls.ensureIdentity(),
@@ -188,7 +191,8 @@ export class MobileDesktopController {
           ...(options.core ? { core: options.core } : {}),
           logger,
           now: this.now
-        }),
+        })
+      },
       onStopped: () => {
         this.handleGatewayStopped()
       }
@@ -249,6 +253,15 @@ export class MobileDesktopController {
       serverName: this.serverName,
       desktopVersion: this.desktopVersion,
       generatedAt: now.toISOString()
+    }
+  }
+
+  /** 订阅桌面主进程转发的 Core 领域事件并只投影为移动端失效通知。 */
+  publishDomainEvent(event: DomainEvent): void {
+    try {
+      this.eventHub?.publishDomainEvent(event)
+    } catch {
+      // 事件通道异常不能影响桌面主进程或 Core 写入
     }
   }
 
@@ -419,6 +432,7 @@ export class MobileDesktopController {
 
   private handleGatewayStopped(): void {
     this.access.shutdown()
+    this.eventHub = null
     this.pairing.invalidateTransientPairings()
     this.lastChallenge = null
   }

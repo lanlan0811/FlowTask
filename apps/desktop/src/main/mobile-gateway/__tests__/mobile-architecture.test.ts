@@ -71,4 +71,37 @@ describe('M2-04 Gateway 静态依赖边界', () => {
     expect(mobileApi).toContain('context.device.id')
     expect(mobileApi).toContain('context.device.name')
   })
+
+  it('WSS 事件层不访问 Core 私有实现，只通过共享设备鉴权/复核/连接登记与冻结事件契约', () => {
+    const events = fs
+      .readFileSync(path.join(GATEWAY_DIR, 'events.ts'), 'utf8')
+      .replace(/\r\n/g, '\n')
+    expect(events).not.toMatch(/from\s+['"]@flowtask\/core(?:\/[^'"]*)?['"]/)
+    expect(events).not.toMatch(/from\s+['"](?:better-sqlite3|drizzle-orm|node:sqlite)['"]/)
+    expect(events).not.toMatch(/\b(?:sqlite3|sqliteTable|prepare\s*\(|SELECT\s+.+\s+FROM)\b/i)
+    expect(events).toContain("from 'ws'")
+    expect(events).toContain('MOBILE_WEBSOCKET_PATH')
+    expect(events).toContain('this.access.authorizeRequest(')
+    expect(events).toContain('this.access.revalidateContext(')
+    expect(events).toContain('this.access.registerConnection(')
+    expect(events).toContain('canReceiveMobileEvent(')
+    expect(events).toContain('validateMobileEventNotification(')
+    const mobileApi = fs
+      .readFileSync(path.join(GATEWAY_DIR, 'mobile-api.ts'), 'utf8')
+      .replace(/\r\n/g, '\n')
+    expect(mobileApi).toContain('return attachMobileEventChannel(app, {')
+  })
+
+  it('桌面主进程只把 Core 领域事件转发给移动事件通道，关闭时释放事件中枢', () => {
+    const main = fs
+      .readFileSync(path.resolve('apps/desktop/src/main/index.ts'), 'utf8')
+      .replace(/\r\n/g, '\n')
+    const controller = fs
+      .readFileSync(path.join(GATEWAY_DIR, 'desktop-controller.ts'), 'utf8')
+      .replace(/\r\n/g, '\n')
+    expect(main).toContain('mobileController?.publishDomainEvent(event)')
+    expect(controller).toContain('this.eventHub = registerMobileApiRoutes(app, {')
+    expect(controller).toContain('this.eventHub?.publishDomainEvent(event)')
+    expect(controller).toContain('this.eventHub = null')
+  })
 })

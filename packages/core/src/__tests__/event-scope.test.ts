@@ -114,6 +114,46 @@ describe('DomainEvent 稳定 id 与作用域元数据', () => {
     expect(outlineEvent.scopeTaskIds).toEqual(expect.arrayContaining(result.createdTaskIds))
     expect(outlineEvent.scopeTaskIds).toHaveLength(result.createdTaskIds.length)
   })
+
+  it('验收自动生成的问题逐个发出携带自身 issueId 的 issues.changed，供移动 WSS 准确失效', () => {
+    const test = setup()
+    const { core } = test
+    const events = capture(core)
+    const task = core.tasks.create(
+      {
+        title: '验收问题事件',
+        acceptanceCriteria: [{ content: '标准一' }, { content: '标准二' }]
+      },
+      ui()
+    )
+    const criteria = core.tasks.detail(task.id).criteria
+    events.length = 0
+    const result = core.acceptance.submit(
+      {
+        taskId: task.id,
+        passed: false,
+        mode: 'ai_self',
+        criteriaResults: criteria.map((criterion) => ({
+          criterionId: criterion.id,
+          result: 'rejected' as const
+        }))
+      },
+      ui()
+    )
+    const issueEvents = events.filter(
+      (event) =>
+        event.type === 'issues.changed' && event.action === 'task.acceptance.issues_created'
+    )
+    expect(result.issues).toHaveLength(2)
+    expect(issueEvents.map((event) => event.entityId).sort()).toEqual(
+      result.issues.map((issue) => issue.id).sort()
+    )
+    for (const event of issueEvents) {
+      expect(event.scopeTaskIds).toEqual([task.id])
+      expect(event.source).toBe('ui')
+    }
+    expect(new Set(issueEvents.map((event) => event.id)).size).toBe(2)
+  })
 })
 
 describe.skipIf(!hasGit)('git.changed 作用域', () => {

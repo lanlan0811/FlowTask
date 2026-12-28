@@ -649,6 +649,9 @@ async function bootstrap(): Promise<void> {
   })
   createTray()
   core.onDomainEvent(sendEvent)
+  core.onDomainEvent((event) => {
+    mobileController?.publishDomainEvent(event)
+  })
   // 后台进程内完成 FCVM 启动恢复；主进程只消费事件并负责桌面通知。
   core.onDomainEvent((event) => {
     void maybeNotifyCognitiveEscalation(event).catch((error) => {

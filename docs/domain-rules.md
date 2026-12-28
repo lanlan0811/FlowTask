@@ -196,6 +196,13 @@
 - 请求体由传输层限制为 256 KiB（超限 413 `REQUEST_TOO_LARGE`），分页/树深度/游标/字段长度上限来自共享契约；`POST /tasks`、`POST /tasks/{id}/progress`、`POST /issues`、`POST /tasks/{id}/evidence` 强制有效 `Idempotency-Key` 并经 Core 幂等事务，重放保留原状态码并增加 `Idempotency-Replayed: true`；`PATCH /tasks/{id}` 走 `expectedRevision` CAS，不伪装幂等。
 - 移动 Gateway 对每次 Core 调用默认设置 15 秒超时：读调用超时或 Core/后台不可用返回 503 `HOST_UNAVAILABLE`；写调用超时返回 504 `RESULT_UNCERTAIN`，不自动重试，手机刷新核实后可由用户以相同幂等键重试。认证业务请求按设备和来源 IP 各自滑动窗口限流（默认各 120 次/60 秒），超限返回 429 与 `Retry-After` 并写脱敏 `gateway.rate_limited` 安全日志；配对挑战与领取仍使用 M1 更严格限速。
 
+### 移动 Gateway WSS 事件通道（M2-05）
+
+- `/mobile/v1/events` 只通过同一 Fastify HTTPS 实例的 Node `upgrade` 事件升级为 WSS，与 REST 共用 TLS/CA/证书链/有效期/IP SAN 策略、设备安全存储和 `MobileDeviceAccessService` 鉴权。Upgrade 仅接受 GET、空查询串与 `Authorization: Bearer <device-token>`（不接受 URL 查询 Token/Cookie/桌面 Token）；先认证（设备固有 `device:read`）再升级，缺失/无效/过期/已撤销设备在升级前以统一脱敏 JSON 错误拒绝；未知路径拒绝。不存在可读写业务数据或控制类的 WSS/额外 REST 路由。
+- 已认证连接逐条经 `access.registerConnection` 登记、逐事件发送前 `access.revalidateContext` 复核当前权限；撤销/到期以 `4401` 关闭该设备全部连接，权限集合变化以 `4403` 关闭并要求重连刷新，关闭移动访问/网关停止以 `1012` 关闭，协议违例/入站数据/空闲超时以 `1008` 关闭。超限连接在升级前返回 429 `RATE_LIMITED` 与 `Retry-After: 5`。
+- 主进程安全限额（仅内部/测试可覆盖，手机不可配置）：每设备最多 3 条 WSS、全局最多 64 条；单条入站/出站 JSON 消息 4 KiB（协议库硬帧上限 64 KiB 用于阻止无界帧，超过应用层入站上限由 Gateway 以 `1008 message_too_large` 拒绝）；心跳周期 30 秒、90 秒无 pong/活动以 `1008 idle_timeout` 关闭；慢客户端待发送缓冲超过 64 KiB 时断开。入站数据帧不存在业务订阅/控制语义：客户端发送任意文本/二进制帧立即以 `1008` 关闭，不能通过主题/事件名扩权、订阅或要求重放。
+- Core 领域事件由桌面主进程 `core.onDomainEvent` 转发给移动事件中枢，仅投影 6 类资源事件（`tasks.changed`→`task.changed`、`issues.changed`→`issue.changed`、`evidence.changed`→`evidence.changed`、`git.changed`→`git.changed`、`cognitive.changed`→`cognitive.changed`、`delivery_gate.changed`→`delivery_gate.changed`）；brainstorms/templates/logs/settings 等不外发。资源事件固定 `resourceType` 并携带 Core 事件实体 UUID；`tasks.changed` 展开 `scopeTaskIds` 中受影响的唯一任务 ID（空作用域不伪造任务 ID）。每个映射事件同时产生 `dashboard.changed`/`activity.changed`（`resourceType/resourceId` 均为 null）；每个通知生成独立 UUID `eventId`，`occurredAt` 取 Core 事件时间，只含这五个白名单字段，不携带标题/描述/action/actor/Token 等载荷。领域事件最多产生 50 条任务资源通知；1.0.0 不保存事件、不提供 cursor/持久回放，断线期间事件不补发；重复/乱序/漏收均由客户端按失效语义统一刷新 REST 事实。Core 验收失败自动创建的问题按每个问题 ID 发出 `issues.changed`，使手机能正确失效对应问题资源。
+
 ## 10. 到期提醒
 
 - 主进程每 30 秒检查 `due_at <= now` 且状态为 pending/in_progress 的任务；

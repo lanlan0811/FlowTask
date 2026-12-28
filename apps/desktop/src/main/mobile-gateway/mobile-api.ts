@@ -65,6 +65,11 @@ import {
   type MobileCoreClient,
   type MobileCoreIdempotentResult
 } from './core-client'
+import {
+  attachMobileEventChannel,
+  type MobileEventHub,
+  type MobileEventLimitOptions
+} from './events'
 import type { MobilePairingService } from './pairing'
 import type { MobileGatewayLogger } from './logger'
 import type { MobileGatewayCaIdentity } from './tls'
@@ -85,6 +90,8 @@ export interface MobileApiServices {
   rateLimit?: { maxRequests?: number; windowMs?: number }
   /** 与 M1 共用安全日志；只写固定事件与白名单字段，不含 Token/请求体。 */
   logger?: MobileGatewayLogger
+  /** WSS 连接/消息/心跳限额；仅主进程测试覆盖，手机客户端不可配置。 */
+  eventLimits?: MobileEventLimitOptions
   now?: () => Date
 }
 
@@ -269,7 +276,7 @@ function sanitizeCoreFailure(error: unknown): MobileHttpError {
 export function registerMobileApiRoutes(
   app: FastifyInstance,
   services: MobileApiServices
-): void {
+): MobileEventHub {
   const requestIds = new WeakMap<FastifyRequest, string>()
   const requestIdOf = (request: FastifyRequest): string => {
     let id = requestIds.get(request)
@@ -897,4 +904,11 @@ export function registerMobileApiRoutes(
     (context, _query, params, core) =>
       core.getAuditDetail(context.permissions, requirePathUuid(params, 'id'))
   )
+
+  return attachMobileEventChannel(app, {
+    access: services.access,
+    ...(services.logger ? { logger: services.logger } : {}),
+    now,
+    ...(services.eventLimits ? { limits: services.eventLimits } : {})
+  })
 }

@@ -288,8 +288,8 @@ export class AcceptanceService {
         wc
       })
       this.ctx.emitEvent('tasks.changed', 'task.acceptance.submit', wc.source, task.id, [task.id], wc.actor)
-      if (createdIssueIds.length > 0) {
-        this.ctx.emitEvent('issues.changed', 'task.acceptance.issues_created', wc.source, task.id, [
+      for (const issueId of createdIssueIds) {
+        this.ctx.emitEvent('issues.changed', 'task.acceptance.issues_created', wc.source, issueId, [
           task.id
         ], wc.actor)
       }

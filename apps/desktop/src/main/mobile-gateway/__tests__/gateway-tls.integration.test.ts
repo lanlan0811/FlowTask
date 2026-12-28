@@ -4,9 +4,13 @@ import type { IncomingHttpHeaders } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { WebSocket } from 'ws'
+import type { DomainEvent } from '@flowtask/contracts'
+import type { MobileEventNotification } from '@flowtask/mobile-contracts'
 import { MobileGatewayManager } from '../gateway'
 import { MobileDeviceAccessService } from '../access'
 import { MobileDeviceStore } from '../device-store'
+import type { MobileEventHub } from '../events'
 import { MobileGatewayLogger } from '../logger'
 import { registerMobileApiRoutes } from '../mobile-api'
 import { MobilePairingService } from '../pairing'
@@ -146,6 +150,18 @@ describe('Mobile Gateway + Fastify HTTPS 集成', () => {
       )
       expect(result).toEqual({ status: 404, caHeader: 'nosniff' })
 
+      const untrustedWss = await new Promise<string>((resolve) => {
+        const socket = new WebSocket(`wss://${iface.address}:${status.port}/mobile/v1/events`, {
+          rejectUnauthorized: true
+        })
+        socket.once('open', () => {
+          socket.terminate()
+          resolve('open')
+        })
+        socket.once('error', (error) => resolve(error.message))
+      })
+      expect(untrustedWss).not.toBe('open')
+
       await manager.disable()
       const afterDisable = await new Promise<string>((resolve) => {
         const request = https.request(
@@ -196,6 +212,7 @@ describe('Mobile Gateway + Fastify HTTPS 集成', () => {
         getIdentity: () => tlsService.ensureIdentity(),
         logger
       })
+      const eventHub: { current: MobileEventHub | null } = { current: null }
       const manager = new MobileGatewayManager({
         dataDir: stateDir,
         port: 0,
@@ -203,14 +220,15 @@ describe('Mobile Gateway + Fastify HTTPS 集成', () => {
         getNetworkInterfaces: () => os.networkInterfaces(),
         logFilePath: null,
         monitorIntervalMs: 0,
-        configureApp: (app) =>
-          registerMobileApiRoutes(app, {
+        configureApp: (app) => {
+          eventHub.current = registerMobileApiRoutes(app, {
             pairing,
             access,
             getIdentity: () => tlsService.ensureIdentity(),
             desktopVersion: '2.6.6',
             serverName: 'FlowTask Integration'
           })
+        }
       })
       managers.push(manager)
       const identity = await tlsService.ensureIdentity()
@@ -290,18 +308,107 @@ describe('Mobile Gateway + Fastify HTTPS 集成', () => {
       expect(device.status).toBe(200)
       expect(device.body).not.toContain(issued.token)
       expect(device.body).not.toContain('tokenHash')
+
+      const wss = new WebSocket(`wss://${iface.address}:${port}/mobile/v1/events`, {
+        ca: identity.caCertificatePem,
+        rejectUnauthorized: true,
+        headers: { authorization: `Bearer ${issued.token}` }
+      })
+      cleanups.push(() => {
+        try {
+          wss.terminate()
+        } catch {
+          // 清理尽力而为
+        }
+      })
+      await new Promise<void>((resolve, reject) => {
+        wss.once('open', () => resolve())
+        wss.once('error', reject)
+        wss.once('unexpected-response', (_request, response) => {
+          reject(new Error(`WSS 握手被拒绝：HTTP ${response.statusCode}`))
+        })
+      })
+      const notificationPromise = new Promise<MobileEventNotification>((resolve, reject) => {
+        wss.once('message', (data) => {
+          resolve(JSON.parse(data.toString()) as MobileEventNotification)
+        })
+        wss.once('error', reject)
+      })
+      const taskId = '11111111-1111-4111-8111-111111111111'
+      const domainEvent: DomainEvent = {
+        id: '22222222-2222-4222-8222-222222222222',
+        type: 'tasks.changed',
+        action: 'task.update',
+        entityId: taskId,
+        source: 'ui',
+        createdAt: '2026-12-28T10:00:00.000Z',
+        scopeTaskIds: [taskId]
+      }
+      const hub = eventHub.current
+      if (!hub) throw new Error('mobile event hub was not attached')
+      hub.publishDomainEvent(domainEvent)
+      const notification = await notificationPromise
+      expect(notification).toMatchObject({
+        type: 'task.changed',
+        resourceType: 'task',
+        resourceId: taskId,
+        occurredAt: domainEvent.createdAt
+      })
+      expect(Object.keys(notification).sort()).toEqual([
+        'eventId',
+        'occurredAt',
+        'resourceId',
+        'resourceType',
+        'type'
+      ])
+      const disableClose = new Promise<{ code: number; reason: string }>((resolve) => {
+        wss.once('close', (code, reason) => resolve({ code, reason: reason.toString() }))
+      })
+      await manager.disable()
+      expect(await disableClose).toEqual({ code: 1012, reason: 'gateway_shutdown' })
+      const restarted = await manager.enable({
+        interfaceName: iface.name,
+        address: iface.address
+      })
+      expect(restarted.running).toBe(true)
+      const restartedPort = restarted.port!
+      const wssAfterRestart = new WebSocket(
+        `wss://${iface.address}:${restartedPort}/mobile/v1/events`,
+        {
+          ca: identity.caCertificatePem,
+          rejectUnauthorized: true,
+          headers: { authorization: `Bearer ${issued.token}` }
+        }
+      )
+      cleanups.push(() => {
+        try {
+          wssAfterRestart.terminate()
+        } catch {
+          // 清理尽力而为
+        }
+      })
+      await new Promise<void>((resolve, reject) => {
+        wssAfterRestart.once('open', () => resolve())
+        wssAfterRestart.once('error', reject)
+      })
+      const closePromise = new Promise<{ code: number; reason: string }>((resolve) => {
+        wssAfterRestart.once('close', (code, reason) =>
+          resolve({ code, reason: reason.toString() })
+        )
+      })
       const revoked = await httpsJson({
         host: iface.address,
-        port,
+        port: restartedPort,
         ca: identity.caCertificatePem,
         method: 'DELETE',
         path: '/mobile/v1/device',
         headers: { authorization: `Bearer ${issued.token}` }
       })
       expect(revoked.status).toBe(204)
+      expect(await closePromise).toEqual({ code: 4401, reason: 'device_revoked' })
       const afterRevoke = await httpsJson({
         host: iface.address,
-        port,
+        port: restartedPort,
         ca: identity.caCertificatePem,
         method: 'GET',
         path: '/mobile/v1/connection',
@@ -313,6 +420,6 @@ describe('Mobile Gateway + Fastify HTTPS 集成', () => {
       expect(logLines.join('\n')).not.toContain(issued.token)
       expect(logLines.join('\n')).not.toContain(request.pollSecret)
     },
-    25_000
+    30_000
   )
 })
