@@ -31,6 +31,10 @@ const diagnosticPage = fs.readFileSync(
   path.join(mobileDir, 'pages', 'index', 'index.uvue'),
   'utf8'
 )
+const diagnosticConfig = fs.readFileSync(
+  path.join(mobileDir, 'pages', 'index', 'boundary-selftest-config.ts'),
+  'utf8'
+)
 
 describe('M1-06 Android 原生安全边界（静态约束）', () => {
   it('UTS 插件只依赖 Android 平台能力且最低 API 31；导出固定 CA、Keystore、扫码与 Glass 边界', () => {
@@ -43,6 +47,7 @@ describe('M1-06 Android 原生安全边界（静态约束）', () => {
       'SecureVaultGet',
       'SecureVaultClear',
       'SecureVaultReport',
+      'SecureVaultSelfTest',
       'ScannerBoundaryProbe',
       'GlassMaterialPolicyProbe'
     ]) {
@@ -122,6 +127,12 @@ describe('M1-06 Android 原生安全边界（静态约束）', () => {
       'deleteVaultKey()',
       'iv.size != 12 || encrypted.size < 16',
       'secureVaultClear',
+      'secureVaultSelfTest',
+      'VAULT_NOT_EMPTY',
+      'm1.selftest.corrupt',
+      'm1.selftest.keyloss',
+      'corruptionCleared = !target.exists() && !vaultAliasExists()',
+      'keyLossCleared = !keyLossFile.exists() && !vaultAliasExists()',
       'tempPath',
       'temp.renameTo(target)'
     ]) {
@@ -135,6 +146,25 @@ describe('M1-06 Android 原生安全边界（静态约束）', () => {
     expect(androidSource).not.toContain('getFilesDir()')
     expect(androidSource).not.toContain('key.getEncoded()!!')
     expect(androidSource).toContain('temp.writeText(envelope)')
+  })
+
+  it('原生边界诊断页默认关闭网络自检；开启时仅通过固定 CA 导出接口验证拒绝场景', () => {
+    expect(diagnosticConfig).toContain('enabled: false')
+    expect(diagnosticPage).toContain('secureVaultSelfTest')
+    expect(diagnosticPage).toContain('secureHttpsRequest')
+    expect(diagnosticPage).toContain('secureWebSocketProbe')
+    expect(diagnosticPage).toContain('if (boundarySelfTestConfig.enabled)')
+    for (const scenario of [
+      'TLS_PIN_MISMATCH',
+      'TLS_HOSTNAME_MISMATCH',
+      'TLS_CERT_EXPIRED',
+      'INVALID_HOST'
+    ]) {
+      expect(diagnosticPage).toContain(scenario)
+    }
+    expect(diagnosticPage).not.toContain('sslVerify')
+    expect(diagnosticPage).not.toContain('rejectUnauthorized')
+    expect(diagnosticPage).not.toContain('http://')
   })
 
   it('扫码使用 DCloud 内置本地扫码边界；Glass 仅 API33+ 且 M3-01 验证通过前保持降级', () => {

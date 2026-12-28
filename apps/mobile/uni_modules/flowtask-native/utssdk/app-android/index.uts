@@ -40,6 +40,7 @@ import {
   SecureVaultDelete,
   SecureVaultClear,
   SecureVaultReport,
+  SecureVaultSelfTest,
   ScannerBoundaryProbe,
   GlassMaterialPolicy,
   GlassMaterialPolicyProbe
@@ -896,6 +897,97 @@ export const secureVaultReport : SecureVaultReport = function () : string {
   } catch (e) {
     return 'vaultAliasPresent=false;vaultRecordCount=0;noBackupDir=true;exportableKey=false'
   }
+}
+
+function vaultHasAnyRecord(): boolean {
+  try {
+    const dir = new File(vaultDirectoryPath())
+    if (!dir.exists()) return false
+    const files = dir.listFiles()
+    return files != null && files.size > 0
+  } catch (e) {
+    return true
+  }
+}
+
+function vaultAliasExists(): boolean {
+  try {
+    return keyStoreInstance().containsAlias(VAULT_ALIAS)
+  } catch (e) {
+    return false
+  }
+}
+
+/**
+ * 破坏性自检仅允许在空保险库上运行，且只写 m1.selftest.* 逻辑名。
+ * 若业务已保存凭证，直接拒绝执行，避免诊断造成真实凭证丢失。
+ */
+export const secureVaultSelfTest : SecureVaultSelfTest = function () : string {
+  if (vaultHasAnyRecord()) return 'selftestOk=false;reason=VAULT_NOT_EMPTY'
+  const testValue = 'flowtask-m1-vault-selftest-public'
+  let corruptionRejected = false
+  let corruptionCleared = false
+  let keyLossRejected = false
+  let keyLossCleared = false
+  let recoveryOk = false
+  let reason = ''
+
+  try {
+    const corruptName = 'm1.selftest.corrupt'
+    if (!secureVaultPut(corruptName, testValue)) return 'selftestOk=false;reason=CORRUPTION_PUT_FAILED'
+    const target = vaultFilePath(corruptName)
+    const raw = target.readText()
+    const lines = raw.split('\n')
+    if (lines.length < 3 || lines[2].length < 8) {
+      secureVaultDelete(corruptName)
+      return 'selftestOk=false;reason=CORRUPTION_ENVELOPE_INVALID'
+    }
+    const tamperIndex = 4
+    const original = lines[2]
+    const replacement = original.substring(0, tamperIndex) +
+      (original.charAt(tamperIndex)! == 'A' ? 'B' : 'A') +
+      original.substring(tamperIndex + 1)
+    lines[2] = replacement
+    target.writeText(lines.join('\n'))
+    const corruptedRead = secureVaultGet(corruptName)
+    corruptionRejected = corruptedRead == ''
+    corruptionCleared = !target.exists() && !vaultAliasExists()
+    if (!corruptionRejected || !corruptionCleared) reason = 'CORRUPTION_FAIL_CLOSED_UNMET'
+
+    if (reason == '') {
+      const keyLossName = 'm1.selftest.keyloss'
+      if (!secureVaultPut(keyLossName, testValue)) {
+        reason = 'KEY_LOSS_PUT_FAILED'
+      } else {
+        const keyLossFile = vaultFilePath(keyLossName)
+        deleteVaultKey()
+        const keyLossRead = secureVaultGet(keyLossName)
+        keyLossRejected = keyLossRead == ''
+        keyLossCleared = !keyLossFile.exists() && !vaultAliasExists()
+        if (!keyLossRejected || !keyLossCleared) reason = 'KEY_LOSS_FAIL_CLOSED_UNMET'
+      }
+    }
+
+    if (reason == '') {
+      const recoveryName = 'm1.selftest.recovery'
+      const putOk = secureVaultPut(recoveryName, testValue)
+      const getOk = putOk && secureVaultGet(recoveryName) == testValue
+      const deleteOk = secureVaultDelete(recoveryName)
+      recoveryOk = putOk && getOk && deleteOk && vaultAliasExists() && !vaultHasAnyRecord()
+      if (!recoveryOk) reason = 'RECOVERY_FAILED'
+    }
+  } catch (e) {
+    reason = 'SELFTEST_EXCEPTION'
+  }
+
+  const ok = corruptionRejected && corruptionCleared && keyLossRejected && keyLossCleared && recoveryOk
+  return 'selftestOk=' + ok.toString() +
+    ';corruptionRejected=' + corruptionRejected.toString() +
+    ';corruptionCleared=' + corruptionCleared.toString() +
+    ';keyLossRejected=' + keyLossRejected.toString() +
+    ';keyLossCleared=' + keyLossCleared.toString() +
+    ';recoveryOk=' + recoveryOk.toString() +
+    (reason == '' ? '' : ';reason=' + reason)
 }
 
 // ---------------------------------------------------------------------------

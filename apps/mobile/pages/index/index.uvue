@@ -2,6 +2,7 @@
 	<view class="page">
 		<view class="halo halo-top"></view>
 		<view class="halo halo-bottom"></view>
+		<scroll-view class="scroll" direction="vertical">
 		<view class="content">
 			<image class="brand" src="/static/logo.svg" mode="aspectFit"></image>
 			<text class="eyebrow">{{ appName }}</text>
@@ -22,15 +23,20 @@
 				<text v-for="(line, index) in nativeLines" :key="index" class="probe-line">{{ line }}</text>
 				<text class="probe-line probe-keystore">{{ keystoreReport }}</text>
 				<text class="probe-line probe-keystore">{{ vaultReport }}</text>
+				<text class="probe-line probe-keystore">{{ vaultSelfTestReport }}</text>
 				<text class="probe-line">{{ scannerReport }}</text>
 				<text class="probe-line">{{ glassReport }}</text>
+				<text class="probe-line">{{ httpsSelfTestReport }}</text>
+				<text class="probe-line">{{ wssSelfTestReport }}</text>
 			</view>
 			<text class="footnote">正式业务页面与高保真视觉在 M1-07/M3 实现；本页不进入正式导航</text>
 		</view>
+		</scroll-view>
 	</view>
 </template>
 
 <script setup lang="ts">
+	import { ref } from 'vue'
 	import {
 		probeNativeCapabilities,
 		probeKeystoreAesGcm,
@@ -38,9 +44,13 @@
 		secureVaultGet,
 		secureVaultDelete,
 		secureVaultReport,
+		secureVaultSelfTest,
+		secureHttpsRequest,
+		secureWebSocketProbe,
 		scannerBoundaryReport,
 		getGlassMaterialPolicy
 	} from '@/uni_modules/flowtask-native'
+	import { boundarySelfTestConfig } from './boundary-selftest-config'
 
 	const appName = 'FLOWTASK MOBILE'
 	const nativeReport = probeNativeCapabilities()
@@ -51,6 +61,7 @@
 	const vaultWritten = secureVaultPut(vaultProbeName, vaultProbeValue)
 	const vaultRead = vaultWritten ? secureVaultGet(vaultProbeName) : ''
 	const vaultDeleted = secureVaultDelete(vaultProbeName)
+	const vaultSelfTestReport = secureVaultSelfTest()
 	const vaultReport = 'vaultRoundTrip=' + (vaultWritten && vaultRead == vaultProbeValue).toString() +
 		';vaultDeleted=' + vaultDeleted.toString() + ';' + secureVaultReport()
 	const scannerReport = scannerBoundaryReport()
@@ -59,6 +70,84 @@
 		';apiLevel=' + glassPolicy.apiLevel.toString() +
 		';runtimeShader=' + glassPolicy.runtimeShaderPresent.toString() +
 		';verified=' + glassPolicy.verifiedForProduction.toString()
+
+	const httpsSelfTestReport = ref('tlsHttps=disabled')
+	const wssSelfTestReport = ref('tlsWss=disabled')
+
+	function shortenResult(result: string): string {
+		const errorMarker = '"error":"'
+		const errorAt = result.indexOf(errorMarker)
+		if (errorAt >= 0) {
+			const rest = result.substring(errorAt + errorMarker.length)
+			const end = rest.indexOf('"')
+			return end > 0 ? rest.substring(0, end) : 'ERROR'
+		}
+		const statusMarker = '"status":'
+		const statusAt = result.indexOf(statusMarker)
+		if (statusAt >= 0 && result.includes('"ok":true')) {
+			const rest = result.substring(statusAt + statusMarker.length)
+			let stop = rest.length
+			const comma = rest.indexOf(',')
+			const brace = rest.indexOf('}')
+			if (comma >= 0 && comma < stop) stop = comma
+			if (brace >= 0 && brace < stop) stop = brace
+			return 'OK:' + rest.substring(0, stop)
+		}
+		return 'UNEXPECTED'
+	}
+
+	function check(label: string, result: string, expected: string): string {
+		const actual = shortenResult(result)
+		return label + '=' + actual + (actual == expected ? '' : '!')
+	}
+
+	async function callHttps(host: string, port: number, pin: string, path: string): Promise<string> {
+		const request = '{"host":"' + host + '","port":' + port.toString() +
+			',"caFingerprint":"' + pin + '","method":"GET","path":"' + path +
+			'","timeoutMs":8000}'
+		return await secureHttpsRequest(request)
+	}
+
+	async function callWss(port: number, pin: string): Promise<string> {
+		const config = '{"host":"' + boundarySelfTestConfig.host + '","port":' + port.toString() +
+			',"caFingerprint":"' + pin + '","timeoutMs":8000}'
+		return await secureWebSocketProbe(config, '/ws', '[]')
+	}
+
+	async function runHttpsSelfTest(): Promise<string> {
+		const cfg = boundarySelfTestConfig
+		const good = await callHttps(cfg.host, cfg.goodPort, cfg.goodPin, '/ok')
+		const goodLabel = check('good', good, 'OK:200') + (good.includes('flowtask-tls-ok') ? '' : '!BODY')
+		const wrongPin = check('wrongPin', await callHttps(cfg.host, cfg.goodPort, cfg.wrongPin, '/ok'), 'TLS_PIN_MISMATCH')
+		const wrongCa = check('wrongCa', await callHttps(cfg.host, cfg.wrongCaPort, cfg.goodPin, '/ok'), 'TLS_PIN_MISMATCH')
+		const wrongHost = check('wrongHost', await callHttps(cfg.host, cfg.wrongHostPort, cfg.goodPin, '/ok'), 'TLS_HOSTNAME_MISMATCH')
+		const expired = check('expired', await callHttps(cfg.host, cfg.expiredPort, cfg.goodPin, '/ok'), 'TLS_CERT_EXPIRED')
+		const redirect = check('redirect', await callHttps(cfg.host, cfg.goodPort, cfg.goodPin, '/redirect'), 'OK:302')
+		const loopback = check('loopback', await callHttps('127.0.0.1', cfg.goodPort, cfg.goodPin, '/ok'), 'INVALID_HOST')
+		const plain = await callHttps(cfg.host, cfg.plainPort, cfg.goodPin, '/ok')
+		const plainLabel = 'plain=' + (plain.includes('"ok":true') ? 'DOWNGRADE_ACCEPTED!' : shortenResult(plain))
+		return 'tlsHttps=' + goodLabel + ';' + wrongPin + ';' + wrongCa + ';' + wrongHost +
+			';' + expired + ';' + redirect + ';' + loopback + ';' + plainLabel
+	}
+
+	async function runWssSelfTest(): Promise<string> {
+		const cfg = boundarySelfTestConfig
+		const good = check('good', await callWss(cfg.goodPort, cfg.goodPin), 'OK:101')
+		const wrongPin = check('wrongPin', await callWss(cfg.goodPort, cfg.wrongPin), 'TLS_PIN_MISMATCH')
+		const wrongCa = check('wrongCa', await callWss(cfg.wrongCaPort, cfg.goodPin), 'TLS_PIN_MISMATCH')
+		const wrongHost = check('wrongHost', await callWss(cfg.wrongHostPort, cfg.goodPin), 'TLS_HOSTNAME_MISMATCH')
+		const expired = check('expired', await callWss(cfg.expiredPort, cfg.goodPin), 'TLS_CERT_EXPIRED')
+		return 'tlsWss=' + good + ';' + wrongPin + ';' + wrongCa + ';' + wrongHost + ';' + expired
+	}
+
+	if (boundarySelfTestConfig.enabled) {
+		runHttpsSelfTest().then((report: string) => {
+			httpsSelfTestReport.value = report
+		})
+		runWssSelfTest().then((report: string) => {
+			wssSelfTestReport.value = report
+		})
+	}
 </script>
 
 <style>
@@ -92,9 +181,15 @@
 	}
 
 	.content {
-		flex: 1;
+		width: 100%;
 		align-items: center;
-		justify-content: center;
+		flex-direction: column;
+		padding-bottom: 8px;
+	}
+
+	.scroll {
+		flex: 1;
+		width: 100%;
 	}
 
 	.brand {
