@@ -1,0 +1,21 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": [],
+    "noUnusedLocals": false,
+    "noUnusedParameters": false
+  },
+  "include": [
+    "contracts/mobile-contracts.ts",
+    "config/mobile.ts",
+    "services/result.ts",
+    "services/models.ts",
+    "services/validation.ts",
+    "services/capabilities.ts",
+    "services/mobile-errors.ts",
+    "services/http-client.ts",
+    "services/mobile-api.ts",
+    "services/pairing-payload.ts"
+  ]
+}

@@ -23,6 +23,7 @@ apps/mobile/
 ├── pages.json               # 页面路由与全局样式
 ├── platformConfig.json      # 语言服务仅启用 APP-ANDROID
 ├── AndroidManifest.xml      # 自定义 Android 清单（权限、禁明文与备份规则）
+├── contracts/               # M2-01 共享契约逐字节镜像（仅由同步脚本生成）
 ├── nativeResources/         # Android 资源（网络安全配置、备份/迁移排除规则）
 ├── config/mobile.ts         # 应用版本与移动 API 版本常量
 ├── pages/connect/           # 首次连接、扫码、身份验证、等待批准、配对成功与错误反馈
@@ -61,3 +62,4 @@ apps/mobile/
 - `uni_modules/flowtask-native` 已提供固定 CA 的 HTTPS/WSS 边界、Keystore 保险库与 Glass 策略接口（见上述实现记录，并已在 API34 实体机和 API32 模拟器完成自检）。
 - 正式页面只调用 `services/native-runtime.ts`；页面状态不包含 Token，凭证只经 Keystore 保险库读写，固定 CA 网络出口只允许私有 IPv4、HTTPS 与白名单路径。M1-07 的真机配对全链路验收记录在 M1 收口文档中维护。
 - M1-07 的实现、自动化、签名测试包与实体机验收见 [M1-07 验收记录](../../docs/mobile/m1-pairing-and-acceptance.md)。
+- `/mobile/v1` 的 API 版本/路径、能力目录、错误码、DTO 类型、分页/幂等/修订语义与运行时校验器的唯一来源是 [packages/mobile-contracts](../../packages/mobile-contracts/README.md)。`contracts/mobile-contracts.ts` 只是其逐字节镜像，禁止手工修改；修改契约后在仓库根目录运行 `npm run sync:mobile-contracts`，并用 `npm run typecheck:mobile-contracts` 与 `npm run check:mobile-contracts` 验证手机端消费者类型、镜像一致性和文档漂移。

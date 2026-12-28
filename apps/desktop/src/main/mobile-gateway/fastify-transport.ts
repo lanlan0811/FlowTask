@@ -1,4 +1,5 @@
 import Fastify from 'fastify'
+import { MOBILE_LIMITS } from '@flowtask/mobile-contracts'
 import { isPrivateIPv4 } from './network'
 import {
   MobileGatewayError,
@@ -21,7 +22,7 @@ export async function createFastifyHttpsTransport(
   }
   const app = Fastify({
     logger: false,
-    bodyLimit: 256 * 1024,
+    bodyLimit: MOBILE_LIMITS.requestBodyBytes,
     https: {
       key: options.tls.key,
       cert: options.tls.cert,

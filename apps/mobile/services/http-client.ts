@@ -9,7 +9,7 @@ export interface SecureHttpsTransport {
 	request(requestJson: string): Promise<string>
 }
 
-export type SecureHttpMethod = 'GET' | 'POST' | 'DELETE'
+export type SecureHttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
 export interface SecureRequestInput {
 	connection: SecureConnection
@@ -163,7 +163,7 @@ export function createSecureHttpClient(transport: SecureHttpsTransport): SecureH
 		if (input.token !== undefined && !isOpaqueSecret(input.token)) {
 			return { ok: false, failure: describeFailure('UNAUTHENTICATED') }
 		}
-		if (input.body !== undefined && input.method !== 'POST' && input.method !== 'DELETE') {
+		if (input.body !== undefined && input.method !== 'POST' && input.method !== 'PATCH' && input.method !== 'DELETE') {
 			return { ok: false, failure: describeFailure('SECURITY_BLOCKED') }
 		}
 

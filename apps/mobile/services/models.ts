@@ -1,4 +1,25 @@
-import type { MobileCapability } from './capabilities'
+import type {
+	MobileCapability,
+	MobileClaimApprovedResponse,
+	MobileClaimResponse,
+	MobileConnectionResponse,
+	MobileDeviceIdentity,
+	MobileDeviceInfo,
+	MobileDeviceResponse,
+	MobilePairingCreatedResponse,
+	MobileServerInfo
+} from '../contracts/mobile-contracts'
+
+/** 共享 API DTO 的本地别名；业务层保留 M1 已有命名，避免页面无意义改动。 */
+export type DeviceIdentity = MobileDeviceIdentity
+export type MobileDevice = MobileDeviceInfo
+export type ServerInfo = MobileServerInfo
+export type ConnectionInfo = MobileConnectionResponse
+export type DeviceSnapshot = MobileDeviceResponse
+export type PairingCreated = MobilePairingCreatedResponse
+export type ClaimApproved = MobileClaimApprovedResponse
+export type ClaimOutcome = MobileClaimResponse
+export type { MobileCapability }
 
 export interface SecureConnection {
 	host: string
@@ -7,64 +28,6 @@ export interface SecureConnection {
 	serverId: string
 	caFingerprint: string
 }
-
-export interface DeviceIdentity {
-	name: string
-	platform: 'android'
-	appVersion: string
-}
-
-export interface MobileDevice {
-	id: string
-	name: string
-	platform: 'android'
-	createdAt: string
-	expiresAt: string
-}
-
-export interface ServerInfo {
-	serverId: string
-	serverName: string
-	apiVersion: number
-	desktopVersion: string
-}
-
-export interface ConnectionInfo {
-	status: 'connected'
-	serverId: string
-	serverName: string
-	apiVersion: number
-	desktopVersion: string
-	serverTime: string
-	capabilities: MobileCapability[]
-}
-
-export interface DeviceSnapshot {
-	device: MobileDevice
-	permissions: MobileCapability[]
-	server: ServerInfo
-	serverTime: string
-}
-
-export interface PairingCreated {
-	status: 'pending_approval'
-	requestId: string
-	pollSecret: string
-	expiresAt: string
-}
-
-export interface ClaimApproved {
-	status: 'approved'
-	deviceId: string
-	token: string
-	device: MobileDevice
-	permissions: MobileCapability[]
-	expiresAt: string
-}
-
-export type ClaimOutcome =
-	| { status: 'pending_approval'; expiresAt: string }
-	| ClaimApproved
 
 export interface StoredSession {
 	schemaVersion: 1

@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { z } from 'zod'
+import {
+  MOBILE_ERROR_DEFAULT_MESSAGES,
+  MOBILE_ERROR_STATUS_BY_CODE,
+  MOBILE_HTTP_HEADERS,
+  validateMobileClaimRequest,
+  validateMobilePairingRequest,
+  type MobileConnectionResponse,
+  type MobileDeviceResponse,
+  type MobileErrorCode
+} from '@flowtask/mobile-contracts'
 import type { MobileDeviceAccessService, MobileAuthorizedDevice } from './access'
 import {
   IMPLEMENTED_MOBILE_CAPABILITIES,
@@ -20,102 +29,72 @@ export interface MobileApiServices {
   now?: () => Date
 }
 
-const DeviceSchema = z
-  .object({
-    name: z.string().min(1).max(80),
-    platform: z.literal('android'),
-    appVersion: z.string().min(1).max(32)
-  })
-  .strict()
-
-const SubmitRequestSchema = z
-  .object({
-    challengeId: z.string().uuid(),
-    challengeSecret: z.string().min(1).max(200),
-    device: DeviceSchema
-  })
-  .strict()
-
-const ClaimRequestSchema = z.object({ pollSecret: z.string().min(1).max(200) }).strict()
-
 interface MobileApiErrorBody {
-  status: number
-  code: string
+  code: MobileErrorCode
   message: string
   retryAfterSeconds?: number
 }
 
 class MobileHttpError extends Error {
-  readonly status: number
-  readonly code: string
+  readonly code: MobileErrorCode
 
-  constructor(status: number, code: string, message: string) {
+  constructor(code: MobileErrorCode, message: string) {
     super(message)
-    this.status = status
     this.code = code
   }
 }
 
 const GATEWAY_ERROR_MAP: Partial<Record<MobileGatewayErrorCode, MobileApiErrorBody>> = {
-  INVALID_REQUEST: { status: 400, code: 'VALIDATION_ERROR', message: '请求参数无效' },
-  PAIRING_NOT_FOUND: { status: 404, code: 'NOT_FOUND', message: '配对请求不存在' },
+  INVALID_REQUEST: { code: 'VALIDATION_ERROR', message: '请求参数无效' },
+  PAIRING_NOT_FOUND: { code: 'NOT_FOUND', message: '配对请求不存在' },
   PAIRING_EXPIRED: {
-    status: 410,
     code: 'PAIRING_EXPIRED',
     message: '配对挑战或请求已过期，请重新生成二维码'
   },
   PAIRING_REJECTED: {
-    status: 403,
     code: 'PAIRING_REJECTED',
     message: '配对请求已被桌面端拒绝'
   },
   PAIRING_ALREADY_DECIDED: {
-    status: 409,
     code: 'STATE_CONFLICT',
     message: '配对请求已经处理'
   },
   UNAUTHENTICATED: {
-    status: 401,
     code: 'UNAUTHENTICATED',
     message: '设备凭证无效或已过期'
   },
-  DEVICE_REVOKED: { status: 401, code: 'DEVICE_REVOKED', message: '设备访问已被撤销' },
+  DEVICE_REVOKED: { code: 'DEVICE_REVOKED', message: '设备访问已被撤销' },
   INSUFFICIENT_PERMISSION: {
-    status: 403,
     code: 'INSUFFICIENT_PERMISSION',
     message: '设备权限不足'
   },
   RATE_LIMITED: {
-    status: 429,
     code: 'RATE_LIMITED',
     message: '请求过于频繁，请稍后再试',
     retryAfterSeconds: 60
   },
-  DEVICE_NOT_FOUND: { status: 404, code: 'NOT_FOUND', message: '资源不存在' },
+  DEVICE_NOT_FOUND: { code: 'NOT_FOUND', message: '资源不存在' },
   DEVICE_STATE_INVALID: {
-    status: 500,
     code: 'CORE_OPERATION_FAILED',
     message: '服务暂时不可用，请稍后再试'
   }
 }
 
 const FALLBACK_ERROR: MobileApiErrorBody = {
-  status: 500,
   code: 'CORE_OPERATION_FAILED',
-  message: '服务暂时不可用，请稍后再试'
+  message: MOBILE_ERROR_DEFAULT_MESSAGES.CORE_OPERATION_FAILED
 }
 
-function parseStrict<T>(schema: z.ZodType<T>, value: unknown): T {
-  try {
-    return schema.parse(value)
-  } catch {
-    throw new MobileHttpError(400, 'VALIDATION_ERROR', '请求参数无效')
-  }
+const INVALID_REQUEST_ERROR: MobileApiErrorBody = {
+  code: 'VALIDATION_ERROR',
+  message: MOBILE_ERROR_DEFAULT_MESSAGES.VALIDATION_ERROR
 }
 
 /**
  * 在唯一 Fastify HTTPS 实例上注册 M1 冻结的配对/设备端点。
  * - 只读/设备端点每次调用都会经 access.authorizeRequest 重新鉴权。
+ * - 请求 Schema、错误码 HTTP 状态与响应头名称来自 @flowtask/mobile-contracts；
+ *   响应对象使用同一契约 DTO 类型，禁止额外内部字段进入序列化结果。
  * - 配对请求与领取只返回契约字段；错误统一为安全错误包，不回显内部异常。
  * - JSON 解析错误、未知字段、超限与不存在路由均由统一错误/404 处理器脱敏。
  */
@@ -134,11 +113,11 @@ export function registerMobileApiRoutes(
   }
   const sendError = (reply: FastifyReply, requestId: string, body: MobileApiErrorBody): void => {
     reply
-      .code(body.status)
-      .header('X-Request-Id', requestId)
-      .header('Content-Type', 'application/json; charset=utf-8')
+      .code(MOBILE_ERROR_STATUS_BY_CODE[body.code])
+      .header(MOBILE_HTTP_HEADERS.requestId, requestId)
+      .header(MOBILE_HTTP_HEADERS.contentType, 'application/json; charset=utf-8')
     if (body.retryAfterSeconds !== undefined) {
-      reply.header('Retry-After', String(body.retryAfterSeconds))
+      reply.header(MOBILE_HTTP_HEADERS.retryAfter, String(body.retryAfterSeconds))
     }
     reply.send({ error: { code: body.code, message: body.message, requestId } })
   }
@@ -146,7 +125,7 @@ export function registerMobileApiRoutes(
     try {
       return await services.getIdentity()
     } catch {
-      throw new MobileHttpError(503, 'HOST_UNAVAILABLE', '主机身份暂不可用')
+      throw new MobileHttpError('HOST_UNAVAILABLE', '主机身份暂不可用')
     }
   }
   const authorize = (
@@ -164,11 +143,10 @@ export function registerMobileApiRoutes(
   app.addHook('onRequest', async (request, reply) => {
     const id = `req_${randomUUID()}`
     requestIds.set(request, id)
-    reply.header('X-Request-Id', id)
+    reply.header(MOBILE_HTTP_HEADERS.requestId, id)
   })
   app.setNotFoundHandler((request, reply) => {
     sendError(reply, requestIdOf(request), {
-      status: 404,
       code: 'NOT_FOUND',
       message: '接口不存在'
     })
@@ -177,7 +155,6 @@ export function registerMobileApiRoutes(
     const requestId = requestIdOf(request)
     if (error instanceof MobileHttpError) {
       sendError(reply, requestId, {
-        status: error.status,
         code: error.code,
         message: error.message
       })
@@ -193,29 +170,25 @@ export function registerMobileApiRoutes(
     const statusCode = (error as FastifyError).statusCode
     if (statusCode === 413) {
       sendError(reply, requestId, {
-        status: 413,
         code: 'REQUEST_TOO_LARGE',
         message: '请求体超过大小限制'
       })
       return
     }
     if (statusCode !== undefined && statusCode >= 400 && statusCode < 500) {
-      sendError(reply, requestId, {
-        status: 400,
-        code: 'VALIDATION_ERROR',
-        message: '请求无效'
-      })
+      sendError(reply, requestId, INVALID_REQUEST_ERROR)
       return
     }
     sendError(reply, requestId, FALLBACK_ERROR)
   })
 
   app.post('/mobile/v1/pairing/requests', async (request, reply) => {
-    const body = parseStrict(SubmitRequestSchema, request.body)
+    const parsed = validateMobilePairingRequest(request.body)
+    if (!parsed.ok) throw new MobileHttpError('VALIDATION_ERROR', '请求参数无效')
     const created = await services.pairing.submitRequest({
-      challengeId: body.challengeId,
-      challengeSecret: body.challengeSecret,
-      device: body.device,
+      challengeId: parsed.value.challengeId,
+      challengeSecret: parsed.value.challengeSecret,
+      device: parsed.value.device,
       clientIp: request.ip
     })
     reply.code(202)
@@ -227,12 +200,13 @@ export function registerMobileApiRoutes(
     async (request, reply) => {
       const requestId = request.params.requestId
       if (typeof requestId !== 'string' || requestId.length < 1 || requestId.length > 100) {
-        throw new MobileHttpError(400, 'VALIDATION_ERROR', '请求参数无效')
+        throw new MobileHttpError('VALIDATION_ERROR', '请求参数无效')
       }
-      const body = parseStrict(ClaimRequestSchema, request.body)
+      const parsed = validateMobileClaimRequest(request.body)
+      if (!parsed.ok) throw new MobileHttpError('VALIDATION_ERROR', '请求参数无效')
       const result = await services.pairing.claimRequest({
         requestId,
-        pollSecret: body.pollSecret,
+        pollSecret: parsed.value.pollSecret,
         clientIp: request.ip
       })
       reply.code(result.status === 'approved' ? 200 : 202)
@@ -244,7 +218,7 @@ export function registerMobileApiRoutes(
     const context = authorize(request, 'device:read')
     const identity = await identityOrUnavailable()
     const capabilities = context.permissions.filter((capability) => implemented.has(capability))
-    return {
+    const response: MobileConnectionResponse = {
       status: 'connected',
       serverId: identity.serverId,
       serverName: services.serverName,
@@ -253,12 +227,13 @@ export function registerMobileApiRoutes(
       serverTime: now().toISOString(),
       capabilities
     }
+    return response
   })
 
   app.get('/mobile/v1/device', async (request) => {
     const context = authorize(request, 'device:read')
     const identity = await identityOrUnavailable()
-    return {
+    const response: MobileDeviceResponse = {
       device: {
         id: context.device.id,
         name: context.device.name,
@@ -275,6 +250,7 @@ export function registerMobileApiRoutes(
       },
       serverTime: now().toISOString()
     }
+    return response
   })
 
   app.delete('/mobile/v1/device', async (request, reply) => {
@@ -286,7 +262,7 @@ export function registerMobileApiRoutes(
         Array.isArray(request.body) ||
         Object.keys(request.body as Record<string, unknown>).length > 0)
     ) {
-      throw new MobileHttpError(400, 'VALIDATION_ERROR', '请求参数无效')
+      throw new MobileHttpError('VALIDATION_ERROR', '请求参数无效')
     }
     await services.access.revokeSelf(context)
     reply.code(204).send()

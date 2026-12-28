@@ -1,67 +1,52 @@
+import {
+	hasMobileControlCharacters,
+	isMobileFingerprint,
+	isMobileIsoDateTime,
+	isMobileOpaqueSecret,
+	isMobilePlainObject,
+	isMobilePrivateIPv4,
+	isMobileSafeText,
+	isMobileUuid,
+	normalizeMobileDeviceName
+} from '../contracts/mobile-contracts'
+
+/**
+ * M1 业务层使用的校验入口；实现全部委托给共享契约镜像，避免双端规则漂移。
+ * 业务页面与网络层继续通过本文件引用，不直接接触契约细节。
+ */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value)
+	return isMobilePlainObject(value)
 }
 
 export function isUuid(value: unknown): value is string {
-	return typeof value === 'string' &&
-		/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+	return isMobileUuid(value)
 }
 
 export function isOpaqueSecret(value: unknown): value is string {
-	return typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value)
+	return isMobileOpaqueSecret(value)
 }
 
 export function isFingerprint(value: unknown): value is string {
-	return typeof value === 'string' && /^sha256:[0-9a-f]{64}$/.test(value)
+	return isMobileFingerprint(value)
 }
 
 export function isPrivateIPv4(value: unknown): value is string {
-	if (typeof value !== 'string' || value.length < 7 || value.length > 15) return false
-	const parts = value.split('.')
-	if (parts.length !== 4) return false
-	const octets: number[] = []
-	for (let index = 0; index < parts.length; index++) {
-		const part = parts[index]
-		if (part.length < 1 || part.length > 3) return false
-		if (part.length > 1 && part.startsWith('0')) return false
-		let parsed = 0
-		for (let cursor = 0; cursor < part.length; cursor++) {
-			const code = part.charCodeAt(cursor)
-			if (code < 48 || code > 57) return false
-			parsed = parsed * 10 + (code - 48)
-		}
-		if (parsed > 255) return false
-		octets.push(parsed)
-	}
-	const first = octets[0]
-	const second = octets[1]
-	return first === 10 || (first === 172 && second >= 16 && second <= 31) ||
-		(first === 192 && second === 168)
+	return isMobilePrivateIPv4(value)
 }
 
 export function isIsoDate(value: unknown): value is string {
-	if (typeof value !== 'string' || value.length < 20 || value.length > 40) return false
-	if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) return false
-	return Number.isFinite(Date.parse(value))
+	return isMobileIsoDateTime(value)
 }
 
 export function isSafeText(value: unknown, minLength: number, maxLength: number): value is string {
-	if (typeof value !== 'string' || value.length < minLength || value.length > maxLength) return false
-	for (let index = 0; index < value.length; index++) {
-		const code = value.charCodeAt(index)
-		if (code <= 31 || code === 127) return false
-	}
-	return true
+	return isMobileSafeText(value, minLength, maxLength)
 }
 
 /** 去除设备名中的控制字符并限制长度；与管理端校验保持一致，不改动普通可见字符。 */
 export function normalizeDeviceName(value: string): string {
-	let cleaned = ''
-	for (let index = 0; index < value.length; index++) {
-		const code = value.charCodeAt(index)
-		if (code <= 31 || code === 127) continue
-		cleaned += value.charAt(index)
-	}
-	cleaned = cleaned.trim()
-	return cleaned.length > 80 ? cleaned.substring(0, 80) : cleaned
+	return normalizeMobileDeviceName(value)
+}
+
+export function hasControlCharacters(value: string): boolean {
+	return hasMobileControlCharacters(value)
 }

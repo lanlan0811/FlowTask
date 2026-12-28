@@ -1,4 +1,6 @@
+import { MOBILE_WS_CLOSE_CODES } from '@flowtask/mobile-contracts'
 import {
+  MOBILE_CAPABILITY_CATALOG,
   capabilitiesSatisfied,
   effectiveDeviceCapabilities,
   isMobileCapability,
@@ -10,11 +12,11 @@ import { MobileGatewayLogger, type MobileGatewayLogValue } from './logger'
 import { MobileGatewayError, type MobileGatewayErrorCode } from './types'
 
 /** api.md §7：设备撤销/到期的 WSS 关闭码。 */
-export const MOBILE_WS_CLOSE_REVOKED_OR_EXPIRED = 4401
+export const MOBILE_WS_CLOSE_REVOKED_OR_EXPIRED = MOBILE_WS_CLOSE_CODES.revokedOrExpired
 /** api.md §7：权限变化后关闭连接并让客户端重连刷新。 */
-export const MOBILE_WS_CLOSE_PERMISSIONS_CHANGED = 4403
+export const MOBILE_WS_CLOSE_PERMISSIONS_CHANGED = MOBILE_WS_CLOSE_CODES.permissionsChanged
 /** api.md §7：服务关闭/重启。 */
-export const MOBILE_WS_CLOSE_GATEWAY_SHUTDOWN = 1012
+export const MOBILE_WS_CLOSE_GATEWAY_SHUTDOWN = MOBILE_WS_CLOSE_CODES.gatewayShutdown
 
 const MAX_TIMEOUT_MS = 2_147_483_647
 
@@ -61,7 +63,9 @@ function normalizeRequiredCapabilities(
   requiredCapabilities: MobileCapability | readonly MobileCapability[]
 ): MobileCapability[] {
   const list = Array.isArray(requiredCapabilities) ? requiredCapabilities : [requiredCapabilities]
-  if (list.length > 15) throw new MobileGatewayError('INSUFFICIENT_PERMISSION', '设备权限不足')
+  if (list.length > MOBILE_CAPABILITY_CATALOG.length) {
+    throw new MobileGatewayError('INSUFFICIENT_PERMISSION', '设备权限不足')
+  }
   for (const capability of list) {
     if (!isMobileCapability(capability)) {
       throw new MobileGatewayError('INSUFFICIENT_PERMISSION', '设备权限不足')

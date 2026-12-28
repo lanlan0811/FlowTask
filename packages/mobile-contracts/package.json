@@ -1,0 +1,26 @@
+{
+  "name": "@flowtask/mobile-contracts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FlowTask Mobile /mobile/v1 共享契约：纯 TypeScript 类型、常量、零依赖运行时校验器与共享测试样例",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs"
+    },
+    "./samples/*": "./samples/*"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "tsup": "9.0.0",
+    "typescript": "5.9.3"
+  }
+}

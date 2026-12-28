@@ -1,5 +1,10 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import {
+  MOBILE_LIMITS,
+  validateMobileDeviceIdentity,
+  type MobileDeviceIdentity
+} from '@flowtask/mobile-contracts'
+import {
   createMobileDeviceToken,
   hashMobileDeviceToken,
   MobileDeviceStore,
@@ -17,8 +22,6 @@ import { MobileGatewayLogger, type MobileGatewayLogValue } from './logger'
 import { MobileGatewayError } from './types'
 import type { MobileGatewayCaIdentity } from './tls'
 
-const PAIRING_CHALLENGE_TTL_MS = 2 * 60 * 1000
-const DEVICE_TOKEN_TTL_DAYS = 90
 const DEFAULT_MAX_CHALLENGE_ATTEMPTS = 5
 const DEFAULT_MAX_CLAIM_ATTEMPTS = 5
 const DEFAULT_RATE_WINDOW_MS = 60 * 1000
@@ -26,11 +29,7 @@ const DEFAULT_MAX_PAIRING_REQUESTS_PER_IP = 20
 const DEFAULT_MAX_PAIRING_REQUESTS_PER_DEVICE = 5
 const DEFAULT_MAX_CLAIMS_PER_IP = 120
 
-export interface PairingDeviceInfo {
-  name: string
-  platform: 'android'
-  appVersion: string
-}
+export type PairingDeviceInfo = MobileDeviceIdentity
 
 export interface CreatePairingChallengeInput {
   host: string
@@ -177,23 +176,18 @@ function validateDeviceInfo(device: PairingDeviceInfo): PairingDeviceInfo {
   if (!device || typeof device !== 'object') {
     throw new MobileGatewayError('INVALID_REQUEST', '配对设备信息无效')
   }
-  const name = typeof device.name === 'string' ? device.name.trim() : ''
-  const appVersion = typeof device.appVersion === 'string' ? device.appVersion.trim() : ''
-  if (name.length < 1 || name.length > 80 || hasControlCharacters(name)) {
+  const parsed = validateMobileDeviceIdentity(device)
+  if (parsed.ok) return parsed.value
+  if (parsed.issues.some((issue) => issue.path === 'name')) {
     throw new MobileGatewayError('INVALID_REQUEST', '设备名称无效')
   }
   if (device.platform !== 'android') {
     throw new MobileGatewayError('INVALID_REQUEST', '仅接受 Android 设备配对')
   }
-  if (
-    appVersion.length < 1 ||
-    appVersion.length > 32 ||
-    hasControlCharacters(appVersion) ||
-    !/^[A-Za-z0-9._+-]+$/.test(appVersion)
-  ) {
+  if (parsed.issues.some((issue) => issue.path === 'appVersion')) {
     throw new MobileGatewayError('INVALID_REQUEST', '应用版本无效')
   }
-  return { name, platform: 'android', appVersion }
+  throw new MobileGatewayError('INVALID_REQUEST', '配对设备信息无效')
 }
 
 function validateClientIp(clientIp: string): string {
@@ -244,8 +238,8 @@ export class MobilePairingService {
       options.deviceStore ?? new MobileDeviceStore({ securityDir: options.securityDir as string })
     this.getIdentity = options.getIdentity
     this.now = options.now ?? (() => new Date())
-    this.challengeTtlMs = options.challengeTtlMs ?? PAIRING_CHALLENGE_TTL_MS
-    this.tokenTtlDays = options.tokenTtlDays ?? DEVICE_TOKEN_TTL_DAYS
+    this.challengeTtlMs = options.challengeTtlMs ?? MOBILE_LIMITS.pairingChallengeTtlMs
+    this.tokenTtlDays = options.tokenTtlDays ?? MOBILE_LIMITS.deviceTokenTtlDays
     this.maxChallengeAttempts = options.maxChallengeAttempts ?? DEFAULT_MAX_CHALLENGE_ATTEMPTS
     this.maxClaimAttempts = options.maxClaimAttempts ?? DEFAULT_MAX_CLAIM_ATTEMPTS
     this.maxPairingRequestsPerIp =

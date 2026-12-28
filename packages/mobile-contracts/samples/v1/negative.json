@@ -1,0 +1,3420 @@
+{
+  "contractVersion": 1,
+  "apiVersion": 1,
+  "cases": [
+    {
+      "validator": "pairingQrString",
+      "name": "二维码含额外字段",
+      "value": "{\"host\":\"192.168.1.20\",\"port\":47443,\"apiVersion\":1,\"serverId\":\"70000000-0000-4000-8000-000000000002\",\"challengeId\":\"70000000-0000-4000-8000-000000000004\",\"challengeSecret\":\"0123456789abcdefghijklmnopqrstuvwxyzABCDEFG\",\"caFingerprint\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"token\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq\"}",
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "token"
+    },
+    {
+      "validator": "pairingQrString",
+      "name": "二维码不允许公网地址",
+      "value": "{\"host\":\"8.8.8.8\",\"port\":47443,\"apiVersion\":1,\"serverId\":\"70000000-0000-4000-8000-000000000002\",\"challengeId\":\"70000000-0000-4000-8000-000000000004\",\"challengeSecret\":\"0123456789abcdefghijklmnopqrstuvwxyzABCDEFG\",\"caFingerprint\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "expectedIssueCode": "INVALID_FORMAT",
+      "expectedIssuePath": "host"
+    },
+    {
+      "validator": "pairingQrString",
+      "name": "二维码 API 版本不兼容",
+      "value": "{\"host\":\"192.168.1.20\",\"port\":47443,\"apiVersion\":2,\"serverId\":\"70000000-0000-4000-8000-000000000002\",\"challengeId\":\"70000000-0000-4000-8000-000000000004\",\"challengeSecret\":\"0123456789abcdefghijklmnopqrstuvwxyzABCDEFG\",\"caFingerprint\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "expectedIssueCode": "UNSUPPORTED_VERSION",
+      "expectedIssuePath": "apiVersion"
+    },
+    {
+      "validator": "pairingQrPayload",
+      "name": "CA 指纹必须小写十六进制",
+      "value": {
+        "host": "192.168.1.20",
+        "port": 47443,
+        "apiVersion": 1,
+        "serverId": "70000000-0000-4000-8000-000000000002",
+        "challengeId": "70000000-0000-4000-8000-000000000004",
+        "challengeSecret": "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG",
+        "caFingerprint": "shA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expectedIssueCode": "INVALID_FORMAT",
+      "expectedIssuePath": "caFingerprint"
+    },
+    {
+      "validator": "pairingQrPayload",
+      "name": "挑战秘密必须是 256 位 base64url",
+      "value": {
+        "host": "192.168.1.20",
+        "port": 47443,
+        "apiVersion": 1,
+        "serverId": "70000000-0000-4000-8000-000000000002",
+        "challengeId": "70000000-0000-4000-8000-000000000004",
+        "challengeSecret": "short",
+        "caFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "validator": "pairingRequest",
+      "name": "伪造内部身份字段",
+      "value": {
+        "challengeId": "70000000-0000-4000-8000-000000000004",
+        "challengeSecret": "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG",
+        "device": {
+          "name": "Vivo Y37",
+          "platform": "android",
+          "appVersion": "1.0.0"
+        },
+        "source": "ui",
+        "actor": "forged"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "source"
+    },
+    {
+      "validator": "pairingRequest",
+      "name": "设备身份不接受额外 Token 字段",
+      "value": {
+        "challengeId": "70000000-0000-4000-8000-000000000004",
+        "challengeSecret": "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG",
+        "device": {
+          "name": "Vivo Y37",
+          "platform": "android",
+          "appVersion": "1.0.0",
+          "token": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq"
+        }
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "device.token"
+    },
+    {
+      "validator": "pairingRequest",
+      "name": "设备名称不允许控制字符",
+      "value": {
+        "challengeId": "70000000-0000-4000-8000-000000000004",
+        "challengeSecret": "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG",
+        "device": {
+          "name": "Vivo\nY37",
+          "platform": "android",
+          "appVersion": "1.0.0"
+        }
+      },
+      "expectedIssueCode": "INVALID_FORMAT",
+      "expectedIssuePath": "device.name"
+    },
+    {
+      "validator": "pairingRequest",
+      "name": "仅接受 Android 设备",
+      "value": {
+        "challengeId": "70000000-0000-4000-8000-000000000004",
+        "challengeSecret": "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG",
+        "device": {
+          "name": "Vivo Y37",
+          "platform": "ios",
+          "appVersion": "1.0.0"
+        }
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "device.platform"
+    },
+    {
+      "validator": "pairingCreated",
+      "name": "轮询秘密长度不足",
+      "value": {
+        "status": "pending_approval",
+        "requestId": "70000000-0000-4000-8000-000000000003",
+        "pollSecret": "short",
+        "expiresAt": "2026-12-28T10:10:00.000Z"
+      }
+    },
+    {
+      "validator": "claimRequest",
+      "name": "领取请求不接受额外 requestId",
+      "value": {
+        "pollSecret": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+        "requestId": "70000000-0000-4000-8000-000000000003"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "requestId"
+    },
+    {
+      "validator": "claimApproved",
+      "name": "能力列表缺少固有能力",
+      "value": {
+        "status": "approved",
+        "deviceId": "70000000-0000-4000-8000-000000000001",
+        "token": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq",
+        "device": {
+          "id": "70000000-0000-4000-8000-000000000001",
+          "name": "Vivo Y37",
+          "platform": "android",
+          "createdAt": "2026-12-28T10:00:00.000Z",
+          "expiresAt": "2027-03-28T10:00:00.000Z"
+        },
+        "permissions": [
+          "tasks:read"
+        ],
+        "expiresAt": "2027-03-28T10:00:00.000Z"
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "permissions"
+    },
+    {
+      "validator": "claimApproved",
+      "name": "能力列表不允许重复",
+      "value": {
+        "status": "approved",
+        "deviceId": "70000000-0000-4000-8000-000000000001",
+        "token": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq",
+        "device": {
+          "id": "70000000-0000-4000-8000-000000000001",
+          "name": "Vivo Y37",
+          "platform": "android",
+          "createdAt": "2026-12-28T10:00:00.000Z",
+          "expiresAt": "2027-03-28T10:00:00.000Z"
+        },
+        "permissions": [
+          "device:read",
+          "device:revoke-self",
+          "tasks:read",
+          "tasks:read"
+        ],
+        "expiresAt": "2027-03-28T10:00:00.000Z"
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "permissions"
+    },
+    {
+      "validator": "claimApproved",
+      "name": "设备 ID 必须与设备信息一致",
+      "value": {
+        "status": "approved",
+        "deviceId": "70000000-0000-4000-8000-000000000001",
+        "token": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq",
+        "device": {
+          "id": "70000000-0000-4000-8000-000000000003",
+          "name": "Vivo Y37",
+          "platform": "android",
+          "createdAt": "2026-12-28T10:00:00.000Z",
+          "expiresAt": "2027-03-28T10:00:00.000Z"
+        },
+        "permissions": [
+          "device:read",
+          "device:revoke-self",
+          "tasks:read"
+        ],
+        "expiresAt": "2027-03-28T10:00:00.000Z"
+      },
+      "expectedIssueCode": "CONFLICT",
+      "expectedIssuePath": "deviceId"
+    },
+    {
+      "validator": "claimResponse",
+      "name": "未知领取状态",
+      "value": {
+        "status": "claimed",
+        "expiresAt": "2026-12-28T10:10:00.000Z"
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "status"
+    },
+    {
+      "validator": "connection",
+      "name": "未知能力不得公布",
+      "value": {
+        "status": "connected",
+        "serverId": "70000000-0000-4000-8000-000000000002",
+        "serverName": "FlowTask Test",
+        "apiVersion": 1,
+        "desktopVersion": "2.6.6",
+        "serverTime": "2026-12-28T10:00:00.000Z",
+        "capabilities": [
+          "device:read",
+          "device:revoke-self",
+          "admin"
+        ]
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "capabilities[2]"
+    },
+    {
+      "validator": "connection",
+      "name": "API 版本必须是字面量 1",
+      "value": {
+        "status": "connected",
+        "serverId": "70000000-0000-4000-8000-000000000002",
+        "serverName": "FlowTask Test",
+        "apiVersion": 2,
+        "desktopVersion": "2.6.6",
+        "serverTime": "2026-12-28T10:00:00.000Z",
+        "capabilities": [
+          "device:read",
+          "device:revoke-self",
+          "tasks:read"
+        ]
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "apiVersion"
+    },
+    {
+      "validator": "device",
+      "name": "设备响应不返回 Token 哈希",
+      "value": {
+        "device": {
+          "id": "70000000-0000-4000-8000-000000000001",
+          "name": "Vivo Y37",
+          "platform": "android",
+          "createdAt": "2026-12-28T10:00:00.000Z",
+          "expiresAt": "2027-03-28T10:00:00.000Z",
+          "tokenHash": "forged"
+        },
+        "permissions": [
+          "device:read",
+          "device:revoke-self",
+          "tasks:read"
+        ],
+        "server": {
+          "serverId": "70000000-0000-4000-8000-000000000002",
+          "serverName": "FlowTask Test",
+          "apiVersion": 1,
+          "desktopVersion": "2.6.6"
+        },
+        "serverTime": "2026-12-28T10:00:00.000Z"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "device.tokenHash"
+    },
+    {
+      "validator": "error",
+      "name": "错误码必须在冻结目录",
+      "value": {
+        "error": {
+          "code": "INTERNAL_DETAIL",
+          "message": "泄漏",
+          "requestId": "req_60000000-0000-4000-8000-000000000001"
+        }
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "error.code"
+    },
+    {
+      "validator": "error",
+      "name": "错误 details 不接受堆栈等内部字段",
+      "value": {
+        "error": {
+          "code": "CORE_OPERATION_FAILED",
+          "message": "服务暂时不可用",
+          "requestId": "req_60000000-0000-4000-8000-000000000001",
+          "details": {
+            "stack": "x"
+          }
+        }
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "error.details.stack"
+    },
+    {
+      "validator": "emptyQuery",
+      "name": "未定义查询参数必须拒绝",
+      "value": {
+        "token": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "token"
+    },
+    {
+      "validator": "pageQuery",
+      "name": "分页 limit 不得超过 50",
+      "value": {
+        "limit": "51"
+      },
+      "expectedIssueCode": "OUT_OF_RANGE",
+      "expectedIssuePath": "limit"
+    },
+    {
+      "validator": "pageQuery",
+      "name": "游标必须是不透明安全字符串",
+      "value": {
+        "limit": "20",
+        "cursor": "bad cursor"
+      },
+      "expectedIssueCode": "INVALID_FORMAT",
+      "expectedIssuePath": "cursor"
+    },
+    {
+      "validator": "attentionQuery",
+      "name": "关注项不接受任意过滤字段",
+      "value": {
+        "limit": "20",
+        "projectId": "10000000-0000-4000-8000-000000000001"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "projectId"
+    },
+    {
+      "validator": "taskListQuery",
+      "name": "任务列表不接受 projectId",
+      "value": {
+        "limit": "20",
+        "projectId": "10000000-0000-4000-8000-000000000001"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "projectId"
+    },
+    {
+      "validator": "taskListQuery",
+      "name": "任务列表不接受 assignee",
+      "value": {
+        "limit": "20",
+        "assignee": "me"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "assignee"
+    },
+    {
+      "validator": "taskListQuery",
+      "name": "rootOnly 仅接受字符串布尔值",
+      "value": {
+        "limit": "20",
+        "rootOnly": "yes"
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "rootOnly"
+    },
+    {
+      "validator": "taskListQuery",
+      "name": "limit 必须是十进制字符串",
+      "value": {
+        "limit": 20
+      },
+      "expectedIssueCode": "INVALID_FORMAT",
+      "expectedIssuePath": "limit"
+    },
+    {
+      "validator": "taskTreeQuery",
+      "name": "任务树 maxDepth 最大为 10",
+      "value": {
+        "maxDepth": "11"
+      },
+      "expectedIssueCode": "OUT_OF_RANGE",
+      "expectedIssuePath": "maxDepth"
+    },
+    {
+      "validator": "taskSummary",
+      "name": "任务摘要不包含 projectId",
+      "value": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "parentId": null,
+        "title": "完成移动端任务列表",
+        "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+        "status": "in_progress",
+        "priority": "high",
+        "dueAt": "2026-12-28T10:10:00.000Z",
+        "blockDeep": false,
+        "position": 0,
+        "tags": [
+          "mobile",
+          "android"
+        ],
+        "startedAt": "2026-12-28T10:00:00.000Z",
+        "completedAt": null,
+        "progressPercent": 35,
+        "progressNote": "正在接入共享契约校验与错误映射",
+        "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+        "createdAt": "2026-12-28T10:00:00.000Z",
+        "updatedAt": "2026-12-28T10:05:00.000Z",
+        "revision": 3,
+        "projectId": "70000000-0000-4000-8000-000000000003"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "projectId"
+    },
+    {
+      "validator": "taskSummary",
+      "name": "任务修订号必须从 1 开始",
+      "value": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "parentId": null,
+        "title": "完成移动端任务列表",
+        "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+        "status": "in_progress",
+        "priority": "high",
+        "dueAt": "2026-12-28T10:10:00.000Z",
+        "blockDeep": false,
+        "position": 0,
+        "tags": [
+          "mobile",
+          "android"
+        ],
+        "startedAt": "2026-12-28T10:00:00.000Z",
+        "completedAt": null,
+        "progressPercent": 35,
+        "progressNote": "正在接入共享契约校验与错误映射",
+        "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+        "createdAt": "2026-12-28T10:00:00.000Z",
+        "updatedAt": "2026-12-28T10:05:00.000Z",
+        "revision": 0
+      },
+      "expectedIssueCode": "OUT_OF_RANGE",
+      "expectedIssuePath": "revision"
+    },
+    {
+      "validator": "taskPage",
+      "name": "任务分页不得超过最多条数",
+      "value": {
+        "items": [
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          }
+        ],
+        "nextCursor": null
+      },
+      "expectedIssueCode": "TOO_MANY_ITEMS",
+      "expectedIssuePath": "items"
+    },
+    {
+      "validator": "taskTree",
+      "name": "任务树节点不包含仓库路径等内部字段",
+      "value": {
+        "items": [
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3,
+            "gitRepo": {
+              "path": "C:\\secret"
+            },
+            "children": []
+          }
+        ],
+        "truncated": false,
+        "maxDepth": 3,
+        "maxNodes": 500
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "items[0].gitRepo"
+    },
+    {
+      "validator": "taskTree",
+      "name": "任务树 maxNodes 固定为 500",
+      "value": {
+        "items": [],
+        "truncated": false,
+        "maxDepth": 3,
+        "maxNodes": 499
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "maxNodes"
+    },
+    {
+      "validator": "taskTree",
+      "name": "任务树节点必须带 children 数组",
+      "value": {
+        "items": [
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "parentId": null,
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+            "status": "in_progress",
+            "priority": "high",
+            "dueAt": "2026-12-28T10:10:00.000Z",
+            "blockDeep": false,
+            "position": 0,
+            "tags": [
+              "mobile",
+              "android"
+            ],
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": null,
+            "progressPercent": 35,
+            "progressNote": "正在接入共享契约校验与错误映射",
+            "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "revision": 3
+          }
+        ],
+        "truncated": false,
+        "maxDepth": 3,
+        "maxNodes": 500
+      },
+      "expectedIssueCode": "REQUIRED",
+      "expectedIssuePath": "items[0].children"
+    },
+    {
+      "validator": "taskDetail",
+      "name": "任务详情不返回验收提交等内部字段",
+      "value": {
+        "task": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "parentId": null,
+          "title": "完成移动端任务列表",
+          "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+          "status": "in_progress",
+          "priority": "high",
+          "dueAt": "2026-12-28T10:10:00.000Z",
+          "blockDeep": false,
+          "position": 0,
+          "tags": [
+            "mobile",
+            "android"
+          ],
+          "startedAt": "2026-12-28T10:00:00.000Z",
+          "completedAt": null,
+          "progressPercent": 35,
+          "progressNote": "正在接入共享契约校验与错误映射",
+          "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+          "createdAt": "2026-12-28T10:00:00.000Z",
+          "updatedAt": "2026-12-28T10:05:00.000Z",
+          "revision": 3
+        },
+        "parent": null,
+        "criteria": [
+          {
+            "id": "10000000-0000-4000-8000-000000000004",
+            "content": "Android 12 设备完成只读任务树与进度上报验证",
+            "status": "pending",
+            "requireManualReview": true,
+            "position": 0
+          }
+        ],
+        "childSummaries": [],
+        "childCount": 0,
+        "issueSummaries": [],
+        "issueCount": 0,
+        "acceptanceSubmissions": []
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "acceptanceSubmissions"
+    },
+    {
+      "validator": "taskDetail",
+      "name": "子任务总数不能小于摘要数量",
+      "value": {
+        "task": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "parentId": null,
+          "title": "完成移动端任务列表",
+          "description": "实现按根任务分组的任务树、筛选与移动端任务写入。",
+          "status": "in_progress",
+          "priority": "high",
+          "dueAt": "2026-12-28T10:10:00.000Z",
+          "blockDeep": false,
+          "position": 0,
+          "tags": [
+            "mobile",
+            "android"
+          ],
+          "startedAt": "2026-12-28T10:00:00.000Z",
+          "completedAt": null,
+          "progressPercent": 35,
+          "progressNote": "正在接入共享契约校验与错误映射",
+          "progressUpdatedAt": "2026-12-28T10:05:00.000Z",
+          "createdAt": "2026-12-28T10:00:00.000Z",
+          "updatedAt": "2026-12-28T10:05:00.000Z",
+          "revision": 3
+        },
+        "parent": null,
+        "criteria": [
+          {
+            "id": "10000000-0000-4000-8000-000000000004",
+            "content": "Android 12 设备完成只读任务树与进度上报验证",
+            "status": "pending",
+            "requireManualReview": true,
+            "position": 0
+          }
+        ],
+        "childSummaries": [
+          {
+            "id": "10000000-0000-4000-8000-000000000003",
+            "title": "补充任务详情",
+            "status": "pending",
+            "priority": "medium",
+            "revision": 1,
+            "updatedAt": "2026-12-28T10:05:00.000Z"
+          }
+        ],
+        "childCount": 0,
+        "issueSummaries": [],
+        "issueCount": 0
+      },
+      "expectedIssueCode": "CONFLICT",
+      "expectedIssuePath": "childCount"
+    },
+    {
+      "validator": "createTask",
+      "name": "创建任务不接受 acceptanceCriteria",
+      "value": {
+        "title": "越界字段",
+        "acceptanceCriteria": []
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "acceptanceCriteria"
+    },
+    {
+      "validator": "createTask",
+      "name": "创建任务不接受 position",
+      "value": {
+        "title": "越界字段",
+        "position": 0
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "position"
+    },
+    {
+      "validator": "createTask",
+      "name": "创建子任务缺少父任务期望修订号",
+      "value": {
+        "title": "子任务",
+        "parentId": "10000000-0000-4000-8000-000000000001"
+      },
+      "expectedIssueCode": "REQUIRED",
+      "expectedIssuePath": "expectedParentRevision"
+    },
+    {
+      "validator": "createTask",
+      "name": "创建根任务不允许携带父任务期望修订号",
+      "value": {
+        "title": "根任务",
+        "expectedParentRevision": 3
+      },
+      "expectedIssueCode": "CONFLICT",
+      "expectedIssuePath": "expectedParentRevision"
+    },
+    {
+      "validator": "createTask",
+      "name": "父任务期望修订号必须为正整数",
+      "value": {
+        "title": "子任务",
+        "parentId": "10000000-0000-4000-8000-000000000001",
+        "expectedParentRevision": 0
+      },
+      "expectedIssueCode": "OUT_OF_RANGE",
+      "expectedIssuePath": "expectedParentRevision"
+    },
+    {
+      "validator": "updateTask",
+      "name": "编辑任务必须携带 expectedRevision",
+      "value": {
+        "title": "缺少修订号"
+      },
+      "expectedIssueCode": "REQUIRED",
+      "expectedIssuePath": "expectedRevision"
+    },
+    {
+      "validator": "updateTask",
+      "name": "编辑任务至少修改一个字段",
+      "value": {
+        "expectedRevision": 3
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "$"
+    },
+    {
+      "validator": "updateTask",
+      "name": "编辑任务不接受移动字段 parentId",
+      "value": {
+        "expectedRevision": 3,
+        "parentId": "10000000-0000-4000-8000-000000000001"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "parentId"
+    },
+    {
+      "validator": "updateTask",
+      "name": "编辑任务不接受人工验收字段",
+      "value": {
+        "expectedRevision": 3,
+        "acceptance": {
+          "passed": true
+        }
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "acceptance"
+    },
+    {
+      "validator": "taskProgress",
+      "name": "进度上报不允许提交 100",
+      "value": {
+        "expectedRevision": 3,
+        "percent": 100,
+        "note": "完成"
+      },
+      "expectedIssueCode": "OUT_OF_RANGE",
+      "expectedIssuePath": "percent"
+    },
+    {
+      "validator": "taskProgress",
+      "name": "进度上报不接受伪造来源",
+      "value": {
+        "expectedRevision": 3,
+        "percent": 10,
+        "note": "继续",
+        "source": "ui"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "source"
+    },
+    {
+      "validator": "taskProgress",
+      "name": "进度说明不能为空",
+      "value": {
+        "expectedRevision": 3,
+        "percent": 10,
+        "note": ""
+      },
+      "expectedIssueCode": "OUT_OF_RANGE",
+      "expectedIssuePath": "note"
+    },
+    {
+      "validator": "issueSummary",
+      "name": "问题摘要不返回项目等内部字段",
+      "value": {
+        "id": "20000000-0000-4000-8000-000000000001",
+        "taskId": "10000000-0000-4000-8000-000000000001",
+        "title": "真机返回字体验证未完成",
+        "description": "系统返回键与软键盘在筛选弹层中仍需真机复核。",
+        "severity": "serious",
+        "status": "open",
+        "acceptanceMode": "user_manual",
+        "revision": 2,
+        "createdAt": "2026-12-28T10:00:00.000Z",
+        "updatedAt": "2026-12-28T10:05:00.000Z",
+        "resolvedAt": null,
+        "projectId": "10000000-0000-4000-8000-000000000001"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "projectId"
+    },
+    {
+      "validator": "issueDetail",
+      "name": "验证记录不返回桌面审计快照",
+      "value": {
+        "id": "20000000-0000-4000-8000-000000000001",
+        "taskId": "10000000-0000-4000-8000-000000000001",
+        "title": "真机返回字体验证未完成",
+        "description": "系统返回键与软键盘在筛选弹层中仍需真机复核。",
+        "severity": "serious",
+        "status": "in_progress",
+        "acceptanceMode": "user_manual",
+        "revision": 2,
+        "createdAt": "2026-12-28T10:00:00.000Z",
+        "updatedAt": "2026-12-28T10:05:00.000Z",
+        "resolvedAt": null,
+        "criteria": [
+          {
+            "id": "20000000-0000-4000-8000-000000000002",
+            "content": "筛选弹层关闭后保留任务列表滚动位置",
+            "status": "pending",
+            "position": 0
+          }
+        ],
+        "verifications": [
+          {
+            "id": "20000000-0000-4000-8000-000000000003",
+            "passed": true,
+            "mode": "user_spot",
+            "notes": "桌面端已完成人工抽查记录，移动端只读展示。",
+            "results": [
+              {
+                "criterionId": "20000000-0000-4000-8000-000000000002",
+                "result": "passed",
+                "evidence": "见桌面端验收记录"
+              }
+            ],
+            "source": "ui",
+            "createdAt": "2026-12-28T10:05:00.000Z",
+            "before": {
+              "secret": true
+            }
+          }
+        ]
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "verifications[0].before"
+    },
+    {
+      "validator": "createIssue",
+      "name": "创建问题不接受客户端指定 acceptanceMode",
+      "value": {
+        "taskId": "10000000-0000-4000-8000-000000000001",
+        "expectedTaskRevision": 3,
+        "title": "越权",
+        "acceptanceMode": "ai_self"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "acceptanceMode"
+    },
+    {
+      "validator": "createIssue",
+      "name": "创建问题不接受客户端指定状态",
+      "value": {
+        "taskId": "10000000-0000-4000-8000-000000000001",
+        "expectedTaskRevision": 3,
+        "title": "越权",
+        "status": "resolved"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "status"
+    },
+    {
+      "validator": "createIssue",
+      "name": "创建问题缺少任务期望修订号",
+      "value": {
+        "taskId": "10000000-0000-4000-8000-000000000001",
+        "title": "问题"
+      },
+      "expectedIssueCode": "REQUIRED",
+      "expectedIssuePath": "expectedTaskRevision"
+    },
+    {
+      "validator": "createIssue",
+      "name": "创建问题标准数量不得超过 100",
+      "value": {
+        "taskId": "10000000-0000-4000-8000-000000000001",
+        "expectedTaskRevision": 3,
+        "title": "超限",
+        "criteria": [
+          "标准0",
+          "标准1",
+          "标准2",
+          "标准3",
+          "标准4",
+          "标准5",
+          "标准6",
+          "标准7",
+          "标准8",
+          "标准9",
+          "标准10",
+          "标准11",
+          "标准12",
+          "标准13",
+          "标准14",
+          "标准15",
+          "标准16",
+          "标准17",
+          "标准18",
+          "标准19",
+          "标准20",
+          "标准21",
+          "标准22",
+          "标准23",
+          "标准24",
+          "标准25",
+          "标准26",
+          "标准27",
+          "标准28",
+          "标准29",
+          "标准30",
+          "标准31",
+          "标准32",
+          "标准33",
+          "标准34",
+          "标准35",
+          "标准36",
+          "标准37",
+          "标准38",
+          "标准39",
+          "标准40",
+          "标准41",
+          "标准42",
+          "标准43",
+          "标准44",
+          "标准45",
+          "标准46",
+          "标准47",
+          "标准48",
+          "标准49",
+          "标准50",
+          "标准51",
+          "标准52",
+          "标准53",
+          "标准54",
+          "标准55",
+          "标准56",
+          "标准57",
+          "标准58",
+          "标准59",
+          "标准60",
+          "标准61",
+          "标准62",
+          "标准63",
+          "标准64",
+          "标准65",
+          "标准66",
+          "标准67",
+          "标准68",
+          "标准69",
+          "标准70",
+          "标准71",
+          "标准72",
+          "标准73",
+          "标准74",
+          "标准75",
+          "标准76",
+          "标准77",
+          "标准78",
+          "标准79",
+          "标准80",
+          "标准81",
+          "标准82",
+          "标准83",
+          "标准84",
+          "标准85",
+          "标准86",
+          "标准87",
+          "标准88",
+          "标准89",
+          "标准90",
+          "标准91",
+          "标准92",
+          "标准93",
+          "标准94",
+          "标准95",
+          "标准96",
+          "标准97",
+          "标准98",
+          "标准99",
+          "标准100"
+        ]
+      },
+      "expectedIssueCode": "TOO_MANY_ITEMS",
+      "expectedIssuePath": "criteria"
+    },
+    {
+      "validator": "evidenceItem",
+      "name": "文件证据绝不返回 artifact.relativePath",
+      "value": {
+        "id": "30000000-0000-4000-8000-000000000002",
+        "taskId": "10000000-0000-4000-8000-000000000001",
+        "issueId": "20000000-0000-4000-8000-000000000001",
+        "criterionId": null,
+        "kind": "file",
+        "title": "真机截图",
+        "source": "ui",
+        "createdAt": "2026-12-28T10:00:00.000Z",
+        "artifact": {
+          "originalName": "ui-review.png",
+          "mime": "image/png",
+          "size": 184320,
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": "2026-12-28T10:00:00.000Z",
+          "relativePath": "../secret.png"
+        }
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "artifact.relativePath"
+    },
+    {
+      "validator": "evidenceItem",
+      "name": "文件证据不返回正文内容",
+      "value": {
+        "id": "30000000-0000-4000-8000-000000000002",
+        "taskId": "10000000-0000-4000-8000-000000000001",
+        "issueId": "20000000-0000-4000-8000-000000000001",
+        "criterionId": null,
+        "kind": "file",
+        "title": "真机截图",
+        "source": "ui",
+        "createdAt": "2026-12-28T10:00:00.000Z",
+        "artifact": {
+          "originalName": "ui-review.png",
+          "mime": "image/png",
+          "size": 184320,
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": "2026-12-28T10:00:00.000Z"
+        },
+        "content": "内部内容"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "content"
+    },
+    {
+      "validator": "evidenceItem",
+      "name": "文本证据不允许携带 artifact 元数据",
+      "value": {
+        "id": "30000000-0000-4000-8000-000000000001",
+        "taskId": "10000000-0000-4000-8000-000000000001",
+        "issueId": null,
+        "criterionId": "10000000-0000-4000-8000-000000000004",
+        "kind": "note",
+        "title": "断网恢复验证",
+        "content": "断网后出现只读与过期提示，恢复后重新认证并刷新。",
+        "source": "mobile",
+        "createdAt": "2026-12-28T10:05:00.000Z",
+        "artifact": {
+          "originalName": "ui-review.png",
+          "mime": "image/png",
+          "size": 184320,
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": "2026-12-28T10:00:00.000Z"
+        }
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "artifact"
+    },
+    {
+      "validator": "evidenceItem",
+      "name": "文本证据必须包含正文",
+      "value": {
+        "id": "30000000-0000-4000-8000-000000000001",
+        "taskId": "10000000-0000-4000-8000-000000000001",
+        "issueId": null,
+        "criterionId": null,
+        "kind": "note",
+        "title": "缺少正文",
+        "source": "mobile",
+        "createdAt": "2026-12-28T10:00:00.000Z"
+      },
+      "expectedIssueCode": "REQUIRED",
+      "expectedIssuePath": "content"
+    },
+    {
+      "validator": "createEvidence",
+      "name": "新增证据不接受文件类型",
+      "value": {
+        "expectedTaskRevision": 3,
+        "kind": "file",
+        "title": "文件",
+        "content": "x"
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "kind"
+    },
+    {
+      "validator": "createEvidence",
+      "name": "新增证据不接受 artifact 字段",
+      "value": {
+        "expectedTaskRevision": 3,
+        "kind": "note",
+        "title": "证据",
+        "content": "内容",
+        "artifact": {
+          "originalName": "ui-review.png",
+          "mime": "image/png",
+          "size": 184320,
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": "2026-12-28T10:00:00.000Z"
+        }
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "artifact"
+    },
+    {
+      "validator": "gitQuery",
+      "name": "Git 证据 limit 最大 100",
+      "value": {
+        "limit": "101"
+      },
+      "expectedIssueCode": "OUT_OF_RANGE",
+      "expectedIssuePath": "limit"
+    },
+    {
+      "validator": "gitCommits",
+      "name": "Git 证据不返回仓库路径",
+      "value": {
+        "id": "30000000-0000-4000-8000-000000000003",
+        "taskId": "10000000-0000-4000-8000-000000000001",
+        "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+        "branch": "main",
+        "subject": "功能：接入移动端共享契约",
+        "author": "FlowTask Dev",
+        "committedAt": "2026-12-28T10:00:00.000Z",
+        "filesChanged": 6,
+        "insertions": 320,
+        "deletions": 12,
+        "source": "ui",
+        "createdAt": "2026-12-28T10:05:00.000Z",
+        "repoPath": "C:\\repo"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "repoPath"
+    },
+    {
+      "validator": "gitCommits",
+      "name": "截断标记必须与返回数量一致",
+      "value": {
+        "items": [
+          {
+            "id": "30000000-0000-4000-8000-000000000003",
+            "taskId": "10000000-0000-4000-8000-000000000001",
+            "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+            "branch": "main",
+            "subject": "功能：接入移动端共享契约",
+            "author": "FlowTask Dev",
+            "committedAt": "2026-12-28T10:00:00.000Z",
+            "filesChanged": 6,
+            "insertions": 320,
+            "deletions": 12,
+            "source": "ui",
+            "createdAt": "2026-12-28T10:05:00.000Z"
+          }
+        ],
+        "truncated": true,
+        "limit": 50
+      },
+      "expectedIssueCode": "CONFLICT",
+      "expectedIssuePath": "truncated"
+    },
+    {
+      "validator": "cognitiveSession",
+      "name": "认知会话不返回内部 strategy/policy",
+      "value": {
+        "id": "40000000-0000-4000-8000-000000000001",
+        "rootTaskId": "10000000-0000-4000-8000-000000000001",
+        "status": "running",
+        "origin": "manual",
+        "controller": "auto",
+        "goalEpoch": 1,
+        "objective": {
+          "title": "完成移动端任务列表",
+          "description": "实现按根任务分组的任务树、筛选与移动端任务写入。"
+        },
+        "revision": 4,
+        "createdAt": "2026-12-28T10:00:00.000Z",
+        "updatedAt": "2026-12-28T10:05:00.000Z",
+        "startedAt": "2026-12-28T10:00:00.000Z",
+        "endedAt": null,
+        "lastCycleAt": "2026-12-28T10:05:00.000Z",
+        "policy": {
+          "maxCyclesPerSession": 10
+        }
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "policy"
+    },
+    {
+      "validator": "cognitiveSessionDetail",
+      "name": "会话详情必须标明最近上报时间",
+      "value": {
+        "session": {
+          "id": "40000000-0000-4000-8000-000000000001",
+          "rootTaskId": "10000000-0000-4000-8000-000000000001",
+          "status": "running",
+          "origin": "manual",
+          "controller": "auto",
+          "goalEpoch": 1,
+          "objective": {
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。"
+          },
+          "revision": 4,
+          "createdAt": "2026-12-28T10:00:00.000Z",
+          "updatedAt": "2026-12-28T10:05:00.000Z",
+          "startedAt": "2026-12-28T10:00:00.000Z",
+          "endedAt": null,
+          "lastCycleAt": "2026-12-28T10:05:00.000Z"
+        },
+        "state": {
+          "dataUpdatedAt": "2026-12-28T10:05:00.000Z",
+          "objective": {
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。"
+          },
+          "progress": {
+            "total": 2,
+            "pending": 1,
+            "inProgress": 1,
+            "completed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "unfinished": 2,
+            "completionRatio": 0,
+            "lastActivityAt": "2026-12-28T10:05:00.000Z"
+          },
+          "execution": {
+            "currentTaskId": "10000000-0000-4000-8000-000000000001",
+            "currentTaskTitle": "完成移动端任务列表",
+            "innerLoop": {
+              "state": "executing",
+              "attempt": 1,
+              "taskId": "10000000-0000-4000-8000-000000000001",
+              "taskTitle": "完成移动端任务列表",
+              "detail": "正在核验移动端集成结果",
+              "updatedAt": "2026-12-28T10:05:00.000Z"
+            },
+            "retriesUsed": 0,
+            "maxRetries": 5,
+            "nextRetryAt": null
+          },
+          "waitReason": null,
+          "waitReasonText": null,
+          "requiresHuman": false
+        },
+        "cycleCount": 2,
+        "decisionCount": 2
+      },
+      "expectedIssueCode": "REQUIRED",
+      "expectedIssuePath": "state.execution.lastReportedAt"
+    },
+    {
+      "validator": "cognitiveSessionDetail",
+      "name": "最近上报快照不接受控制字段",
+      "value": {
+        "session": {
+          "id": "40000000-0000-4000-8000-000000000001",
+          "rootTaskId": "10000000-0000-4000-8000-000000000001",
+          "status": "running",
+          "origin": "manual",
+          "controller": "auto",
+          "goalEpoch": 1,
+          "objective": {
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。"
+          },
+          "revision": 4,
+          "createdAt": "2026-12-28T10:00:00.000Z",
+          "updatedAt": "2026-12-28T10:05:00.000Z",
+          "startedAt": "2026-12-28T10:00:00.000Z",
+          "endedAt": null,
+          "lastCycleAt": "2026-12-28T10:05:00.000Z"
+        },
+        "state": {
+          "dataUpdatedAt": "2026-12-28T10:05:00.000Z",
+          "objective": {
+            "title": "完成移动端任务列表",
+            "description": "实现按根任务分组的任务树、筛选与移动端任务写入。"
+          },
+          "progress": {
+            "total": 2,
+            "pending": 1,
+            "inProgress": 1,
+            "completed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "unfinished": 2,
+            "completionRatio": 0,
+            "lastActivityAt": "2026-12-28T10:05:00.000Z"
+          },
+          "execution": {
+            "currentTaskId": "10000000-0000-4000-8000-000000000001",
+            "currentTaskTitle": "完成移动端任务列表",
+            "lastReportedAt": "2026-12-28T10:05:00.000Z",
+            "innerLoop": {
+              "state": "executing",
+              "attempt": 1,
+              "taskId": "10000000-0000-4000-8000-000000000001",
+              "taskTitle": "完成移动端任务列表",
+              "detail": "正在核验移动端集成结果",
+              "updatedAt": "2026-12-28T10:05:00.000Z"
+            },
+            "retriesUsed": 0,
+            "maxRetries": 5,
+            "nextRetryAt": null
+          },
+          "waitReason": null,
+          "waitReasonText": null,
+          "requiresHuman": false,
+          "control": {
+            "resume": true
+          }
+        },
+        "cycleCount": 2,
+        "decisionCount": 2
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "state.control"
+    },
+    {
+      "validator": "cognitiveCyclePage",
+      "name": "周期记录不返回原始触发内部键",
+      "value": {
+        "items": [
+          {
+            "id": "40000000-0000-4000-8000-000000000002",
+            "seq": 2,
+            "triggerKind": "manual",
+            "status": "completed",
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "finishedAt": "2026-12-28T10:05:00.000Z",
+            "attempt": 1,
+            "innerLoop": {
+              "state": "executing",
+              "attempt": 1,
+              "taskId": "10000000-0000-4000-8000-000000000001",
+              "taskTitle": "完成移动端任务列表",
+              "detail": "正在核验移动端集成结果",
+              "updatedAt": "2026-12-28T10:05:00.000Z"
+            },
+            "decision": "continue",
+            "decisionReason": "任务仍可执行，继续内环",
+            "verifyOk": true,
+            "triggerKey": "internal-trigger-key"
+          }
+        ],
+        "nextCursor": null
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "items[0].triggerKey"
+    },
+    {
+      "validator": "cognitiveSessionsQuery",
+      "name": "运行查询不接受 Agent 在线过滤",
+      "value": {
+        "limit": "20",
+        "agentOnline": "true"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "agentOnline"
+    },
+    {
+      "validator": "gateRunsQuery",
+      "name": "Gate 历史 limit 最大 50",
+      "value": {
+        "limit": "51"
+      },
+      "expectedIssueCode": "OUT_OF_RANGE",
+      "expectedIssuePath": "limit"
+    },
+    {
+      "validator": "gateOverview",
+      "name": "Gate 概览不返回策略与命令",
+      "value": {
+        "rootTaskId": "10000000-0000-4000-8000-000000000001",
+        "rootTitle": "完成移动端任务列表",
+        "rootExists": true,
+        "required": true,
+        "enforced": true,
+        "profile": "development",
+        "workspaceBound": true,
+        "currentRun": {
+          "id": "50000000-0000-4000-8000-000000000001",
+          "rootTaskId": "10000000-0000-4000-8000-000000000001",
+          "sessionId": "40000000-0000-4000-8000-000000000001",
+          "status": "passed",
+          "outcome": "passed",
+          "profile": "development",
+          "attempt": 1,
+          "revision": 2,
+          "snapshotHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "policyVersion": 1,
+          "createdAt": "2026-12-28T10:00:00.000Z",
+          "startedAt": "2026-12-28T10:00:00.000Z",
+          "completedAt": "2026-12-28T10:05:00.000Z",
+          "invalidatedAt": null,
+          "invalidationReason": null
+        },
+        "readiness": {
+          "ready": true,
+          "reasons": []
+        },
+        "counts": {
+          "required": 4,
+          "total": 5,
+          "passed": 5,
+          "failed": 0,
+          "blocked": 0,
+          "pending": 0,
+          "running": 0,
+          "skipped": 0
+        },
+        "completionAllowed": true,
+        "snapshotMatches": true,
+        "revalidationRequired": false,
+        "blockingCodes": [],
+        "policy": {
+          "workspaceRoot": "C:\\secret"
+        }
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "policy"
+    },
+    {
+      "validator": "gateOverview",
+      "name": "Gate 概览不返回工作区路径",
+      "value": {
+        "rootTaskId": "10000000-0000-4000-8000-000000000001",
+        "rootTitle": "完成移动端任务列表",
+        "rootExists": true,
+        "required": true,
+        "enforced": true,
+        "profile": "development",
+        "workspaceBound": true,
+        "currentRun": {
+          "id": "50000000-0000-4000-8000-000000000001",
+          "rootTaskId": "10000000-0000-4000-8000-000000000001",
+          "sessionId": "40000000-0000-4000-8000-000000000001",
+          "status": "passed",
+          "outcome": "passed",
+          "profile": "development",
+          "attempt": 1,
+          "revision": 2,
+          "snapshotHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "policyVersion": 1,
+          "createdAt": "2026-12-28T10:00:00.000Z",
+          "startedAt": "2026-12-28T10:00:00.000Z",
+          "completedAt": "2026-12-28T10:05:00.000Z",
+          "invalidatedAt": null,
+          "invalidationReason": null
+        },
+        "readiness": {
+          "ready": true,
+          "reasons": []
+        },
+        "counts": {
+          "required": 4,
+          "total": 5,
+          "passed": 5,
+          "failed": 0,
+          "blocked": 0,
+          "pending": 0,
+          "running": 0,
+          "skipped": 0
+        },
+        "completionAllowed": true,
+        "snapshotMatches": true,
+        "revalidationRequired": false,
+        "blockingCodes": [],
+        "workspaceRoot": "C:\\secret"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "workspaceRoot"
+    },
+    {
+      "validator": "gateOverview",
+      "name": "Gate 计数不允许负数",
+      "value": {
+        "rootTaskId": "10000000-0000-4000-8000-000000000001",
+        "rootTitle": "完成移动端任务列表",
+        "rootExists": true,
+        "required": true,
+        "enforced": true,
+        "profile": "development",
+        "workspaceBound": true,
+        "currentRun": {
+          "id": "50000000-0000-4000-8000-000000000001",
+          "rootTaskId": "10000000-0000-4000-8000-000000000001",
+          "sessionId": "40000000-0000-4000-8000-000000000001",
+          "status": "passed",
+          "outcome": "passed",
+          "profile": "development",
+          "attempt": 1,
+          "revision": 2,
+          "snapshotHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "policyVersion": 1,
+          "createdAt": "2026-12-28T10:00:00.000Z",
+          "startedAt": "2026-12-28T10:00:00.000Z",
+          "completedAt": "2026-12-28T10:05:00.000Z",
+          "invalidatedAt": null,
+          "invalidationReason": null
+        },
+        "readiness": {
+          "ready": true,
+          "reasons": []
+        },
+        "counts": {
+          "required": 4,
+          "total": 5,
+          "passed": 5,
+          "failed": -1,
+          "blocked": 0,
+          "pending": 0,
+          "running": 0,
+          "skipped": 0
+        },
+        "completionAllowed": true,
+        "snapshotMatches": true,
+        "revalidationRequired": false,
+        "blockingCodes": []
+      },
+      "expectedIssueCode": "OUT_OF_RANGE",
+      "expectedIssuePath": "counts.failed"
+    },
+    {
+      "validator": "gateRuns",
+      "name": "Gate 历史不返回策略快照",
+      "value": {
+        "items": [
+          {
+            "id": "50000000-0000-4000-8000-000000000001",
+            "rootTaskId": "10000000-0000-4000-8000-000000000001",
+            "sessionId": "40000000-0000-4000-8000-000000000001",
+            "status": "passed",
+            "outcome": "passed",
+            "profile": "development",
+            "attempt": 1,
+            "revision": 2,
+            "snapshotHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "policyVersion": 1,
+            "createdAt": "2026-12-28T10:00:00.000Z",
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": "2026-12-28T10:05:00.000Z",
+            "invalidatedAt": null,
+            "invalidationReason": null,
+            "policySnapshot": {
+              "commands": []
+            }
+          }
+        ]
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "items[0].policySnapshot"
+    },
+    {
+      "validator": "gateRunDetail",
+      "name": "Gate 检查项不返回 details 内部对象",
+      "value": {
+        "id": "50000000-0000-4000-8000-000000000001",
+        "rootTaskId": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "40000000-0000-4000-8000-000000000001",
+        "status": "passed",
+        "outcome": "passed",
+        "profile": "development",
+        "attempt": 1,
+        "revision": 2,
+        "snapshotHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "policyVersion": 1,
+        "createdAt": "2026-12-28T10:00:00.000Z",
+        "startedAt": "2026-12-28T10:00:00.000Z",
+        "completedAt": "2026-12-28T10:05:00.000Z",
+        "invalidatedAt": null,
+        "invalidationReason": null,
+        "checks": [
+          {
+            "id": "50000000-0000-4000-8000-000000000002",
+            "checkKey": "unit_test",
+            "title": "单元测试",
+            "required": true,
+            "kind": "runner",
+            "status": "passed",
+            "evidenceType": "deterministic",
+            "exitCode": 0,
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": "2026-12-28T10:05:00.000Z",
+            "summary": "全部契约与回归测试通过",
+            "details": {
+              "command": "secret"
+            }
+          }
+        ],
+        "evidence": [
+          {
+            "id": "50000000-0000-4000-8000-000000000003",
+            "checkId": "50000000-0000-4000-8000-000000000002",
+            "evidenceType": "deterministic",
+            "valid": true,
+            "invalidatedAt": null,
+            "invalidatedReason": null,
+            "conclusion": "pass",
+            "summary": "测试运行通过"
+          }
+        ],
+        "executions": [
+          {
+            "id": "50000000-0000-4000-8000-000000000004",
+            "checkId": "50000000-0000-4000-8000-000000000002",
+            "status": "exited",
+            "exitCode": 0,
+            "timedOut": false,
+            "cancelled": false,
+            "stdoutBytes": 2048,
+            "stderrBytes": 0,
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": "2026-12-28T10:05:00.000Z",
+            "errorSummary": null
+          }
+        ],
+        "repairs": [
+          {
+            "id": "50000000-0000-4000-8000-000000000005",
+            "checkId": "50000000-0000-4000-8000-000000000002",
+            "description": "修复失败的契约校验测试",
+            "targetTaskId": "10000000-0000-4000-8000-000000000003",
+            "issueId": "20000000-0000-4000-8000-000000000001",
+            "createdAt": "2026-12-28T10:05:00.000Z"
+          }
+        ]
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "checks[0].details"
+    },
+    {
+      "validator": "gateRunDetail",
+      "name": "Gate 证据不返回原始 content",
+      "value": {
+        "id": "50000000-0000-4000-8000-000000000001",
+        "rootTaskId": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "40000000-0000-4000-8000-000000000001",
+        "status": "passed",
+        "outcome": "passed",
+        "profile": "development",
+        "attempt": 1,
+        "revision": 2,
+        "snapshotHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "policyVersion": 1,
+        "createdAt": "2026-12-28T10:00:00.000Z",
+        "startedAt": "2026-12-28T10:00:00.000Z",
+        "completedAt": "2026-12-28T10:05:00.000Z",
+        "invalidatedAt": null,
+        "invalidationReason": null,
+        "checks": [
+          {
+            "id": "50000000-0000-4000-8000-000000000002",
+            "checkKey": "unit_test",
+            "title": "单元测试",
+            "required": true,
+            "kind": "runner",
+            "status": "passed",
+            "evidenceType": "deterministic",
+            "exitCode": 0,
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": "2026-12-28T10:05:00.000Z",
+            "summary": "全部契约与回归测试通过"
+          }
+        ],
+        "evidence": [
+          {
+            "id": "50000000-0000-4000-8000-000000000003",
+            "checkId": "50000000-0000-4000-8000-000000000002",
+            "evidenceType": "deterministic",
+            "valid": true,
+            "invalidatedAt": null,
+            "invalidatedReason": null,
+            "conclusion": "pass",
+            "summary": "测试运行通过",
+            "content": {
+              "raw": "secret"
+            }
+          }
+        ],
+        "executions": [
+          {
+            "id": "50000000-0000-4000-8000-000000000004",
+            "checkId": "50000000-0000-4000-8000-000000000002",
+            "status": "exited",
+            "exitCode": 0,
+            "timedOut": false,
+            "cancelled": false,
+            "stdoutBytes": 2048,
+            "stderrBytes": 0,
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": "2026-12-28T10:05:00.000Z",
+            "errorSummary": null
+          }
+        ],
+        "repairs": [
+          {
+            "id": "50000000-0000-4000-8000-000000000005",
+            "checkId": "50000000-0000-4000-8000-000000000002",
+            "description": "修复失败的契约校验测试",
+            "targetTaskId": "10000000-0000-4000-8000-000000000003",
+            "issueId": "20000000-0000-4000-8000-000000000001",
+            "createdAt": "2026-12-28T10:05:00.000Z"
+          }
+        ]
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "evidence[0].content"
+    },
+    {
+      "validator": "gateRunDetail",
+      "name": "Gate Runner 执行不返回 environment/outputLocation",
+      "value": {
+        "id": "50000000-0000-4000-8000-000000000001",
+        "rootTaskId": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "40000000-0000-4000-8000-000000000001",
+        "status": "passed",
+        "outcome": "passed",
+        "profile": "development",
+        "attempt": 1,
+        "revision": 2,
+        "snapshotHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "policyVersion": 1,
+        "createdAt": "2026-12-28T10:00:00.000Z",
+        "startedAt": "2026-12-28T10:00:00.000Z",
+        "completedAt": "2026-12-28T10:05:00.000Z",
+        "invalidatedAt": null,
+        "invalidationReason": null,
+        "checks": [
+          {
+            "id": "50000000-0000-4000-8000-000000000002",
+            "checkKey": "unit_test",
+            "title": "单元测试",
+            "required": true,
+            "kind": "runner",
+            "status": "passed",
+            "evidenceType": "deterministic",
+            "exitCode": 0,
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": "2026-12-28T10:05:00.000Z",
+            "summary": "全部契约与回归测试通过"
+          }
+        ],
+        "evidence": [
+          {
+            "id": "50000000-0000-4000-8000-000000000003",
+            "checkId": "50000000-0000-4000-8000-000000000002",
+            "evidenceType": "deterministic",
+            "valid": true,
+            "invalidatedAt": null,
+            "invalidatedReason": null,
+            "conclusion": "pass",
+            "summary": "测试运行通过"
+          }
+        ],
+        "executions": [
+          {
+            "id": "50000000-0000-4000-8000-000000000004",
+            "checkId": "50000000-0000-4000-8000-000000000002",
+            "status": "exited",
+            "exitCode": 0,
+            "timedOut": false,
+            "cancelled": false,
+            "stdoutBytes": 2048,
+            "stderrBytes": 0,
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": "2026-12-28T10:05:00.000Z",
+            "errorSummary": null,
+            "environment": {
+              "TOKEN": "x"
+            },
+            "outputLocation": "C:\\secret"
+          }
+        ],
+        "repairs": [
+          {
+            "id": "50000000-0000-4000-8000-000000000005",
+            "checkId": "50000000-0000-4000-8000-000000000002",
+            "description": "修复失败的契约校验测试",
+            "targetTaskId": "10000000-0000-4000-8000-000000000003",
+            "issueId": "20000000-0000-4000-8000-000000000001",
+            "createdAt": "2026-12-28T10:05:00.000Z"
+          }
+        ]
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "executions[0].environment"
+    },
+    {
+      "validator": "gateRunDetail",
+      "name": "Gate 修复不返回文件路径数组",
+      "value": {
+        "id": "50000000-0000-4000-8000-000000000001",
+        "rootTaskId": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "40000000-0000-4000-8000-000000000001",
+        "status": "passed",
+        "outcome": "passed",
+        "profile": "development",
+        "attempt": 1,
+        "revision": 2,
+        "snapshotHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "policyVersion": 1,
+        "createdAt": "2026-12-28T10:00:00.000Z",
+        "startedAt": "2026-12-28T10:00:00.000Z",
+        "completedAt": "2026-12-28T10:05:00.000Z",
+        "invalidatedAt": null,
+        "invalidationReason": null,
+        "checks": [
+          {
+            "id": "50000000-0000-4000-8000-000000000002",
+            "checkKey": "unit_test",
+            "title": "单元测试",
+            "required": true,
+            "kind": "runner",
+            "status": "passed",
+            "evidenceType": "deterministic",
+            "exitCode": 0,
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": "2026-12-28T10:05:00.000Z",
+            "summary": "全部契约与回归测试通过"
+          }
+        ],
+        "evidence": [
+          {
+            "id": "50000000-0000-4000-8000-000000000003",
+            "checkId": "50000000-0000-4000-8000-000000000002",
+            "evidenceType": "deterministic",
+            "valid": true,
+            "invalidatedAt": null,
+            "invalidatedReason": null,
+            "conclusion": "pass",
+            "summary": "测试运行通过"
+          }
+        ],
+        "executions": [
+          {
+            "id": "50000000-0000-4000-8000-000000000004",
+            "checkId": "50000000-0000-4000-8000-000000000002",
+            "status": "exited",
+            "exitCode": 0,
+            "timedOut": false,
+            "cancelled": false,
+            "stdoutBytes": 2048,
+            "stderrBytes": 0,
+            "startedAt": "2026-12-28T10:00:00.000Z",
+            "completedAt": "2026-12-28T10:05:00.000Z",
+            "errorSummary": null
+          }
+        ],
+        "repairs": [
+          {
+            "id": "50000000-0000-4000-8000-000000000005",
+            "checkId": "50000000-0000-4000-8000-000000000002",
+            "description": "修复失败的契约校验测试",
+            "targetTaskId": "10000000-0000-4000-8000-000000000003",
+            "issueId": "20000000-0000-4000-8000-000000000001",
+            "createdAt": "2026-12-28T10:05:00.000Z",
+            "filePaths": [
+              "C:\\secret"
+            ]
+          }
+        ]
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "repairs[0].filePaths"
+    },
+    {
+      "validator": "auditQuery",
+      "name": "审计筛选不接受任意 action 参数",
+      "value": {
+        "limit": "20",
+        "action": "task.update"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "action"
+    },
+    {
+      "validator": "auditQuery",
+      "name": "审计筛选不接受计划外领域 entityType",
+      "value": {
+        "limit": "20",
+        "entityType": "brainstorm"
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "entityType"
+    },
+    {
+      "validator": "auditItem",
+      "name": "审计摘要不返回 before 原始快照",
+      "value": {
+        "id": "60000000-0000-4000-8000-000000000001",
+        "entityType": "task",
+        "entityId": "10000000-0000-4000-8000-000000000001",
+        "action": "task.progress",
+        "source": "mobile",
+        "actor": "Vivo Y37",
+        "summary": "上报任务进度「完成移动端任务列表」至 35%",
+        "createdAt": "2026-12-28T10:05:00.000Z",
+        "before": {
+          "title": "旧值"
+        }
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "before"
+    },
+    {
+      "validator": "auditItem",
+      "name": "审计摘要不返回 after 原始快照",
+      "value": {
+        "id": "60000000-0000-4000-8000-000000000001",
+        "entityType": "task",
+        "entityId": "10000000-0000-4000-8000-000000000001",
+        "action": "task.progress",
+        "source": "mobile",
+        "actor": "Vivo Y37",
+        "summary": "上报任务进度「完成移动端任务列表」至 35%",
+        "createdAt": "2026-12-28T10:05:00.000Z",
+        "after": {
+          "title": "新值"
+        }
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "after"
+    },
+    {
+      "validator": "auditItem",
+      "name": "审计摘要不返回回滚能力字段",
+      "value": {
+        "id": "60000000-0000-4000-8000-000000000001",
+        "entityType": "task",
+        "entityId": "10000000-0000-4000-8000-000000000001",
+        "action": "task.progress",
+        "source": "mobile",
+        "actor": "Vivo Y37",
+        "summary": "上报任务进度「完成移动端任务列表」至 35%",
+        "createdAt": "2026-12-28T10:05:00.000Z",
+        "rollbackable": true
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "rollbackable"
+    },
+    {
+      "validator": "auditItem",
+      "name": "审计摘要不返回设备内部 ID 字段",
+      "value": {
+        "id": "60000000-0000-4000-8000-000000000001",
+        "entityType": "task",
+        "entityId": "10000000-0000-4000-8000-000000000001",
+        "action": "task.progress",
+        "source": "mobile",
+        "actor": "Vivo Y37",
+        "summary": "上报任务进度「完成移动端任务列表」至 35%",
+        "createdAt": "2026-12-28T10:05:00.000Z",
+        "deviceId": "70000000-0000-4000-8000-000000000001"
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "deviceId"
+    },
+    {
+      "validator": "attentionPage",
+      "name": "问题关注项原因与状态必须一致",
+      "value": {
+        "items": [
+          {
+            "kind": "issue",
+            "id": "20000000-0000-4000-8000-000000000001",
+            "title": "真机返回字体验证未完成",
+            "reason": "issue_open",
+            "taskId": "10000000-0000-4000-8000-000000000001",
+            "severity": "serious",
+            "status": "in_progress",
+            "updatedAt": "2026-12-28T10:05:00.000Z"
+          }
+        ],
+        "nextCursor": null
+      },
+      "expectedIssueCode": "CONFLICT",
+      "expectedIssuePath": "items[0].status"
+    },
+    {
+      "validator": "attentionPage",
+      "name": "任务关注项不携带问题严重度",
+      "value": {
+        "items": [
+          {
+            "kind": "task",
+            "id": "10000000-0000-4000-8000-000000000001",
+            "title": "完成移动端任务列表",
+            "reason": "manual_review_pending",
+            "status": "in_progress",
+            "updatedAt": "2026-12-28T10:05:00.000Z",
+            "severity": "serious"
+          }
+        ],
+        "nextCursor": null
+      },
+      "expectedIssueCode": "CONFLICT",
+      "expectedIssuePath": "items[0].severity"
+    },
+    {
+      "validator": "attentionPage",
+      "name": "关注项不接受虚构默认原因",
+      "value": {
+        "items": [
+          {
+            "kind": "task",
+            "id": "10000000-0000-4000-8000-000000000001",
+            "title": "完成移动端任务列表",
+            "reason": "agent_offline",
+            "status": "in_progress",
+            "updatedAt": "2026-12-28T10:05:00.000Z"
+          }
+        ],
+        "nextCursor": null
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "items[0].reason"
+    },
+    {
+      "validator": "activityPage",
+      "name": "动态不接受 Agent 活动类别",
+      "value": {
+        "items": [
+          {
+            "id": "60000000-0000-4000-8000-000000000001",
+            "category": "agent",
+            "action": "task.progress",
+            "summary": "上报任务进度「完成移动端任务列表」至 35%",
+            "entityId": "10000000-0000-4000-8000-000000000001",
+            "taskId": "10000000-0000-4000-8000-000000000001",
+            "occurredAt": "2026-12-28T10:05:00.000Z",
+            "source": "mobile"
+          }
+        ],
+        "nextCursor": null
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "items[0].category"
+    },
+    {
+      "validator": "activityPage",
+      "name": "动态不接受未知来源",
+      "value": {
+        "items": [
+          {
+            "id": "60000000-0000-4000-8000-000000000001",
+            "category": "task",
+            "action": "task.progress",
+            "summary": "上报任务进度「完成移动端任务列表」至 35%",
+            "entityId": "10000000-0000-4000-8000-000000000001",
+            "taskId": "10000000-0000-4000-8000-000000000001",
+            "occurredAt": "2026-12-28T10:05:00.000Z",
+            "source": "agent"
+          }
+        ],
+        "nextCursor": null
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "items[0].source"
+    },
+    {
+      "validator": "dashboard",
+      "name": "首页不返回虚构的项目数",
+      "value": {
+        "generatedAt": "2026-12-28T10:05:00.000Z",
+        "taskCounts": {
+          "total": 2,
+          "pending": 1,
+          "inProgress": 1,
+          "completed": 0,
+          "cancelled": 0,
+          "blockedByDependencies": 0
+        },
+        "issueCounts": {
+          "open": 1,
+          "inProgress": 0,
+          "severeOpen": 1
+        },
+        "attentionCount": 2,
+        "recentActivity": [
+          {
+            "id": "60000000-0000-4000-8000-000000000001",
+            "category": "task",
+            "action": "task.progress",
+            "summary": "上报任务进度「完成移动端任务列表」至 35%",
+            "entityId": "10000000-0000-4000-8000-000000000001",
+            "taskId": "10000000-0000-4000-8000-000000000001",
+            "occurredAt": "2026-12-28T10:05:00.000Z",
+            "source": "mobile"
+          }
+        ],
+        "projectCount": 3
+      },
+      "expectedIssueCode": "UNKNOWN_FIELD",
+      "expectedIssuePath": "projectCount"
+    },
+    {
+      "validator": "dashboard",
+      "name": "首页最近动态最多 5 条",
+      "value": {
+        "generatedAt": "2026-12-28T10:05:00.000Z",
+        "taskCounts": {
+          "total": 2,
+          "pending": 1,
+          "inProgress": 1,
+          "completed": 0,
+          "cancelled": 0,
+          "blockedByDependencies": 0
+        },
+        "issueCounts": {
+          "open": 1,
+          "inProgress": 0,
+          "severeOpen": 1
+        },
+        "attentionCount": 2,
+        "recentActivity": [
+          {
+            "id": "60000000-0000-4000-8000-000000000001",
+            "category": "task",
+            "action": "task.progress",
+            "summary": "上报任务进度「完成移动端任务列表」至 35%",
+            "entityId": "10000000-0000-4000-8000-000000000001",
+            "taskId": "10000000-0000-4000-8000-000000000001",
+            "occurredAt": "2026-12-28T10:05:00.000Z",
+            "source": "mobile"
+          },
+          {
+            "id": "60000000-0000-4000-8000-000000000001",
+            "category": "task",
+            "action": "task.progress",
+            "summary": "上报任务进度「完成移动端任务列表」至 35%",
+            "entityId": "10000000-0000-4000-8000-000000000001",
+            "taskId": "10000000-0000-4000-8000-000000000001",
+            "occurredAt": "2026-12-28T10:05:00.000Z",
+            "source": "mobile"
+          },
+          {
+            "id": "60000000-0000-4000-8000-000000000001",
+            "category": "task",
+            "action": "task.progress",
+            "summary": "上报任务进度「完成移动端任务列表」至 35%",
+            "entityId": "10000000-0000-4000-8000-000000000001",
+            "taskId": "10000000-0000-4000-8000-000000000001",
+            "occurredAt": "2026-12-28T10:05:00.000Z",
+            "source": "mobile"
+          },
+          {
+            "id": "60000000-0000-4000-8000-000000000001",
+            "category": "task",
+            "action": "task.progress",
+            "summary": "上报任务进度「完成移动端任务列表」至 35%",
+            "entityId": "10000000-0000-4000-8000-000000000001",
+            "taskId": "10000000-0000-4000-8000-000000000001",
+            "occurredAt": "2026-12-28T10:05:00.000Z",
+            "source": "mobile"
+          },
+          {
+            "id": "60000000-0000-4000-8000-000000000001",
+            "category": "task",
+            "action": "task.progress",
+            "summary": "上报任务进度「完成移动端任务列表」至 35%",
+            "entityId": "10000000-0000-4000-8000-000000000001",
+            "taskId": "10000000-0000-4000-8000-000000000001",
+            "occurredAt": "2026-12-28T10:05:00.000Z",
+            "source": "mobile"
+          },
+          {
+            "id": "60000000-0000-4000-8000-000000000001",
+            "category": "task",
+            "action": "task.progress",
+            "summary": "上报任务进度「完成移动端任务列表」至 35%",
+            "entityId": "10000000-0000-4000-8000-000000000001",
+            "taskId": "10000000-0000-4000-8000-000000000001",
+            "occurredAt": "2026-12-28T10:05:00.000Z",
+            "source": "mobile"
+          }
+        ]
+      },
+      "expectedIssueCode": "TOO_MANY_ITEMS",
+      "expectedIssuePath": "recentActivity"
+    },
+    {
+      "validator": "eventNotification",
+      "name": "资源事件必须匹配资源类型",
+      "value": {
+        "eventId": "80000000-0000-4000-8000-000000000001",
+        "type": "task.changed",
+        "resourceType": null,
+        "resourceId": null,
+        "occurredAt": "2026-12-28T10:05:00.000Z"
+      },
+      "expectedIssueCode": "CONFLICT",
+      "expectedIssuePath": "resourceType"
+    },
+    {
+      "validator": "eventNotification",
+      "name": "资源事件必须携带资源标识",
+      "value": {
+        "eventId": "80000000-0000-4000-8000-000000000001",
+        "type": "issue.changed",
+        "resourceType": "issue",
+        "resourceId": null,
+        "occurredAt": "2026-12-28T10:05:00.000Z"
+      },
+      "expectedIssueCode": "REQUIRED",
+      "expectedIssuePath": "resourceId"
+    },
+    {
+      "validator": "eventNotification",
+      "name": "全局失效事件不允许携带资源标识",
+      "value": {
+        "eventId": "80000000-0000-4000-8000-000000000001",
+        "type": "dashboard.changed",
+        "resourceType": "task",
+        "resourceId": "10000000-0000-4000-8000-000000000001",
+        "occurredAt": "2026-12-28T10:05:00.000Z"
+      },
+      "expectedIssueCode": "CONFLICT",
+      "expectedIssuePath": "resourceType"
+    },
+    {
+      "validator": "eventNotification",
+      "name": "事件类型必须属于冻结目录",
+      "value": {
+        "eventId": "80000000-0000-4000-8000-000000000001",
+        "type": "agent.online",
+        "resourceType": "task",
+        "resourceId": "10000000-0000-4000-8000-000000000001",
+        "occurredAt": "2026-12-28T10:05:00.000Z"
+      },
+      "expectedIssueCode": "INVALID_VALUE",
+      "expectedIssuePath": "type"
+    }
+  ]
+}
