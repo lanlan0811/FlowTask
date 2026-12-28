@@ -1,0 +1,65 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const GATEWAY_DIR = path.resolve('apps/desktop/src/main/mobile-gateway')
+const ADAPTER_FILE = path.resolve('apps/desktop/src/main/mobile-core-adapter.ts')
+
+function gatewaySources(): Array<{ file: string; source: string }> {
+  return fs
+    .readdirSync(GATEWAY_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
+    .map((entry) => ({
+      file: entry.name,
+      source: fs.readFileSync(path.join(GATEWAY_DIR, entry.name), 'utf8')
+    }))
+}
+
+function importSpecifiers(source: string): string[] {
+  const specifiers: string[] = []
+  const pattern = /\b(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"]([^'"]+)['"]/g
+  for (const match of source.matchAll(pattern)) specifiers.push(match[1]!)
+  return specifiers
+}
+
+describe('M2-04 Gateway 静态依赖边界', () => {
+  it('Gateway 与适配器只依赖白名单 Core 门面，不导入数据库、Repository 或私有实现', () => {
+    const sources = [
+      ...gatewaySources(),
+      { file: 'mobile-core-adapter.ts', source: fs.readFileSync(ADAPTER_FILE, 'utf8') }
+    ]
+    const forbiddenModule =
+      /^(?:better-sqlite3|drizzle-orm|node:sqlite)$|(?:core-context|corecontext|repositor|packages\/core)|(?:^|\/)(?:db|database|schema)(?:\/|$)/i
+    for (const { file, source } of sources) {
+      for (const specifier of importSpecifiers(source)) {
+        expect(specifier, `${file} -> ${specifier}`).not.toMatch(forbiddenModule)
+        if (specifier === '@flowtask/core' || specifier.startsWith('@flowtask/core/')) {
+          if (file === 'mobile-core-adapter.ts') {
+            expect(specifier, file).toBe('@flowtask/core')
+            expect(source, file).toContain("import type { FlowTaskCore } from '@flowtask/core'")
+          } else {
+            expect(file, `${file} 不得导入 Core 运行时`).toBe('desktop-controller.ts')
+            expect(specifier, file).toBe('@flowtask/core')
+            expect(source, file).toContain("import { FlowTaskError } from '@flowtask/core'")
+          }
+        }
+      }
+      expect(source, `${file} 不得直接打开或查询 SQLite`).not.toMatch(
+        /\b(?:sqlite3|better-sqlite3|sqliteTable|prepare\s*\(|SELECT\s+.+\s+FROM)\b/i
+      )
+    }
+    expect(sources.length).toBeGreaterThan(10)
+  })
+
+  it('Gateway 路由层不直接导入 Core 类型或实现，只通过 MobileCoreClient 与设备鉴权服务', () => {
+    const mobileApi = fs.readFileSync(path.join(GATEWAY_DIR, 'mobile-api.ts'), 'utf8')
+    expect(mobileApi).not.toMatch(/from\s+['"]@flowtask\/core(?:\/[^'"]*)?['"]/)
+    expect(mobileApi).not.toMatch(/from\s+['"](?:better-sqlite3|drizzle-orm|node:sqlite)['"]/)
+    expect(mobileApi).toContain("import {\n  IMPLEMENTED_MOBILE_CAPABILITIES\n} from './capabilities'")
+    expect(mobileApi).toMatch(/type MobileCoreClient/)
+    expect(mobileApi).toContain('services.access.authorizeRequest(request.headers.authorization, required,')
+    expect(mobileApi).toContain("remoteAddress: request.ip")
+    expect(mobileApi).toContain('context.device.id')
+    expect(mobileApi).toContain('context.device.name')
+  })
+})

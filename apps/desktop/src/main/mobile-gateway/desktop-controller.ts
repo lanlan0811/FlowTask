@@ -13,6 +13,7 @@ import type {
 } from '@flowtask/contracts'
 import { FlowTaskError } from '@flowtask/core'
 import { MobileDeviceAccessService, type MobileAuditSink } from './access'
+import type { MobileCoreClient } from './core-client'
 import { MOBILE_CAPABILITY_CATALOG } from './capabilities'
 import { MobileDeviceStore, type MobileDevicePublicInfo } from './device-store'
 import { MobileGatewayManager, type MobileGatewayManagerOptions } from './gateway'
@@ -34,6 +35,7 @@ export interface MobileDesktopControllerOptions {
   createTransport?: MobileGatewayManagerOptions['createTransport']
   protector?: SecretProtector
   audit?: MobileAuditSink
+  core?: MobileCoreClient
   logger?: MobileGatewayLogger
   logFilePath?: string | null
   monitorIntervalMs?: number
@@ -183,6 +185,8 @@ export class MobileDesktopController {
           getIdentity: () => this.tls.ensureIdentity(),
           desktopVersion: this.desktopVersion,
           serverName: this.serverName,
+          ...(options.core ? { core: options.core } : {}),
+          logger,
           now: this.now
         }),
       onStopped: () => {

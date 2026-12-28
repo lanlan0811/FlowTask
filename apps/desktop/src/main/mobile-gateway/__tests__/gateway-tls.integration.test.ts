@@ -277,7 +277,7 @@ describe('Mobile Gateway + Fastify HTTPS 集成', () => {
         serverId: identity.serverId,
         apiVersion: 1,
         desktopVersion: '2.6.6',
-        capabilities: ['device:read', 'device:revoke-self']
+        capabilities: ['device:read', 'device:revoke-self', 'tasks:read']
       })
       const device = await httpsJson({
         host: iface.address,

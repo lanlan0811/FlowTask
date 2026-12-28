@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { and, eq, lte } from 'drizzle-orm'
 import { z } from 'zod'
-import type { AuditLog, Evidence, IssueDetail, Task, WriteContext } from '@flowtask/contracts'
+import type { AuditLog, WriteContext } from '@flowtask/contracts'
 import {
   MOBILE_API_PREFIX,
   MOBILE_LIMITS,
@@ -29,6 +29,7 @@ import {
   type MobileDeliveryGateRunDetail,
   type MobileDeliveryGateRunsQuery,
   type MobileDeliveryGateRunsResponse,
+  type MobileEvidenceItem,
   type MobileEvidencePage,
   type MobileGitCommitListQuery,
   type MobileGitCommitListResponse,
@@ -40,6 +41,7 @@ import {
   type MobileTaskListQuery,
   type MobileTaskPage,
   type MobileTaskProgressRequest,
+  type MobileTaskSummary,
   type MobileTaskTreeQuery,
   type MobileTaskTreeResponse,
   type MobileUpdateTaskRequest
@@ -52,7 +54,12 @@ import type { DeliveryGateService } from './delivery-gate'
 import type { EvidenceService } from './evidence'
 import type { GitService } from './git'
 import type { IssuesService } from './issues'
-import { MobileQueryService } from './mobile-query'
+import {
+  MobileQueryService,
+  toMobileEvidence,
+  toMobileIssueDetail,
+  toTaskSummary
+} from './mobile-query'
 import { auditRowToDto, writeAudit } from './shared'
 import type { TasksService } from './tasks'
 
@@ -252,7 +259,7 @@ export class MobileService {
     actor: MobileDeviceActor,
     input: MobileCreateTaskRequest,
     idempotencyKey: string
-  ): MobileIdempotentWriteResult<Task> {
+  ): MobileIdempotentWriteResult<MobileTaskSummary> {
     const parsed = validateMobileCreateTaskRequest(input)
     if (!parsed.ok) throw new FlowTaskError('VALIDATION_FAILED', '移动端创建任务输入无效')
     // parentId:null 与省略等价，幂等请求哈希按等价语义归一化。
@@ -271,18 +278,18 @@ export class MobileService {
       201,
       (wc) => {
         const { expectedParentRevision, ...taskInput } = normalized
-        return this.tasks.create(taskInput, wc, expectedParentRevision)
+        return toTaskSummary(this.tasks.create(taskInput, wc, expectedParentRevision))
       }
     )
   }
 
-  updateTask(actor: MobileDeviceActor, taskId: string, input: MobileUpdateTaskRequest): Task {
+  updateTask(actor: MobileDeviceActor, taskId: string, input: MobileUpdateTaskRequest): MobileTaskSummary {
     const wc = this.createWriteContext(actor)
     const parsed = validateMobileUpdateTaskRequest(input)
     if (!parsed.ok) throw new FlowTaskError('VALIDATION_FAILED', '移动端更新任务输入无效')
     const id = this.requireTaskId(taskId)
     const { expectedRevision, ...fields } = parsed.value
-    return this.tasks.update({ taskId: id, ...fields }, wc, expectedRevision)
+    return toTaskSummary(this.tasks.update({ taskId: id, ...fields }, wc, expectedRevision))
   }
 
   reportTaskProgress(
@@ -290,7 +297,7 @@ export class MobileService {
     taskId: string,
     input: MobileTaskProgressRequest,
     idempotencyKey: string
-  ): MobileIdempotentWriteResult<Task> {
+  ): MobileIdempotentWriteResult<MobileTaskSummary> {
     const parsed = validateMobileTaskProgressRequest(input)
     if (!parsed.ok) throw new FlowTaskError('VALIDATION_FAILED', '移动端任务进度输入无效')
     const id = this.requireTaskId(taskId)
@@ -302,10 +309,12 @@ export class MobileService {
       parsed.value,
       200,
       (wc) =>
-        this.tasks.reportProgress(
-          { taskId: id, percent: parsed.value.percent, note: parsed.value.note },
-          wc,
-          parsed.value.expectedRevision
+        toTaskSummary(
+          this.tasks.reportProgress(
+            { taskId: id, percent: parsed.value.percent, note: parsed.value.note },
+            wc,
+            parsed.value.expectedRevision
+          )
         )
     )
   }
@@ -314,7 +323,7 @@ export class MobileService {
     actor: MobileDeviceActor,
     input: MobileCreateIssueRequest,
     idempotencyKey: string
-  ): MobileIdempotentWriteResult<IssueDetail> {
+  ): MobileIdempotentWriteResult<MobileIssueDetail> {
     const parsed = validateMobileCreateIssueRequest(input)
     if (!parsed.ok) throw new FlowTaskError('VALIDATION_FAILED', '移动端创建问题输入无效')
     return this.runIdempotentWrite(
@@ -326,7 +335,7 @@ export class MobileService {
       201,
       (wc) => {
         const { expectedTaskRevision, ...issueInput } = parsed.value
-        return this.issues.create(issueInput, wc, expectedTaskRevision)
+        return toMobileIssueDetail(this.issues.create(issueInput, wc, expectedTaskRevision))
       }
     )
   }
@@ -336,7 +345,7 @@ export class MobileService {
     taskId: string,
     input: MobileCreateEvidenceRequest,
     idempotencyKey: string
-  ): MobileIdempotentWriteResult<Evidence> {
+  ): MobileIdempotentWriteResult<MobileEvidenceItem> {
     const parsed = validateMobileCreateEvidenceRequest(input)
     if (!parsed.ok) throw new FlowTaskError('VALIDATION_FAILED', '移动端证据输入无效')
     const id = this.requireTaskId(taskId)
@@ -349,7 +358,9 @@ export class MobileService {
       201,
       (wc) => {
         const { expectedTaskRevision, ...evidenceInput } = parsed.value
-        return this.evidence.add({ taskId: id, ...evidenceInput }, wc, expectedTaskRevision)
+        return toMobileEvidence(
+          this.evidence.add({ taskId: id, ...evidenceInput }, wc, expectedTaskRevision)
+        )
       }
     )
   }

@@ -187,6 +187,15 @@
 - 查询口径：Dashboard 任务计数按真实状态，`blockedByDependencies` 仅统计待办/进行中且存在非 completed（含 cancelled）直接依赖的任务；`severeOpen` 仅 open/in_progress 且 fatal/serious；关注项为 issue_open、issue_in_progress、unmet_dependency、manual_review_pending；动态/首页最近动态同口径且只来自允许类别的真实审计摘要。分页以不透明游标稳定排序，所有列表/数组在 Core 按契约上限截断/限制（任务树 500 节点、详情摘要 100/50/50、问题详情 100/100/200、证据/列表默认 20 最大 50、Git 默认 50 最大 100、Gate 数组 1000）。`maxDepth`/limit/游标非法返回 `VALIDATION_FAILED`，当前实现同步查询，RPC 超时由 Gateway 统一处理。
 - 输出脱敏：审计列表/详情仅投影摘要字段，不读取或返回 before/after/设备内部 ID；活动不包含 device/brainstorm 等不支持类别；Gate 概览/历史/详情不返回 policy/policySnapshot/workspaceRoot/命令/环境/输出位置/原始 stdout/stderr/原始证据 content/检查 details；文件证据不返回 content/relativePath；认知详情不返回 policy/triggerKey 等内部状态；系统生成的摘要、错误摘要、Gate 证据结论/摘要统一做路径隐藏与长度上限；无法从权威服务得到的记录不展示。`state.execution.lastReportedAt` 取最近内环上报时间，`dataUpdatedAt` 取状态快照时间，不表示进程在线/存活。
 
+### 移动 Gateway REST 传输边界（M2-04）
+
+- Gateway 仅在唯一 Fastify HTTPS 实例注册 `/mobile/v1` 冻结的 28 条 REST 路由：2 条配对路由无设备 Bearer，其余 26 条先由 `MobileDeviceAccessService.authorizeRequest` 做 Bearer 认证、到期/撤销状态与路由能力检查，再校验空查询/白名单查询/路径 UUID/严格请求体；缺失或无效设备凭证返回 401，能力不足 403，已被撤销设备返回 `DEVICE_REVOKED`。`/projects`、`/agents`、问题验证/编辑、文件证据、Gate/FCVM/Runner 控制端点不注册并返回统一 404；WSS `/mobile/v1/events` 留待 M2-05，届时沿用同一鉴权服务、权限复核、到期/撤销状态与连接登记/关闭机制。
+- Gateway 业务读写只经主进程 `createMobileCoreClient(core)` 白名单适配 Core `mobile` 门面的 23 个方法（5 写、18 读），不直接打开 SQLite、不导入 Drizzle/Repository/CoreContext 或通用 RPC。移动写入的可信操作者只取自已认证设备上下文（`deviceId`、`deviceName`），客户端请求体的 `source`/`actor`/`deviceId` 等未知字段由共享严格校验器拒绝；Core 生成的移动审计保持 `source=mobile` 与设备归属。
+- REST 成功响应先经共享 `@flowtask/mobile-contracts` 严格校验器验证 DTO、再检查 UTF-8 JSON 不超过 1 MiB（超限返回 413 `RESPONSE_TOO_LARGE`，不截断）；Core 返回的任务/问题/证据写入结果为手机白名单 DTO，不返回 Core 原始行。`GET /connection` 只列出已实现且当前设备已授予的能力；配对领取成功只返回冻结 DTO 的设备公开字段。
+- 所有响应带服务端生成 `X-Request-Id`（`req_` 前缀），错误体为 `{error:{code,message,requestId,details?}}`；Gateway/Core 失败文案与状态码来自移动错误白名单，未知异常只返回 500 `CORE_OPERATION_FAILED`，不返回原始 message/details/堆栈、SQL、路径或 Token。冲突仅可透传正整数 `details.currentRevision`；429 带 `Retry-After` 秒数。
+- 请求体由传输层限制为 256 KiB（超限 413 `REQUEST_TOO_LARGE`），分页/树深度/游标/字段长度上限来自共享契约；`POST /tasks`、`POST /tasks/{id}/progress`、`POST /issues`、`POST /tasks/{id}/evidence` 强制有效 `Idempotency-Key` 并经 Core 幂等事务，重放保留原状态码并增加 `Idempotency-Replayed: true`；`PATCH /tasks/{id}` 走 `expectedRevision` CAS，不伪装幂等。
+- 移动 Gateway 对每次 Core 调用默认设置 15 秒超时：读调用超时或 Core/后台不可用返回 503 `HOST_UNAVAILABLE`；写调用超时返回 504 `RESULT_UNCERTAIN`，不自动重试，手机刷新核实后可由用户以相同幂等键重试。认证业务请求按设备和来源 IP 各自滑动窗口限流（默认各 120 次/60 秒），超限返回 429 与 `Retry-After` 并写脱敏 `gateway.rate_limited` 安全日志；配对挑战与领取仍使用 M1 更严格限速。
+
 ## 10. 到期提醒
 
 - 主进程每 30 秒检查 `due_at <= now` 且状态为 pending/in_progress 的任务；

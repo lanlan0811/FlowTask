@@ -223,10 +223,10 @@ describe('M1 移动网关 HTTP 端点（Fastify）', () => {
     expect(approvedBody.device).toMatchObject({
       id: approvedBody.deviceId,
       name: DEVICE.name,
-      platform: 'android',
-      appVersion: DEVICE.appVersion,
-      permissions: ['device:read', 'device:revoke-self', 'tasks:read', 'tasks:update']
+      platform: 'android'
     })
+    expect(approvedBody.device).not.toHaveProperty('appVersion')
+    expect(approvedBody.device).not.toHaveProperty('permissions')
     expect(approvedBody.device).not.toHaveProperty('tokenHash')
     expect(approved.body).not.toContain(created.pollSecret)
     expect(approved.body).not.toContain(harness.challenge.payload.challengeSecret)
@@ -320,7 +320,7 @@ describe('M1 移动网关 HTTP 端点（Fastify）', () => {
       apiVersion: 1,
       desktopVersion: '2.6.6',
       serverTime: START,
-      capabilities: ['device:read', 'device:revoke-self']
+      capabilities: ['device:read', 'device:revoke-self', 'tasks:read', 'evidence:read']
     })
     expect(JSON.stringify(connectionBody)).not.toContain(claimed.token)
     expect(connectionBody).not.toHaveProperty('token')

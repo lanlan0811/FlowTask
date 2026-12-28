@@ -202,7 +202,7 @@ function requireCapability(permissions: readonly string[], capability: MobileCap
   }
 }
 
-function toTaskSummary(task: Task): MobileTaskSummary {
+export function toTaskSummary(task: Task): MobileTaskSummary {
   return {
     id: task.id,
     parentId: task.parentId,
@@ -266,7 +266,7 @@ function issueSource(issue: IssueSummary | IssueDetail): MobileIssueSummary {
   }
 }
 
-function toMobileIssueDetail(issue: IssueDetail): MobileIssueDetail {
+export function toMobileIssueDetail(issue: IssueDetail): MobileIssueDetail {
   return {
     ...issueSource(issue),
     criteria: issue.criteria.slice(0, MOBILE_LIMITS.issueDetailCriteriaMax).map((criterion) => ({
@@ -295,7 +295,7 @@ function toMobileIssueDetail(issue: IssueDetail): MobileIssueDetail {
   }
 }
 
-function toMobileEvidence(item: Evidence): MobileEvidenceItem {
+export function toMobileEvidence(item: Evidence): MobileEvidenceItem {
   const base = {
     id: item.id,
     taskId: item.taskId,

@@ -28,11 +28,8 @@ export {
 }
 export type { MobileCapability, MobileCapabilityCategory, MobileCapabilityDefinition, MobileEventName }
 
-/** 当前已实现并可通过 /connection 公布的能力；M2 实现业务路由时再扩展。 */
-export const IMPLEMENTED_MOBILE_CAPABILITIES: readonly MobileCapability[] = [
-  'device:read',
-  'device:revoke-self'
-]
+/** M2-04 已实现冻结的全部 REST 移动能力；M2-05 的 WSS 沿用同一能力集合。 */
+export const IMPLEMENTED_MOBILE_CAPABILITIES: readonly MobileCapability[] = [...MOBILE_CAPABILITIES]
 
 export function getMobileCapabilityDefinition(
   capability: MobileCapability

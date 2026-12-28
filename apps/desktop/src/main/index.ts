@@ -35,6 +35,7 @@ import {
   createMobileDesktopController,
   type MobileDesktopController
 } from './mobile-gateway/desktop-controller'
+import { createMobileCoreClient } from './mobile-core-adapter'
 import { MobileGatewayError } from './mobile-gateway/types'
 import { createDshDesktopTestController } from './dsh-desktop-test-controller'
 import { dispatchCognitiveEscalationNotification } from './cognitive-notification'
@@ -509,6 +510,7 @@ async function bootstrap(): Promise<void> {
         securityDir: resolveMobileSecurityDir(),
         desktopVersion: app.getVersion(),
         serverName: `FlowTask · ${os.hostname()}`,
+        core: createMobileCoreClient(mobileCore),
         audit: (event) => {
           mobileCore.mobile.recordAudit(event)
         }
