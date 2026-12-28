@@ -67,11 +67,11 @@ jobs:
             $result = & $cli compile app-android --project $project --uni_module flowtask-native 2>&1 | Out-String
             Write-Host "--- compile attempt $attempt ---"
             Write-Host $result
-            if ($result -match '编译成功' -and $result -notmatch '缺少插件|未检测到已打开的HBuilder|未安装') {
+            if ($result -match '编译成功' -and $result -notmatch '缺少插件|未安装相应的编译器插件|Missing plugin|未检测到已打开的HBuilder') {
               $success = $true
               break
             }
-            if ($result -notmatch '缺少插件') {
+            if ($result -notmatch '缺少插件|未安装相应的编译器插件|Missing plugin') {
               break
             }
             # The first invocation stages the UTS Android compiler plugin. Wait for
