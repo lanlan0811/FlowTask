@@ -61,34 +61,49 @@ jobs:
           & $cli open | Out-Host
           Wait-CliReady
           & $cli project open --path $project | Out-Host
-          # First invocation may trigger automatic installation of the UTS Android compiler.
-          & $cli compile app-android --project $project --uni_module flowtask-native 2>&1 | Out-Host
-          $staged = $false
-          for ($i = 0; $i -lt 36; $i++) {
-            $stagedPath = Get-ChildItem -Path (Join-Path $root 'update\plugins') -Recurse -Depth 3 -ErrorAction SilentlyContinue |
-              Where-Object { $_.FullName -match 'uts-development-android' -and $_.Name -eq 'package.json' } |
-              Select-Object -First 1
-            $installedPath = Join-Path $root 'plugins\uts-development-android\package.json'
-            if ($stagedPath -or (Test-Path $installedPath)) {
-              $staged = $true
+          $installedMarker = Join-Path $root 'plugins\uts-development-android\package.json'
+          $success = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            $result = & $cli compile app-android --project $project --uni_module flowtask-native 2>&1 | Out-String
+            Write-Host "--- compile attempt $attempt ---"
+            Write-Host $result
+            if ($result -match '编译成功' -and $result -notmatch '缺少插件|未检测到已打开的HBuilder|未安装') {
+              $success = $true
               break
             }
+            if ($result -notmatch '缺少插件') {
+              break
+            }
+            # The first invocation stages the UTS Android compiler plugin. Wait for
+            # staging to finish, then give HBuilderX enough time to install it on
+            # restart before trying again. Never turn a missing compiler into green.
+            $staged = $false
+            for ($i = 0; $i -lt 42; $i++) {
+              $stagedPath = Get-ChildItem -Path (Join-Path $root 'update\plugins') -Recurse -Depth 3 -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match 'uts-development-android' -and $_.Name -eq 'package.json' } |
+                Select-Object -First 1
+              if ($stagedPath -or (Test-Path $installedMarker)) {
+                $staged = $true
+                break
+              }
+              Start-Sleep -Seconds 5
+            }
+            Write-Host "UTS compiler staged/installed: $staged; waiting for installation to settle"
+            Start-Sleep -Seconds 50
+            & $cli app quit 2>&1 | Out-Host
+            Start-Sleep -Seconds 10
+            & $cli open | Out-Host
+            Wait-CliReady
+            & $cli project open --path $project | Out-Host
+            for ($i = 0; $i -lt 30; $i++) {
+              if (Test-Path $installedMarker) { break }
+              Start-Sleep -Seconds 5
+            }
+            Write-Host "UTS compiler installed before next attempt: $(Test-Path $installedMarker)"
             Start-Sleep -Seconds 5
           }
-          Write-Host "UTS compiler staged or installed: $staged"
-          & $cli app quit 2>&1 | Out-Host
-          Start-Sleep -Seconds 5
-          & $cli open | Out-Host
-          Wait-CliReady
-          & $cli project open --path $project | Out-Host
-          $result = & $cli compile app-android --project $project --uni_module flowtask-native 2>&1 | Out-String
-          Write-Host $result
-          if ($result -match '缺少插件|未检测到已打开的HBuilder|未安装') {
-            Write-Error 'HBuilderX/UTS compiler was not ready; refusing green.'
-            exit 1
-          }
-          if ($result -notmatch '编译成功') {
-            Write-Error 'UTS compile did not report success; refusing green.'
+          if (-not $success) {
+            Write-Error 'Real UTS compile did not succeed after plugin installation/restart; refusing green.'
             exit 1
           }
           Write-Host 'PASS: real HBuilderX headless UTS compile succeeded.'
