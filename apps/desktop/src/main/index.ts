@@ -30,6 +30,7 @@ import {
   type ConfigStore
 } from '@flowtask/core'
 import { registerIpcHandlers } from './ipc'
+import { MobileGatewayManager } from './mobile-gateway/gateway'
 import { createDshDesktopTestController } from './dsh-desktop-test-controller'
 import { dispatchCognitiveEscalationNotification } from './cognitive-notification'
 import { UpdaterManager } from './updater'
@@ -88,6 +89,7 @@ let updater: UpdaterManager | null = null
 let wallpaperRotation: WallpaperRotationScheduler | null = null
 let memoryManager: MemoryManager | null = null
 let stopInstanceHeartbeat: (() => void) | null = null
+let mobileGateway: MobileGatewayManager | null = null
 
 const isDev = !app.isPackaged
 
@@ -431,6 +433,13 @@ async function shutdown(): Promise<void> {
   memoryManager = null
   tray?.destroy()
   tray = null
+  const shuttingMobileGateway = mobileGateway
+  mobileGateway = null
+  try {
+    await shuttingMobileGateway?.shutdown()
+  } catch {
+    // 关闭阶段的移动网关清理不应阻塞应用退出
+  }
   const shuttingBackend = backend
   backend = null
   try {
@@ -477,6 +486,11 @@ async function bootstrap(): Promise<void> {
   host.start()
   core = createRemoteCore(host)
   configStore = createRemoteConfigStore(host)
+  // M1-01：默认关闭的移动网关生命周期。M1-02 接入正式 CA/TLS，M1-05 接入桌面开关与审批。
+  mobileGateway = new MobileGatewayManager({
+    dataDir,
+    getTlsMaterial: () => null
+  })
   const remoteApi = createRemoteApi(host)
   const remoteBridge = createRemoteBridge(host)
   bridgePath = resolveBridgePath()
