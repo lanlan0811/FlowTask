@@ -135,7 +135,8 @@ describe('迁移、备份与配置', () => {
       '0011_brainstorm_soft_delete',
       '0012_notification_history',
       '0013_delivery_gate_terminal_latch',
-      '0014_mobile_audit_device_id'
+      '0014_mobile_audit_device_id',
+      '0015_task_issue_revisions'
     ])
     expect(second.migrationBackupPath).toBeNull()
   })
@@ -192,7 +193,8 @@ describe('迁移、备份与配置', () => {
       '0011_brainstorm_soft_delete',
       '0012_notification_history',
       '0013_delivery_gate_terminal_latch',
-      '0014_mobile_audit_device_id'
+      '0014_mobile_audit_device_id',
+      '0015_task_issue_revisions'
     ])
     expect(migrated.tasks.list().items.find((task) => task.title === '旧任务')).toMatchObject({
       progressPercent: null,
@@ -364,7 +366,8 @@ describe('迁移、备份与配置', () => {
       '0011_brainstorm_soft_delete',
       '0012_notification_history',
       '0013_delivery_gate_terminal_latch',
-      '0014_mobile_audit_device_id'
+      '0014_mobile_audit_device_id',
+      '0015_task_issue_revisions'
     ])
     migrated.close()
 
@@ -498,7 +501,8 @@ describe('迁移、备份与配置', () => {
       '0011_brainstorm_soft_delete',
       '0012_notification_history',
       '0013_delivery_gate_terminal_latch',
-      '0014_mobile_audit_device_id'
+      '0014_mobile_audit_device_id',
+      '0015_task_issue_revisions'
     ])
     migrated.close()
 

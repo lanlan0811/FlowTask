@@ -18,6 +18,7 @@ import { issueCriteria, issueVerifications, issues } from '../db/schema'
 import { newId } from '../util'
 import { decodeListCursor, encodeListCursor } from '../util'
 import {
+  assertExpectedRevision,
   assertIssueResultsCover,
   effectiveAcceptanceMode,
   getIssueCriteriaForIssue,
@@ -25,6 +26,7 @@ import {
   getTaskOrThrow,
   writeTaskAudit,
   buildTaskSnapshots,
+  issueRevisionIncrementSql,
   withIssueCriteria
 } from './shared'
 
@@ -57,7 +59,8 @@ export function insertIssueRecord(ctx: CoreContext, input: IssueRecordInput): st
       acceptanceMode,
       createdAt: now,
       updatedAt: now,
-      resolvedAt: null
+      resolvedAt: null,
+      revision: 1
     })
     .run()
   const criteria = (input.criteria ?? []).map((content) => content.trim()).filter(Boolean)
@@ -116,9 +119,10 @@ export class IssuesService {
     return getIssueDetail(this.ctx, issueId)
   }
 
-  create(input: CreateIssueInput, wc: WriteContext): IssueDetail {
+  create(input: CreateIssueInput, wc: WriteContext, expectedTaskRevision?: number): IssueDetail {
     return this.ctx.runWrite(() => {
       const task = getTaskOrThrow(this.ctx, input.taskId)
+      assertExpectedRevision('任务', task.revision, expectedTaskRevision)
       const before = buildTaskSnapshots(this.ctx, [task.id])
       const id = insertIssueRecord(this.ctx, input)
       const after = buildTaskSnapshots(this.ctx, [task.id])
@@ -167,7 +171,8 @@ export class IssuesService {
           description: input.description ?? issue.description,
           severity,
           acceptanceMode,
-          updatedAt: this.ctx.nowIso()
+          updatedAt: this.ctx.nowIso(),
+          revision: issueRevisionIncrementSql()
         })
         .where(eq(issues.id, issue.id))
         .run()
@@ -240,7 +245,8 @@ export class IssuesService {
         .set({
           status: nextStatus,
           resolvedAt: input.passed ? now : null,
-          updatedAt: now
+          updatedAt: now,
+          revision: issueRevisionIncrementSql()
         })
         .where(eq(issues.id, issue.id))
         .run()

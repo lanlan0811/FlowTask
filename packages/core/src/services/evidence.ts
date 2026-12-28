@@ -14,7 +14,7 @@ import type { CoreContext } from '../context'
 import { FlowTaskError } from '../errors'
 import { acceptanceCriteria, artifacts, evidence, issues } from '../db/schema'
 import { newId, toSafeFileStem } from '../util'
-import { getTaskOrThrow, writeAudit } from './shared'
+import { assertExpectedRevision, getTaskOrThrow, writeAudit } from './shared'
 
 export const MAX_ARTIFACT_BYTES = 25 * 1024 * 1024
 
@@ -115,9 +115,10 @@ export class EvidenceService {
     return rows.map((row) => ({ ...row.evidence, artifact: row.artifact ?? null }))
   }
 
-  add(input: AddEvidenceInput, wc: WriteContext): Evidence {
+  add(input: AddEvidenceInput, wc: WriteContext, expectedTaskRevision?: number): Evidence {
     return this.ctx.runWrite(() => {
-      getTaskOrThrow(this.ctx, input.taskId)
+      const task = getTaskOrThrow(this.ctx, input.taskId)
+      assertExpectedRevision('任务', task.revision, expectedTaskRevision)
       validateReferences(this.ctx, input.taskId, input.issueId, input.criterionId)
       const content = input.content.trim()
       if (input.kind === 'link') {

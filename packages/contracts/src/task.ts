@@ -29,7 +29,9 @@ export const TaskSchema = z.object({
   progressNote: z.string().max(500).nullable().default(null),
   progressUpdatedAt: ISODateTimeSchema.nullable().default(null),
   createdAt: ISODateTimeSchema,
-  updatedAt: ISODateTimeSchema
+  updatedAt: ISODateTimeSchema,
+  /** 真实持久的任务修订号；初始 1，同一事务内随任务自身字段成功写入递增。 */
+  revision: z.number().int().min(1)
 })
 export type Task = z.infer<typeof TaskSchema>
 

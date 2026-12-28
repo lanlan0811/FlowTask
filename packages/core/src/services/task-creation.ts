@@ -56,7 +56,7 @@ export function insertTaskNode(
   const insertPosition = Math.min(Math.max(position ?? siblings.length, 0), siblings.length)
   if (insertPosition < siblings.length) {
     const update = ctx.sqlite.prepare(
-      'UPDATE tasks SET position = position + 1, updated_at = ? WHERE parent_id IS ? AND position >= ?'
+      'UPDATE tasks SET position = position + 1, updated_at = ?, revision = revision + 1 WHERE parent_id IS ? AND position >= ?'
     )
     update.run(now, parentId, insertPosition)
   }
@@ -76,7 +76,8 @@ export function insertTaskNode(
       startedAt: null,
       completedAt: null,
       createdAt: now,
-      updatedAt: now
+      updatedAt: now,
+      revision: 1
     })
     .run()
   insertCriteriaSeeds(ctx, id, node.acceptanceCriteria)

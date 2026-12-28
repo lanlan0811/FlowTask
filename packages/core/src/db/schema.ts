@@ -88,7 +88,8 @@ export const tasks = sqliteTable(
     progressNote: text('progress_note'),
     progressUpdatedAt: text('progress_updated_at'),
     createdAt: text('created_at').notNull(),
-    updatedAt: text('updated_at').notNull()
+    updatedAt: text('updated_at').notNull(),
+    revision: integer('revision').notNull().default(1)
   },
   (table) => [
     index('tasks_parent_position_idx').on(table.parentId, table.position),
@@ -184,7 +185,8 @@ export const issues = sqliteTable(
       .default('ai_self'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
-    resolvedAt: text('resolved_at')
+    resolvedAt: text('resolved_at'),
+    revision: integer('revision').notNull().default(1)
   },
   (table) => [
     index('issues_task_idx').on(table.taskId),

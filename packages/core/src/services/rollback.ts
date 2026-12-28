@@ -22,7 +22,12 @@ import {
   tasks,
   type Schema
 } from '../db/schema'
-import { auditRowToDto, buildTaskSnapshots, writeTaskAudit } from './shared'
+import {
+  auditRowToDto,
+  buildTaskSnapshots,
+  taskRevisionIncrementSql,
+  writeTaskAudit
+} from './shared'
 
 export interface RollbackAnalysis {
   log: AuditLog
@@ -44,7 +49,13 @@ function uniqueTasks(current: TaskAggregateSnapshot[]): Map<string, TaskAggregat
 }
 
 function canonical(value: unknown): string {
-  return JSON.stringify(value)
+  // 修订号表示“发生过写入”而非业务内容；回滚差异/警告比较忽略它，避免回滚本身
+  // 递增修订号后把同一批数据误判成后续修改，同时历史快照缺少 revision 也能兼容。
+  return JSON.stringify(value, (key, fieldValue) => (key === 'revision' ? undefined : fieldValue))
+}
+
+function restoredRevision(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : 1
 }
 
 function describeDiff(current: TaskAggregateSnapshot, target: TaskAggregateSnapshot): string {
@@ -280,12 +291,25 @@ export function analyzeRollback(ctx: CoreContext, log: AuditLog): RollbackAnalys
 
 function upsertTask(ctx: CoreContext, snapshot: TaskAggregateSnapshot): void {
   const task = snapshot.task
-  const { id: _id, ...rest } = task
-  ctx.db
-    .insert(tasks)
-    .values(task)
-    .onConflictDoUpdate({ target: tasks.id, set: rest })
-    .run()
+  const { id, revision: _snapshotRevision, ...rest } = task
+  const existing = ctx.db
+    .select({ revision: tasks.revision })
+    .from(tasks)
+    .where(eq(tasks.id, id))
+    .get()
+  if (existing) {
+    // 回滚是可追溯的新写入，绝不把在线修订号恢复成历史旧值。
+    ctx.db
+      .update(tasks)
+      .set({ ...rest, revision: existing.revision + 1 })
+      .where(eq(tasks.id, id))
+      .run()
+  } else {
+    ctx.db
+      .insert(tasks)
+      .values({ ...rest, id, revision: restoredRevision(task.revision) + 1 })
+      .run()
+  }
 }
 
 function restoreCriteria(ctx: CoreContext, snapshot: TaskAggregateSnapshot): void {
@@ -322,24 +346,24 @@ function restoreIssues(ctx: CoreContext, snapshot: TaskAggregateSnapshot): void 
   const issueIds = snapshot.issues.map((issue) => issue.id)
   for (const issue of snapshot.issues) {
     const { criteria: issueCriteriaRows, ...issueRow } = issue
-    ctx.db
-      .insert(issues)
-      .values(issueRow)
-      .onConflictDoUpdate({
-        target: issues.id,
-        set: {
-          taskId: issue.taskId,
-          title: issue.title,
-          description: issue.description,
-          severity: issue.severity,
-          status: issue.status,
-          acceptanceMode: issue.acceptanceMode,
-          createdAt: issue.createdAt,
-          updatedAt: issue.updatedAt,
-          resolvedAt: issue.resolvedAt
-        }
-      })
-      .run()
+    const { id, revision: _snapshotRevision, ...issueFields } = issueRow
+    const existing = ctx.db
+      .select({ revision: issues.revision })
+      .from(issues)
+      .where(eq(issues.id, id))
+      .get()
+    if (existing) {
+      ctx.db
+        .update(issues)
+        .set({ ...issueFields, revision: existing.revision + 1 })
+        .where(eq(issues.id, id))
+        .run()
+    } else {
+      ctx.db
+        .insert(issues)
+        .values({ ...issueFields, id, revision: restoredRevision(issue.revision) + 1 })
+        .run()
+    }
     const criterionIds = issueCriteriaRows.map((criterion) => criterion.id)
     for (const criterion of issueCriteriaRows) {
       ctx.db
@@ -467,7 +491,7 @@ export function applyRollback(ctx: CoreContext, log: AuditLog, wc: WriteContext)
         if (sibling.position !== index) {
           ctx.db
             .update(tasks)
-            .set({ position: index })
+            .set({ position: index, revision: taskRevisionIncrementSql() })
             .where(eq(tasks.id, sibling.id))
             .run()
         }
@@ -484,7 +508,7 @@ export function applyRollback(ctx: CoreContext, log: AuditLog, wc: WriteContext)
         if (sibling.position !== index) {
           ctx.db
             .update(tasks)
-            .set({ position: index })
+            .set({ position: index, revision: taskRevisionIncrementSql() })
             .where(eq(tasks.id, sibling.id))
             .run()
         }

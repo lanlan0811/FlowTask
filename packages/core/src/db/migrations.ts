@@ -456,6 +456,12 @@ export const MOBILE_AUDIT_DEVICE_ID_MIGRATION_SQL: readonly string[] = [
   'CREATE INDEX `audit_logs_device_idx` ON `audit_logs` (`device_id`);'
 ]
 
+// M2-02：任务与问题的真实持久化修订号。旧行统一从 1 起算，后续仅由 Core 事务内写入递增。
+export const TASK_ISSUE_REVISIONS_MIGRATION_SQL: readonly string[] = [
+  'ALTER TABLE `tasks` ADD `revision` integer DEFAULT 1 NOT NULL CHECK (`revision` >= 1);',
+  'ALTER TABLE `issues` ADD `revision` integer DEFAULT 1 NOT NULL CHECK (`revision` >= 1);'
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
   { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
@@ -471,5 +477,6 @@ export const MIGRATIONS = [
   { id: '0011_brainstorm_soft_delete', statements: BRAINSTORM_SOFT_DELETE_MIGRATION_SQL },
   { id: '0012_notification_history', statements: NOTIFICATION_HISTORY_MIGRATION_SQL },
   { id: '0013_delivery_gate_terminal_latch', statements: DELIVERY_GATE_TERMINAL_LATCH_MIGRATION_SQL },
-  { id: '0014_mobile_audit_device_id', statements: MOBILE_AUDIT_DEVICE_ID_MIGRATION_SQL }
+  { id: '0014_mobile_audit_device_id', statements: MOBILE_AUDIT_DEVICE_ID_MIGRATION_SQL },
+  { id: '0015_task_issue_revisions', statements: TASK_ISSUE_REVISIONS_MIGRATION_SQL }
 ] as const

@@ -29,6 +29,7 @@ import {
   getCriteriaForTask,
   getIssueDetail,
   getTaskOrThrow,
+  taskRevisionIncrementSql,
   writeTaskAudit
 } from './shared'
 import { insertIssueRecord } from './issues'
@@ -255,7 +256,8 @@ export class AcceptanceService {
             completedAt: now,
             progressPercent: 100,
             progressUpdatedAt: now,
-            updatedAt: now
+            updatedAt: now,
+            revision: taskRevisionIncrementSql()
           })
           .where(eq(tasks.id, task.id))
           .run()
@@ -269,7 +271,8 @@ export class AcceptanceService {
             ...(task.status === 'completed'
               ? { progressPercent: null, progressNote: null, progressUpdatedAt: null }
               : {}),
-            updatedAt: now
+            updatedAt: now,
+            revision: taskRevisionIncrementSql()
           })
           .where(eq(tasks.id, task.id))
           .run()
@@ -426,7 +429,8 @@ export class AcceptanceService {
             progressPercent: null,
             progressNote: null,
             progressUpdatedAt: null,
-            updatedAt: now
+            updatedAt: now,
+            revision: taskRevisionIncrementSql()
           })
           .where(eq(tasks.id, task.id))
           .run()

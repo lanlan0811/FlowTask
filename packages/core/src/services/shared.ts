@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import type {
   AcceptanceCriterion,
   AcceptanceMode,
@@ -35,6 +35,36 @@ export function actorOf(wc: WriteContext): string {
   const actor = wc.actor?.trim()
   if (actor) return actor.slice(0, 200)
   return wc.source === 'ui' ? 'user' : wc.source
+}
+
+export function taskRevisionIncrementSql(): SQL {
+  return sql`${tasks.revision} + 1`
+}
+
+export function issueRevisionIncrementSql(): SQL {
+  return sql`${issues.revision} + 1`
+}
+
+/**
+ * 事务内比较交换：只在调用方提供期望修订号时强制校验；不匹配返回稳定
+ * REVISION_CONFLICT 与最新 currentRevision，不写入任何业务字段。
+ */
+export function assertExpectedRevision(
+  entityLabel: string,
+  currentRevision: number,
+  expectedRevision?: number
+): void {
+  if (expectedRevision === undefined) return
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
+    throw new FlowTaskError('VALIDATION_FAILED', '期望修订号必须为正整数')
+  }
+  if (currentRevision !== expectedRevision) {
+    throw new FlowTaskError(
+      'REVISION_CONFLICT',
+      `${entityLabel}已被其他端更新，请刷新后重试。`,
+      { currentRevision }
+    )
+  }
 }
 
 const TRUSTED_DEVICE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -335,7 +365,7 @@ export function reorderSiblings(ctx: CoreContext, parentId: string | null): void
     if (sibling && sibling.position !== index) {
       ctx.db
         .update(tasks)
-        .set({ position: index, updatedAt: ctx.nowIso() })
+        .set({ position: index, updatedAt: ctx.nowIso(), revision: taskRevisionIncrementSql() })
         .where(eq(tasks.id, sibling.id))
         .run()
     }

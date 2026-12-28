@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@flowtask/contracts": "2.6.6",
+    "@flowtask/mobile-contracts": "1.0.0",
     "better-sqlite3": "13.2.0",
     "drizzle-orm": "0.45.4",
     "zod": "4.6.7"

@@ -104,6 +104,6 @@ describe('0012_notification_history 升级', () => {
     const migrations = core.sqlite
       .prepare('SELECT id FROM __flowtask_migrations ORDER BY id')
       .all() as Array<{ id: string }>
-    expect(migrations.at(-1)?.id).toBe('0014_mobile_audit_device_id')
+    expect(migrations.at(-1)?.id).toBe('0015_task_issue_revisions')
   })
 })

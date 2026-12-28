@@ -56,7 +56,9 @@ export const IssueSchema = z.object({
   acceptanceMode: AcceptanceModeSchema,
   createdAt: ISODateTimeSchema,
   updatedAt: ISODateTimeSchema,
-  resolvedAt: ISODateTimeSchema.nullable()
+  resolvedAt: ISODateTimeSchema.nullable(),
+  /** 真实持久的问题修订号；初始 1，同一事务内随问题自身字段成功写入递增。 */
+  revision: z.number().int().min(1)
 })
 export type Issue = z.infer<typeof IssueSchema>
 

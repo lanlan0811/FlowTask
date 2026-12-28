@@ -40,6 +40,7 @@ import {
   tasks
 } from '../db/schema'
 import {
+  assertExpectedRevision,
   buildTaskSnapshots,
   childrenOf,
   listAuditLogsForTask,
@@ -50,6 +51,7 @@ import {
   getTaskOrThrow,
   isDescendant,
   reorderSiblings,
+  taskRevisionIncrementSql,
   assertTaskCanComplete,
   writeTaskAudit,
   withIssueCriteria
@@ -293,10 +295,15 @@ export class TasksService {
     }
   }
 
-  create(input: CreateTaskInput, wc: WriteContext): Task {
+  create(input: CreateTaskInput, wc: WriteContext, expectedParentRevision?: number): Task {
     return this.ctx.runWrite(() => {
       const parentId = input.parentId ?? null
-      if (parentId) getTaskOrThrow(this.ctx, parentId)
+      if (parentId) {
+        const parent = getTaskOrThrow(this.ctx, parentId)
+        assertExpectedRevision('父任务', parent.revision, expectedParentRevision)
+      } else if (expectedParentRevision !== undefined) {
+        throw new FlowTaskError('VALIDATION_FAILED', '根任务不支持父任务期望修订号')
+      }
       const siblingsBefore = childrenOf(this.ctx, parentId)
       const position =
         input.position === undefined
@@ -334,9 +341,10 @@ export class TasksService {
     })
   }
 
-  update(input: UpdateTaskInput, wc: WriteContext): Task {
+  update(input: UpdateTaskInput, wc: WriteContext, expectedRevision?: number): Task {
     return this.ctx.runWrite(() => {
       const task = getTaskOrThrow(this.ctx, input.taskId)
+      assertExpectedRevision('任务', task.revision, expectedRevision)
       if (
         input.title === undefined &&
         input.description === undefined &&
@@ -415,7 +423,11 @@ export class TasksService {
         }
         changed.push('状态')
       }
-      this.ctx.db.update(tasks).set(patch).where(eq(tasks.id, task.id)).run()
+      this.ctx.db
+        .update(tasks)
+        .set({ ...patch, revision: taskRevisionIncrementSql() })
+        .where(eq(tasks.id, task.id))
+        .run()
       const after = buildTaskSnapshots(this.ctx, [task.id])
       writeTaskAudit(this.ctx, {
         action: 'task.update',
@@ -430,9 +442,10 @@ export class TasksService {
     })
   }
 
-  reportProgress(input: ReportTaskProgressInput, wc: WriteContext): Task {
+  reportProgress(input: ReportTaskProgressInput, wc: WriteContext, expectedRevision?: number): Task {
     return this.ctx.runWrite(() => {
       const task = getTaskOrThrow(this.ctx, input.taskId)
+      assertExpectedRevision('任务', task.revision, expectedRevision)
       const note = input.note.trim()
       if (!Number.isInteger(input.percent) || input.percent < 0 || input.percent > 99) {
         throw new FlowTaskError('VALIDATION_FAILED', '执行中进度必须是 0–99 的整数')
@@ -456,7 +469,8 @@ export class TasksService {
           progressPercent: input.percent,
           progressNote: note,
           progressUpdatedAt: now,
-          updatedAt: now
+          updatedAt: now,
+          revision: taskRevisionIncrementSql()
         })
         .where(eq(tasks.id, task.id))
         .run()
@@ -520,7 +534,7 @@ export class TasksService {
         remaining.forEach((item, index) => {
           this.ctx.db
             .update(tasks)
-            .set({ position: index, updatedAt: now })
+            .set({ position: index, updatedAt: now, revision: taskRevisionIncrementSql() })
             .where(eq(tasks.id, item.id))
             .run()
         })
@@ -529,7 +543,7 @@ export class TasksService {
         oldRemaining.forEach((item, index) => {
           this.ctx.db
             .update(tasks)
-            .set({ position: index, updatedAt: now })
+            .set({ position: index, updatedAt: now, revision: taskRevisionIncrementSql() })
             .where(eq(tasks.id, item.id))
             .run()
         })
@@ -541,14 +555,19 @@ export class TasksService {
         targetList.splice(targetIndex, 0, task)
         this.ctx.db
           .update(tasks)
-          .set({ parentId: newParentId, position: targetIndex, updatedAt: now })
+          .set({
+            parentId: newParentId,
+            position: targetIndex,
+            updatedAt: now,
+            revision: taskRevisionIncrementSql()
+          })
           .where(eq(tasks.id, task.id))
           .run()
         targetList.forEach((item, index) => {
           if (item.id === task.id) return
           this.ctx.db
             .update(tasks)
-            .set({ position: index, updatedAt: now })
+            .set({ position: index, updatedAt: now, revision: taskRevisionIncrementSql() })
             .where(eq(tasks.id, item.id))
             .run()
         })
@@ -681,7 +700,11 @@ export class TasksService {
       for (const targetId of [...uniqueTargets].sort()) {
         this.ctx.db.insert(taskDependencies).values({ taskId: task.id, dependsOnTaskId: targetId }).run()
       }
-      this.ctx.db.update(tasks).set({ updatedAt: this.ctx.nowIso() }).where(eq(tasks.id, task.id)).run()
+      this.ctx.db
+        .update(tasks)
+        .set({ updatedAt: this.ctx.nowIso(), revision: taskRevisionIncrementSql() })
+        .where(eq(tasks.id, task.id))
+        .run()
       const after = buildTaskSnapshots(this.ctx, [task.id])
       writeTaskAudit(this.ctx, {
         action: 'task.dependencies',

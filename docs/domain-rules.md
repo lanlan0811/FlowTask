@@ -171,6 +171,13 @@
 
 证据、Git、日志、验收提交、问题验证等不参与快照恢复；相关缺失关联会被数据库外键策略清空或保留。
 
+### 修订号与乐观并发（M2-02）
+
+- `tasks.revision` 与 `issues.revision` 是真实持久化的正整数，迁移 `0015_task_issue_revisions` 为旧库补列并统一从 1 起算，数据库 `CHECK (revision >= 1)` 兜底；在线 Task/Issue DTO 始终返回修订号，旧审计快照缺少 `revision` 时仅在读取历史快照时按 1 解释。
+- 实体自身字段的成功写入在同一事务内递增修订号：任务创建为 1，编辑、进度、状态/验收提交、移动与同级 `position` 重排、依赖更新时间等任务行写入均递增；问题创建为 1，编辑、验证等问题行写入均递增。回滚也是新写入，现有实体从当前修订号递增，恢复已删除实体从快照基线递增，绝不把修订号恢复成历史旧值；回滚差异/警告比较忽略修订号。
+- Core `mobile` 门面的任务/问题/进度/问题/证据写入只接受可信设备操作者并自行构造 `source=mobile`、`actor`、`deviceId`；请求经过共享移动契约严格 Schema，客户端夹带 `source`/`actor`/`deviceId` 或未知字段返回 `VALIDATION_FAILED`。网关支持的写入把期望修订号传入 Core 服务，在 `runWrite` 事务内、任何业务写入之前比较交换；不匹配返回 `REVISION_CONFLICT`（本地 REST/错误映射为 HTTP 409）并带 `details.currentRevision`，零业务写入，客户端须刷新后由用户决定重试。最新修订号下的非法状态迁移仍返回 `STATE_CONFLICT`，不与修订冲突混用。
+- 桌面 UI/REST/MCP/FCVM 写入无需提供期望修订号仍保持原调用兼容，但同样推进修订号；`ui` 专属人工验收、`fatal/serious` 问题人工复核与交付门禁边界不变。
+
 ## 10. 到期提醒
 
 - 主进程每 30 秒检查 `due_at <= now` 且状态为 pending/in_progress 的任务；
