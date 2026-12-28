@@ -1,0 +1,180 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const mobileDir = path.join(root, 'apps', 'mobile')
+const pluginDir = path.join(mobileDir, 'uni_modules', 'flowtask-native')
+const androidSource = fs.readFileSync(
+  path.join(pluginDir, 'utssdk', 'app-android', 'index.uts'),
+  'utf8'
+)
+const pluginInterface = fs.readFileSync(path.join(pluginDir, 'utssdk', 'interface.uts'), 'utf8')
+const androidConfig = JSON.parse(
+  fs.readFileSync(path.join(pluginDir, 'utssdk', 'app-android', 'config.json'), 'utf8')
+) as { minSdkVersion?: string; dependencies?: unknown }
+const manifest = fs.readFileSync(path.join(mobileDir, 'AndroidManifest.xml'), 'utf8')
+const networkConfig = fs.readFileSync(
+  path.join(mobileDir, 'nativeResources', 'android', 'res', 'xml', 'network_security_config.xml'),
+  'utf8'
+)
+const backupRules = fs.readFileSync(
+  path.join(mobileDir, 'nativeResources', 'android', 'res', 'xml', 'backup_rules.xml'),
+  'utf8'
+)
+const extractionRules = fs.readFileSync(
+  path.join(mobileDir, 'nativeResources', 'android', 'res', 'xml', 'data_extraction_rules.xml'),
+  'utf8'
+)
+const diagnosticPage = fs.readFileSync(
+  path.join(mobileDir, 'pages', 'index', 'index.uvue'),
+  'utf8'
+)
+
+describe('M1-06 Android 原生安全边界（静态约束）', () => {
+  it('UTS 插件只依赖 Android 平台能力且最低 API 31；导出固定 CA、Keystore、扫码与 Glass 边界', () => {
+    expect(androidConfig.minSdkVersion).toBe('31')
+    expect(androidConfig.dependencies).toBeUndefined()
+    for (const exported of [
+      'SecureHttpsRequest',
+      'SecureWebSocketProbe',
+      'SecureVaultPut',
+      'SecureVaultGet',
+      'SecureVaultClear',
+      'SecureVaultReport',
+      'ScannerBoundaryProbe',
+      'GlassMaterialPolicyProbe'
+    ]) {
+      expect(pluginInterface).toContain(`export type ${exported}`)
+    }
+    expect(pluginInterface).toContain('Promise<string>')
+  })
+
+  it('HTTPS/WSS 固定 CA：校验链签名、有效期、CA 约束、EKU、SPKI 指纹、协议与主机名；无信任所有/降级开关', () => {
+    for (const required of [
+      'class PinnedTrustManager',
+      'TLS_CHAIN_TOO_SHORT',
+      'checkValidity()',
+      "getBasicConstraints() < 0",
+      'TLS_CA_NOT_CA',
+      'TLS_LEAF_IS_CA',
+      'TLS_EKU_INVALID',
+      '1.3.6.1.5.5.7.3.1',
+      "MessageDigest.getInstance('SHA-256')",
+      'TLS_PIN_MISMATCH',
+      'constantTimeStringEquals',
+      'class PinnedHostnameVerifier',
+      "protocol != 'TLSv1.2' && protocol != 'TLSv1.3'",
+      'HttpsURLConnection.getDefaultHostnameVerifier().verify(hostname, session)',
+      "SSLContext.getInstance('TLS')",
+      'TLS_CERT_EXPIRED',
+      'TLS_CHAIN_INVALID',
+      'TLS_HOSTNAME_MISMATCH',
+      "https://' + host + ':' + port.toString() + path",
+      "Host: ' + host + ':' + port.toString()",
+      'socket.startHandshake()',
+      'Upgrade: websocket'
+    ]) {
+      expect(androidSource, required).toContain(required)
+    }
+    expect(androidSource).toContain('normalizePrivateIPv4')
+    expect(androidSource).toContain("a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168)")
+    expect(androidSource).toContain('setEnabledProtocols')
+    expect(androidSource).toContain('setInstanceFollowRedirects(false)')
+    expect(androidSource).toContain("throw new CertificateException('TLS_CHAIN_INVALID')")
+    expect(androidSource).not.toContain('sslVerify')
+    expect(androidSource).not.toContain('setDefaultHostnameVerifier')
+    expect(androidSource).not.toContain("'http://'")
+    expect(androidSource).not.toContain('TrustAll')
+    expect(androidSource).not.toContain('trustAll')
+    expect(androidSource).not.toContain('return true; // hostname')
+    expect(androidSource).not.toContain('checkClientTrusted(chain: KotlinArray<X509Certificate>, authType: string): void {\n    return')
+  })
+
+  it('HTTPS/WSS 网络调用经 IO 线程 Promise 包装，错误只返回稳定代码而不回显异常原文', () => {
+    expect(androidSource).toContain('function executeHttpsRequest(requestJson: string) : string')
+    expect(androidSource).toContain('function executeWebSocketProbe(')
+    expect(androidSource.match(/UTSAndroid\.getDispatcher\('io'\)\.async/g)?.length).toBe(2)
+    expect(androidSource).toContain('return failureJson(classifyNetworkError(e as Exception))')
+    expect(androidSource).not.toContain('return failureJson(e.toString')
+    expect(androidSource).not.toContain('return failureJson(error.message')
+    expect(androidSource).not.toContain('console.log')
+    expect(androidSource).not.toContain('console.error')
+  })
+
+  it('Keystore 保险库使用不可导出 AES-256-GCM，仅密文写入 no-backup 私有目录，失败 fail closed 清理', () => {
+    for (const required of [
+      "'flowtask.mobile.vault.aes.v1'",
+      "KeyStore.getInstance('AndroidKeyStore')",
+      "KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, 'AndroidKeyStore')",
+      'builder.setKeySize(256)',
+      'KeyProperties.BLOCK_MODE_GCM',
+      'KeyProperties.ENCRYPTION_PADDING_NONE',
+      'builder.setRandomizedEncryptionRequired(true)',
+      "Cipher.getInstance('AES/GCM/NoPadding')",
+      'new GCMParameterSpec(128, iv)',
+      'cipher.updateAAD(name.toByteArray(Charsets.UTF_8))',
+      'context.getNoBackupFilesDir()',
+      "Base64.encodeToString(encrypted, Base64.NO_WRAP)",
+      'failClosedVault()',
+      'clearVaultFiles()',
+      'deleteVaultKey()',
+      'iv.size != 12 || encrypted.size < 16',
+      'secureVaultClear',
+      'tempPath',
+      'temp.renameTo(target)'
+    ]) {
+      expect(androidSource, required).toContain(required)
+    }
+    expect(androidSource).not.toContain('SharedPreferences')
+    expect(androidSource).not.toContain('setStorage')
+    expect(androidSource).not.toContain('localStorage')
+    expect(androidSource).not.toContain('getExternalFilesDir')
+    expect(androidSource).not.toContain('getExternalCacheDir')
+    expect(androidSource).not.toContain('getFilesDir()')
+    expect(androidSource).not.toContain('key.getEncoded()!!')
+    expect(androidSource).toContain('temp.writeText(envelope)')
+  })
+
+  it('扫码使用 DCloud 内置本地扫码边界；Glass 仅 API33+ 且 M3-01 验证通过前保持降级', () => {
+    expect(androidSource).toContain('scannerBoundaryReport')
+    expect(androidSource).toContain("builtInScanCode=true")
+    expect(androidSource).toContain('PackageManager.FEATURE_CAMERA_ANY')
+    expect(androidSource).toContain('const GLASS_AGSL_VERIFIED_FOR_PRODUCTION = false')
+    const sdkGate = androidSource.indexOf('Build.VERSION.SDK_INT >= 33')
+    const shaderClass = androidSource.indexOf("Class.forName('android.graphics.RuntimeShader')")
+    expect(sdkGate).toBeGreaterThan(-1)
+    expect(shaderClass).toBeGreaterThan(sdkGate)
+    expect(androidSource).toContain("mode: 'frosted_fallback'")
+    expect(androidSource).toContain('runtimeShaderPresent = false')
+    expect(androidSource).not.toContain('const GLASS_AGSL_VERIFIED_FOR_PRODUCTION = true')
+    expect(diagnosticPage).toContain('secureVaultPut')
+    expect(diagnosticPage).toContain('getGlassMaterialPolicy')
+    expect(diagnosticPage).toContain('scannerBoundaryReport')
+  })
+
+  it('Android 清单与原生资源禁用备份/设备迁移与明文流量，保留相机权限', () => {
+    expect(manifest).toContain('android:allowBackup="false"')
+    expect(manifest).toContain('android:usesCleartextTraffic="false"')
+    expect(manifest).toContain('android:networkSecurityConfig="@xml/network_security_config"')
+    expect(manifest).toContain('android:fullBackupContent="@xml/backup_rules"')
+    expect(manifest).toContain('android:dataExtractionRules="@xml/data_extraction_rules"')
+    expect(manifest).toContain('tools:replace="android:allowBackup,android:fullBackupContent,android:usesCleartextTraffic"')
+    expect(manifest).toContain('android.permission.CAMERA')
+    expect(manifest).toContain('android.permission.INTERNET')
+    expect(manifest).not.toContain('usesCleartextTraffic="true"')
+    expect(manifest).not.toContain('allowBackup="true"')
+    expect(networkConfig).toContain('cleartextTrafficPermitted="false"')
+    expect(networkConfig).not.toContain('cleartextTrafficPermitted="true"')
+    expect(networkConfig).not.toContain('src="user"')
+    expect(backupRules).not.toContain('include ')
+    for (const domain of ['root', 'file', 'database', 'sharedpref', 'external']) {
+      expect(backupRules).toContain(`domain="${domain}" path="."`)
+      expect(extractionRules).toContain(`domain="${domain}" path="."`)
+    }
+    expect(extractionRules).toContain('<cloud-backup')
+    expect(extractionRules).toContain('<device-transfer>')
+    expect(extractionRules).not.toContain('<include ')
+  })
+})

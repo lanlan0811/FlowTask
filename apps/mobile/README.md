@@ -42,6 +42,7 @@ apps/mobile/
 - [UI/UX 设计规范](../../docs/mobile/FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)
 - [安全设计](../../docs/mobile/security.md)
 - [API 契约](../../docs/mobile/api.md)
+- [M1-06 原生安全边界实现记录](../../docs/mobile/m1-native-boundary.md)
 
 ## 开发约束
 
@@ -49,4 +50,4 @@ apps/mobile/
 - 图标使用项目内 SVG 资产，不使用 emoji 作为图标；需要原生 PNG 资源时，从同一 SVG 源导出。
 - 所有业务读写通过 Mobile Gateway 和桌面端 Core 服务完成；移动端不得直接访问 SQLite、Electron IPC 或 MCP。
 - 移动端凭证不得出现在 `uni.setStorage`、普通文件、日志、崩溃报告或系统备份中。
-- 设备 Token 的 Keystore UTS 插件、证书固定网络层和液态玻璃组件在对应阶段完成真机验收后再接入业务页面。
+- `uni_modules/flowtask-native` 已提供固定 CA 的 HTTPS/WSS 边界、Keystore 保险库与 Glass 策略接口（见上述实现记录）；正式业务页面、扫码适配层与真机安全验收在 M1-07 完成。

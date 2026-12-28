@@ -3,17 +3,54 @@ import PackageManager from 'android.content.pm.PackageManager'
 import KeyStore from 'java.security.KeyStore'
 import KeyGenerator from 'javax.crypto.KeyGenerator'
 import Cipher from 'javax.crypto.Cipher'
+import SecretKey from 'javax.crypto.SecretKey'
 import KeyGenParameterSpec from 'android.security.keystore.KeyGenParameterSpec'
 import KeyProperties from 'android.security.keystore.KeyProperties'
 import GCMParameterSpec from 'javax.crypto.spec.GCMParameterSpec'
 import Base64 from 'android.util.Base64'
 import SSLContext from 'javax.net.ssl.SSLContext'
-import { NativeCapabilityProbe, KeystoreProbe } from '../interface.uts'
+import TrustManager from 'javax.net.ssl.TrustManager'
+import X509TrustManager from 'javax.net.ssl.X509TrustManager'
+import HostnameVerifier from 'javax.net.ssl.HostnameVerifier'
+import SSLSession from 'javax.net.ssl.SSLSession'
+import HttpsURLConnection from 'javax.net.ssl.HttpsURLConnection'
+import SSLSocket from 'javax.net.ssl.SSLSocket'
+import SecureRandom from 'java.security.SecureRandom'
+import URL from 'java.net.URL'
+import InetSocketAddress from 'java.net.InetSocketAddress'
+import InputStream from 'java.io.InputStream'
+import OutputStream from 'java.io.OutputStream'
+import ByteArrayOutputStream from 'java.io.ByteArrayOutputStream'
+import Charsets from 'kotlin.text.Charsets'
+import KotlinArray from 'kotlin.Array'
+import X509Certificate from 'java.security.cert.X509Certificate'
+import CertificateException from 'java.security.cert.CertificateException'
+import MessageDigest from 'java.security.MessageDigest'
+import File from 'java.io.File'
+import JSONObject from 'org.json.JSONObject'
+import JSONArray from 'org.json.JSONArray'
+import {
+  NativeCapabilityProbe,
+  KeystoreProbe,
+  SecureHttpsRequest,
+  SecureWebSocketProbe,
+  SecureVaultPut,
+  SecureVaultGet,
+  SecureVaultHas,
+  SecureVaultDelete,
+  SecureVaultClear,
+  SecureVaultReport,
+  ScannerBoundaryProbe,
+  GlassMaterialPolicy,
+  GlassMaterialPolicyProbe
+} from '../interface.uts'
 
 /**
- * M0 原生能力探针：只读取设备/平台事实，不包含业务页面、网络请求或任何凭据。
- * 生产安全网络的证书固定与 WSS 客户端在 M1-06 实现并由安全验收覆盖；本探针用于
- * M0 验证 HBuilderX/UTS 能真实编译、打包并在设备上调用所需 Android API 边界。
+ * M1-06 生产原生安全边界：
+ * - HTTPS/WSS 使用同一固定 CA 校验（证书链、CA SPKI SHA-256、有效期、IP SAN/主机名、TLS>=1.2）；
+ * - Keystore 不可导出 AES-256-GCM 密钥，仅把密文写入私有 no-backup 目录，失败 fail closed 清理；
+ * - 本地二维码解码（DCloud 内置 ZXing2）；Glass AGSL 在 M3-01 验证前保持受控降级。
+ * 所有对外接口不返回密钥、明文密文、Token 或异常原文；敏感值只在调用栈内存中处理。
  */
 export const probeNativeCapabilities : NativeCapabilityProbe = function () : string {
   const lines : string[] = []
@@ -69,7 +106,7 @@ export const probeNativeCapabilities : NativeCapabilityProbe = function () : str
     }
     lines.push('agslRuntimeShader=' + runtimeShader.toString())
   } catch (e) {
-    lines.push('probeError=' + e)
+    lines.push('probeError=' + 'unavailable')
   }
   return lines.join('\n')
 }
@@ -103,11 +140,10 @@ export const probeKeystoreAesGcm : KeystoreProbe = function () : string {
     const encryptor = Cipher.getInstance('AES/GCM/NoPadding')
     encryptor.init(Cipher.ENCRYPT_MODE, key)
     const iv = encryptor.getIV()!
-    const encrypted = encryptor.doFinal(plain)
-
+    const encrypted = encryptor.doFinal(plain) as ByteArray
     const decryptor = Cipher.getInstance('AES/GCM/NoPadding')
     decryptor.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv))
-    const decrypted = decryptor.doFinal(encrypted)
+    const decrypted = decryptor.doFinal(encrypted) as ByteArray
     const roundTrip = Base64.encodeToString(decrypted, Base64.NO_WRAP) == plainBase64
     const encoded = key.getEncoded()
     const nonExportable = encoded == null
@@ -117,6 +153,807 @@ export const probeKeystoreAesGcm : KeystoreProbe = function () : string {
       ';nonExportableKey=' + nonExportable.toString() +
       ';algorithm=' + key.getAlgorithm()
   } catch (e) {
-    return 'keystoreAesGcm=false;error=' + e
+    return 'keystoreAesGcm=false'
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 公共校验与工具
+// ---------------------------------------------------------------------------
+
+function toHexLower(bytes: ByteArray): string {
+  const values = Array.fromNative(bytes) as Array<number>
+  let out = ''
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i] & 0xff
+    out += (value < 16 ? '0' : '') + value.toString(16)
+  }
+  return out
+}
+
+function sha256Hex(text: string): string {
+  const digest = MessageDigest.getInstance('SHA-256').digest(text.toByteArray(Charsets.UTF_8)) as ByteArray
+  return toHexLower(digest)
+}
+
+function constantTimeStringEquals(left: string, right: string): boolean {
+  if (left.length != right.length) return false
+  let diff = 0
+  for (let i = 0; i < left.length; i++) {
+    diff |= (left.charCodeAt(i)!) ^ (right.charCodeAt(i)!)
+  }
+  return diff == 0
+}
+
+function normalizeFingerprint(value: string): string {
+  const lower = value.trim().toLowerCase()
+  if (lower.length != 71 || !lower.startsWith('sha256:')) return ''
+  const hex = lower.substring(7)
+  for (let i = 0; i < hex.length; i++) {
+    const code = hex.charCodeAt(i)!
+    const digit = (code >= 48 && code <= 57) || (code >= 97 && code <= 102)
+    if (!digit) return ''
+  }
+  return lower
+}
+
+function normalizePrivateIPv4(host: string): string {
+  if (host.length < 7 || host.length > 15) return ''
+  const parts = host.split('.')
+  if (parts.length != 4) return ''
+  const octets: number[] = []
+  for (let i = 0; i < 4; i++) {
+    const part = parts[i]
+    if (part.length < 1 || part.length > 3) return ''
+    if (part.length > 1 && part.startsWith('0')) return ''
+    let value = 0
+    for (let j = 0; j < part.length; j++) {
+      const code = part.charCodeAt(j)!
+      if (code < 48 || code > 57) return ''
+      value = value * 10 + (code - 48)
+    }
+    if (value < 0 || value > 255) return ''
+    octets.push(value)
+  }
+  const a = octets[0]
+  const b = octets[1]
+  const isPrivate = a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168)
+  if (!isPrivate) return ''
+  return octets.join('.')
+}
+
+function isValidPath(path: string): boolean {
+  if (path.length < 1 || path.length > 2048 || !path.startsWith('/')) return false
+  for (let i = 0; i < path.length; i++) {
+    const code = path.charCodeAt(i)!
+    if (code <= 32 || code == 127 || code == 35) return false
+  }
+  return true
+}
+
+function isValidHttpMethod(method: string): boolean {
+  return method == 'GET' || method == 'POST' || method == 'PUT' || method == 'PATCH' || method == 'DELETE'
+}
+
+function isForbiddenHeader(name: string): boolean {
+  return name == 'host' || name == 'connection' || name == 'content-length' ||
+    name == 'transfer-encoding' || name == 'upgrade' || name == 'proxy-connection' ||
+    name == 'proxy-authorization' || name == 'te' || name == 'trailer' || name == 'expect' ||
+    name == 'sec-websocket-key' || name == 'sec-websocket-version' ||
+    name == 'sec-websocket-extensions' || name == 'sec-websocket-protocol'
+}
+
+function isValidHeaderName(name: string): boolean {
+  if (name.length < 1 || name.length > 64) return false
+  const lower = name.toLowerCase()
+  if (isForbiddenHeader(lower)) return false
+  for (let i = 0; i < name.length; i++) {
+    const code = name.charCodeAt(i)!
+    const ok = (code >= 65 && code <= 90) || (code >= 97 && code <= 122) ||
+      (code >= 48 && code <= 57) || code == 45 || code == 95 || code == 46
+    if (!ok) return false
+  }
+  return true
+}
+
+function isValidHeaderValue(value: string): boolean {
+  if (value.length < 1 || value.length > 2048) return false
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)!
+    if (code <= 31 || code == 127) return false
+  }
+  return true
+}
+
+function failureJson(code: string): string {
+  try {
+    return new JSONObject().put('ok', false).put('error', code).toString()
+  } catch (e) {
+    return '{"ok":false,"error":"NATIVE_FAILURE"}'
+  }
+}
+
+function collectErrorText(error: Exception): string {
+  let text = ''
+  let current: Throwable | null = error as Throwable
+  let depth = 0
+  while (current != null && depth < 5) {
+    const message = current.message
+    if (message != null) text += ' ' + message
+    const cause = current.cause
+    if (cause == null) break
+    current = cause
+    depth += 1
+  }
+  return text
+}
+
+function classifyNetworkError(error: Exception): string {
+  const upper = collectErrorText(error).toUpperCase()
+  const codes: string[] = [
+    'RESPONSE_TOO_LARGE',
+    'TLS_PIN_MISMATCH',
+    'TLS_CHAIN_TOO_SHORT',
+    'TLS_CA_NOT_CA',
+    'TLS_CHAIN_INVALID',
+    'TLS_CERT_EXPIRED',
+    'TLS_LEAF_IS_CA',
+    'TLS_EKU_INVALID'
+  ]
+  for (let i = 0; i < codes.length; i++) {
+    if (upper.includes(codes[i])) return codes[i]
+  }
+  if (upper.includes('HOSTNAME') || upper.includes('HOST NAME')) return 'TLS_HOSTNAME_MISMATCH'
+  if (upper.includes('PROTOCOL')) return 'TLS_VERSION_UNSUPPORTED'
+  if (upper.includes('CERTIFICATE') || upper.includes('SSL') || upper.includes('TRUST')) {
+    return 'TLS_HANDSHAKE_FAILED'
+  }
+  return 'NETWORK_ERROR'
+}
+
+// ---------------------------------------------------------------------------
+// 固定 CA 的 TLS 校验（HTTPS/WSS 共用）
+// ---------------------------------------------------------------------------
+
+class PinnedTrustManager implements X509TrustManager {
+  private readonly expectedFingerprint: string
+
+  constructor(expectedFingerprint: string) {
+    this.expectedFingerprint = expectedFingerprint
+  }
+
+  override checkClientTrusted(chain: KotlinArray<X509Certificate>, authType: string): void {
+    throw new CertificateException('TLS_CHAIN_INVALID')
+  }
+
+  override checkServerTrusted(chain: KotlinArray<X509Certificate>, authType: string): void {
+    if (chain == null || chain.size < 2) {
+      throw new CertificateException('TLS_CHAIN_TOO_SHORT')
+    }
+    const leaf = chain.get(0)
+    const anchor = chain.get(chain.size - 1)
+    for (let i: Int = 0; i < chain.size; i++) {
+      try {
+        chain.get(i).checkValidity()
+      } catch (e) {
+        throw new CertificateException('TLS_CERT_EXPIRED')
+      }
+    }
+    for (let i: Int = 0; i < chain.size - 1; i++) {
+      const child = chain.get(i)
+      const issuer = chain.get(i + 1)
+      if (!child.getIssuerX500Principal().equals(issuer.getSubjectX500Principal())) {
+        throw new CertificateException('TLS_CHAIN_INVALID')
+      }
+      try {
+        child.verify(issuer.getPublicKey())
+      } catch (e) {
+        throw new CertificateException('TLS_CHAIN_INVALID')
+      }
+    }
+    if (anchor.getBasicConstraints() < 0) {
+      throw new CertificateException('TLS_CA_NOT_CA')
+    }
+    if (leaf.getBasicConstraints() >= 0) {
+      throw new CertificateException('TLS_LEAF_IS_CA')
+    }
+    const extendedKeyUsage = leaf.getExtendedKeyUsage()
+    if (extendedKeyUsage != null && !extendedKeyUsage.contains('1.3.6.1.5.5.7.3.1')) {
+      throw new CertificateException('TLS_EKU_INVALID')
+    }
+    let digest: ByteArray
+    try {
+      const publicKeySpki = anchor.getPublicKey().getEncoded()
+      digest = MessageDigest.getInstance('SHA-256').digest(publicKeySpki) as ByteArray
+    } catch (e) {
+      throw new CertificateException('TLS_CHAIN_INVALID')
+    }
+    const actual = 'sha256:' + toHexLower(digest)
+    if (!constantTimeStringEquals(actual, this.expectedFingerprint)) {
+      throw new CertificateException('TLS_PIN_MISMATCH')
+    }
+  }
+
+  override getAcceptedIssuers(): KotlinArray<X509Certificate> {
+    return arrayOf<X509Certificate>()
+  }
+}
+
+class PinnedHostnameVerifier implements HostnameVerifier {
+  override verify(hostname: string | null, session: SSLSession | null): boolean {
+    if (hostname == null || session == null) return false
+    try {
+      const protocol = session.getProtocol()
+      if (protocol != 'TLSv1.2' && protocol != 'TLSv1.3') return false
+    } catch (e) {
+      return false
+    }
+    return HttpsURLConnection.getDefaultHostnameVerifier().verify(hostname, session)
+  }
+}
+
+function createPinnedSslContext(pin: string): SSLContext {
+  const trustManager = new PinnedTrustManager(pin)
+  const sslContext = SSLContext.getInstance('TLS')
+  const managers: KotlinArray<TrustManager> = arrayOf<TrustManager>(trustManager as TrustManager)
+  sslContext.init(null, managers, null)
+  return sslContext
+}
+
+function parseEndpoint(config: JSONObject): string {
+  // 返回 '' 表示配置有效；否则返回稳定错误码。只允许私有 IPv4 字面量与合法端口。
+  const host = config.optString('host', '')
+  const normalizedHost = normalizePrivateIPv4(host)
+  if (normalizedHost == '') return 'INVALID_HOST'
+  const port = config.optInt('port', 0)
+  if (port < 1 || port > 65535) return 'INVALID_PORT'
+  const fingerprint = normalizeFingerprint(config.optString('caFingerprint', ''))
+  if (fingerprint == '') return 'INVALID_FINGERPRINT'
+  return ''
+}
+
+function endpointValue(config: JSONObject, key: string): string {
+  return config.optString(key, '')
+}
+
+function normalizeTimeout(value: Int): Int {
+  if (value < 1000) return 15000
+  if (value > 60000) return 60000
+  return value
+}
+
+function validateRequestHeaders(headers: JSONArray | null): string {
+  if (headers == null) return ''
+  if (headers.length() > 32) return 'INVALID_HEADERS'
+  for (let i: Int = 0; i < headers.length(); i++) {
+    let item: JSONObject
+    try {
+      item = headers.getJSONObject(i)
+    } catch (e) {
+      return 'INVALID_HEADERS'
+    }
+    const name = item.optString('name', '')
+    const value = item.optString('value', '')
+    if (!isValidHeaderName(name) || !isValidHeaderValue(value)) return 'INVALID_HEADERS'
+  }
+  return ''
+}
+
+function hasHeader(headers: JSONArray | null, lowerName: string): boolean {
+  if (headers == null) return false
+  for (let i: Int = 0; i < headers.length(); i++) {
+    try {
+      const item = headers.getJSONObject(i)
+      if (item.optString('name', '').toLowerCase() == lowerName) return true
+    } catch (e) {
+      return false
+    }
+  }
+  return false
+}
+
+function readLimitedStream(stream: InputStream): ByteArray {
+  const output = new ByteArrayOutputStream()
+  const buffer = new ByteArray(8192)
+  let total = 0
+  while (true) {
+    const count = stream.read(buffer)
+    if (count <= 0) break
+    total += count
+    if (total > 1048576) throw new Exception('RESPONSE_TOO_LARGE')
+    output.write(buffer, 0, count)
+  }
+  return output.toByteArray()
+}
+
+function executeHttpsRequest(requestJson: string) : string {
+  try {
+    const config = new JSONObject(requestJson)
+    const endpointError = parseEndpoint(config)
+    if (endpointError != '') return failureJson(endpointError)
+    const host = normalizePrivateIPv4(endpointValue(config, 'host'))
+    const port = config.getInt('port')
+    const pin = normalizeFingerprint(endpointValue(config, 'caFingerprint'))
+    const method = config.optString('method', 'GET').toUpperCase()
+    if (!isValidHttpMethod(method)) return failureJson('INVALID_METHOD')
+    const path = config.optString('path', '/')
+    if (!isValidPath(path)) return failureJson('INVALID_PATH')
+    const bodyText = config.optString('body', '')
+    if (bodyText.length > 262144) return failureJson('REQUEST_TOO_LARGE')
+    const headers = config.has('headers') ? config.optJSONArray('headers') : null
+    const headerError = validateRequestHeaders(headers)
+    if (headerError != '') return failureJson(headerError)
+    const timeoutMs = normalizeTimeout(config.optInt('timeoutMs', 15000))
+    const hasRequestBody = method == 'POST' || method == 'PUT' || method == 'PATCH'
+    const sslContext = createPinnedSslContext(pin)
+    const url = new URL('https://' + host + ':' + port.toString() + path)
+    const connection = url.openConnection() as HttpsURLConnection
+    try {
+      connection.setSSLSocketFactory(sslContext.getSocketFactory())
+      connection.setHostnameVerifier(new PinnedHostnameVerifier())
+      connection.setInstanceFollowRedirects(false)
+      connection.setUseCaches(false)
+      connection.setConnectTimeout(timeoutMs)
+      connection.setReadTimeout(timeoutMs)
+      connection.setRequestMethod(method)
+      connection.setDoInput(true)
+      if (hasRequestBody) connection.setDoOutput(true)
+      if (headers != null) {
+        for (let i: Int = 0; i < headers.length(); i++) {
+          const item = headers.getJSONObject(i)
+          connection.setRequestProperty(item.optString('name', ''), item.optString('value', ''))
+        }
+      }
+      if (hasRequestBody) {
+        if (!hasHeader(headers, 'content-type')) {
+          connection.setRequestProperty('Content-Type', 'application/json')
+        }
+        const output = connection.getOutputStream()
+        const bodyBytes = bodyText.toByteArray(Charsets.UTF_8)
+        output.write(bodyBytes)
+        output.flush()
+        output.close()
+      }
+      const status = connection.getResponseCode()
+      let stream: InputStream | null = null
+      if (status >= 400) {
+        stream = connection.getErrorStream()
+      } else {
+        try {
+          stream = connection.getInputStream()
+        } catch (e) {
+          stream = null
+        }
+      }
+      let body = ''
+      if (stream != null) {
+        const bytes = readLimitedStream(stream)
+        body = bytes.toString(Charsets.UTF_8)
+      }
+      const headerRequestId = connection.getHeaderField('X-Request-Id')
+      const result = new JSONObject()
+      result.put('ok', true)
+      result.put('status', status)
+      result.put('body', body)
+      result.put('requestId', headerRequestId == null ? '' : headerRequestId)
+      return result.toString()
+    } finally {
+      connection.disconnect()
+    }
+  } catch (e) {
+    return failureJson(classifyNetworkError(e as Exception))
+  }
+}
+
+// ---------------------------------------------------------------------------
+// WSS 固定 CA 握手边界（与 HTTPS 共用 PinnedTrustManager / PinnedHostnameVerifier）
+// ---------------------------------------------------------------------------
+
+function headerValueFromResponse(headerText: string, lowerName: string): string {
+  const lines = headerText.split('\r\n')
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i]
+    const colon = line.indexOf(':')
+    if (colon <= 0) continue
+    if (line.substring(0, colon).trim().toLowerCase() == lowerName) {
+      return line.substring(colon + 1).trim()
+    }
+  }
+  return ''
+}
+
+function executeWebSocketProbe(
+  configJson: string,
+  path: string,
+  headersJson: string
+) : string {
+  let socket: SSLSocket | null = null
+  try {
+    const config = new JSONObject(configJson)
+    const endpointError = parseEndpoint(config)
+    if (endpointError != '') return failureJson(endpointError)
+    if (!isValidPath(path)) return failureJson('INVALID_PATH')
+    const host = normalizePrivateIPv4(endpointValue(config, 'host'))
+    const port = config.getInt('port')
+    const pin = normalizeFingerprint(endpointValue(config, 'caFingerprint'))
+    const timeoutMs = normalizeTimeout(config.optInt('timeoutMs', 15000))
+    let headers: JSONArray | null = null
+    try {
+      headers = new JSONArray(headersJson)
+    } catch (e) {
+      return failureJson('INVALID_HEADERS')
+    }
+    const headerError = validateRequestHeaders(headers)
+    if (headerError != '') return failureJson(headerError)
+    const sslContext = createPinnedSslContext(pin)
+    const rawSocket = sslContext.getSocketFactory().createSocket()
+    socket = rawSocket as SSLSocket
+    socket.connect(new InetSocketAddress(host, port), timeoutMs)
+    socket.setSoTimeout(timeoutMs)
+    const tlsProtocols: KotlinArray<string> = arrayOf<string>('TLSv1.2', 'TLSv1.3')
+    socket.setEnabledProtocols(tlsProtocols)
+    socket.startHandshake()
+    const session = socket.getSession()
+    const protocol = session.getProtocol()
+    if (protocol != 'TLSv1.2' && protocol != 'TLSv1.3') {
+      throw new CertificateException('TLS_VERSION_UNSUPPORTED')
+    }
+    if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, session)) {
+      throw new CertificateException('TLS_HOSTNAME_MISMATCH')
+    }
+    const randomBytes = new ByteArray(16)
+    new SecureRandom().nextBytes(randomBytes)
+    const key = Base64.encodeToString(randomBytes, Base64.NO_WRAP)
+    const acceptSeed = (key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').toByteArray(Charsets.UTF_8)
+    const acceptDigest = MessageDigest.getInstance('SHA-1').digest(acceptSeed) as ByteArray
+    const expectedAccept = Base64.encodeToString(acceptDigest, Base64.NO_WRAP)
+    let requestText = 'GET ' + path + ' HTTP/1.1\r\nHost: ' + host + ':' + port.toString() +
+      '\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ' + key +
+      '\r\nSec-WebSocket-Version: 13\r\n'
+    if (headers != null) {
+      for (let i: Int = 0; i < headers.length(); i++) {
+        const item = headers.getJSONObject(i)
+        requestText += item.optString('name', '') + ': ' + item.optString('value', '') + '\r\n'
+      }
+    }
+    requestText += '\r\n'
+    const output = socket.getOutputStream()
+    output.write(requestText.toByteArray(Charsets.UTF_8))
+    output.flush()
+    const input = socket.getInputStream()
+    const headerBytes = new ByteArrayOutputStream()
+    let matched = 0
+    while (headerBytes.size() < 16384) {
+      const value = input.read()
+      if (value < 0) return failureJson('WS_HANDSHAKE_FAILED')
+      headerBytes.write(value)
+      if (value == 13 && (matched == 0 || matched == 2)) {
+        matched += 1
+      } else if (value == 10 && (matched == 1 || matched == 3)) {
+        matched += 1
+        if (matched == 4) break
+      } else {
+        matched = 0
+      }
+    }
+    if (matched != 4) return failureJson('WS_HANDSHAKE_FAILED')
+    const headerText = headerBytes.toByteArray().toString(Charsets.UTF_8)
+    const firstLineEnd = headerText.indexOf('\r\n')
+    const statusLine = firstLineEnd < 0 ? headerText : headerText.substring(0, firstLineEnd)
+    if (!statusLine.startsWith('HTTP/1.1 101') && !statusLine.startsWith('HTTP/1.0 101')) {
+      return failureJson('WS_UPGRADE_REJECTED')
+    }
+    const upgradeHeader = headerValueFromResponse(headerText, 'upgrade').toLowerCase()
+    const connectionHeader = headerValueFromResponse(headerText, 'connection').toLowerCase()
+    const acceptHeader = headerValueFromResponse(headerText, 'sec-websocket-accept')
+    if (upgradeHeader != 'websocket' || !connectionHeader.includes('upgrade') || acceptHeader != expectedAccept) {
+      return failureJson('WS_HANDSHAKE_INVALID')
+    }
+    const result = new JSONObject()
+    result.put('ok', true)
+    result.put('status', 101)
+    return result.toString()
+  } catch (e) {
+    return failureJson(classifyNetworkError(e as Exception))
+  } finally {
+    if (socket != null) {
+      try {
+        socket.close()
+      } catch (e) {
+        // 关闭探针连接尽力而为
+      }
+    }
+  }
+}
+
+export const secureHttpsRequest : SecureHttpsRequest = function (requestJson: string) : Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    UTSAndroid.getDispatcher('io').async((_: any | null) => {
+      resolve(executeHttpsRequest(requestJson))
+    }, null)
+  })
+}
+
+export const secureWebSocketProbe : SecureWebSocketProbe = function (
+  configJson: string,
+  path: string,
+  headersJson: string
+) : Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    UTSAndroid.getDispatcher('io').async((_: any | null) => {
+      resolve(executeWebSocketProbe(configJson, path, headersJson))
+    }, null)
+  })
+}
+// ---------------------------------------------------------------------------
+// AndroidKeystore AES-256-GCM 保险库（仅密文；私有 no-backup 目录）
+// ---------------------------------------------------------------------------
+
+const VAULT_ALIAS = 'flowtask.mobile.vault.aes.v1'
+const VAULT_DIR_NAME = 'flowtask-vault'
+const VAULT_MAX_PLAINTEXT_BYTES = 262144
+
+function isValidVaultName(name: string): boolean {
+  if (name.length < 1 || name.length > 64) return false
+  for (let i = 0; i < name.length; i++) {
+    const code = name.charCodeAt(i)!
+    const ok = (code >= 65 && code <= 90) || (code >= 97 && code <= 122) ||
+      (code >= 48 && code <= 57) || code == 45 || code == 95 || code == 46
+    if (!ok) return false
+  }
+  return true
+}
+
+function vaultDirectoryPath(): string {
+  const context = UTSAndroid.getAppContext()!
+  const noBackupDir = context.getNoBackupFilesDir()
+  return noBackupDir.getAbsolutePath() + '/' + VAULT_DIR_NAME
+}
+
+function vaultFilePath(name: string): File {
+  const fileName = sha256Hex(name)
+  return new File(vaultDirectoryPath(), fileName + '.vault')
+}
+
+function keyStoreInstance(): KeyStore {
+  const store = KeyStore.getInstance('AndroidKeyStore')
+  store.load(null)
+  return store
+}
+
+function deleteVaultKey(): void {
+  try {
+    const store = keyStoreInstance()
+    if (store.containsAlias(VAULT_ALIAS)) {
+      store.deleteEntry(VAULT_ALIAS)
+    }
+  } catch (e) {
+    // 清理失败保持 fail closed，后续读取仍会失败
+  }
+}
+
+function clearVaultFiles(): void {
+  try {
+    const dir = new File(vaultDirectoryPath())
+    if (dir.exists()) {
+      const files = dir.listFiles()
+      if (files != null) {
+        for (let i: Int = 0; i < files.size; i++) {
+          try {
+            files.get(i).delete()
+          } catch (e) {
+            // 单个文件清理失败继续清理其余
+          }
+        }
+      }
+      dir.delete()
+    }
+  } catch (e) {
+    // 清理尽力而为
+  }
+}
+
+function failClosedVault(): void {
+  clearVaultFiles()
+  deleteVaultKey()
+}
+
+function getOrCreateVaultKey(): SecretKey {
+  const store = keyStoreInstance()
+  if (store.containsAlias(VAULT_ALIAS)) {
+    const existing = store.getKey(VAULT_ALIAS, null)
+    if (existing != null) return existing as SecretKey
+  }
+  const generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, 'AndroidKeyStore')
+  const builder = new KeyGenParameterSpec.Builder(
+    VAULT_ALIAS,
+    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
+  )
+  builder.setKeySize(256)
+  builder.setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+  builder.setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+  builder.setRandomizedEncryptionRequired(true)
+  generator.init(builder.build())
+  return generator.generateKey()
+}
+
+export const secureVaultPut : SecureVaultPut = function (name: string, plaintext: string) : boolean {
+  if (!isValidVaultName(name) || plaintext.length == 0) return false
+  let tempPath = ''
+  try {
+    const plainBytes = plaintext.toByteArray(Charsets.UTF_8)
+    if (plainBytes.size > VAULT_MAX_PLAINTEXT_BYTES) return false
+    const key = getOrCreateVaultKey()
+    const cipher = Cipher.getInstance('AES/GCM/NoPadding')
+    cipher.init(Cipher.ENCRYPT_MODE, key)
+    cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
+    const iv = cipher.getIV()!
+    const encrypted = cipher.doFinal(plainBytes) as ByteArray
+    const envelope = 'v1\n' + Base64.encodeToString(iv, Base64.NO_WRAP) + '\n' +
+      Base64.encodeToString(encrypted, Base64.NO_WRAP) + '\n'
+    const dir = new File(vaultDirectoryPath())
+    if (!dir.exists() && !dir.mkdirs()) return false
+    const target = vaultFilePath(name)
+    tempPath = dir.getAbsolutePath() + '/.tmp-' + sha256Hex(name + iv.size.toString()).substring(0, 16)
+    const temp = new File(tempPath)
+    temp.writeText(envelope)
+    if (target.exists() && !target.delete()) {
+      temp.delete()
+      return false
+    }
+    if (!temp.renameTo(target)) {
+      temp.delete()
+      return false
+    }
+    tempPath = ''
+    return true
+  } catch (e) {
+    if (tempPath.length > 0) {
+      try {
+        new File(tempPath).delete()
+      } catch (cleanupError) {
+        // 清理临时文件尽力而为
+      }
+    }
+    failClosedVault()
+    return false
+  }
+}
+
+export const secureVaultGet : SecureVaultGet = function (name: string) : string {
+  if (!isValidVaultName(name)) return ''
+  try {
+    const target = vaultFilePath(name)
+    if (!target.exists()) return ''
+    const raw = target.readText()
+    const lines = raw.split('\n')
+    if (lines.length < 3 || lines[0] != 'v1') {
+      failClosedVault()
+      return ''
+    }
+    const iv = Base64.decode(lines[1], Base64.NO_WRAP)
+    const encrypted = Base64.decode(lines[2], Base64.NO_WRAP)
+    if (iv.size != 12 || encrypted.size < 16) {
+      failClosedVault()
+      return ''
+    }
+    const store = keyStoreInstance()
+    if (!store.containsAlias(VAULT_ALIAS)) {
+      failClosedVault()
+      return ''
+    }
+    const existing = store.getKey(VAULT_ALIAS, null)
+    if (existing == null) {
+      failClosedVault()
+      return ''
+    }
+    const cipher = Cipher.getInstance('AES/GCM/NoPadding')
+    cipher.init(Cipher.DECRYPT_MODE, existing as SecretKey, new GCMParameterSpec(128, iv))
+    cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
+    const decrypted = cipher.doFinal(encrypted) as ByteArray
+    return decrypted.toString(Charsets.UTF_8)
+  } catch (e) {
+    failClosedVault()
+    return ''
+  }
+}
+
+export const secureVaultHas : SecureVaultHas = function (name: string) : boolean {
+  if (!isValidVaultName(name)) return false
+  try {
+    return vaultFilePath(name).exists()
+  } catch (e) {
+    return false
+  }
+}
+
+export const secureVaultDelete : SecureVaultDelete = function (name: string) : boolean {
+  if (!isValidVaultName(name)) return false
+  try {
+    const target = vaultFilePath(name)
+    if (target.exists()) return target.delete()
+    return true
+  } catch (e) {
+    return false
+  }
+}
+
+export const secureVaultClear : SecureVaultClear = function () : boolean {
+  clearVaultFiles()
+  deleteVaultKey()
+  return true
+}
+
+export const secureVaultReport : SecureVaultReport = function () : string {
+  try {
+    const dir = new File(vaultDirectoryPath())
+    const files = dir.exists() ? dir.listFiles() : null
+    const count = files == null ? 0 : files.size
+    const store = keyStoreInstance()
+    const hasKey = store.containsAlias(VAULT_ALIAS)
+    return 'vaultAliasPresent=' + hasKey.toString() + ';vaultRecordCount=' + count.toString() +
+      ';noBackupDir=true;exportableKey=false'
+  } catch (e) {
+    return 'vaultAliasPresent=false;vaultRecordCount=0;noBackupDir=true;exportableKey=false'
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 本地二维码解码与 Glass 受控边界
+// ---------------------------------------------------------------------------
+
+export const scannerBoundaryReport : ScannerBoundaryProbe = function () : string {
+  try {
+    const context = UTSAndroid.getAppContext()!
+    const manager = context.getPackageManager()
+    const cameraFeature = manager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+    let camera2 = false
+    try {
+      camera2 = Class.forName('android.hardware.camera2.CameraManager') != null
+    } catch (e) {
+      camera2 = false
+    }
+    return 'cameraFeature=' + cameraFeature.toString() + ';camera2Api=' + camera2.toString() +
+      ';builtInScanCode=true;localOnly=true'
+  } catch (e) {
+    return 'cameraFeature=false;camera2Api=false;builtInScanCode=false;localOnly=true'
+  }
+}
+
+// M3-01 完成真实 AGSL 渲染、背景采样、触摸/滚动与性能验收前，生产保持安全降级。
+const GLASS_AGSL_VERIFIED_FOR_PRODUCTION = false
+
+export const getGlassMaterialPolicy : GlassMaterialPolicyProbe = function () : GlassMaterialPolicy {
+  const sdk = Build.VERSION.SDK_INT
+  let runtimeShaderPresent = false
+  if (sdk >= 33) {
+    try {
+      runtimeShaderPresent = Class.forName('android.graphics.RuntimeShader') != null &&
+        Class.forName('android.graphics.RenderEffect') != null
+    } catch (e) {
+      runtimeShaderPresent = false
+    }
+  }
+  const platformSupported = sdk >= 33 && runtimeShaderPresent
+  const verified = platformSupported && GLASS_AGSL_VERIFIED_FOR_PRODUCTION
+  if (verified) {
+    return {
+      apiLevel: sdk,
+      platformSupported,
+      runtimeShaderPresent,
+      verifiedForProduction: true,
+      mode: 'agsl_liquid',
+      reason: 'API33+ 且 M3-01 真机验证通过'
+    }
+  }
+  return {
+    apiLevel: sdk,
+    platformSupported,
+    runtimeShaderPresent,
+    verifiedForProduction: false,
+    mode: 'frosted_fallback',
+    reason: sdk < 33
+      ? 'Android 12 不支持 AGSL，使用已批准的磨砂降级'
+      : 'M3-01 真机渲染与性能验收前保持磨砂降级'
   }
 }

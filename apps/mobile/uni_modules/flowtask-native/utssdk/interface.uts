@@ -1,2 +1,34 @@
 export type NativeCapabilityProbe = () => string
 export type KeystoreProbe = () => string
+
+/** HTTPS 固定 CA 请求；输入输出均为 JSON 字符串，秘密只存在于调用栈内存中。 */
+export type SecureHttpsRequest = (requestJson: string) => Promise<string>
+
+/** WSS 固定 CA 握手探针：与 HTTPS 共用同一 TrustManager/HostnameVerifier 策略。 */
+export type SecureWebSocketProbe = (
+  configJson: string,
+  path: string,
+  headersJson: string
+) => Promise<string>
+
+/** AndroidKeystore 不可导出 AES-GCM 凭证/敏感缓存保险库（私有 no-backup 目录，仅密文）。 */
+export type SecureVaultPut = (name: string, plaintext: string) => boolean
+export type SecureVaultGet = (name: string) => string
+export type SecureVaultHas = (name: string) => boolean
+export type SecureVaultDelete = (name: string) => boolean
+export type SecureVaultClear = () => boolean
+export type SecureVaultReport = () => string
+
+/** 扫码原生平台边界探针；相机取景与本地解码由封装的 uni.scanCode 适配层完成（无第三方上传）。 */
+export type ScannerBoundaryProbe = () => string
+
+export type GlassMaterialMode = 'agsl_liquid' | 'frosted_fallback'
+export type GlassMaterialPolicy = {
+  apiLevel: number
+  platformSupported: boolean
+  runtimeShaderPresent: boolean
+  verifiedForProduction: boolean
+  mode: GlassMaterialMode
+  reason: string
+}
+export type GlassMaterialPolicyProbe = () => GlassMaterialPolicy

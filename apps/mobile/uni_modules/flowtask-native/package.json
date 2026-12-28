@@ -1,9 +1,9 @@
 {
   "id": "flowtask-native",
-  "displayName": "FlowTask 原生能力探针",
-  "version": "0.1.0",
-  "description": "FlowTask M0 原生接口边界与设备能力探针（仅 Android）",
-  "keywords": ["flowtask", "uts", "android", "probe"],
+  "displayName": "FlowTask 原生安全边界",
+  "version": "0.2.0",
+  "description": "FlowTask Android 固定 CA TLS、Keystore 保险库、扫码与 Glass 原生安全边界",
+  "keywords": ["flowtask", "uts", "android", "security", "keystore"],
   "engines": {
     "HBuilderX": "^5.41",
     "uni-app-x": "^5.41"

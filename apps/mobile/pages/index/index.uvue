@@ -5,8 +5,8 @@
 		<view class="content">
 			<image class="brand" src="/static/logo.svg" mode="aspectFit"></image>
 			<text class="eyebrow">{{ appName }}</text>
-			<text class="title">Android 客户端工程已初始化</text>
-			<text class="subtitle">uni-app x · 蒸汽模式 · 仅 Android</text>
+			<text class="title">原生安全边界诊断</text>
+			<text class="subtitle">M1-06 验证页 · uni-app x 蒸汽模式 · 仅 Android</text>
 			<view class="facts">
 				<view class="fact">
 					<text class="fact-label">最低系统</text>
@@ -18,22 +18,47 @@
 				</view>
 			</view>
 			<view class="probe">
-				<text class="probe-title">M0 原生能力探针（仅验证）</text>
+				<text class="probe-title">M1 原生安全边界探针（非业务页面）</text>
 				<text v-for="(line, index) in nativeLines" :key="index" class="probe-line">{{ line }}</text>
 				<text class="probe-line probe-keystore">{{ keystoreReport }}</text>
+				<text class="probe-line probe-keystore">{{ vaultReport }}</text>
+				<text class="probe-line">{{ scannerReport }}</text>
+				<text class="probe-line">{{ glassReport }}</text>
 			</view>
-			<text class="footnote">业务页面与高保真视觉将在 Glass Playground 验证后实现</text>
+			<text class="footnote">正式业务页面与高保真视觉在 M1-07/M3 实现；本页不进入正式导航</text>
 		</view>
 	</view>
 </template>
 
 <script setup lang="ts">
-	import { probeNativeCapabilities, probeKeystoreAesGcm } from '@/uni_modules/flowtask-native'
+	import {
+		probeNativeCapabilities,
+		probeKeystoreAesGcm,
+		secureVaultPut,
+		secureVaultGet,
+		secureVaultDelete,
+		secureVaultReport,
+		scannerBoundaryReport,
+		getGlassMaterialPolicy
+	} from '@/uni_modules/flowtask-native'
 
 	const appName = 'FLOWTASK MOBILE'
 	const nativeReport = probeNativeCapabilities()
 	const nativeLines = nativeReport.split('\n')
 	const keystoreReport = probeKeystoreAesGcm()
+	const vaultProbeName = 'm1.boundary.selftest'
+	const vaultProbeValue = 'flowtask-m1-vault-public-selftest'
+	const vaultWritten = secureVaultPut(vaultProbeName, vaultProbeValue)
+	const vaultRead = vaultWritten ? secureVaultGet(vaultProbeName) : ''
+	const vaultDeleted = secureVaultDelete(vaultProbeName)
+	const vaultReport = 'vaultRoundTrip=' + (vaultWritten && vaultRead == vaultProbeValue).toString() +
+		';vaultDeleted=' + vaultDeleted.toString() + ';' + secureVaultReport()
+	const scannerReport = scannerBoundaryReport()
+	const glassPolicy = getGlassMaterialPolicy()
+	const glassReport = 'glassMode=' + glassPolicy.mode +
+		';apiLevel=' + glassPolicy.apiLevel.toString() +
+		';runtimeShader=' + glassPolicy.runtimeShaderPresent.toString() +
+		';verified=' + glassPolicy.verifiedForProduction.toString()
 </script>
 
 <style>

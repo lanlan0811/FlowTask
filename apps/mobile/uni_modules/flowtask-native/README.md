@@ -1,14 +1,18 @@
-# flowtask-native（M0 原生能力探针）
+# flowtask-native（Android 原生安全边界）
 
-仅 Android 的 UTS 插件，用于 FlowTask Android 1.0.0 的 M0 工具链与原生能力可行性验证，**不是业务安全组件**。
+仅 Android 的 UTS 插件，承载 FlowTask Android 1.0.0 的原生安全边界；业务页面应通过后续的移动端适配层调用，不直接处理证书、密钥、Token 或原始密文。
 
-- `probeNativeCapabilities()`：返回 SDK/版本、Camera/Camera2、AndroidKeyStore、默认 TLS/SSLEngine、AGSL（按 API33+ 门控）的逐行文本。
-- `probeKeystoreAesGcm()`：使用 AndroidKeyStore AES-256-GCM 密钥完成固定公开样例的加解密往返并检查密钥不可导出，最后删除探针别名。不会读取/输出 Token 或业务数据。
+## 导出边界
 
-约束：
+- `probeNativeCapabilities()` / `probeKeystoreAesGcm()`：M0 兼容的平台/Keystore 探针。
+- `secureHttpsRequest(requestJson): Promise<string>`：经 IO 线程执行的 HTTPS 请求。仅允许私有 IPv4 字面量、`https://` 与固定 CA 指纹；校验完整证书链、CA SPKI SHA-256、有效期、CA/叶证书约束、EKU serverAuth、TLS ≥1.2、IP SAN/主机名；不跟随重定向，不降级明文。输入输出为 JSON 字符串，无 Token/私钥日志。
+- `secureWebSocketProbe(configJson, path, headersJson): Promise<string>`：与 HTTPS 共用 `PinnedTrustManager` / `PinnedHostnameVerifier` 的 WSS 握手边界（TLS 握手 + HTTP Upgrade/`Sec-WebSocket-Accept` 校验）；用于 M1-06 安全验证，持久事件循环在 M2-05 接入。
+- `secureVaultPut/Get/Has/Delete/Clear/Report`：AndroidKeyStore 不可导出 AES-256-GCM 保险库，密文（版本/IV/密文）写入 `getNoBackupFilesDir()/flowtask-vault`，AAD 绑定逻辑名称；密钥不可导出、不写 SharedPreferences/External/普通文件；Keystore 失效、密文篡改、格式异常或解密失败时清空保险库文件与密钥并返回失败/空串（fail closed，重新配对）。
+- `scannerBoundaryReport()`：相机/Camera2 与 DCloud 内置本地扫码能力边界探针；实际取景与本地二维码解码由封装的 `uni.scanCode` 适配层完成（不调用第三方服务、不上传图片）；M1-07 实现业务页。
+- `getGlassMaterialPolicy()`：返回 `apiLevel/platformSupported/runtimeShaderPresent/verifiedForProduction/mode/reason`。只有 API33+ 且 `GLASS_AGSL_VERIFIED_FOR_PRODUCTION=true` 才返回 `agsl_liquid`；M1-06 保持 `false`，在 M3-01 真机渲染/性能验收前固定返回 `frosted_fallback`（Android 12 始终降级）。
 
-- 不在本插件内写业务规则、凭证、业务缓存或日志秘密。
-- 生产安全网络（HTTPS/WSS CA 固定与主机名校验）、Keystore 业务封装、扫码本地解码在 M1-06 实现并通过 M1-07/M5 验收；Glass/AGSL 在 M3-01 真机验证。
-- M0 诊断页 `pages/index/index.uvue` 只是验证入口，M3 替换为正式页面，不进入正式导航。
+## 验证
 
-验证记录见 `docs/mobile/m0-native-probe.md`。
+- `docs/mobile/m1-native-boundary.md` 记录接口、安全设计与 HBuilderX 真实 UTS 编译证据。
+- `scripts/__tests__/mobile-native-boundary.test.ts` 在 CI 中静态校验安全不变量（无 `sslVerify`、无信任所有、无明文 URL、备份/明文流量配置等）。
+- 需要用户本机输入签名证书口令后云打包/自定义基座，才能在实体/模拟器上执行安装与扫码/网络实测；该步骤尚未完成前不得声称设备侧安全验收通过。
