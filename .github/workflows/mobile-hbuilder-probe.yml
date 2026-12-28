@@ -1,0 +1,94 @@
+name: Mobile HBuilderX Headless Probe
+
+on:
+  push:
+    paths:
+      - .github/workflows/mobile-hbuilder-probe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: HBuilderX headless UTS compile on windows-latest
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download and unpack pinned HBuilderX
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $zip = Join-Path $env:RUNNER_TEMP 'HBuilderX-alpha.zip'
+          Invoke-WebRequest -Uri 'https://download1.dcloud.net.cn/download/HBuilderX.5.41.2026122701-alpha.zip' -OutFile $zip -UseBasicParsing
+          $dest = Join-Path $env:RUNNER_TEMP 'HBuilderX-alpha'
+          New-Item -ItemType Directory -Path $dest -Force | Out-Null
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
+          $cli = Get-ChildItem -Path $dest -Recurse -Filter cli.exe | Select-Object -First 1
+          if (-not $cli) { throw 'cli.exe not found in HBuilderX archive' }
+          $root = $cli.DirectoryName
+          "HBUILDERX_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $ini = "[General]`r`nHBUILDERX_CLI_HEADLESS=true`r`n"
+          [System.IO.File]::WriteAllText((Join-Path $root 'startup.ini'), $ini, (New-Object System.Text.ASCIIEncoding))
+          $version = (Get-ChildItem -Path $root -Filter 'ReleaseNote.md' | Select-Object -First 1)
+          if ($version) {
+            Get-Content -LiteralPath $version.FullName -TotalCount 6 | Write-Host
+          }
+
+      - name: Compile flowtask-native with HBuilderX headless CLI
+        shell: pwsh
+        timeout-minutes: 14
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $OutputEncoding = [System.Text.Encoding]::UTF8
+          $root = $env:HBUILDERX_ROOT
+          $cli = Join-Path $root 'cli.exe'
+          $project = Join-Path $env:GITHUB_WORKSPACE 'apps\mobile'
+          function Wait-CliReady {
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 5
+              $out = & $cli version 2>&1 | Out-String
+              if ($LASTEXITCODE -eq 0 -and $out -match '5\.41') { return }
+            }
+            throw 'HBuilderX headless CLI did not become ready'
+          }
+          & $cli open | Out-Host
+          Wait-CliReady
+          & $cli project open --path $project | Out-Host
+          # First invocation may trigger automatic installation of the UTS Android compiler.
+          & $cli compile app-android --project $project --uni_module flowtask-native 2>&1 | Out-Host
+          $staged = $false
+          for ($i = 0; $i -lt 36; $i++) {
+            $stagedPath = Get-ChildItem -Path (Join-Path $root 'update\plugins') -Recurse -Depth 3 -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match 'uts-development-android' -and $_.Name -eq 'package.json' } |
+              Select-Object -First 1
+            $installedPath = Join-Path $root 'plugins\uts-development-android\package.json'
+            if ($stagedPath -or (Test-Path $installedPath)) {
+              $staged = $true
+              break
+            }
+            Start-Sleep -Seconds 5
+          }
+          Write-Host "UTS compiler staged or installed: $staged"
+          & $cli app quit 2>&1 | Out-Host
+          Start-Sleep -Seconds 5
+          & $cli open | Out-Host
+          Wait-CliReady
+          & $cli project open --path $project | Out-Host
+          $result = & $cli compile app-android --project $project --uni_module flowtask-native 2>&1 | Out-String
+          Write-Host $result
+          if ($result -match '缺少插件|未检测到已打开的HBuilder|未安装') {
+            Write-Error 'HBuilderX/UTS compiler was not ready; refusing green.'
+            exit 1
+          }
+          if ($result -notmatch '编译成功') {
+            Write-Error 'UTS compile did not report success; refusing green.'
+            exit 1
+          }
+          Write-Host 'PASS: real HBuilderX headless UTS compile succeeded.'
