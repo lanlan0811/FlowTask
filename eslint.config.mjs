@@ -10,6 +10,7 @@ export default tseslint.config(
       '**/out/**',
       '**/coverage/**',
       '**/build/**',
+      'apps/mobile/unpackage/**',
       'apps/desktop/release/**',
       'electron/**',
       'release/**',

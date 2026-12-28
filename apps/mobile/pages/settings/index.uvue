@@ -1,0 +1,1229 @@
+<template>
+	<view class="page">
+		<view class="halo halo-top"></view>
+		<view class="halo halo-bottom"></view>
+		<scroll-view class="scroll" direction="vertical">
+			<view class="content">
+				<view class="brand-row">
+					<view class="brand-badge">
+						<image class="brand" src="/static/logo.svg" mode="aspectFit"></image>
+					</view>
+					<view class="brand-copy">
+						<text class="eyebrow">FLOWTASK MOBILE</text>
+						<text class="brand-caption">连接与安全</text>
+					</view>
+				</view>
+				<text class="title">当前主机与设备</text>
+				<text class="subtitle">{{ pageSubtitle }}</text>
+
+				<view v-if="state === 'checking'" class="card status-card">
+					<view class="state-icon-wrap state-icon-neutral">
+						<image class="state-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
+					</view>
+					<text class="state-title">正在验证连接</text>
+					<text class="body-text">正在重新认证设备凭证，并读取桌面端身份、权限与设备有效期。验证成功前不会执行写操作。</text>
+				</view>
+
+				<view v-else-if="state === 'revoking'" class="card status-card">
+					<view class="state-icon-wrap state-icon-warning">
+						<image class="state-icon" src="/static/icons/alert.svg" mode="aspectFit"></image>
+					</view>
+					<text class="state-title">正在撤销当前设备</text>
+					<text class="body-text">正在请求桌面端撤销并清理本机凭证。在收到确认前，不会把本次操作报告为已撤销。</text>
+				</view>
+
+				<view v-else-if="state === 'unpaired'" class="section">
+					<view v-if="failureTitle.length > 0" class="inline-warning">
+						<image class="inline-warning-icon" src="/static/icons/alert.svg" mode="aspectFit"></image>
+						<view class="inline-warning-copy">
+							<text class="inline-warning-title">{{ failureTitle }}</text>
+							<text class="inline-warning-text">{{ failureMessage }}</text>
+						</view>
+					</view>
+					<view class="card status-card">
+						<view class="state-icon-wrap state-icon-neutral">
+							<image class="state-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
+						</view>
+						<text class="state-title">尚未配对设备</text>
+						<text class="body-text">本机没有可用的设备凭证。请在桌面端“设置 → 移动端访问”开启局域网访问，然后扫描本地生成的二维码。</text>
+						<button class="primary-button" @click="openConnect">去连接桌面端</button>
+					</view>
+				</view>
+
+				<view v-else-if="state === 'result'" class="section">
+					<view class="card result-card">
+						<view :class="resultIconWrapClass">
+							<image class="result-icon" :src="resultIcon" mode="aspectFit"></image>
+						</view>
+						<text class="result-title">{{ resultTitle }}</text>
+						<text class="body-text">{{ resultMessage }}</text>
+						<text class="result-helper">{{ resultHelper }}</text>
+						<button v-if="resultKind === 'clear_failed'" class="primary-button" @click="handleRetryClear">{{ resultPrimaryLabel }}</button>
+						<button v-else class="primary-button" @click="openConnect">重新扫码配对</button>
+					</view>
+					<text class="footnote">连接与安全信息仅来自桌面端移动服务与本机 Keystore 保险库。</text>
+				</view>
+
+				<view v-else class="section">
+					<view v-if="state === 'offline'" class="inline-warning">
+						<image class="inline-warning-icon" src="/static/icons/clock.svg" mode="aspectFit"></image>
+						<view class="inline-warning-copy">
+							<text class="inline-warning-title">{{ failureTitle }}</text>
+							<text class="inline-warning-text">{{ failureMessage }} 下方是上次成功同步的信息，可能已经过期；重新验证通过前不会执行写操作。</text>
+						</view>
+					</view>
+
+					<view class="card connection-card">
+						<view class="status-top">
+							<view :class="statusPillClass">
+								<image class="status-pill-icon" :src="statusPillIcon" mode="aspectFit"></image>
+								<text :class="statusPillTextClass">{{ statusPillLabel }}</text>
+							</view>
+							<text class="last-sync">{{ lastSyncText }}</text>
+						</view>
+						<text class="host-name">{{ hostServerName }}</text>
+						<text class="host-address">{{ hostAddressText }}</text>
+						<view class="info-list">
+							<view class="info-row">
+								<text class="info-label">桌面版本</text>
+								<text class="info-value">{{ desktopVersionText }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">接口版本</text>
+								<text class="info-value">{{ apiVersionText }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">服务器 ID</text>
+								<text class="info-value info-value-mono">{{ serverIdText }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">CA 指纹</text>
+								<text class="info-value info-value-mono">{{ fingerprintText }}</text>
+							</view>
+						</view>
+						<button :class="state === 'offline' ? 'primary-button' : 'secondary-button'" :disabled="state === 'checking' || state === 'revoking'" @click="handleVerify">重新验证连接</button>
+						<text class="card-footnote">重新验证会重新检查固定 CA、设备凭证、服务器身份、权限与有效期，并刷新最后同步时间。</text>
+					</view>
+
+					<view class="card">
+						<view class="section-head">
+							<view class="section-icon-wrap">
+								<image class="section-icon" src="/static/icons/device.svg" mode="aspectFit"></image>
+							</view>
+							<text class="section-title">当前设备</text>
+						</view>
+						<view class="info-list section-info-list">
+							<view class="info-row">
+								<text class="info-label">设备名称</text>
+								<text class="info-value">{{ deviceNameText }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">设备 ID</text>
+								<text class="info-value info-value-mono">{{ deviceIdText }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">平台</text>
+								<text class="info-value">Android</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">配对时间</text>
+								<text class="info-value">{{ pairedAtText }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">凭证到期</text>
+								<view class="info-value-column">
+									<text class="info-value info-value-full">{{ expiresAtText }}</text>
+									<text class="info-subvalue">{{ expiresRemainingText }}</text>
+								</view>
+							</view>
+						</view>
+						<text class="card-footnote">设备凭证有效期 90 天，没有刷新凭证或自动续期；到期后需要重新配对。</text>
+					</view>
+
+					<view class="card">
+						<view class="section-head">
+							<view class="section-icon-wrap">
+								<image class="section-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
+							</view>
+							<text class="section-title">已授予权限</text>
+							<text class="section-meta">{{ permissionCountText }}</text>
+						</view>
+						<text class="section-description">权限按设备授权，范围是整个工作区。以下能力即时生效，未列出的能力均未授予。</text>
+						<view class="permission-list">
+							<view v-for="(permission, index) in permissionItems" :key="permission.id" :class="index === 0 ? 'permission-row' : 'permission-row permission-divider'">
+								<view class="permission-icon-wrap">
+									<image class="permission-icon" src="/static/icons/check.svg" mode="aspectFit"></image>
+								</view>
+								<view class="permission-copy">
+									<view class="permission-title-line">
+										<text class="permission-label">{{ permission.label }}</text>
+										<text :class="permission.badgeClass">{{ permission.categoryLabel }}</text>
+									</view>
+									<text class="permission-description">{{ permission.description }}</text>
+								</view>
+							</view>
+						</view>
+						<text class="card-footnote">调整权限或管理其他已配对设备，请前往 Windows 桌面端“设置 → 移动端访问”。</text>
+					</view>
+
+					<view class="card">
+						<view class="section-head">
+							<view class="section-icon-wrap">
+								<image class="section-icon" src="/static/icons/key.svg" mode="aspectFit"></image>
+							</view>
+							<text class="section-title">本机连接操作</text>
+						</view>
+						<text class="section-description">清除凭证与撤销授权不同：前者只影响本机，后者会让桌面端立即停止这台设备的访问。</text>
+						<button class="secondary-button action-button-first" :disabled="state === 'checking' || state === 'revoking'" @click="handleRepair">重新扫码配对</button>
+						<text class="card-footnote">将先在本次操作确认后清除本机凭证；桌面端原有设备记录需另行撤销。</text>
+						<button class="danger-outline-button" :disabled="state === 'checking' || state === 'revoking'" @click="handleDisconnect">断开并清除本机凭证</button>
+						<text class="card-footnote">仅清除本机凭证与缓存，不会撤销桌面端设备记录；离线时也可以执行。</text>
+						<view class="divider"></view>
+						<text class="danger-title">撤销当前设备</text>
+						<text v-if="state === 'offline'" class="card-footnote danger-footnote">当前离线，重新验证连接后才能向桌面端发起撤销。你仍可先断开并清除本机凭证。</text>
+						<text v-else class="card-footnote danger-footnote">桌面端确认后，本机凭证与缓存立即清除；其他已配对设备不受影响。</text>
+						<button class="danger-solid-button" :disabled="state !== 'connected' || state === 'revoking'" @click="handleRevoke">撤销当前设备</button>
+					</view>
+
+					<text class="footnote">FlowTask Mobile {{ appVersion }} · 仅 Android · 固定 CA 与 Keystore 安全边界</text>
+				</view>
+			</view>
+		</scroll-view>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed, ref } from 'vue'
+	import { MOBILE_APP_VERSION } from '../../config/mobile'
+	import { getMobileCapabilityInfo } from '../../services/capabilities'
+	import { describeFailure } from '../../services/mobile-errors'
+	import type { MobileFailure } from '../../services/mobile-errors'
+	import {
+		formatExpiryRemaining,
+		formatLocalDateTime
+	} from '../../services/format'
+	import type { SessionSummary } from '../../services/models'
+	import {
+		clearSavedSession,
+		revokeSavedDevice,
+		verifySavedSession
+	} from '../../services/native-runtime'
+	import type { RevocationOutcome } from '../../services/session-service'
+	import { withFailureMessage } from '../../services/mobile-errors'
+
+	type PageState = 'checking' | 'connected' | 'offline' | 'unpaired' | 'revoking' | 'result'
+	type ResultKind = 'revoked' | 'revoke_unconfirmed' | 'disconnected' | 'clear_failed'
+	type RetryContext = 'disconnect' | 'repair' | 'revoke'
+
+	interface PermissionItem {
+		id: string
+		label: string
+		description: string
+		categoryLabel: string
+		badgeClass: string
+	}
+
+	const appVersion = MOBILE_APP_VERSION
+	const state = ref<PageState>('checking')
+	const summary = ref<SessionSummary | null>(null)
+	const failure = ref<MobileFailure | null>(null)
+	const resultKind = ref<ResultKind>('disconnected')
+	const resultFailure = ref<MobileFailure | null>(null)
+	let operationSerial = 0
+	let firstShow = true
+	let retryContext: RetryContext = 'disconnect'
+	let lastRevocation: RevocationOutcome | null = null
+
+	const pageSubtitle = computed(() => {
+		if (state.value === 'connected') return '当前主机、设备权限与本机凭证状态。'
+		if (state.value === 'offline') return '当前显示上次成功同步的信息，连接尚未通过验证。'
+		if (state.value === 'checking') return '正在重新认证并刷新连接、设备与权限信息。'
+		if (state.value === 'revoking') return '正在请求撤销并清理本机凭证。'
+		if (state.value === 'result') return '本机连接操作结果。'
+		return '完成配对后，可在这里查看和管理当前连接。'
+	})
+
+	const hostServerName = computed(() => {
+		if (summary.value === null) return 'FlowTask 主机'
+		return summary.value.server.serverName.length > 0 ? summary.value.server.serverName : 'FlowTask 主机'
+	})
+
+	const hostAddressText = computed(() => {
+		if (summary.value === null) return '—'
+		return summary.value.connection.host + ':' + summary.value.connection.port.toString()
+	})
+
+	const desktopVersionText = computed(() => {
+		if (summary.value === null || summary.value.server.desktopVersion.length === 0) return '—'
+		return 'v' + summary.value.server.desktopVersion
+	})
+
+	const apiVersionText = computed(() => {
+		if (summary.value === null) return '—'
+		return 'v' + summary.value.connection.apiVersion.toString()
+	})
+
+	const serverIdText = computed(() => {
+		return summary.value === null ? '—' : summary.value.connection.serverId
+	})
+
+	const fingerprintText = computed(() => {
+		return summary.value === null ? '—' : summary.value.connection.caFingerprint
+	})
+
+	const lastSyncText = computed(() => {
+		if (summary.value === null) return '尚未同步'
+		return '最后同步 ' + formatLocalDateTime(summary.value.lastSyncAt)
+	})
+
+	const deviceNameText = computed(() => {
+		return summary.value === null ? '—' : summary.value.device.name
+	})
+
+	const deviceIdText = computed(() => {
+		return summary.value === null ? '—' : summary.value.device.id
+	})
+
+	const pairedAtText = computed(() => {
+		return summary.value === null ? '—' : formatLocalDateTime(summary.value.pairedAt)
+	})
+
+	const expiresAtText = computed(() => {
+		return summary.value === null ? '—' : formatLocalDateTime(summary.value.device.expiresAt)
+	})
+
+	const expiresRemainingText = computed(() => {
+		if (summary.value === null) return ''
+		return formatExpiryRemaining(summary.value.device.expiresAt, Date.now())
+	})
+
+	const statusPillLabel = computed(() => {
+		return state.value === 'connected' ? '已连接' : '未连接'
+	})
+
+	const statusPillClass = computed(() => {
+		return state.value === 'connected'
+			? 'status-pill status-pill-connected'
+			: 'status-pill status-pill-offline'
+	})
+
+	const statusPillIcon = computed(() => {
+		return state.value === 'connected' ? '/static/icons/check.svg' : '/static/icons/clock.svg'
+	})
+
+	const statusPillTextClass = computed(() => {
+		return state.value === 'connected'
+			? 'status-pill-text status-pill-text-connected'
+			: 'status-pill-text status-pill-text-offline'
+	})
+
+	const permissionCountText = computed(() => {
+		if (summary.value === null) return '0 项'
+		return summary.value.permissions.length.toString() + ' 项'
+	})
+
+	const permissionItems = computed(() => {
+		const items: PermissionItem[] = []
+		if (summary.value === null) return items
+		for (let index = 0; index < summary.value.permissions.length; index++) {
+			const info = getMobileCapabilityInfo(summary.value.permissions[index])
+			if (info === null) continue
+			let badgeClass = 'permission-badge permission-badge-inherent'
+			if (info.category === 'read') badgeClass = 'permission-badge permission-badge-read'
+			if (info.category === 'write') badgeClass = 'permission-badge permission-badge-write'
+			if (info.category === 'sensitive_read') badgeClass = 'permission-badge permission-badge-sensitive'
+			items.push({
+				id: info.id,
+				label: info.label,
+				description: info.description,
+				categoryLabel: info.categoryLabel,
+				badgeClass
+			})
+		}
+		return items
+	})
+
+	const failureTitle = computed(() => {
+		if (failure.value !== null) return failure.value.title
+		return state.value === 'offline' ? '连接尚未验证' : ''
+	})
+
+	const failureMessage = computed(() => {
+		if (failure.value !== null) return failure.value.message
+		return state.value === 'offline' ? '请重新验证连接后再继续操作。' : ''
+	})
+
+	const resultTitle = computed(() => {
+		if (resultKind.value === 'revoked') return '设备访问已撤销'
+		if (resultKind.value === 'revoke_unconfirmed') return '本机凭证已清除，但撤销未确认'
+		if (resultKind.value === 'clear_failed') return '本机凭证清除失败'
+		return '已断开并清除本机凭证'
+	})
+
+	const resultMessage = computed(() => {
+		if (resultKind.value === 'revoked') {
+			return '桌面端已确认撤销，本机凭证与缓存已清除。需要恢复时，请在桌面端重新生成二维码后再配对。'
+		}
+		if (resultKind.value === 'revoke_unconfirmed') {
+			return resultFailure.value === null
+				? '本机凭证已清除，但桌面端未返回确认。请在桌面端核验设备列表并移除该设备。'
+				: resultFailure.value.message
+		}
+		if (resultKind.value === 'clear_failed') {
+			return resultFailure.value === null
+				? '未能清除本机加密凭证。请重试，并停止使用该凭证。'
+				: resultFailure.value.message
+		}
+		return '本机凭证与缓存已清除，桌面端仍保留该设备的授权记录。如需撤销桌面端授权，请前往桌面端“设置 → 移动端访问”处理。'
+	})
+
+	const resultHelper = computed(() => {
+		if (resultKind.value === 'revoke_unconfirmed') return '请到桌面端确认设备已被移除；在此之前不要假设旧授权已在桌面端消失。'
+		if (resultKind.value === 'clear_failed') return '清除成功后，本页会给出最终的本机与桌面端状态；不会把失败当成已清除。'
+		if (resultKind.value === 'disconnected') return '仅本机断开，不会影响桌面端或其他已配对设备。'
+		return '连接验证、设备权限与安全操作都以桌面端真实结果为准。'
+	})
+
+	const resultPrimaryLabel = computed(() => {
+		return resultKind.value === 'clear_failed' ? '重试清除本机凭证' : '重新扫码配对'
+	})
+
+	const resultIcon = computed(() => {
+		return resultKind.value === 'revoked' || resultKind.value === 'disconnected'
+			? '/static/icons/check.svg'
+			: '/static/icons/alert.svg'
+	})
+
+	const resultIconWrapClass = computed(() => {
+		return resultKind.value === 'revoked' || resultKind.value === 'disconnected'
+			? 'result-icon-wrap result-icon-success'
+			: 'result-icon-wrap result-icon-warning'
+	})
+
+	function clearResultContext(): void {
+		resultFailure.value = null
+		lastRevocation = null
+	}
+
+	function setResult(kind: ResultKind, resultError: MobileFailure | null): void {
+		resultKind.value = kind
+		resultFailure.value = resultError
+		failure.value = resultError
+		summary.value = null
+		state.value = 'result'
+	}
+
+	async function refreshSession(): Promise<void> {
+		if (state.value === 'revoking') return
+		const operationId = operationSerial + 1
+		operationSerial = operationId
+		state.value = 'checking'
+		failure.value = null
+		summary.value = null
+		const result = await verifySavedSession()
+		if (operationId !== operationSerial) return
+		if (result.status === 'connected' && result.summary !== null) {
+			summary.value = result.summary
+			failure.value = null
+			state.value = 'connected'
+			return
+		}
+		if (result.status === 'offline' && result.summary !== null) {
+			summary.value = result.summary
+			failure.value = result.failure
+			state.value = 'offline'
+			return
+		}
+		summary.value = null
+		failure.value = result.failure
+		state.value = 'unpaired'
+	}
+
+	function handleVerify(): void {
+		if (state.value === 'checking' || state.value === 'revoking') return
+		clearResultContext()
+		void refreshSession()
+	}
+
+	function openConnect(): void {
+		operationSerial += 1
+		uni.reLaunch({ url: '/pages/connect/index' })
+	}
+
+	async function executeRevoke(): Promise<void> {
+		clearResultContext()
+		state.value = 'revoking'
+		const outcome = await revokeSavedDevice()
+		lastRevocation = outcome
+		if (!outcome.sessionCleared) {
+			retryContext = 'revoke'
+			setResult('clear_failed', outcome.failure !== null ? outcome.failure : describeFailure('VAULT_CLEAR_FAILED'))
+			return
+		}
+		if (outcome.revokedConfirmed) {
+			setResult('revoked', null)
+			return
+		}
+		const failure = outcome.failure !== null
+			? outcome.failure
+			: withFailureMessage(
+					describeFailure('NETWORK_ERROR'),
+					'无法确认桌面端撤销',
+					'本机凭证已清除，但未收到桌面端确认。请在桌面端“设置 → 移动端访问”核验并移除该设备。',
+					'rescan'
+				)
+		setResult('revoke_unconfirmed', failure)
+	}
+
+	function handleRevoke(): void {
+		if (state.value !== 'connected') return
+		uni.showModal({
+			title: '撤销当前设备？',
+			content: '桌面端确认后将立即撤销这台设备的访问，并清除本机凭证与缓存。其他设备不受影响，且无法恢复已撤销的凭证。',
+			confirmText: '撤销设备',
+			cancelText: '取消',
+			confirmColor: '#FF6B78',
+			success: (result) => {
+				if (!result.confirm) return
+				void executeRevoke()
+			}
+		})
+	}
+
+	function handleDisconnect(): void {
+		if (state.value === 'checking' || state.value === 'revoking') return
+		uni.showModal({
+			title: '断开并清除本机凭证？',
+			content: '只清除本机加密凭证与缓存，不会撤销桌面端设备授权。之后需要重新扫码才能连接。',
+			confirmText: '断开并清除',
+			cancelText: '取消',
+			confirmColor: '#FF6B78',
+			success: (result) => {
+				if (!result.confirm) return
+				clearResultContext()
+				retryContext = 'disconnect'
+				const cleared = clearSavedSession()
+				if (!cleared) {
+					setResult('clear_failed', describeFailure('VAULT_CLEAR_FAILED'))
+					return
+				}
+				setResult('disconnected', null)
+			}
+		})
+	}
+
+	function handleRepair(): void {
+		if (state.value === 'checking' || state.value === 'revoking') return
+		uni.showModal({
+			title: '重新扫码配对？',
+			content: '将清除本机现有凭证并打开扫码页。桌面端原有的设备记录不会自动撤销；如需移除，请在桌面端处理。',
+			confirmText: '清除并继续',
+			cancelText: '取消',
+			confirmColor: '#7C9CFF',
+			success: (result) => {
+				if (!result.confirm) return
+				clearResultContext()
+				retryContext = 'repair'
+				const cleared = clearSavedSession()
+				if (!cleared) {
+					setResult('clear_failed', describeFailure('VAULT_CLEAR_FAILED'))
+					return
+				}
+				openConnect()
+			}
+		})
+	}
+
+	function handleRetryClear(): void {
+		const cleared = clearSavedSession()
+		if (!cleared) {
+			setResult('clear_failed', describeFailure('VAULT_CLEAR_FAILED'))
+			return
+		}
+		if (retryContext === 'repair') {
+			openConnect()
+			return
+		}
+		if (retryContext === 'revoke') {
+			const outcome = lastRevocation
+			if (outcome !== null && outcome.revokedConfirmed) {
+				setResult('revoked', null)
+				return
+			}
+			const unresolved = outcome !== null && outcome.failure !== null
+				? outcome.failure
+				: withFailureMessage(
+						describeFailure('NETWORK_ERROR'),
+						'无法确认桌面端撤销',
+						'本机凭证已清除，但未收到桌面端撤销确认。请在桌面端“设置 → 移动端访问”核验并移除该设备。',
+						'rescan'
+					)
+			setResult('revoke_unconfirmed', unresolved)
+			return
+		}
+		setResult('disconnected', null)
+	}
+
+	onShow(() => {
+		if (state.value === 'revoking' || state.value === 'result') return
+		if (!firstShow && state.value === 'checking') return
+		firstShow = false
+		void refreshSession()
+	})
+
+	onUnload(() => {
+		operationSerial += 1
+	})
+</script>
+
+<style>
+	.page {
+		flex: 1;
+		position: relative;
+		overflow: hidden;
+		background-color: #0B0F17;
+	}
+
+	.halo {
+		position: absolute;
+		border-radius: 999px;
+	}
+
+	.halo-top {
+		top: -150px;
+		left: -110px;
+		width: 380px;
+		height: 380px;
+		background-color: rgba(124, 156, 255, 0.12);
+	}
+
+	.halo-bottom {
+		bottom: -180px;
+		right: -130px;
+		width: 420px;
+		height: 420px;
+		background-color: rgba(66, 214, 164, 0.08);
+	}
+
+	.scroll {
+		flex: 1;
+		width: 100%;
+	}
+
+	.content {
+		width: 100%;
+		padding: 22px 20px 42px 20px;
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.brand-row {
+		flex-direction: row;
+		align-items: center;
+		width: 100%;
+	}
+
+	.brand-badge {
+		width: 54px;
+		height: 54px;
+		border-radius: 18px;
+		background-color: #121A27;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.16);
+		align-items: center;
+		justify-content: center;
+		margin-right: 12px;
+	}
+
+	.brand {
+		width: 36px;
+		height: 36px;
+	}
+
+	.brand-copy {
+		flex: 1;
+		flex-direction: column;
+	}
+
+	.eyebrow {
+		font-size: 12px;
+		font-weight: 700;
+		letter-spacing: 1.8px;
+		color: #7C9CFF;
+		line-height: 18px;
+	}
+
+	.brand-caption {
+		margin-top: 2px;
+		font-size: 13px;
+		color: #A8B3C5;
+		line-height: 20px;
+	}
+
+	.section {
+		width: 100%;
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.title {
+		margin-top: 26px;
+		font-size: 28px;
+		font-weight: 700;
+		line-height: 36px;
+		color: #F4F7FC;
+	}
+
+	.subtitle {
+		margin-top: 10px;
+		margin-bottom: 20px;
+		font-size: 14px;
+		line-height: 22px;
+		color: #A8B3C5;
+	}
+
+	.card {
+		width: 100%;
+		background-color: #121A27;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.14);
+		border-radius: 22px;
+		padding: 18px;
+		margin-bottom: 14px;
+		flex-direction: column;
+	}
+
+	.status-card,
+	.result-card {
+		padding: 22px;
+	}
+
+	.state-icon-wrap {
+		width: 54px;
+		height: 54px;
+		border-radius: 18px;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 16px;
+		border-width: 1px;
+		border-style: solid;
+	}
+
+	.state-icon-neutral {
+		background-color: #0D1420;
+		border-color: rgba(220, 232, 255, 0.12);
+	}
+
+	.state-icon-warning {
+		background-color: #2B2418;
+		border-color: #594627;
+	}
+
+	.state-icon {
+		width: 30px;
+		height: 30px;
+	}
+
+	.state-title {
+		font-size: 21px;
+		font-weight: 700;
+		line-height: 29px;
+		color: #F4F7FC;
+	}
+
+	.body-text {
+		width: 100%;
+		margin-top: 10px;
+		font-size: 14px;
+		line-height: 22px;
+		color: #A8B3C5;
+	}
+
+	.inline-warning {
+		width: 100%;
+		flex-direction: row;
+		align-items: flex-start;
+		padding: 13px;
+		margin-bottom: 14px;
+		background-color: #2B2418;
+		border-width: 1px;
+		border-style: solid;
+		border-color: #594627;
+		border-radius: 16px;
+	}
+
+	.inline-warning-icon {
+		width: 22px;
+		height: 22px;
+		margin-right: 10px;
+		margin-top: 1px;
+	}
+
+	.inline-warning-copy {
+		flex: 1;
+		flex-direction: column;
+	}
+
+	.inline-warning-title {
+		font-size: 14px;
+		font-weight: 700;
+		line-height: 21px;
+		color: #F7DEB2;
+	}
+
+	.inline-warning-text {
+		margin-top: 4px;
+		font-size: 13px;
+		line-height: 20px;
+		color: #E6C896;
+	}
+
+	.primary-button {
+		width: 100%;
+		min-height: 52px;
+		margin-top: 18px;
+		margin-left: 0;
+		margin-right: 0;
+		margin-bottom: 0;
+		padding: 14px 16px;
+		border-width: 0;
+		border-radius: 14px;
+		background-color: #7C9CFF;
+		align-items: center;
+		justify-content: center;
+		font-size: 15px;
+		font-weight: 700;
+		line-height: 22px;
+		color: #0B0F17;
+		text-align: center;
+	}
+
+	.secondary-button {
+		width: 100%;
+		min-height: 50px;
+		margin-top: 12px;
+		margin-left: 0;
+		margin-right: 0;
+		margin-bottom: 0;
+		padding: 12px 16px;
+		border-width: 1px;
+		border-style: solid;
+		border-color: #30425F;
+		border-radius: 14px;
+		background-color: #172233;
+		align-items: center;
+		justify-content: center;
+		font-size: 14px;
+		font-weight: 600;
+		line-height: 20px;
+		color: #F4F7FC;
+		text-align: center;
+	}
+
+	.action-button-first {
+		margin-top: 16px;
+	}
+
+	.danger-outline-button {
+		width: 100%;
+		min-height: 50px;
+		margin-top: 16px;
+		margin-left: 0;
+		margin-right: 0;
+		margin-bottom: 0;
+		padding: 12px 16px;
+		border-width: 1px;
+		border-style: solid;
+		border-color: #6D3541;
+		border-radius: 14px;
+		background-color: transparent;
+		align-items: center;
+		justify-content: center;
+		font-size: 14px;
+		font-weight: 600;
+		line-height: 20px;
+		color: #FFD6D9;
+		text-align: center;
+	}
+
+	.danger-solid-button {
+		width: 100%;
+		min-height: 50px;
+		margin-top: 12px;
+		margin-left: 0;
+		margin-right: 0;
+		margin-bottom: 0;
+		padding: 12px 16px;
+		border-width: 1px;
+		border-style: solid;
+		border-color: #8A3B49;
+		border-radius: 14px;
+		background-color: #4A2029;
+		align-items: center;
+		justify-content: center;
+		font-size: 14px;
+		font-weight: 600;
+		line-height: 20px;
+		color: #FFD6D9;
+		text-align: center;
+	}
+
+	.status-top {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		width: 100%;
+	}
+
+	.status-pill {
+		flex-direction: row;
+		align-items: center;
+		padding: 6px 10px;
+		border-radius: 999px;
+		border-width: 1px;
+		border-style: solid;
+	}
+
+	.status-pill-connected {
+		background-color: #112D26;
+		border-color: #1F6B53;
+	}
+
+	.status-pill-offline {
+		background-color: #2B2418;
+		border-color: #594627;
+	}
+
+	.status-pill-icon {
+		width: 16px;
+		height: 16px;
+		margin-right: 6px;
+	}
+
+	.status-pill-text {
+		font-size: 12px;
+		font-weight: 700;
+		line-height: 18px;
+	}
+
+	.status-pill-text-connected {
+		color: #9BEFD4;
+	}
+
+	.status-pill-text-offline {
+		color: #F3D39D;
+	}
+
+	.last-sync {
+		flex: 1;
+		margin-left: 10px;
+		font-size: 11px;
+		line-height: 17px;
+		color: #8793A8;
+		text-align: right;
+	}
+
+	.host-name {
+		margin-top: 18px;
+		font-size: 23px;
+		font-weight: 700;
+		line-height: 31px;
+		color: #F4F7FC;
+		word-break: break-all;
+	}
+
+	.host-address {
+		margin-top: 3px;
+		font-family: monospace;
+		font-size: 13px;
+		line-height: 20px;
+		color: #9DB8E8;
+	}
+
+	.info-list {
+		width: 100%;
+		background-color: #0D1420;
+		border-radius: 14px;
+		padding-top: 2px;
+		padding-bottom: 2px;
+		padding-left: 12px;
+		padding-right: 12px;
+		margin-top: 16px;
+	}
+
+	.section-info-list {
+		margin-top: 12px;
+	}
+
+	.info-row {
+		flex-direction: row;
+		align-items: flex-start;
+		padding-top: 10px;
+		padding-bottom: 10px;
+	}
+
+	.info-row-divider {
+		border-top-width: 1px;
+		border-top-style: solid;
+		border-top-color: rgba(220, 232, 255, 0.08);
+	}
+
+	.info-label {
+		width: 82px;
+		font-size: 13px;
+		line-height: 21px;
+		color: #8793A8;
+	}
+
+	.info-value {
+		flex: 1;
+		font-size: 14px;
+		line-height: 21px;
+		font-weight: 500;
+		color: #F4F7FC;
+		word-break: break-all;
+	}
+
+	.info-value-full {
+		width: 100%;
+		flex: 1;
+	}
+
+	.info-value-mono {
+		font-family: monospace;
+		font-size: 12px;
+		line-height: 19px;
+		color: #C7D5EA;
+	}
+
+	.info-value-column {
+		flex: 1;
+		flex-direction: column;
+	}
+
+	.info-subvalue {
+		margin-top: 3px;
+		font-size: 12px;
+		line-height: 18px;
+		color: #F4B860;
+	}
+
+	.card-footnote {
+		margin-top: 12px;
+		font-size: 12px;
+		line-height: 19px;
+		color: #8793A8;
+	}
+
+	.section-head {
+		flex-direction: row;
+		align-items: center;
+		width: 100%;
+	}
+
+	.section-icon-wrap {
+		width: 36px;
+		height: 36px;
+		border-radius: 12px;
+		background-color: #0D1420;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.1);
+		align-items: center;
+		justify-content: center;
+		margin-right: 10px;
+	}
+
+	.section-icon {
+		width: 21px;
+		height: 21px;
+	}
+
+	.section-title {
+		flex: 1;
+		font-size: 18px;
+		font-weight: 700;
+		line-height: 25px;
+		color: #F4F7FC;
+	}
+
+	.section-meta {
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 18px;
+		color: #7C9CFF;
+	}
+
+	.section-description {
+		margin-top: 12px;
+		font-size: 13px;
+		line-height: 20px;
+		color: #A8B3C5;
+	}
+
+	.permission-list {
+		width: 100%;
+		margin-top: 8px;
+	}
+
+	.permission-row {
+		flex-direction: row;
+		align-items: flex-start;
+		padding-top: 12px;
+		padding-bottom: 12px;
+	}
+
+	.permission-divider {
+		border-top-width: 1px;
+		border-top-style: solid;
+		border-top-color: rgba(220, 232, 255, 0.08);
+	}
+
+	.permission-icon-wrap {
+		width: 28px;
+		height: 28px;
+		border-radius: 9px;
+		background-color: #112D26;
+		align-items: center;
+		justify-content: center;
+		margin-right: 10px;
+		margin-top: 1px;
+	}
+
+	.permission-icon {
+		width: 18px;
+		height: 18px;
+	}
+
+	.permission-copy {
+		flex: 1;
+		flex-direction: column;
+	}
+
+	.permission-title-line {
+		flex-direction: row;
+		align-items: center;
+		width: 100%;
+	}
+
+	.permission-label {
+		flex: 1;
+		font-size: 14px;
+		font-weight: 600;
+		line-height: 21px;
+		color: #F4F7FC;
+	}
+
+	.permission-badge {
+		margin-left: 8px;
+		padding: 3px 8px;
+		border-radius: 999px;
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 16px;
+		border-width: 1px;
+		border-style: solid;
+	}
+
+	.permission-badge-inherent {
+		color: #C3D0FF;
+		background-color: #1B2848;
+		border-color: #354A7B;
+	}
+
+	.permission-badge-read {
+		color: #A9D9FF;
+		background-color: #172A3C;
+		border-color: #2D5678;
+	}
+
+	.permission-badge-write {
+		color: #F3D39D;
+		background-color: #2B2418;
+		border-color: #594627;
+	}
+
+	.permission-badge-sensitive {
+		color: #9BEFD4;
+		background-color: #112D26;
+		border-color: #1F6B53;
+	}
+
+	.permission-description {
+		margin-top: 3px;
+		font-size: 12px;
+		line-height: 19px;
+		color: #9BA8BC;
+	}
+
+	.divider {
+		width: 100%;
+		height: 1px;
+		background-color: rgba(220, 232, 255, 0.1);
+		margin-top: 20px;
+		margin-bottom: 18px;
+	}
+
+	.danger-title {
+		font-size: 15px;
+		font-weight: 700;
+		line-height: 22px;
+		color: #FFD6D9;
+	}
+
+	.danger-footnote {
+		margin-top: 4px;
+		color: #B9A4AA;
+	}
+
+	.result-icon-wrap {
+		width: 58px;
+		height: 58px;
+		border-radius: 20px;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 16px;
+		border-width: 1px;
+		border-style: solid;
+	}
+
+	.result-icon-success {
+		background-color: #112D26;
+		border-color: #1F6B53;
+	}
+
+	.result-icon-warning {
+		background-color: #2B2418;
+		border-color: #594627;
+	}
+
+	.result-icon {
+		width: 32px;
+		height: 32px;
+	}
+
+	.result-title {
+		font-size: 22px;
+		font-weight: 700;
+		line-height: 30px;
+		color: #F4F7FC;
+	}
+
+	.result-helper {
+		margin-top: 12px;
+		font-size: 12px;
+		line-height: 19px;
+		color: #8793A8;
+	}
+
+	.footnote {
+		margin-top: 8px;
+		margin-bottom: 8px;
+		font-size: 12px;
+		line-height: 18px;
+		color: #8793A8;
+		text-align: center;
+	}
+</style>

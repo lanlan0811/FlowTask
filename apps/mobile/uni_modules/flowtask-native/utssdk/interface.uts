@@ -1,7 +1,10 @@
 export type NativeCapabilityProbe = () => string
 export type KeystoreProbe = () => string
 
-/** HTTPS 固定 CA 请求；输入输出均为 JSON 字符串，秘密只存在于调用栈内存中。 */
+/**
+ * HTTPS 固定 CA 请求；输入输出均为 JSON 字符串，秘密只存在于调用栈内存中。
+ * 输出只含 ok/status/body/requestId，并在 429 等响应携带合法的 retryAfterSeconds。
+ */
 export type SecureHttpsRequest = (requestJson: string) => Promise<string>
 
 /** WSS 固定 CA 握手探针：与 HTTPS 共用同一 TrustManager/HostnameVerifier 策略。 */

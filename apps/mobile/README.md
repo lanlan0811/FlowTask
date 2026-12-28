@@ -1,6 +1,6 @@
 # FlowTask Mobile（Android）
 
-基于 **uni-app x（蒸汽/Vapor 模式）** 的 FlowTask Android 客户端工程，当前提供原生安全边界诊断页；局域网配对、任务管理与运行监控等正式业务页面在后续阶段实现。
+基于 **uni-app x（蒸汽/Vapor 模式）** 的 FlowTask Android 客户端工程。当前已提供 M1 的首次连接、扫码配对、连接与安全设置页，以及原生安全边界诊断入口；任务、问题、运行与动态等 P0/P1 页面按计划在 M2–M4 继续实现。
 
 ## 平台基线
 
@@ -24,9 +24,14 @@ apps/mobile/
 ├── platformConfig.json      # 语言服务仅启用 APP-ANDROID
 ├── AndroidManifest.xml      # 自定义 Android 清单（权限、禁明文与备份规则）
 ├── nativeResources/         # Android 资源（网络安全配置、备份/迁移排除规则）
-├── pages/index/             # M1 原生安全边界诊断页与默认关闭的测试夹具配置
+├── config/mobile.ts         # 应用版本与移动 API 版本常量
+├── pages/connect/           # 首次连接、扫码、身份验证、等待批准、配对成功与错误反馈
+├── pages/settings/          # 当前主机/设备/权限、最后同步、重连、重新配对、清除与撤销
+├── pages/index/             # M1 原生安全边界诊断页（不进入正式导航）与测试夹具配置
+├── services/                # 固定 CA 网络出口、配对状态机、Keystore 会话校验与原生适配层
 ├── utils/local-qr-scanner.ts # 业务页唯一的本地二维码扫码适配层
 ├── static/logo.svg          # FlowTask 品牌矢量图标
+├── static/icons/            # 本地 SVG 界面图标（无 emoji）
 ├── uni_modules/flowtask-native/ # 固定 CA TLS、Keystore 保险库、扫码/Glass 边界 UTS 插件
 └── uni.scss
 ```
@@ -37,7 +42,7 @@ apps/mobile/
 2. 连接 Android 12（API 31）或更高版本的 Android 真机，运行到 Android App 基座进行页面调试。标准基座用于日常开发调试，不等同于正式包。
 3. `manifest.json` 已绑定 DCloud AppID `__UNI__7600027`，包名为 `cn.flowtask.mobile`。提交云打包前需在 HBuilderX 本机安全输入窗口提供自有签名证书口令；签名证书、证书密码和私钥不得提交到仓库。
 4. `minSdkVersion`、原生权限、UTS 原生插件等 Android 配置需通过**自定义基座或正式云打包**验证；不要使用标准基座证明最低系统版本或原生权限配置。
-5. 构建输出 `unpackage/` 已被仓库忽略；提交前确认只包含源代码、配置和必要资源。
+5. 构建输出 `unpackage/` 已被仓库忽略；提交前确认只包含源代码、配置和必要资源。HBuilder 编译生成的 `unpackage/cache` 不参与 ESLint。
 
 ## 设计与安全文档
 
@@ -53,4 +58,5 @@ apps/mobile/
 - 图标使用项目内 SVG 资产，不使用 emoji 作为图标；需要原生 PNG 资源时，从同一 SVG 源导出。
 - 所有业务读写通过 Mobile Gateway 和桌面端 Core 服务完成；移动端不得直接访问 SQLite、Electron IPC 或 MCP。
 - 移动端凭证不得出现在 `uni.setStorage`、普通文件、日志、崩溃报告或系统备份中。
-- `uni_modules/flowtask-native` 已提供固定 CA 的 HTTPS/WSS 边界、Keystore 保险库与 Glass 策略接口（见上述实现记录，并已在 API34 实体机和 API32 模拟器完成自检）；正式业务页面、扫码适配层与配对全链路真机验收在 M1-07 完成。
+- `uni_modules/flowtask-native` 已提供固定 CA 的 HTTPS/WSS 边界、Keystore 保险库与 Glass 策略接口（见上述实现记录，并已在 API34 实体机和 API32 模拟器完成自检）。
+- 正式页面只调用 `services/native-runtime.ts`；页面状态不包含 Token，凭证只经 Keystore 保险库读写，固定 CA 网络出口只允许私有 IPv4、HTTPS 与白名单路径。M1-07 的真机配对全链路验收记录在 M1 收口文档中维护。

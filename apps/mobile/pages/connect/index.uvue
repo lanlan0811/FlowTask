@@ -1,0 +1,1282 @@
+<template>
+	<view class="page">
+		<view class="halo halo-top"></view>
+		<view class="halo halo-bottom"></view>
+		<scroll-view class="scroll" direction="vertical">
+			<view class="content">
+				<view class="brand-row">
+					<view class="brand-badge">
+						<image class="brand" src="/static/logo.svg" mode="aspectFit"></image>
+					</view>
+					<view class="brand-copy">
+						<text class="eyebrow">FLOWTASK MOBILE</text>
+						<text class="brand-caption">Android 安全远程终端</text>
+					</view>
+				</view>
+
+				<view v-if="stage === 'welcome'" class="section">
+					<text class="title">连接你的 FlowTask 主机</text>
+					<text class="subtitle">扫描 Windows 桌面端本地生成的二维码。手机只接受私有局域网地址、固定 CA 与一次性挑战，不会信任任意局域网证书。</text>
+					<view v-if="notice.length > 0" class="notice-banner">
+						<image class="notice-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
+						<text class="notice-text">{{ notice }}</text>
+					</view>
+					<view class="card start-card">
+						<text class="card-kicker">开始配对</text>
+						<text class="input-label">此设备的名称</text>
+						<view class="input-shell">
+							<image class="input-icon" src="/static/icons/device.svg" mode="aspectFit"></image>
+							<input
+								class="device-input"
+								v-model="deviceName"
+								:maxlength="80"
+								placeholder="例如：我的 Android 手机"
+								placeholder-style="color:#7C879B"
+							/>
+						</view>
+						<text class="field-hint">桌面端审批时会显示该名称，方便你核对来源。</text>
+						<button class="primary-button" :disabled="busy" @click="handleScan">扫描桌面端二维码</button>
+						<text class="card-footnote">仅通过相机扫码与本地解码，不读取相册，不上传图片。</text>
+					</view>
+					<view class="card facts-card">
+						<view class="fact-row">
+							<view class="icon-box">
+								<image class="fact-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
+							</view>
+							<view class="fact-copy">
+								<text class="fact-title">固定证书身份</text>
+								<text class="fact-description">每次 HTTPS 都校验证书链、有效期、IP SAN 与二维码中的 CA 指纹，不降级明文。</text>
+							</view>
+						</view>
+						<view class="fact-row fact-divider">
+							<view class="icon-box">
+								<image class="fact-icon" src="/static/icons/server.svg" mode="aspectFit"></image>
+							</view>
+							<view class="fact-copy">
+								<text class="fact-title">仅私有局域网</text>
+								<text class="fact-description">只连接桌面端选定的私有 IPv4 地址与 HTTPS 端口，不扫描公网、不使用明文回退。</text>
+							</view>
+						</view>
+						<view class="fact-row fact-divider">
+							<view class="icon-box">
+								<image class="fact-icon" src="/static/icons/key.svg" mode="aspectFit"></image>
+							</view>
+							<view class="fact-copy">
+								<text class="fact-title">凭证只进 Keystore</text>
+								<text class="fact-description">设备凭证使用 Android Keystore 不可导出密钥加密保存，不进入系统备份或普通存储。</text>
+							</view>
+						</view>
+					</view>
+					<text class="footnote">Android 12 及以上 · 需要与 Windows 主机处于同一私有网络</text>
+				</view>
+
+				<view v-else-if="isProcessStage" class="section">
+					<text class="title">{{ processTitle }}</text>
+					<text class="subtitle">{{ processSubtitle }}</text>
+					<view class="card process-card">
+						<view v-if="showSteps" class="steps-box">
+							<view v-for="(step, index) in stepItems" :key="index" class="step-row">
+								<view :class="step.markerClass">
+									<image v-if="step.done" class="step-check" src="/static/icons/check.svg" mode="aspectFit"></image>
+									<text v-else :class="step.numberClass">{{ step.number }}</text>
+								</view>
+								<text :class="step.labelClass">{{ step.label }}</text>
+							</view>
+						</view>
+
+						<view v-if="stage === 'waiting_approval'" class="waiting-panel">
+							<view class="status-line">
+								<image class="status-line-icon" src="/static/icons/clock.svg" mode="aspectFit"></image>
+								<text class="status-line-title">等待桌面端审批</text>
+							</view>
+							<text class="body-text">请在 Windows 桌面端打开 FlowTask，进入“设置 → 移动端访问”，核对待配对设备并选择权限后批准。</text>
+							<view class="info-list">
+								<view class="info-row">
+									<text class="info-label">设备</text>
+									<text class="info-value">{{ deviceName }}</text>
+								</view>
+								<view class="info-row info-row-divider">
+									<text class="info-label">目标主机</text>
+									<text class="info-value">{{ targetText }}</text>
+								</view>
+								<view class="info-row info-row-divider">
+									<text class="info-label">有效期至</text>
+									<text class="info-value">{{ expiryTime }}</text>
+								</view>
+							</view>
+							<view v-if="notice.length > 0" class="inline-warning">
+								<image class="inline-warning-icon" src="/static/icons/clock.svg" mode="aspectFit"></image>
+								<text class="inline-warning-text">{{ notice }}</text>
+							</view>
+							<text class="helper-text">批准后会自动领取一次凭证并验证连接，无需在手机上再次点击。若未批准，请求只会等待至过期。</text>
+							<button class="secondary-button" :disabled="busy" @click="handleCancelWaiting">取消等待</button>
+						</view>
+
+						<view v-else-if="stage === 'success'" class="success-panel">
+							<view class="success-icon-wrap">
+								<image class="success-icon" src="/static/icons/check.svg" mode="aspectFit"></image>
+							</view>
+							<text class="success-title">已安全连接</text>
+							<text class="body-text">凭证已用 Android Keystore 加密保存，桌面端服务器身份与认证连接检查均已通过。</text>
+							<view class="info-list">
+								<view class="info-row">
+									<text class="info-label">主机</text>
+									<text class="info-value">{{ successServerName }}</text>
+								</view>
+								<view class="info-row info-row-divider">
+									<text class="info-label">地址</text>
+									<text class="info-value">{{ successHostText }}</text>
+								</view>
+								<view class="info-row info-row-divider">
+									<text class="info-label">当前设备</text>
+									<text class="info-value">{{ successDeviceName }}</text>
+								</view>
+								<view class="info-row info-row-divider">
+									<text class="info-label">凭证到期</text>
+									<text class="info-value">{{ successExpiryText }}</text>
+								</view>
+							</view>
+							<button class="primary-button" @click="openSettings">查看连接与安全信息</button>
+							<text class="card-footnote">你可以在连接与安全页查看权限、到期时间，或断开并清除本机凭证。</text>
+						</view>
+
+						<view v-else class="status-panel">
+							<view class="status-icon-wrap">
+								<image v-if="stage === 'scanning'" class="status-icon" src="/static/icons/scan.svg" mode="aspectFit"></image>
+								<image v-else-if="stage === 'saving'" class="status-icon" src="/static/icons/key.svg" mode="aspectFit"></image>
+								<image v-else class="status-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
+							</view>
+							<text class="status-text">{{ processStatusText }}</text>
+							<text v-if="stage === 'scanning'" class="helper-text">扫码页关闭后会自动返回此页面，不会挂起等待。</text>
+							<text v-else class="helper-text">请保持 FlowTask 在前台并连接同一私有 Wi-Fi。</text>
+						</view>
+					</view>
+					<text class="footnote">连接建立前不会进入已连接状态，也不会执行任何业务写入。</text>
+				</view>
+
+				<view v-else-if="stage === 'error'" class="section">
+					<text class="title">{{ errorTitle }}</text>
+					<text class="subtitle">本次操作未进入已连接状态。请按下面的说明处理后继续。</text>
+					<view class="card error-card">
+						<view class="error-head">
+							<view class="error-icon-wrap">
+								<image class="error-icon" src="/static/icons/alert.svg" mode="aspectFit"></image>
+							</view>
+							<view class="error-head-copy">
+								<text class="error-card-title">操作未完成</text>
+								<text class="error-code">{{ errorCodeLabel }}</text>
+							</view>
+						</view>
+						<text class="body-text">{{ errorMessage }}</text>
+						<view v-if="errorSummaryName.length > 0" class="info-list">
+							<view class="info-row">
+								<text class="info-label">当前设备</text>
+								<text class="info-value">{{ errorSummaryName }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">目标主机</text>
+								<text class="info-value">{{ errorSummaryHost }}</text>
+							</view>
+						</view>
+						<view v-if="sessionSaved" class="notice-banner error-notice">
+							<image class="notice-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
+							<text class="notice-text">凭证已在本机加密保存，补做连接验证后即可进入连接与安全页。</text>
+						</view>
+						<view v-if="errorRequestId.length > 0" class="request-box">
+							<text class="request-label">诊断请求编号</text>
+							<text class="mono-value">{{ errorRequestId }}</text>
+						</view>
+						<button class="primary-button" :disabled="busy" @click="handleErrorPrimary">{{ errorPrimaryLabel }}</button>
+						<button v-if="errorSecondaryLabel.length > 0" class="secondary-button" :disabled="busy" @click="handleErrorSecondary">{{ errorSecondaryLabel }}</button>
+					</view>
+					<view class="card facts-card">
+						<view class="fact-row">
+							<view class="icon-box">
+								<image class="fact-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
+							</view>
+							<view class="fact-copy">
+								<text class="fact-title">配对失败不会签发可用连接</text>
+								<text class="fact-description">只有桌面端明确批准、手机一次性领取凭证、Keystore 保存成功且连接检查通过后，才会显示已连接。</text>
+							</view>
+						</view>
+						<view class="fact-row fact-divider">
+							<view class="icon-box">
+								<image class="fact-icon" src="/static/icons/refresh.svg" mode="aspectFit"></image>
+							</view>
+							<view class="fact-copy">
+								<text class="fact-title">需要新二维码时</text>
+								<text class="fact-description">请让桌面端重新生成二维码后扫码；过期的二维码、旧挑战和已领取请求都不能复用。</text>
+							</view>
+						</view>
+					</view>
+				</view>
+			</view>
+		</scroll-view>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed, ref } from 'vue'
+	import { describeFailure } from '../../services/mobile-errors'
+	import type { MobileFailure } from '../../services/mobile-errors'
+	import { formatLocalDateTime, formatLocalTime } from '../../services/format'
+	import type { SessionSummary } from '../../services/models'
+	import type { PairingProgress } from '../../services/pairing-flow'
+	import {
+		beginPairing,
+		cancelPendingPairing,
+		cancelPendingPairingScan,
+		clearSavedSession,
+		scanPairingQr,
+		suggestDeviceName,
+		verifySavedSession
+	} from '../../services/native-runtime'
+	import type { SessionViewState } from '../../services/session-service'
+	import { normalizeDeviceName } from '../../services/validation'
+
+	type Stage =
+		| 'booting'
+		| 'welcome'
+		| 'scanning'
+		| 'verifying'
+		| 'waiting_approval'
+		| 'saving'
+		| 'checking'
+		| 'success'
+		| 'error'
+
+	type ErrorPrimaryKind = 'scan' | 'verify' | 'edit' | 'clear'
+
+	interface StepItem {
+		number: string
+		label: string
+		done: boolean
+		markerClass: string
+		numberClass: string
+		labelClass: string
+	}
+
+	interface PairingTargetView {
+		host: string
+		port: number
+		serverId: string
+	}
+
+	const STEP_LABELS = [
+		'校验二维码与固定身份',
+		'等待桌面端批准',
+		'加密保存设备凭证',
+		'认证并验证连接'
+	]
+
+	const stage = ref<Stage>('booting')
+	const deviceName = ref(suggestDeviceName())
+	const notice = ref('')
+	const failure = ref<MobileFailure | null>(null)
+	const sessionSaved = ref(false)
+	const summary = ref<SessionSummary | null>(null)
+	const target = ref<PairingTargetView | null>(null)
+	const expiresAt = ref('')
+	let bootChecked = false
+	let operationSerial = 0
+
+	const busy = computed(() => {
+		return stage.value === 'booting' ||
+			stage.value === 'scanning' ||
+			stage.value === 'verifying' ||
+			stage.value === 'saving' ||
+			stage.value === 'checking'
+	})
+
+	const isProcessStage = computed(() => {
+		return stage.value === 'booting' ||
+			stage.value === 'scanning' ||
+			stage.value === 'verifying' ||
+			stage.value === 'waiting_approval' ||
+			stage.value === 'saving' ||
+			stage.value === 'checking' ||
+			stage.value === 'success'
+	})
+
+	const showSteps = computed(() => {
+		return stage.value === 'verifying' ||
+			stage.value === 'waiting_approval' ||
+			stage.value === 'saving' ||
+			stage.value === 'checking' ||
+			stage.value === 'success'
+	})
+
+	const currentStep = computed(() => {
+		if (stage.value === 'verifying') return 0
+		if (stage.value === 'waiting_approval') return 1
+		if (stage.value === 'saving') return 2
+		if (stage.value === 'checking') return 3
+		return 4
+	})
+
+	const stepItems = computed(() => {
+		const items: StepItem[] = []
+		const activeIndex = currentStep.value
+		for (let index = 0; index < STEP_LABELS.length; index++) {
+			const done = index < activeIndex
+			const active = index === activeIndex
+			items.push({
+				number: (index + 1).toString(),
+				label: STEP_LABELS[index],
+				done,
+				markerClass: done
+					? 'step-marker step-marker-done'
+					: active ? 'step-marker step-marker-active' : 'step-marker step-marker-pending',
+				numberClass: active ? 'step-number step-number-active' : 'step-number',
+				labelClass: active ? 'step-label step-label-active' : 'step-label'
+			})
+		}
+		return items
+	})
+
+	const processTitle = computed(() => {
+		if (stage.value === 'booting') return '恢复安全连接'
+		if (stage.value === 'scanning') return '扫描桌面端二维码'
+		if (stage.value === 'verifying') return '验证桌面端身份'
+		if (stage.value === 'waiting_approval') return '等待桌面端批准'
+		if (stage.value === 'saving') return '安全保存设备凭证'
+		if (stage.value === 'checking') return '验证认证连接'
+		if (stage.value === 'success') return '配对成功'
+		return 'FlowTask Mobile'
+	})
+
+	const processSubtitle = computed(() => {
+		if (stage.value === 'booting') return '正在读取本机加密凭证，并重新验证桌面端服务器身份、权限与有效期。'
+		if (stage.value === 'scanning') return '在系统扫码页对准桌面端“设置 → 移动端访问”中本地生成的二维码。'
+		if (stage.value === 'verifying') return '正在使用二维码固定的 CA 校验桌面证书，并提交一次性配对请求。'
+		if (stage.value === 'waiting_approval') return '配对请求已提交。只有桌面端明确批准后才会签发设备凭证。'
+		if (stage.value === 'saving') return '桌面端已批准。正在把一次性领取的凭证写入 Android Keystore 加密保险库。'
+		if (stage.value === 'checking') return '凭证已加密保存。正在重新认证，并核查服务器身份、权限与设备有效期。'
+		return '设备凭证已安全保存，服务器身份与认证连接检查均已通过。'
+	})
+
+	const processStatusText = computed(() => {
+		if (stage.value === 'booting') return '正在重新认证已保存的设备凭证…'
+		if (stage.value === 'scanning') return '正在打开系统扫码页…'
+		if (stage.value === 'verifying') return '正在建立固定 CA 连接并校验桌面端身份…'
+		if (stage.value === 'saving') return '正在加密并保存设备凭证…'
+		return '正在完成认证连接检查…'
+	})
+
+	const targetText = computed(() => {
+		if (target.value === null) return '—'
+		return target.value.host + ':' + target.value.port.toString()
+	})
+
+	const expiryTime = computed(() => {
+		return expiresAt.value.length > 0 ? formatLocalTime(expiresAt.value) : '—'
+	})
+
+	const successServerName = computed(() => {
+		if (summary.value === null) return 'FlowTask 主机'
+		return summary.value.server.serverName.length > 0 ? summary.value.server.serverName : 'FlowTask 主机'
+	})
+
+	const successHostText = computed(() => {
+		if (summary.value === null) return '—'
+		return summary.value.connection.host + ':' + summary.value.connection.port.toString()
+	})
+
+	const successDeviceName = computed(() => {
+		return summary.value === null ? deviceName.value : summary.value.device.name
+	})
+
+	const successExpiryText = computed(() => {
+		if (summary.value === null) return '—'
+		return formatLocalDateTime(summary.value.device.expiresAt)
+	})
+
+	const errorTitle = computed(() => {
+		return failure.value === null ? '配对未完成' : failure.value.title
+	})
+
+	const errorMessage = computed(() => {
+		return failure.value === null ? '请重新扫码或验证连接。' : failure.value.message
+	})
+
+	const errorCodeLabel = computed(() => {
+		return failure.value === null ? '' : '错误码 ' + failure.value.code
+	})
+
+	const errorRequestId = computed(() => {
+		return failure.value === null ? '' : failure.value.requestId
+	})
+
+	const errorSummaryName = computed(() => {
+		if (summary.value !== null) return summary.value.device.name
+		return sessionSaved.value ? normalizeDeviceName(deviceName.value) : ''
+	})
+
+	const errorSummaryHost = computed(() => {
+		if (summary.value !== null) {
+			return summary.value.connection.host + ':' + summary.value.connection.port.toString()
+		}
+		return targetText.value
+	})
+
+	const errorPrimaryKind = computed<ErrorPrimaryKind>(() => {
+		if (failure.value === null) return 'scan'
+		if (failure.value.code === 'VAULT_CLEAR_FAILED') return 'clear'
+		if (sessionSaved.value) return 'verify'
+		if (failure.value.recommendedAction === 'edit_device') return 'edit'
+		return 'scan'
+	})
+
+	const errorPrimaryLabel = computed(() => {
+		if (errorPrimaryKind.value === 'verify') return '重新验证连接'
+		if (errorPrimaryKind.value === 'edit') return '返回修改设备名称'
+		if (errorPrimaryKind.value === 'clear') return '重试清除本机凭证'
+		return '重新扫码'
+	})
+
+	const errorSecondaryLabel = computed(() => {
+		if (errorPrimaryKind.value === 'verify') return '清除本机凭证并重新扫码'
+		if (errorPrimaryKind.value === 'edit') return '取消'
+		return ''
+	})
+
+	function resetToWelcome(): void {
+		operationSerial += 1
+		cancelPendingPairing()
+		stage.value = 'welcome'
+		notice.value = ''
+		failure.value = null
+		sessionSaved.value = false
+		summary.value = null
+		target.value = null
+		expiresAt.value = ''
+	}
+
+	function applyProgress(progress: PairingProgress): void {
+		stage.value = progress.stage
+		target.value = progress.target
+		expiresAt.value = progress.expiresAt
+		notice.value = progress.notice
+		failure.value = progress.failure
+		sessionSaved.value = progress.sessionSaved
+		summary.value = progress.summary
+	}
+
+	function applySessionView(result: SessionViewState): void {
+		if (result.status === 'connected' && result.summary !== null) {
+			summary.value = result.summary
+			failure.value = null
+			sessionSaved.value = true
+			uni.reLaunch({ url: '/pages/settings/index' })
+			return
+		}
+		sessionSaved.value = false
+		summary.value = null
+		target.value = null
+		expiresAt.value = ''
+		notice.value = ''
+		if (result.failure !== null) {
+			failure.value = result.failure
+			sessionSaved.value = result.status === 'offline'
+			summary.value = result.summary
+			if (result.summary !== null) {
+				target.value = {
+					host: result.summary.connection.host,
+					port: result.summary.connection.port,
+					serverId: result.summary.connection.serverId
+				}
+				expiresAt.value = result.summary.device.expiresAt
+			}
+			stage.value = 'error'
+			return
+		}
+		failure.value = null
+		stage.value = 'welcome'
+	}
+
+	async function bootSession(): Promise<void> {
+		const operationId = operationSerial + 1
+		operationSerial = operationId
+		stage.value = 'booting'
+		notice.value = ''
+		failure.value = null
+		sessionSaved.value = false
+		summary.value = null
+		target.value = null
+		expiresAt.value = ''
+		const result = await verifySavedSession()
+		if (operationId !== operationSerial) return
+		applySessionView(result)
+	}
+
+	async function handleScan(): Promise<void> {
+		if (busy.value) return
+		const normalized = normalizeDeviceName(deviceName.value)
+		if (normalized.length === 0) {
+			notice.value = '请先填写 1–80 个可见字符的设备名称，再扫描桌面端二维码。'
+			return
+		}
+		deviceName.value = normalized
+		operationSerial += 1
+		const operationId = operationSerial
+		notice.value = ''
+		failure.value = null
+		sessionSaved.value = false
+		summary.value = null
+		target.value = null
+		expiresAt.value = ''
+		stage.value = 'scanning'
+		const scanned = await scanPairingQr()
+		if (operationId !== operationSerial) return
+		if (scanned.status !== 'ok') {
+			stage.value = 'welcome'
+			notice.value = '未获得二维码，配对尚未开始。请允许相机权限后重新扫码，或再次点击扫描。'
+			return
+		}
+		stage.value = 'verifying'
+		await beginPairing(scanned.value, normalized, (progress: PairingProgress) => {
+			if (operationId !== operationSerial) return
+			applyProgress(progress)
+		})
+	}
+
+	async function handleVerifySaved(): Promise<void> {
+		if (busy.value) return
+		const operationId = operationSerial + 1
+		operationSerial = operationId
+		stage.value = 'booting'
+		notice.value = ''
+		failure.value = null
+		summary.value = null
+		target.value = null
+		expiresAt.value = ''
+		const result = await verifySavedSession()
+		if (operationId !== operationSerial) return
+		applySessionView(result)
+	}
+
+	function handleCancelWaiting(): void {
+		if (stage.value !== 'waiting_approval') return
+		operationSerial += 1
+		cancelPendingPairing()
+		stage.value = 'welcome'
+		target.value = null
+		expiresAt.value = ''
+		failure.value = null
+		sessionSaved.value = false
+		summary.value = null
+		notice.value = '已取消等待，本次配对请求不会被领取。请让桌面端重新生成二维码后再扫码。'
+	}
+
+	function openSettings(): void {
+		uni.reLaunch({ url: '/pages/settings/index' })
+	}
+
+	function handleErrorPrimary(): void {
+		if (busy.value) return
+		if (errorPrimaryKind.value === 'clear') {
+			const cleared = clearSavedSession()
+			if (cleared) {
+				resetToWelcome()
+				notice.value = '本机凭证已清除。请让桌面端重新生成二维码后再扫码。'
+			} else {
+				failure.value = describeFailure('VAULT_CLEAR_FAILED')
+				stage.value = 'error'
+			}
+			return
+		}
+		if (errorPrimaryKind.value === 'verify') {
+			void handleVerifySaved()
+			return
+		}
+		if (errorPrimaryKind.value === 'edit') {
+			resetToWelcome()
+			notice.value = '请修改设备名称后再扫描桌面端二维码。'
+			return
+		}
+		resetToWelcome()
+		void handleScan()
+	}
+
+	function handleErrorSecondary(): void {
+		if (busy.value) return
+		if (errorPrimaryKind.value === 'edit') {
+			resetToWelcome()
+			return
+		}
+		if (errorPrimaryKind.value !== 'verify') return
+		uni.showModal({
+			title: '清除本机凭证并重新扫码',
+			content: '将丢弃尚未验证的连接凭证并在本机清除。桌面端原有设备记录不会自动撤销，如需移除请前往桌面端处理。',
+			confirmText: '清除并扫码',
+			cancelText: '取消',
+			confirmColor: '#7C9CFF',
+			success: (result) => {
+				if (!result.confirm) return
+				const cleared = clearSavedSession()
+				if (!cleared) {
+					failure.value = describeFailure('VAULT_CLEAR_FAILED')
+					sessionSaved.value = true
+					stage.value = 'error'
+					return
+				}
+				resetToWelcome()
+				void handleScan()
+			}
+		})
+	}
+
+	onShow(() => {
+		cancelPendingPairingScan()
+		if (!bootChecked) {
+			bootChecked = true
+			void bootSession()
+		}
+	})
+
+	onUnload(() => {
+		operationSerial += 1
+		cancelPendingPairingScan()
+		cancelPendingPairing()
+	})
+</script>
+
+<style>
+	.page {
+		flex: 1;
+		position: relative;
+		overflow: hidden;
+		background-color: #0B0F17;
+	}
+
+	.halo {
+		position: absolute;
+		border-radius: 999px;
+	}
+
+	.halo-top {
+		top: -150px;
+		left: -110px;
+		width: 380px;
+		height: 380px;
+		background-color: rgba(124, 156, 255, 0.12);
+	}
+
+	.halo-bottom {
+		bottom: -180px;
+		right: -130px;
+		width: 420px;
+		height: 420px;
+		background-color: rgba(66, 214, 164, 0.08);
+	}
+
+	.scroll {
+		flex: 1;
+		width: 100%;
+	}
+
+	.content {
+		width: 100%;
+		padding: 22px 20px 42px 20px;
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.brand-row {
+		flex-direction: row;
+		align-items: center;
+		width: 100%;
+	}
+
+	.brand-badge {
+		width: 54px;
+		height: 54px;
+		border-radius: 18px;
+		background-color: #121A27;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.16);
+		align-items: center;
+		justify-content: center;
+		margin-right: 12px;
+	}
+
+	.brand {
+		width: 36px;
+		height: 36px;
+	}
+
+	.brand-copy {
+		flex: 1;
+		flex-direction: column;
+	}
+
+	.eyebrow {
+		font-size: 12px;
+		font-weight: 700;
+		letter-spacing: 1.8px;
+		color: #7C9CFF;
+		line-height: 18px;
+	}
+
+	.brand-caption {
+		margin-top: 2px;
+		font-size: 13px;
+		color: #A8B3C5;
+		line-height: 20px;
+	}
+
+	.section {
+		width: 100%;
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.title {
+		margin-top: 26px;
+		font-size: 28px;
+		font-weight: 700;
+		line-height: 36px;
+		color: #F4F7FC;
+	}
+
+	.subtitle {
+		margin-top: 10px;
+		margin-bottom: 20px;
+		font-size: 14px;
+		line-height: 22px;
+		color: #A8B3C5;
+	}
+
+	.card {
+		width: 100%;
+		background-color: #121A27;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.14);
+		border-radius: 22px;
+		padding: 18px;
+		margin-bottom: 14px;
+		flex-direction: column;
+	}
+
+	.start-card {
+		padding: 20px;
+	}
+
+	.card-kicker {
+		font-size: 12px;
+		font-weight: 700;
+		letter-spacing: 1.2px;
+		color: #7C9CFF;
+		margin-bottom: 16px;
+	}
+
+	.input-label {
+		font-size: 13px;
+		font-weight: 600;
+		color: #C7D5EA;
+		margin-bottom: 8px;
+	}
+
+	.input-shell {
+		flex-direction: row;
+		align-items: center;
+		width: 100%;
+		min-height: 54px;
+		background-color: #0B111B;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.18);
+		border-radius: 14px;
+		padding-left: 14px;
+		padding-right: 14px;
+	}
+
+	.input-icon {
+		width: 22px;
+		height: 22px;
+		margin-right: 10px;
+	}
+
+	.device-input {
+		flex: 1;
+		min-height: 52px;
+		height: 52px;
+		background-color: transparent;
+		color: #F4F7FC;
+		font-size: 16px;
+		padding-top: 0;
+		padding-bottom: 0;
+		padding-left: 0;
+		padding-right: 0;
+	}
+
+	.field-hint {
+		margin-top: 8px;
+		font-size: 12px;
+		line-height: 18px;
+		color: #8793A8;
+	}
+
+	.primary-button {
+		width: 100%;
+		min-height: 52px;
+		margin-top: 18px;
+		margin-left: 0;
+		margin-right: 0;
+		margin-bottom: 0;
+		padding: 14px 16px;
+		border-width: 0;
+		border-radius: 14px;
+		background-color: #7C9CFF;
+		align-items: center;
+		justify-content: center;
+		font-size: 15px;
+		font-weight: 700;
+		line-height: 22px;
+		color: #0B0F17;
+		text-align: center;
+	}
+
+	.secondary-button {
+		width: 100%;
+		min-height: 50px;
+		margin-top: 12px;
+		margin-left: 0;
+		margin-right: 0;
+		margin-bottom: 0;
+		padding: 12px 16px;
+		border-width: 1px;
+		border-style: solid;
+		border-color: #30425F;
+		border-radius: 14px;
+		background-color: #172233;
+		align-items: center;
+		justify-content: center;
+		font-size: 14px;
+		font-weight: 600;
+		line-height: 20px;
+		color: #F4F7FC;
+		text-align: center;
+	}
+
+	.card-footnote {
+		margin-top: 12px;
+		font-size: 12px;
+		line-height: 19px;
+		color: #8793A8;
+	}
+
+	.fact-row {
+		flex-direction: row;
+		align-items: flex-start;
+		padding-top: 14px;
+		padding-bottom: 14px;
+	}
+
+	.fact-divider {
+		border-top-width: 1px;
+		border-top-style: solid;
+		border-top-color: rgba(220, 232, 255, 0.08);
+	}
+
+	.icon-box {
+		width: 38px;
+		height: 38px;
+		border-radius: 12px;
+		background-color: #0D1420;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.1);
+		align-items: center;
+		justify-content: center;
+		margin-right: 12px;
+	}
+
+	.fact-icon {
+		width: 22px;
+		height: 22px;
+	}
+
+	.fact-copy {
+		flex: 1;
+		flex-direction: column;
+	}
+
+	.fact-title {
+		font-size: 15px;
+		font-weight: 600;
+		line-height: 22px;
+		color: #F4F7FC;
+	}
+
+	.fact-description {
+		margin-top: 4px;
+		font-size: 13px;
+		line-height: 20px;
+		color: #A8B3C5;
+	}
+
+	.footnote {
+		margin-top: 8px;
+		margin-bottom: 8px;
+		font-size: 12px;
+		line-height: 18px;
+		color: #8793A8;
+		text-align: center;
+	}
+
+	.notice-banner {
+		flex-direction: row;
+		align-items: flex-start;
+		width: 100%;
+		padding: 12px;
+		margin-bottom: 14px;
+		background-color: #172436;
+		border-width: 1px;
+		border-style: solid;
+		border-color: #304867;
+		border-radius: 14px;
+	}
+
+	.notice-icon {
+		width: 20px;
+		height: 20px;
+		margin-right: 10px;
+		margin-top: 1px;
+	}
+
+	.notice-text {
+		flex: 1;
+		font-size: 13px;
+		line-height: 20px;
+		color: #D4E1F5;
+	}
+
+	.process-card {
+		padding: 18px;
+	}
+
+	.steps-box {
+		width: 100%;
+		background-color: #0D1420;
+		border-radius: 16px;
+		padding-top: 4px;
+		padding-bottom: 4px;
+		padding-left: 14px;
+		padding-right: 14px;
+		margin-bottom: 18px;
+	}
+
+	.step-row {
+		flex-direction: row;
+		align-items: center;
+		padding-top: 9px;
+		padding-bottom: 9px;
+	}
+
+	.step-marker {
+		width: 26px;
+		height: 26px;
+		border-radius: 13px;
+		align-items: center;
+		justify-content: center;
+		margin-right: 12px;
+		border-width: 1px;
+		border-style: solid;
+	}
+
+	.step-marker-done {
+		background-color: #112D26;
+		border-color: #1F6B53;
+	}
+
+	.step-marker-active {
+		background-color: #263A68;
+		border-color: #7C9CFF;
+	}
+
+	.step-marker-pending {
+		background-color: transparent;
+		border-color: #2A3548;
+	}
+
+	.step-check {
+		width: 20px;
+		height: 20px;
+	}
+
+	.step-number {
+		font-size: 12px;
+		font-weight: 600;
+		color: #7E8AA0;
+	}
+
+	.step-number-active {
+		color: #E0E9FF;
+	}
+
+	.step-label {
+		flex: 1;
+		font-size: 14px;
+		line-height: 21px;
+		color: #7E8AA0;
+	}
+
+	.step-label-active {
+		color: #F4F7FC;
+		font-weight: 600;
+	}
+
+	.waiting-panel,
+	.success-panel,
+	.status-panel {
+		width: 100%;
+		flex-direction: column;
+	}
+
+	.status-line {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.status-line-icon {
+		width: 22px;
+		height: 22px;
+		margin-right: 8px;
+	}
+
+	.status-line-title {
+		font-size: 18px;
+		font-weight: 700;
+		line-height: 26px;
+		color: #F4F7FC;
+	}
+
+	.body-text {
+		width: 100%;
+		margin-top: 10px;
+		font-size: 14px;
+		line-height: 22px;
+		color: #A8B3C5;
+	}
+
+	.info-list {
+		width: 100%;
+		background-color: #0D1420;
+		border-radius: 14px;
+		padding-top: 2px;
+		padding-bottom: 2px;
+		padding-left: 12px;
+		padding-right: 12px;
+		margin-top: 14px;
+	}
+
+	.info-row {
+		flex-direction: row;
+		align-items: flex-start;
+		padding-top: 10px;
+		padding-bottom: 10px;
+	}
+
+	.info-row-divider {
+		border-top-width: 1px;
+		border-top-style: solid;
+		border-top-color: rgba(220, 232, 255, 0.08);
+	}
+
+	.info-label {
+		width: 82px;
+		font-size: 13px;
+		line-height: 21px;
+		color: #8793A8;
+	}
+
+	.info-value {
+		flex: 1;
+		font-size: 14px;
+		line-height: 21px;
+		font-weight: 500;
+		color: #F4F7FC;
+		word-break: break-all;
+	}
+
+	.info-value-mono {
+		font-family: monospace;
+		font-size: 12px;
+		line-height: 19px;
+		color: #C7D5EA;
+	}
+
+	.inline-warning {
+		flex-direction: row;
+		align-items: flex-start;
+		width: 100%;
+		padding: 12px;
+		margin-top: 14px;
+		background-color: #2B2418;
+		border-width: 1px;
+		border-style: solid;
+		border-color: #594627;
+		border-radius: 14px;
+	}
+
+	.inline-warning-icon {
+		width: 20px;
+		height: 20px;
+		margin-right: 10px;
+		margin-top: 1px;
+	}
+
+	.inline-warning-text {
+		flex: 1;
+		font-size: 13px;
+		line-height: 20px;
+		color: #F3D39D;
+	}
+
+	.helper-text {
+		width: 100%;
+		margin-top: 14px;
+		font-size: 12px;
+		line-height: 19px;
+		color: #8793A8;
+	}
+
+	.success-panel {
+		align-items: flex-start;
+	}
+
+	.success-icon-wrap {
+		width: 58px;
+		height: 58px;
+		border-radius: 20px;
+		background-color: #112D26;
+		border-width: 1px;
+		border-style: solid;
+		border-color: #1F6B53;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 16px;
+	}
+
+	.success-icon {
+		width: 34px;
+		height: 34px;
+	}
+
+	.success-title {
+		font-size: 22px;
+		font-weight: 700;
+		line-height: 30px;
+		color: #F4F7FC;
+	}
+
+	.status-panel {
+		align-items: flex-start;
+		padding-top: 4px;
+	}
+
+	.status-icon-wrap {
+		width: 54px;
+		height: 54px;
+		border-radius: 18px;
+		background-color: #0D1420;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.12);
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 16px;
+	}
+
+	.status-icon {
+		width: 28px;
+		height: 28px;
+	}
+
+	.status-text {
+		font-size: 16px;
+		font-weight: 600;
+		line-height: 24px;
+		color: #F4F7FC;
+	}
+
+	.error-card {
+		border-color: rgba(255, 107, 120, 0.34);
+	}
+
+	.error-head {
+		flex-direction: row;
+		align-items: center;
+		width: 100%;
+	}
+
+	.error-icon-wrap {
+		width: 48px;
+		height: 48px;
+		border-radius: 16px;
+		background-color: #2B1B23;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(255, 107, 120, 0.34);
+		align-items: center;
+		justify-content: center;
+		margin-right: 12px;
+	}
+
+	.error-icon {
+		width: 26px;
+		height: 26px;
+	}
+
+	.error-head-copy {
+		flex: 1;
+		flex-direction: column;
+	}
+
+	.error-card-title {
+		font-size: 18px;
+		font-weight: 700;
+		line-height: 25px;
+		color: #F4F7FC;
+	}
+
+	.error-code {
+		margin-top: 3px;
+		font-family: monospace;
+		font-size: 12px;
+		line-height: 18px;
+		color: #C7929A;
+	}
+
+	.error-notice {
+		margin-top: 14px;
+		margin-bottom: 0;
+	}
+
+	.request-box {
+		width: 100%;
+		margin-top: 14px;
+		padding: 10px 12px;
+		background-color: #0D1420;
+		border-radius: 12px;
+		flex-direction: column;
+	}
+
+	.request-label {
+		font-size: 11px;
+		line-height: 17px;
+		color: #8793A8;
+	}
+
+	.mono-value {
+		margin-top: 4px;
+		font-family: monospace;
+		font-size: 12px;
+		line-height: 18px;
+		color: #C7D5EA;
+		word-break: break-all;
+	}
+</style>

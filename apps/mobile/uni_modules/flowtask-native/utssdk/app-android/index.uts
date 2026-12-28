@@ -424,6 +424,19 @@ function normalizeTimeout(value: Int): Int {
   return value
 }
 
+function parseRetryAfterSeconds(value: string): number {
+  const trimmed = value.trim()
+  if (trimmed.length < 1 || trimmed.length > 6) return 0
+  let seconds = 0
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i)!
+    if (code < 48 || code > 57) return 0
+    seconds = seconds * 10 + (code - 48)
+  }
+  if (seconds < 0 || seconds > 86400) return 0
+  return seconds
+}
+
 function validateRequestHeaders(headers: JSONArray | null): string {
   if (headers == null) return ''
   if (headers.length() > 32) return 'INVALID_HEADERS'
@@ -533,11 +546,14 @@ function executeHttpsRequest(requestJson: string) : string {
         body = bytes.toString(Charsets.UTF_8)
       }
       const headerRequestId = connection.getHeaderField('X-Request-Id')
+      const retryAfterHeader = connection.getHeaderField('Retry-After')
+      const retryAfterSeconds = retryAfterHeader == null ? 0 : parseRetryAfterSeconds(retryAfterHeader)
       const result = new JSONObject()
       result.put('ok', true)
       result.put('status', status)
       result.put('body', body)
       result.put('requestId', headerRequestId == null ? '' : headerRequestId)
+      if (retryAfterSeconds > 0) result.put('retryAfterSeconds', retryAfterSeconds)
       return result.toString()
     } finally {
       connection.disconnect()
