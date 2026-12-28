@@ -65,6 +65,11 @@ export function AuditLogDialog({
               <div className="text-xs text-muted-foreground">
                 实体 ID：<span className="font-mono">{detail.entityId}</span>
               </div>
+              {detail.deviceId ? (
+                <div className="text-xs text-muted-foreground">
+                  设备 ID：<span className="font-mono">{detail.deviceId}</span>
+                </div>
+              ) : null}
               <details className="rounded-lg border border-border p-3 text-xs" open>
                 <summary className="cursor-pointer font-medium text-foreground">
                   操作前快照

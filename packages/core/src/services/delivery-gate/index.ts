@@ -156,7 +156,12 @@ export class DeliveryGateService implements DeliveryGatePortal {
       event.type === 'git.changed' ||
       (event.type === 'delivery_gate.changed' && event.action === 'delivery_gate.config_changed')
     if (!relevant) return
-    const wc: WriteContext = { source: event.source, actor: 'delivery-gate-watcher' }
+    // 移动端事件来自已认证设备，但门禁协调是 Core 内部自动动作，不冒用设备身份；
+    // 否则内部审计无法携带可信 deviceId，也容易被误读为设备直接操作门禁。
+    const wc: WriteContext =
+      event.source === 'mobile'
+        ? { source: 'fcvm', actor: 'delivery-gate-watcher' }
+        : { source: event.source, actor: 'delivery-gate-watcher' }
     this.requestReconcile(wc)
   }
 

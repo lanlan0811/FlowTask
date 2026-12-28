@@ -37,6 +37,28 @@ export function actorOf(wc: WriteContext): string {
   return wc.source === 'ui' ? 'user' : wc.source
 }
 
+const TRUSTED_DEVICE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+/**
+ * Core 审计归属不可由客户端伪造：只有移动可信门面构造的 source=mobile
+ * 写入上下文才能携带稳定的 deviceId；其他来源不得携带设备 ID。
+ */
+export function assertAuditWriteContext(wc: WriteContext): void {
+  const deviceId = wc.deviceId
+  if (wc.source === 'mobile') {
+    if (typeof deviceId !== 'string' || !TRUSTED_DEVICE_ID_PATTERN.test(deviceId)) {
+      throw new FlowTaskError('FORBIDDEN', '移动端审计写入缺少可信设备上下文')
+    }
+    if (!wc.actor?.trim()) {
+      throw new FlowTaskError('FORBIDDEN', '移动端审计写入缺少设备操作者')
+    }
+    return
+  }
+  if (deviceId !== undefined) {
+    throw new FlowTaskError('FORBIDDEN', '非移动端写入不得携带设备标识')
+  }
+}
+
 export function getTaskOrThrow(ctx: CoreContext, taskId: string): Task {
   const row = ctx.db.select().from(tasks).where(eq(tasks.id, taskId)).get()
   if (!row) throw new FlowTaskError('NOT_FOUND', '任务不存在')
@@ -216,6 +238,7 @@ export function writeAudit(
     wc: WriteContext
   }
 ): string {
+  assertAuditWriteContext(params.wc)
   const id = newId()
   ctx.db
     .insert(auditLogs)
@@ -226,6 +249,7 @@ export function writeAudit(
       action: params.action,
       source: params.wc.source,
       actor: actorOf(params.wc),
+      deviceId: params.wc.source === 'mobile' ? params.wc.deviceId ?? null : null,
       before: params.before,
       after: params.after,
       summary: params.summary,
@@ -391,12 +415,14 @@ export function sourceLabel(source: Source): string {
   if (source === 'ui') return '界面'
   if (source === 'rest') return 'REST'
   if (source === 'fcvm') return 'FCVM'
+  if (source === 'mobile') return '移动端'
   return 'MCP'
 }
 
 export function auditRowToDto(row: typeof auditLogs.$inferSelect): AuditLog {
   return {
     ...row,
+    deviceId: row.deviceId ?? null,
     rollbackable: isTaskSnapshotsPayload(row.before) || isTaskSnapshotsPayload(row.after)
   }
 }

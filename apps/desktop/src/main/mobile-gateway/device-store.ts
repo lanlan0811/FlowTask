@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { resolveGrantedCapabilities } from './capabilities'
 import { MobileGatewayError } from './types'
 
 const STORE_VERSION = 1
@@ -20,6 +21,19 @@ export interface MobileDeviceRecord {
 }
 
 export type MobileDevicePublicInfo = Omit<MobileDeviceRecord, 'tokenHash'>
+
+export type MobileDeviceAuthenticationResult =
+  | { status: 'active'; device: MobileDevicePublicInfo }
+  | { status: 'revoked'; device: MobileDevicePublicInfo }
+  | { status: 'expired'; device: MobileDevicePublicInfo }
+  | { status: 'invalid' }
+
+export type MobileDeviceStatus = 'active' | 'revoked' | 'expired' | 'missing'
+
+export interface MobileDeviceStatusResult {
+  status: MobileDeviceStatus
+  device: MobileDevicePublicInfo | null
+}
 
 interface StoredDeviceState {
   version: 1
@@ -74,6 +88,12 @@ function isValidRecord(value: unknown): value is MobileDeviceRecord {
   )
 }
 
+function statusOfRecord(record: MobileDeviceRecord, now: Date): 'active' | 'revoked' | 'expired' {
+  if (record.revokedAt !== null) return 'revoked'
+  if (now.getTime() >= Date.parse(record.expiresAt)) return 'expired'
+  return 'active'
+}
+
 /**
  * Gateway 自己的设备安全状态：只保存 Token 哈希、权限与到期，不保存 Token 明文。
  * 文件位于独立安全目录（与 Core 数据/备份/回滚隔离），原子替换并以 0600 权限写入。
@@ -123,19 +143,84 @@ export class MobileDeviceStore {
   }
 
   /**
+   * 桌面端更新设备能力：默认拒绝且自动包含固有能力，未知能力被拒绝。
+   * 持久化失败会恢复内存旧权限并 fail closed；成功后调用方必须关闭该设备现有 WSS。
+   */
+  setPermissions(deviceId: string, requestedPermissions: unknown): MobileDevicePublicInfo {
+    const permissions = resolveGrantedCapabilities(requestedPermissions)
+    const record = this.records.find((item) => item.id === deviceId)
+    if (!record) throw new MobileGatewayError('DEVICE_NOT_FOUND', '移动设备不存在')
+    if (
+      record.permissions.length === permissions.length &&
+      record.permissions.every((permission, index) => permission === permissions[index])
+    ) {
+      return publicInfo(record)
+    }
+    const previous = record.permissions
+    record.permissions = [...permissions]
+    try {
+      this.persist()
+    } catch (error) {
+      record.permissions = previous
+      throw error
+    }
+    return publicInfo(record)
+  }
+
+  /**
+   * 撤销设备；撤销立即生效且不可逆，重复撤销保持原撤销时间。
+   * 撤销时间以调用方注入时钟生成，持久化失败回滚内存并 fail closed。
+   */
+  revokeDevice(deviceId: string, revokedAt: string): MobileDevicePublicInfo {
+    if (typeof revokedAt !== 'string' || !isIsoDate(revokedAt)) {
+      throw new MobileGatewayError('INVALID_REQUEST', '设备撤销时间无效')
+    }
+    const record = this.records.find((item) => item.id === deviceId)
+    if (!record) throw new MobileGatewayError('DEVICE_NOT_FOUND', '移动设备不存在')
+    if (record.revokedAt !== null) return publicInfo(record)
+    record.revokedAt = new Date(revokedAt).toISOString()
+    try {
+      this.persist()
+    } catch (error) {
+      record.revokedAt = null
+      throw error
+    }
+    return publicInfo(record)
+  }
+
+  /**
    * 校验 Token 哈希、撤销状态与 90 天到期；绝不回退明文或接受过期/撤销设备。
    * 调用方应使用恒定时间路径，不在错误信息中回显 Token/哈希。
    */
   authenticateToken(token: string, now: Date): MobileDevicePublicInfo | null {
-    if (typeof token !== 'string' || token.length < 32 || token.length > 200) return null
+    const result = this.verifyToken(token, now)
+    return result.status === 'active' ? result.device : null
+  }
+
+  /**
+   * 认证并区分 revoked/expired/invalid，供网关给出稳定错误码与关闭现有连接；
+   * 只有持有正确 Token 的设备才会看到 revoked/expired 状态差异。
+   */
+  verifyToken(token: string, now: Date): MobileDeviceAuthenticationResult {
+    if (typeof token !== 'string' || token.length < 32 || token.length > 200) {
+      return { status: 'invalid' }
+    }
     const digest = hashMobileDeviceToken(token)
     for (const record of this.records) {
       if (!safeEqualHex(record.tokenHash, digest)) continue
-      if (record.revokedAt !== null) return null
-      if (now.getTime() >= Date.parse(record.expiresAt)) return null
-      return publicInfo(record)
+      const status = statusOfRecord(record, now)
+      if (status === 'revoked') return { status: 'revoked', device: publicInfo(record) }
+      if (status === 'expired') return { status: 'expired', device: publicInfo(record) }
+      return { status: 'active', device: publicInfo(record) }
     }
-    return null
+    return { status: 'invalid' }
+  }
+
+  /** 按设备 ID + 注入时钟评估当前状态，用于 WSS 到期定时器与连接登记时的二次校验。 */
+  getDeviceStatus(deviceId: string, now: Date): MobileDeviceStatusResult {
+    const record = this.records.find((item) => item.id === deviceId)
+    if (!record) return { status: 'missing', device: null }
+    return { status: statusOfRecord(record, now), device: publicInfo(record) }
   }
 
   private load(): MobileDeviceRecord[] {

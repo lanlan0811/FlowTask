@@ -920,7 +920,8 @@ const CORE_SERVICES = [
   'settings',
   'notifications',
   'cognitive',
-  'deliveryGate'
+  'deliveryGate',
+  'mobile'
 ] as const
 
 function serviceProxy(host: BackendHost, service: string): Record<string, (...args: unknown[]) => Promise<unknown>> {

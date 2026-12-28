@@ -15,6 +15,7 @@ import { EvidenceService } from './services/evidence'
 import { GitService } from './services/git'
 import { IssuesService } from './services/issues'
 import { LogsService } from './services/logs'
+import { MobileService } from './services/mobile'
 import { NotificationsService } from './services/notifications'
 import { SettingsService } from './services/settings'
 import { TasksService } from './services/tasks'
@@ -44,6 +45,7 @@ export class FlowTaskCore {
   readonly brainstorms: BrainstormsService
   readonly templates: TemplatesService
   readonly logs: LogsService
+  readonly mobile: MobileService
   readonly settings: SettingsService
   readonly notifications: NotificationsService
   readonly cognitive: CognitiveService
@@ -72,6 +74,7 @@ export class FlowTaskCore {
       events: this.events,
       now
     })
+    this.mobile = new MobileService(this.context)
     this.tasks = new TasksService(this.context)
     this.issues = new IssuesService(this.context)
     this.acceptance = new AcceptanceService(this.context)
@@ -131,6 +134,7 @@ export {
   isUnfinishedCognitiveStatus
 } from './services/cognitive/automation'
 export { DeliveryGateService } from './services/delivery-gate'
+export { MobileService } from './services/mobile'
 export { DshCanvasBridgeService, type IssuedCanvasBridgeClient } from './services/dsh-canvas-bridge'
 export { MAX_RETAINED_CYCLES_PER_SESSION } from './services/cognitive'
 export {

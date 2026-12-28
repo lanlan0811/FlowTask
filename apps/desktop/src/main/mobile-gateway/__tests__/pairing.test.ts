@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hashMobileDeviceToken } from '../device-store'
+import { MobileGatewayLogger } from '../logger'
 import {
   MobilePairingService,
   type ClaimPairingResult,
@@ -798,5 +799,76 @@ describe('移动端配对挑战、审批与设备 Token 生命周期', () => {
     expect(fs.readdirSync(harness.securityDir).filter((name) => name === 'devices.json')).toEqual([
       'devices.json'
     ])
+  })
+
+  it('配对安全日志覆盖挑战/提交/批准/领取及失败，且不记录挑战秘密、轮询秘密或 Token', async () => {
+    const lines: string[] = []
+    const logger = new MobileGatewayLogger({
+      sink: (line) => lines.push(line),
+      now: () => new Date(START)
+    })
+    const harness = createHarness({ logger })
+    const challenge = await harness.service.createChallenge(QR_INPUT)
+    await expectRejection(
+      harness.service.submitRequest({
+        challengeId: challenge.challengeId,
+        challengeSecret: 'wrong-challenge-secret',
+        device: DEVICE,
+        clientIp: CLIENT_IP
+      }),
+      'UNAUTHENTICATED'
+    )
+    const request = await harness.service.submitRequest({
+      challengeId: challenge.challengeId,
+      challengeSecret: challenge.payload.challengeSecret,
+      device: DEVICE,
+      clientIp: CLIENT_IP
+    })
+    await harness.service.approveRequest(request.requestId, { permissions: ['tasks:read'] })
+    const claimed = await harness.service.claimRequest({
+      requestId: request.requestId,
+      pollSecret: request.pollSecret,
+      clientIp: CLIENT_IP
+    })
+    if (claimed.status !== 'approved') throw new Error('approved request must issue a token')
+    await expectRejection(
+      harness.service.claimRequest({
+        requestId: request.requestId,
+        pollSecret: request.pollSecret,
+        clientIp: CLIENT_IP
+      }),
+      'PAIRING_EXPIRED'
+    )
+
+    const entries = lines.map((line) => JSON.parse(line) as Record<string, unknown>)
+    const names = new Set(entries.map((entry) => entry.event))
+    for (const event of [
+      'pairing.challenge.created',
+      'pairing.request.submitted',
+      'pairing.request.approved',
+      'pairing.request.claim'
+    ]) {
+      expect(names.has(event), event).toBe(true)
+    }
+    const submitted = entries.filter((entry) => entry.event === 'pairing.request.submitted')
+    expect(submitted.filter((entry) => entry.result === 'ok').length).toBe(1)
+    expect(submitted.filter((entry) => entry.result === 'failed').length).toBe(1)
+    expect(submitted.some((entry) => entry.errorCode === 'UNAUTHENTICATED')).toBe(true)
+    const claimEvents = entries.filter((entry) => entry.event === 'pairing.request.claim')
+    expect(
+      claimEvents.some(
+        (entry) => entry.result === 'ok' && entry.phase === 'approved' && entry.deviceId === claimed.deviceId
+      )
+    ).toBe(true)
+    expect(claimEvents.some((entry) => entry.errorCode === 'PAIRING_EXPIRED')).toBe(true)
+
+    const raw = lines.join('\n')
+    expect(raw).not.toContain(challenge.payload.challengeSecret)
+    expect(raw).not.toContain(request.pollSecret)
+    expect(raw).not.toContain(claimed.token)
+    expect(raw).not.toContain('wrong-challenge-secret')
+    expect(raw).not.toContain('pollSecret')
+    expect(raw).not.toContain('tokenHash')
+    expect(raw).not.toContain('Authorization')
   })
 })

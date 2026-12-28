@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const SOURCES = ['ui', 'rest', 'mcp', 'fcvm'] as const
+export const SOURCES = ['ui', 'rest', 'mcp', 'fcvm', 'mobile'] as const
 export const SourceSchema = z.enum(SOURCES)
 export type Source = z.infer<typeof SourceSchema>
 
@@ -75,6 +75,8 @@ export function decodeCursor<T>(cursor: string): T | null {
 export type WriteContext = {
   source: Source
   actor?: string
+  /** 仅 Core 移动可信门面可设置；source=mobile 时必填稳定设备 ID。 */
+  deviceId?: string
 }
 
 export function makeWriteContext(source: Source, actor?: string): WriteContext {

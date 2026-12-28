@@ -64,12 +64,13 @@ const SOURCE_LABEL: Record<string, string> = {
   rest: 'REST',
   mcp: 'MCP',
   fcvm: 'FCVM',
+  mobile: '移动端',
   user: '用户',
   external: '外部'
 }
 
 function SourcePill({ source }: { source: string }) {
-  const info = source === 'rest' || source === 'mcp' || source === 'fcvm'
+  const info = source === 'rest' || source === 'mcp' || source === 'fcvm' || source === 'mobile'
   return (
     <span className={info ? 'ts-badge ts-badge--info' : 'ts-badge'}>
       {SOURCE_LABEL[source] ?? source}
@@ -445,6 +446,7 @@ function AuditPanel({
               <option value="rest">REST</option>
               <option value="mcp">MCP</option>
               <option value="fcvm">FCVM</option>
+              <option value="mobile">移动端</option>
             </select>
           </div>
           <div className="ft-filterfield">

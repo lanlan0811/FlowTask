@@ -546,6 +546,7 @@ export const auditLogs = sqliteTable(
     action: text('action').notNull(),
     source: sourceColumn(),
     actor: text('actor').notNull(),
+    deviceId: text('device_id'),
     before: text('before', { mode: 'json' }).$type<unknown>(),
     after: text('after', { mode: 'json' }).$type<unknown>(),
     summary: text('summary').notNull(),

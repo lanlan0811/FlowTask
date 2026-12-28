@@ -16,6 +16,9 @@ export type MobileGatewayErrorCode =
   | 'UNAUTHENTICATED'
   | 'RATE_LIMITED'
   | 'DEVICE_STATE_INVALID'
+  | 'DEVICE_NOT_FOUND'
+  | 'DEVICE_REVOKED'
+  | 'INSUFFICIENT_PERMISSION'
 
 export class MobileGatewayError extends Error {
   readonly code: MobileGatewayErrorCode

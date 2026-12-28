@@ -450,6 +450,12 @@ export const DELIVERY_GATE_TERMINAL_LATCH_MIGRATION_SQL: readonly string[] = [
   ].join('\n')
 ]
 
+// 移动端可信审计需要持久化稳定设备 ID；旧行保持 NULL。source 为已有 text 列，无需约束迁移。
+export const MOBILE_AUDIT_DEVICE_ID_MIGRATION_SQL: readonly string[] = [
+  'ALTER TABLE `audit_logs` ADD `device_id` text;',
+  'CREATE INDEX `audit_logs_device_idx` ON `audit_logs` (`device_id`);'
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
   { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
@@ -464,5 +470,6 @@ export const MIGRATIONS = [
   { id: '0010_dsh_brainstorm_bridge', statements: DSH_BRAINSTORM_BRIDGE_MIGRATION_SQL },
   { id: '0011_brainstorm_soft_delete', statements: BRAINSTORM_SOFT_DELETE_MIGRATION_SQL },
   { id: '0012_notification_history', statements: NOTIFICATION_HISTORY_MIGRATION_SQL },
-  { id: '0013_delivery_gate_terminal_latch', statements: DELIVERY_GATE_TERMINAL_LATCH_MIGRATION_SQL }
+  { id: '0013_delivery_gate_terminal_latch', statements: DELIVERY_GATE_TERMINAL_LATCH_MIGRATION_SQL },
+  { id: '0014_mobile_audit_device_id', statements: MOBILE_AUDIT_DEVICE_ID_MIGRATION_SQL }
 ] as const

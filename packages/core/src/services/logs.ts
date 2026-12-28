@@ -16,7 +16,7 @@ import type { CoreContext } from '../context'
 import { FlowTaskError } from '../errors'
 import { auditLogs, integrationLogs, notificationLogs } from '../db/schema'
 import { decodeListCursor, encodeListCursor, newId, normalizeIsoDate, summarizeJson, truncate } from '../util'
-import { auditRowToDto, actorOf } from './shared'
+import { assertAuditWriteContext, auditRowToDto, actorOf } from './shared'
 import { analyzeRollback, applyRollback } from './rollback'
 
 export interface IntegrationLogInput {
@@ -213,6 +213,7 @@ export class LogsService {
     wc: WriteContext
   ): void {
     this.ctx.runWrite(() => {
+      assertAuditWriteContext(wc)
       this.ctx.db
         .insert(auditLogs)
         .values({
@@ -222,6 +223,7 @@ export class LogsService {
           action,
           source: wc.source,
           actor: actorOf(wc),
+          deviceId: wc.source === 'mobile' ? wc.deviceId ?? null : null,
           before,
           after,
           summary,

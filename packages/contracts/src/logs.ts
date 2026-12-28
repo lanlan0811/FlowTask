@@ -29,6 +29,7 @@ export const AuditLogSchema = z.object({
   action: z.string(),
   source: SourceSchema,
   actor: z.string(),
+  deviceId: UUIDSchema.nullable(),
   before: z.unknown().nullable(),
   after: z.unknown().nullable(),
   summary: z.string(),

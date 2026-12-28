@@ -23,6 +23,7 @@ const SOURCE_LABEL: Record<string, string> = {
   rest: 'REST',
   mcp: 'MCP',
   fcvm: 'FCVM',
+  mobile: '移动端',
   user: '用户',
   external: '外部'
 }

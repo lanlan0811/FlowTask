@@ -204,4 +204,90 @@ describe('移动设备安全存储', () => {
     expect(failingStore.authenticateToken(createMobileDeviceToken(), new Date(CREATED_AT))).toBeNull()
     expect(fs.existsSync(path.join(blockedPath, 'devices.json'))).toBe(false)
   })
+
+  it('verifyToken 区分有效/撤销/到期/无效；权限更新规范化并持久化，撤销不可逆且幂等', () => {
+    const securityDir = temporaryDir()
+    const store = new MobileDeviceStore({ securityDir })
+    const activeToken = createMobileDeviceToken()
+    const active = deviceRecord({ tokenHash: hashMobileDeviceToken(activeToken) })
+    store.addDevice(active)
+    const revokedToken = createMobileDeviceToken()
+    const revoked = deviceRecord({
+      tokenHash: hashMobileDeviceToken(revokedToken),
+      revokedAt: CREATED_AT
+    })
+    store.addDevice(revoked)
+
+    expect(store.verifyToken(activeToken, new Date(CREATED_AT))).toMatchObject({
+      status: 'active',
+      device: { id: active.id }
+    })
+    expect(store.verifyToken(activeToken, new Date(EXPIRES_AT)).status).toBe('expired')
+    expect(store.verifyToken(revokedToken, new Date(CREATED_AT)).status).toBe('revoked')
+    expect(store.verifyToken('x'.repeat(43), new Date(CREATED_AT))).toEqual({ status: 'invalid' })
+    expect(store.verifyToken('short', new Date(CREATED_AT))).toEqual({ status: 'invalid' })
+    expect(store.getDeviceStatus(active.id, new Date(CREATED_AT)).status).toBe('active')
+    expect(store.getDeviceStatus(active.id, new Date(EXPIRES_AT)).status).toBe('expired')
+    expect(store.getDeviceStatus(revoked.id, new Date(CREATED_AT)).status).toBe('revoked')
+    expect(store.getDeviceStatus('missing', new Date(CREATED_AT))).toEqual({
+      status: 'missing',
+      device: null
+    })
+
+    expect(() => store.setPermissions(active.id, ['tasks:write'])).toThrowError(
+      expect.objectContaining({ code: 'INVALID_REQUEST' })
+    )
+    expect(() => store.setPermissions('missing', ['tasks:read'])).toThrowError(
+      expect.objectContaining({ code: 'DEVICE_NOT_FOUND' })
+    )
+    const updated = store.setPermissions(active.id, ['tasks:update', 'tasks:read'])
+    expect(updated.permissions).toEqual([
+      'device:read',
+      'device:revoke-self',
+      'tasks:read',
+      'tasks:update'
+    ])
+    const unchanged = store.setPermissions(active.id, ['tasks:read', 'tasks:update'])
+    expect(unchanged.permissions).toEqual(updated.permissions)
+
+    const reloaded = new MobileDeviceStore({ securityDir })
+    expect(reloaded.getDevice(active.id)?.permissions).toEqual(updated.permissions)
+    expect(() => reloaded.revokeDevice('missing', CREATED_AT)).toThrowError(
+      expect.objectContaining({ code: 'DEVICE_NOT_FOUND' })
+    )
+    expect(() => reloaded.revokeDevice(active.id, 'not-a-date')).toThrowError(
+      expect.objectContaining({ code: 'INVALID_REQUEST' })
+    )
+    const firstRevoke = reloaded.revokeDevice(active.id, CREATED_AT)
+    expect(firstRevoke.revokedAt).toBe(CREATED_AT)
+    const secondRevoke = reloaded.revokeDevice(active.id, EXPIRES_AT)
+    expect(secondRevoke.revokedAt).toBe(CREATED_AT)
+    expect(reloaded.verifyToken(activeToken, new Date(CREATED_AT)).status).toBe('revoked')
+    expect(reloaded.authenticateToken(activeToken, new Date(CREATED_AT))).toBeNull()
+    const reread = new MobileDeviceStore({ securityDir })
+    expect(reread.verifyToken(activeToken, new Date(CREATED_AT)).status).toBe('revoked')
+    expect(reread.getDevice(active.id)?.revokedAt).toBe(CREATED_AT)
+    expect(reread.getDevice(active.id)?.permissions).toEqual(updated.permissions)
+  })
+
+  it('权限更新或撤销持久化失败时回滚内存状态并 fail closed', () => {
+    const securityDir = temporaryDir()
+    const store = new MobileDeviceStore({ securityDir })
+    const token = createMobileDeviceToken()
+    const record = deviceRecord({ tokenHash: hashMobileDeviceToken(token) })
+    store.addDevice(record)
+    fs.rmSync(store.filePath)
+    fs.mkdirSync(store.filePath)
+
+    expect(() => store.setPermissions(record.id, ['tasks:update'])).toThrowError(
+      expect.objectContaining({ code: 'DEVICE_STATE_INVALID' })
+    )
+    expect(store.getDevice(record.id)?.permissions).toEqual(['tasks:read'])
+    expect(() => store.revokeDevice(record.id, CREATED_AT)).toThrowError(
+      expect.objectContaining({ code: 'DEVICE_STATE_INVALID' })
+    )
+    expect(store.getDevice(record.id)?.revokedAt).toBeNull()
+    expect(store.verifyToken(token, new Date(CREATED_AT)).status).toBe('active')
+    expect(fs.readdirSync(securityDir).filter((name) => name.endsWith('.tmp'))).toEqual([])
+  })
 })

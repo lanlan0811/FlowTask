@@ -48,7 +48,8 @@ const CORE_SERVICES = new Set([
   'settings',
   'notifications',
   'cognitive',
-  'deliveryGate'
+  'deliveryGate',
+  'mobile'
 ])
 
 let core: ReturnType<typeof createCore> | null = null
