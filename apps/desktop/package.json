@@ -15,11 +15,14 @@
   },
   "dependencies": {
     "@napi-rs/image": "1.16.1",
+    "@peculiar/x509": "3.1.0",
     "better-sqlite3": "13.2.0",
     "fastify": "5.12.10",
     "gifuct-js": "2.1.2",
     "heic-decode": "2.1.0",
     "jsonc-parser": "3.3.1",
+    "qrcode-generator": "2.0.4",
+    "reflect-metadata": "0.2.2",
     "semver": "7.8.6",
     "toml-eslint-parser": "0.10.1",
     "yaml": "2.9.1"

@@ -23,7 +23,10 @@ import {
 export interface MobileGatewayManagerOptions {
   dataDir: string
   port?: number
-  getTlsMaterial: () => MobileGatewayTlsMaterial | null | Promise<MobileGatewayTlsMaterial | null>
+  getTlsMaterial: (binding: { address: string; port: number }) =>
+    | MobileGatewayTlsMaterial
+    | null
+    | Promise<MobileGatewayTlsMaterial | null>
   createTransport?: MobileGatewayTransportFactory
   getNetworkInterfaces?: NetworkInterfacesProvider
   now?: () => Date
@@ -162,7 +165,7 @@ export class MobileGatewayManager {
 
     let transport: MobileGatewayTransport | null = null
     try {
-      const tls = await this.getTlsMaterial()
+      const tls = await this.getTlsMaterial({ address: iface.address, port: this.port })
       if (!tls || !tls.key || !tls.cert) {
         throw new MobileGatewayError('TLS_UNAVAILABLE', '移动网关 TLS 材料尚未就绪')
       }

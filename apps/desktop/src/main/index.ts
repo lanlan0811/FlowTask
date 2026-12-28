@@ -31,6 +31,7 @@ import {
 } from '@flowtask/core'
 import { registerIpcHandlers } from './ipc'
 import { MobileGatewayManager } from './mobile-gateway/gateway'
+import { MobileGatewayTlsService } from './mobile-gateway/tls'
 import { createDshDesktopTestController } from './dsh-desktop-test-controller'
 import { dispatchCognitiveEscalationNotification } from './cognitive-notification'
 import { UpdaterManager } from './updater'
@@ -119,6 +120,13 @@ function resolveWallpaperWorkerPath(): string {
     `${path.sep}app.asar${path.sep}`,
     `${path.sep}app.asar.unpacked${path.sep}`
   )
+}
+
+function resolveMobileSecurityDir(): string {
+  const override = !app.isPackaged ? process.env.FLOWTASK_MOBILE_SECURITY_DIR?.trim() : undefined
+  return override
+    ? path.resolve(override)
+    : path.join(app.getPath('appData'), 'FlowTask-Mobile-Security')
 }
 
 function createWallpaperService(desktopCore: FlowTaskCore): WallpaperService {
@@ -486,10 +494,14 @@ async function bootstrap(): Promise<void> {
   host.start()
   core = createRemoteCore(host)
   configStore = createRemoteConfigStore(host)
-  // M1-01：默认关闭的移动网关生命周期。M1-02 接入正式 CA/TLS，M1-05 接入桌面开关与审批。
+  // 默认关闭的移动网关生命周期；CA/TLS 仅在用户后续启用时签发短时叶证书。
+  // M1-05 接入桌面显式开关与审批 UI，M1-03 接入配对状态机。
+  const mobileTls = new MobileGatewayTlsService({
+    stateDir: resolveMobileSecurityDir()
+  })
   mobileGateway = new MobileGatewayManager({
     dataDir,
-    getTlsMaterial: () => null
+    getTlsMaterial: (binding) => mobileTls.getTlsMaterial(binding.address)
   })
   const remoteApi = createRemoteApi(host)
   const remoteBridge = createRemoteBridge(host)
