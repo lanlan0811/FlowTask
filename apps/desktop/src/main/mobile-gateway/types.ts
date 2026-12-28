@@ -8,6 +8,14 @@ export type MobileGatewayErrorCode =
   | 'NETWORK_CHANGED'
   | 'START_FAILED'
   | 'ALREADY_RUNNING'
+  | 'INVALID_REQUEST'
+  | 'PAIRING_NOT_FOUND'
+  | 'PAIRING_EXPIRED'
+  | 'PAIRING_REJECTED'
+  | 'PAIRING_ALREADY_DECIDED'
+  | 'UNAUTHENTICATED'
+  | 'RATE_LIMITED'
+  | 'DEVICE_STATE_INVALID'
 
 export class MobileGatewayError extends Error {
   readonly code: MobileGatewayErrorCode
