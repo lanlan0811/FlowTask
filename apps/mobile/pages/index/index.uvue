@@ -53,7 +53,7 @@
 		getGlassMaterialPolicy
 	} from '@/uni_modules/flowtask-native'
 	import { boundarySelfTestConfig } from './boundary-selftest-config'
-	import { scanLocalQrCode } from '../../utils/local-qr-scanner'
+	import { scanLocalQrCode, cancelPendingLocalScan } from '../../utils/local-qr-scanner'
 	import type { LocalQrScanResult } from '../../utils/local-qr-scanner'
 
 	const appName = 'FLOWTASK MOBILE'
@@ -161,6 +161,10 @@
 				(result.status == 'ok' ? ';payloadLength=' + result.value.length.toString() : '')
 		})
 	}
+
+	onShow(() => {
+		cancelPendingLocalScan()
+	})
 </script>
 
 <style>
