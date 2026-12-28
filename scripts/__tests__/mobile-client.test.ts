@@ -216,7 +216,12 @@ describe('固定 CA 网络出口与 M1 移动 API', () => {
 		const revoke = JSON.parse(authenticatedRequests[2]) as Record<string, any>
 		expect(revoke['method']).toBe('DELETE')
 		expect(revoke['path']).toBe(MOBILE_API_PREFIX + '/device')
-		expect(revoke['body']).toBe('')
+		expect(JSON.parse(revoke['body'] as string)).toEqual({})
+		const revokeHeaders = revoke['headers'] as Array<{ name: string; value: string }>
+		expect(revokeHeaders).toContainEqual({
+			name: 'Content-Type',
+			value: 'application/json'
+		})
 	})
 
 	it('统一映射限速、拒绝、过期、TLS、重定向与非法响应，不展示原始异常', async () => {

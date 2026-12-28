@@ -58,6 +58,11 @@
 						<text class="result-title">{{ resultTitle }}</text>
 						<text class="body-text">{{ resultMessage }}</text>
 						<text class="result-helper">{{ resultHelper }}</text>
+						<view v-if="resultCodeLabel.length > 0" class="request-box">
+							<text class="request-label">诊断信息</text>
+							<text class="mono-value">{{ resultCodeLabel }}</text>
+							<text v-if="resultRequestId.length > 0" class="mono-value">{{ resultRequestId }}</text>
+						</view>
 						<button v-if="resultKind === 'clear_failed'" class="primary-button" @click="handleRetryClear">{{ resultPrimaryLabel }}</button>
 						<button v-else class="primary-button" @click="openConnect">重新扫码配对</button>
 					</view>
@@ -386,6 +391,15 @@
 
 	const resultPrimaryLabel = computed(() => {
 		return resultKind.value === 'clear_failed' ? '重试清除本机凭证' : '重新扫码配对'
+	})
+
+	const resultCodeLabel = computed(() => {
+		return resultFailure.value === null ? '' : '错误码 ' + resultFailure.value.code
+	})
+
+	const resultRequestId = computed(() => {
+		if (resultFailure.value === null || resultFailure.value.requestId.length === 0) return ''
+		return '请求编号 ' + resultFailure.value.requestId
 	})
 
 	const resultIcon = computed(() => {
@@ -1216,6 +1230,30 @@
 		font-size: 12px;
 		line-height: 19px;
 		color: #8793A8;
+	}
+
+	.request-box {
+		width: 100%;
+		margin-top: 14px;
+		padding: 10px 12px;
+		background-color: #0D1420;
+		border-radius: 12px;
+		flex-direction: column;
+	}
+
+	.request-label {
+		font-size: 11px;
+		line-height: 17px;
+		color: #8793A8;
+	}
+
+	.mono-value {
+		margin-top: 4px;
+		font-family: monospace;
+		font-size: 12px;
+		line-height: 18px;
+		color: #C7D5EA;
+		word-break: break-all;
 	}
 
 	.footnote {

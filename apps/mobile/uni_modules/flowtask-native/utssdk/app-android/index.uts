@@ -499,7 +499,7 @@ function executeHttpsRequest(requestJson: string) : string {
     const headerError = validateRequestHeaders(headers)
     if (headerError != '') return failureJson(headerError)
     const timeoutMs = normalizeTimeout(config.optInt('timeoutMs', 15000))
-    const hasRequestBody = method == 'POST' || method == 'PUT' || method == 'PATCH'
+    const hasRequestBody = method == 'POST' || method == 'PUT' || method == 'PATCH' || method == 'DELETE'
     const sslContext = createPinnedSslContext(pin)
     const url = new URL('https://' + host + ':' + port.toString() + path)
     const connection = url.openConnection() as HttpsURLConnection

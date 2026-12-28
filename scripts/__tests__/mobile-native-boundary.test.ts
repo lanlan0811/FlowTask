@@ -113,6 +113,9 @@ describe('M1-06 Android 原生安全边界（静态约束）', () => {
     expect(androidSource).toContain('function parseRetryAfterSeconds(value: string): number')
     expect(androidSource).toContain("connection.getHeaderField('Retry-After')")
     expect(androidSource).toContain("result.put('retryAfterSeconds', retryAfterSeconds)")
+    expect(androidSource).toContain(
+      "const hasRequestBody = method == 'POST' || method == 'PUT' || method == 'PATCH' || method == 'DELETE'"
+    )
   })
 
   it('Keystore 保险库使用不可导出 AES-256-GCM，仅密文写入 no-backup 私有目录，失败 fail closed 清理', () => {

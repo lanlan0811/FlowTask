@@ -261,7 +261,8 @@ export function createMobileApi(client: SecureHttpClient): MobileApi {
 			connection,
 			method: 'DELETE',
 			path: MOBILE_API_PREFIX + '/device',
-			token
+			token,
+			body: {}
 		})
 		if (!response.ok) return response
 		if (response.value.status !== 204) return invalidResponse()

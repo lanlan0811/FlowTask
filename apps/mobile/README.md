@@ -60,3 +60,4 @@ apps/mobile/
 - 移动端凭证不得出现在 `uni.setStorage`、普通文件、日志、崩溃报告或系统备份中。
 - `uni_modules/flowtask-native` 已提供固定 CA 的 HTTPS/WSS 边界、Keystore 保险库与 Glass 策略接口（见上述实现记录，并已在 API34 实体机和 API32 模拟器完成自检）。
 - 正式页面只调用 `services/native-runtime.ts`；页面状态不包含 Token，凭证只经 Keystore 保险库读写，固定 CA 网络出口只允许私有 IPv4、HTTPS 与白名单路径。M1-07 的真机配对全链路验收记录在 M1 收口文档中维护。
+- M1-07 的实现、自动化、签名测试包与实体机验收见 [M1-07 验收记录](../../docs/mobile/m1-pairing-and-acceptance.md)。
