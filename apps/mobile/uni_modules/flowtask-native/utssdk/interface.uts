@@ -25,7 +25,7 @@ export type SecureVaultReport = () => string
  */
 export type SecureVaultSelfTest = () => string
 
-/** 扫码原生平台边界探针；相机取景与本地解码由封装的 uni.scanCode 适配层完成（无第三方上传）。 */
+/** 扫码原生平台边界探针；相机取景与本地解码由 `utils/local-qr-scanner.ts` 封装的内置 uni.scanCode 完成（无第三方上传）。 */
 export type ScannerBoundaryProbe = () => string
 
 export type GlassMaterialMode = 'agsl_liquid' | 'frosted_fallback'

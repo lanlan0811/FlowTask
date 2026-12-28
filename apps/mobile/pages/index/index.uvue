@@ -29,6 +29,8 @@
 				<text class="probe-line">{{ httpsSelfTestReport }}</text>
 				<text class="probe-line">{{ wssSelfTestReport }}</text>
 			</view>
+			<button class="scan-button" @click="startLocalScan">本地扫码自检（仅诊断）</button>
+			<text class="scan-report">{{ scanSelfTestReport }}</text>
 			<text class="footnote">正式业务页面与高保真视觉在 M1-07/M3 实现；本页不进入正式导航</text>
 		</view>
 		</scroll-view>
@@ -51,6 +53,8 @@
 		getGlassMaterialPolicy
 	} from '@/uni_modules/flowtask-native'
 	import { boundarySelfTestConfig } from './boundary-selftest-config'
+	import { scanLocalQrCode } from '../../utils/local-qr-scanner'
+	import type { LocalQrScanResult } from '../../utils/local-qr-scanner'
 
 	const appName = 'FLOWTASK MOBILE'
 	const nativeReport = probeNativeCapabilities()
@@ -73,6 +77,7 @@
 
 	const httpsSelfTestReport = ref('tlsHttps=disabled')
 	const wssSelfTestReport = ref('tlsWss=disabled')
+	const scanSelfTestReport = ref('scanLocal=not-run')
 
 	function shortenResult(result: string): string {
 		const errorMarker = '"error":"'
@@ -146,6 +151,14 @@
 		})
 		runWssSelfTest().then((report: string) => {
 			wssSelfTestReport.value = report
+		})
+	}
+
+	function startLocalScan(): void {
+		scanSelfTestReport.value = 'scanLocal=waiting'
+		scanLocalQrCode().then((result: LocalQrScanResult) => {
+			scanSelfTestReport.value = 'scanLocal=' + result.status +
+				(result.status == 'ok' ? ';payloadLength=' + result.value.length.toString() : '')
 		})
 	}
 </script>
@@ -291,5 +304,20 @@
 	.probe-keystore {
 		margin-top: 4px;
 		color: #42D6A4;
+	}
+
+	.scan-button {
+		width: 100%;
+		margin-top: 18px;
+		border-radius: 14px;
+		background-color: #242F49;
+		color: #F4F7FC;
+		font-size: 14px;
+	}
+
+	.scan-report {
+		margin-top: 10px;
+		font-size: 12px;
+		color: #A8B3C5;
 	}
 </style>

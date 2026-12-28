@@ -35,6 +35,10 @@ const diagnosticConfig = fs.readFileSync(
   path.join(mobileDir, 'pages', 'index', 'boundary-selftest-config.ts'),
   'utf8'
 )
+const qrScanner = fs.readFileSync(
+  path.join(mobileDir, 'utils', 'local-qr-scanner.ts'),
+  'utf8'
+)
 
 describe('M1-06 Android 原生安全边界（静态约束）', () => {
   it('UTS 插件只依赖 Android 平台能力且最低 API 31；导出固定 CA、Keystore、扫码与 Glass 边界', () => {
@@ -167,7 +171,7 @@ describe('M1-06 Android 原生安全边界（静态约束）', () => {
     expect(diagnosticPage).not.toContain('http://')
   })
 
-  it('扫码使用 DCloud 内置本地扫码边界；Glass 仅 API33+ 且 M3-01 验证通过前保持降级', () => {
+  it('扫码由统一适配层使用内置本地解码（仅相机/二维码/无上传）；Glass 仅 API33+ 且 M3-01 验证通过前保持降级', () => {
     expect(androidSource).toContain('scannerBoundaryReport')
     expect(androidSource).toContain("builtInScanCode=true")
     expect(androidSource).toContain('PackageManager.FEATURE_CAMERA_ANY')
@@ -182,6 +186,18 @@ describe('M1-06 Android 原生安全边界（静态约束）', () => {
     expect(diagnosticPage).toContain('secureVaultPut')
     expect(diagnosticPage).toContain('getGlassMaterialPolicy')
     expect(diagnosticPage).toContain('scannerBoundaryReport')
+    expect(diagnosticPage).toContain('scanLocalQrCode')
+    expect(qrScanner).toContain('uni.scanCode')
+    expect(qrScanner).toContain('onlyFromCamera: true')
+    expect(qrScanner).toContain("scanType: ['qrCode']")
+    expect(qrScanner).toContain('LOCAL_QR_MAX_PAYLOAD_LENGTH = 4096')
+    expect(qrScanner).toContain('resolve({ status: \'failed\', value: \'\' })')
+    expect(qrScanner).not.toContain('chooseImage')
+    expect(qrScanner).not.toContain('uploadFile')
+    expect(qrScanner).not.toContain('uni.request')
+    expect(qrScanner).not.toContain('fetch(')
+    expect(qrScanner).not.toContain('console.log')
+    expect(qrScanner).not.toContain('setStorage')
   })
 
   it('源码 Android 清单请求禁备份/明文流量，原生资源排除全部备份与迁移域并保留相机权限', () => {

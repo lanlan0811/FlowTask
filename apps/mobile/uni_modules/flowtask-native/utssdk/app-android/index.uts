@@ -50,7 +50,8 @@ import {
  * M1-06 生产原生安全边界：
  * - HTTPS/WSS 使用同一固定 CA 校验（证书链、CA SPKI SHA-256、有效期、IP SAN/主机名、TLS>=1.2）；
  * - Keystore 不可导出 AES-256-GCM 密钥，仅把密文写入私有 no-backup 目录，失败 fail closed 清理；
- * - 本地二维码解码（DCloud 内置 ZXing2）；Glass AGSL 在 M3-01 验证前保持受控降级。
+ * - 本地二维码解码由 App 端适配层调用内置 uni.scanCode（仅相机、仅二维码、App 内解码）；
+ *   Glass AGSL 在 M3-01 验证前保持受控降级。
  * 所有对外接口不返回密钥、明文密文、Token 或异常原文；敏感值只在调用栈内存中处理。
  */
 export const probeNativeCapabilities : NativeCapabilityProbe = function () : string {

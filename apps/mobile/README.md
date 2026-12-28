@@ -25,6 +25,7 @@ apps/mobile/
 ├── AndroidManifest.xml      # 自定义 Android 清单（权限、禁明文与备份规则）
 ├── nativeResources/         # Android 资源（网络安全配置、备份/迁移排除规则）
 ├── pages/index/             # M1 原生安全边界诊断页与默认关闭的测试夹具配置
+├── utils/local-qr-scanner.ts # 业务页唯一的本地二维码扫码适配层
 ├── static/logo.svg          # FlowTask 品牌矢量图标
 ├── uni_modules/flowtask-native/ # 固定 CA TLS、Keystore 保险库、扫码/Glass 边界 UTS 插件
 └── uni.scss
