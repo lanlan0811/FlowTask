@@ -1,0 +1,2 @@
+export type NativeCapabilityProbe = () => string
+export type KeystoreProbe = () => string

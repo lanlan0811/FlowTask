@@ -1,0 +1,122 @@
+import Build from 'android.os.Build'
+import PackageManager from 'android.content.pm.PackageManager'
+import KeyStore from 'java.security.KeyStore'
+import KeyGenerator from 'javax.crypto.KeyGenerator'
+import Cipher from 'javax.crypto.Cipher'
+import KeyGenParameterSpec from 'android.security.keystore.KeyGenParameterSpec'
+import KeyProperties from 'android.security.keystore.KeyProperties'
+import GCMParameterSpec from 'javax.crypto.spec.GCMParameterSpec'
+import Base64 from 'android.util.Base64'
+import SSLContext from 'javax.net.ssl.SSLContext'
+import { NativeCapabilityProbe, KeystoreProbe } from '../interface.uts'
+
+/**
+ * M0 原生能力探针：只读取设备/平台事实，不包含业务页面、网络请求或任何凭据。
+ * 生产安全网络的证书固定与 WSS 客户端在 M1-06 实现并由安全验收覆盖；本探针用于
+ * M0 验证 HBuilderX/UTS 能真实编译、打包并在设备上调用所需 Android API 边界。
+ */
+export const probeNativeCapabilities : NativeCapabilityProbe = function () : string {
+  const lines : string[] = []
+  try {
+    lines.push('sdk=' + Build.VERSION.SDK_INT.toString())
+    lines.push('release=' + Build.VERSION.RELEASE)
+    const context = UTSAndroid.getUniActivity()!
+    const manager = context.getPackageManager()
+    lines.push('cameraFeature=' + manager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY).toString())
+    let camera2 = false
+    try {
+      camera2 = Class.forName('android.hardware.camera2.CameraManager') != null
+    } catch (e) {
+      camera2 = false
+    }
+    lines.push('camera2Api=' + camera2.toString())
+
+    let keyStoreApi = false
+    try {
+      const store = KeyStore.getInstance('AndroidKeyStore')
+      store.load(null)
+      keyStoreApi = store != null
+    } catch (e) {
+      keyStoreApi = false
+    }
+    lines.push('androidKeyStore=' + keyStoreApi.toString())
+
+    let tls = 'unavailable'
+    try {
+      tls = SSLContext.getDefault().getProtocol()
+    } catch (e) {
+      tls = 'error'
+    }
+    lines.push('tlsDefault=' + tls)
+
+    let sslEngine = false
+    try {
+      sslEngine = Class.forName('javax.net.ssl.SSLEngine') != null
+    } catch (e) {
+      sslEngine = false
+    }
+    lines.push('sslEngineApi=' + sslEngine.toString())
+
+    let runtimeShader = false
+    // Android 13（API 33）才是 AGSL RuntimeShader 的正式平台门槛；仅检查类存在
+    // 会在部分 ROM/模拟器上得到假阳性，因此必须先按 SDK_INT 做平台门控。
+    if (Build.VERSION.SDK_INT >= 33) {
+      try {
+        runtimeShader = Class.forName('android.graphics.RuntimeShader') != null
+      } catch (e) {
+        runtimeShader = false
+      }
+    }
+    lines.push('agslRuntimeShader=' + runtimeShader.toString())
+  } catch (e) {
+    lines.push('probeError=' + e)
+  }
+  return lines.join('\n')
+}
+
+/**
+ * 用 AndroidKeyStore 中不可导出的 AES-256-GCM 密钥完成一次固定、公开样例的加解密往返。
+ * 不读取/输出 Token 或业务数据，不在日志中保存密钥/明文密文；仅返回探测结论。
+ */
+export const probeKeystoreAesGcm : KeystoreProbe = function () : string {
+  const alias = 'flowtask.m0.probe.aes'
+  try {
+    const store = KeyStore.getInstance('AndroidKeyStore')
+    store.load(null)
+    if (store.containsAlias(alias)) {
+      store.deleteEntry(alias)
+    }
+    const generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, 'AndroidKeyStore')
+    const builder = new KeyGenParameterSpec.Builder(
+      alias,
+      KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
+    )
+    builder.setKeySize(256)
+    builder.setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+    builder.setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+    builder.setRandomizedEncryptionRequired(true)
+    generator.init(builder.build())
+    const key = generator.generateKey()
+
+    const plainBase64 = 'Zmxvd3Rhc2stbTAta2V5c3RvcmUtcHJvYmU='
+    const plain = Base64.decode(plainBase64, Base64.NO_WRAP)
+    const encryptor = Cipher.getInstance('AES/GCM/NoPadding')
+    encryptor.init(Cipher.ENCRYPT_MODE, key)
+    const iv = encryptor.getIV()!
+    const encrypted = encryptor.doFinal(plain)
+
+    const decryptor = Cipher.getInstance('AES/GCM/NoPadding')
+    decryptor.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv))
+    const decrypted = decryptor.doFinal(encrypted)
+    const roundTrip = Base64.encodeToString(decrypted, Base64.NO_WRAP) == plainBase64
+    const encoded = key.getEncoded()
+    const nonExportable = encoded == null
+
+    store.deleteEntry(alias)
+    return 'keystoreAesGcm=' + roundTrip.toString() +
+      ';nonExportableKey=' + nonExportable.toString() +
+      ';algorithm=' + key.getAlgorithm()
+  } catch (e) {
+    return 'keystoreAesGcm=false;error=' + e
+  }
+}

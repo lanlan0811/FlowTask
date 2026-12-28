@@ -17,13 +17,23 @@
 					<text class="fact-value">APP-ANDROID</text>
 				</view>
 			</view>
+			<view class="probe">
+				<text class="probe-title">M0 原生能力探针（仅验证）</text>
+				<text v-for="(line, index) in nativeLines" :key="index" class="probe-line">{{ line }}</text>
+				<text class="probe-line probe-keystore">{{ keystoreReport }}</text>
+			</view>
 			<text class="footnote">业务页面与高保真视觉将在 Glass Playground 验证后实现</text>
 		</view>
 	</view>
 </template>
 
 <script setup lang="ts">
+	import { probeNativeCapabilities, probeKeystoreAesGcm } from '@/uni_modules/flowtask-native'
+
 	const appName = 'FLOWTASK MOBILE'
+	const nativeReport = probeNativeCapabilities()
+	const nativeLines = nativeReport.split('\n')
+	const keystoreReport = probeKeystoreAesGcm()
 </script>
 
 <style>
@@ -132,5 +142,34 @@
 		line-height: 18px;
 		color: #748198;
 		text-align: center;
+	}
+
+	.probe {
+		width: 100%;
+		margin-top: 18px;
+		padding: 12px 14px;
+		background-color: #121A27;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.14);
+		border-radius: 14px;
+	}
+
+	.probe-title {
+		font-size: 12px;
+		font-weight: 600;
+		color: #7C9CFF;
+		margin-bottom: 6px;
+	}
+
+	.probe-line {
+		font-size: 11px;
+		line-height: 17px;
+		color: #A8B3C5;
+	}
+
+	.probe-keystore {
+		margin-top: 4px;
+		color: #42D6A4;
 	}
 </style>
