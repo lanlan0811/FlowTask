@@ -78,7 +78,6 @@ export class FlowTaskCore {
     this.issues = new IssuesService(this.context)
     this.acceptance = new AcceptanceService(this.context)
     this.evidence = new EvidenceService(this.context)
-    this.mobile = new MobileService(this.context, this.tasks, this.issues, this.evidence)
     this.git = new GitService(this.context, (taskId) =>
       this.deliveryGate.notifyExplicitGitRepoBound(taskId)
     )
@@ -95,6 +94,15 @@ export class FlowTaskCore {
     this.deliveryGate = new DeliveryGateService(this.context)
     this.dshBridge = new DshCanvasBridgeService(this.context)
     this.cognitive = new CognitiveService(this.context, this.configStore, this.deliveryGate)
+    this.mobile = new MobileService(
+      this.context,
+      this.tasks,
+      this.issues,
+      this.evidence,
+      this.git,
+      this.cognitive,
+      this.deliveryGate
+    )
     this.context.setAfterCommitHook((events) => this.cognitive.onAfterCommit(events))
     this.deliveryGate.start()
   }

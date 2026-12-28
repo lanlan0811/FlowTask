@@ -1,19 +1,20 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, lt, or, type SQL } from 'drizzle-orm'
 import {
   type AddEvidenceInput,
   type DeleteEvidenceInput,
   type Evidence,
   type ListEvidenceInput,
+  type PageResult,
   type UploadEvidenceInput,
   type WriteContext
 } from '@flowtask/contracts'
 import type { CoreContext } from '../context'
 import { FlowTaskError } from '../errors'
 import { acceptanceCriteria, artifacts, evidence, issues } from '../db/schema'
-import { newId, toSafeFileStem } from '../util'
+import { decodeListCursor, encodeListCursor, newId, toSafeFileStem } from '../util'
 import { assertExpectedRevision, getTaskOrThrow, writeAudit } from './shared'
 
 export const MAX_ARTIFACT_BYTES = 25 * 1024 * 1024
@@ -113,6 +114,39 @@ export class EvidenceService {
       .orderBy(desc(evidence.createdAt), desc(evidence.id))
       .all()
     return rows.map((row) => ({ ...row.evidence, artifact: row.artifact ?? null }))
+  }
+
+  /** 移动端只读分页：不改变桌面/API/MCP 既有 list() 的完整列表语义。 */
+  listPage(input: { taskId: string; cursor?: string; limit?: number }): PageResult<Evidence> {
+    getTaskOrThrow(this.ctx, input.taskId)
+    const cursor = decodeListCursor(input.cursor)
+    const conditions: SQL[] = [eq(evidence.taskId, input.taskId)]
+    if (cursor) {
+      const condition = or(
+        lt(evidence.createdAt, cursor.createdAt),
+        and(eq(evidence.createdAt, cursor.createdAt), lt(evidence.id, cursor.id))
+      )
+      if (condition) conditions.push(condition)
+    }
+    const limit = Math.min(Math.max(input.limit ?? 20, 1), 100)
+    const rows = this.ctx.db
+      .select({ evidence, artifact: artifacts })
+      .from(evidence)
+      .leftJoin(artifacts, eq(evidence.artifactId, artifacts.id))
+      .where(and(...conditions))
+      .orderBy(desc(evidence.createdAt), desc(evidence.id))
+      .limit(limit + 1)
+      .all()
+    const hasMore = rows.length > limit
+    const page = rows.slice(0, limit)
+    const last = page[page.length - 1]
+    return {
+      items: page.map((row) => ({ ...row.evidence, artifact: row.artifact ?? null })),
+      nextCursor:
+        hasMore && last
+          ? encodeListCursor({ createdAt: last.evidence.createdAt, id: last.evidence.id })
+          : null
+    }
   }
 
   add(input: AddEvidenceInput, wc: WriteContext, expectedTaskRevision?: number): Evidence {

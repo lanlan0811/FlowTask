@@ -462,6 +462,25 @@ export const TASK_ISSUE_REVISIONS_MIGRATION_SQL: readonly string[] = [
   'ALTER TABLE `issues` ADD `revision` integer DEFAULT 1 NOT NULL CHECK (`revision` >= 1);'
 ]
 
+// M2-03：移动幂等成功结果独立表，不进入业务表/任务回滚快照。
+export const MOBILE_IDEMPOTENCY_MIGRATION_SQL: readonly string[] = [
+  [
+    'CREATE TABLE `mobile_idempotency` (',
+    '  `device_id` text NOT NULL,',
+    '  `method` text NOT NULL,',
+    '  `path` text NOT NULL,',
+    '  `idempotency_key` text NOT NULL,',
+    '  `request_hash` text NOT NULL,',
+    '  `status_code` integer NOT NULL,',
+    '  `response_json` text NOT NULL,',
+    '  `created_at` text NOT NULL,',
+    '  `expires_at` text NOT NULL,',
+    '  PRIMARY KEY(`device_id`, `method`, `path`, `idempotency_key`)',
+    ');'
+  ].join('\n'),
+  'CREATE INDEX `mobile_idempotency_expires_idx` ON `mobile_idempotency` (`expires_at`);'
+]
+
 export const MIGRATIONS = [
   { id: '0000_init', statements: INITIAL_MIGRATION_SQL },
   { id: '0001_cognitive', statements: COGNITIVE_MIGRATION_SQL },
@@ -478,5 +497,6 @@ export const MIGRATIONS = [
   { id: '0012_notification_history', statements: NOTIFICATION_HISTORY_MIGRATION_SQL },
   { id: '0013_delivery_gate_terminal_latch', statements: DELIVERY_GATE_TERMINAL_LATCH_MIGRATION_SQL },
   { id: '0014_mobile_audit_device_id', statements: MOBILE_AUDIT_DEVICE_ID_MIGRATION_SQL },
-  { id: '0015_task_issue_revisions', statements: TASK_ISSUE_REVISIONS_MIGRATION_SQL }
+  { id: '0015_task_issue_revisions', statements: TASK_ISSUE_REVISIONS_MIGRATION_SQL },
+  { id: '0016_mobile_idempotency', statements: MOBILE_IDEMPOTENCY_MIGRATION_SQL }
 ] as const

@@ -562,6 +562,28 @@ export const auditLogs = sqliteTable(
   ]
 )
 
+/** 移动写操作成功结果（独立于业务表/回滚快照）；主键为设备+方法+路径+幂等键。 */
+export const mobileIdempotency = sqliteTable(
+  'mobile_idempotency',
+  {
+    deviceId: text('device_id').notNull(),
+    method: text('method').notNull(),
+    path: text('path').notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    requestHash: text('request_hash').notNull(),
+    statusCode: integer('status_code').notNull(),
+    responseJson: text('response_json').notNull(),
+    createdAt: text('created_at').notNull(),
+    expiresAt: text('expires_at').notNull()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.deviceId, table.method, table.path, table.idempotencyKey]
+    }),
+    index('mobile_idempotency_expires_idx').on(table.expiresAt)
+  ]
+)
+
 export const integrationLogs = sqliteTable(
   'integration_logs',
   {

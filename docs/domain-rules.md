@@ -178,6 +178,15 @@
 - Core `mobile` 门面的任务/问题/进度/问题/证据写入只接受可信设备操作者并自行构造 `source=mobile`、`actor`、`deviceId`；请求经过共享移动契约严格 Schema，客户端夹带 `source`/`actor`/`deviceId` 或未知字段返回 `VALIDATION_FAILED`。网关支持的写入把期望修订号传入 Core 服务，在 `runWrite` 事务内、任何业务写入之前比较交换；不匹配返回 `REVISION_CONFLICT`（本地 REST/错误映射为 HTTP 409）并带 `details.currentRevision`，零业务写入，客户端须刷新后由用户决定重试。最新修订号下的非法状态迁移仍返回 `STATE_CONFLICT`，不与修订冲突混用。
 - 桌面 UI/REST/MCP/FCVM 写入无需提供期望修订号仍保持原调用兼容，但同样推进修订号；`ui` 专属人工验收、`fatal/serious` 问题人工复核与交付门禁边界不变。
 
+### 移动幂等与受限查询（M2-03）
+
+- `mobile_idempotency` 是独立于业务表和任务回滚快照的移动成功结果表（迁移 `0016_mobile_idempotency`），主键/作用域为 `(device_id, method, path, idempotency_key)`，保存请求内容 SHA-256、原 HTTP 状态码、响应 JSON、创建时间与过期时间；不保存 Token 或秘密。成功结果至少保留 24 小时。
+- 任务创建、任务进度、问题创建、文本/链接证据创建在 Core `mobile` 门面统一走幂等包装：`runWrite` 同一 SQLite 事务先清理过期记录、按作用域查找已成功结果，再执行业务写入并持久化结果；业务失败/事务回滚不留下幂等成功记录。相同键+相同请求哈希返回原结果并标记 `replayed`（保留原 `statusCode`），不重复业务写入/审计/事件，且先于修订号检查；相同键+不同请求哈希返回 `IDEMPOTENCY_CONFLICT` 且零写入；过期后同键重新执行并替换。`POST /tasks` 的 `parentId:null` 与省略在哈希与执行中按等价处理。
+- Core 写入是同步事务；若 Gateway/RPC 调用超时导致结果不确定，由传输/网关层在 M2-04 返回 `RESULT_UNCERTAIN` 并要求刷新核实，不自动盲目重试。因为结果与业务写入原子提交，调用方用相同幂等键/内容重试时：已提交返回原结果，未提交则安全地首次执行。
+- Core `MobileQueryService`（通过 `core.mobile` 门面暴露）提供 Dashboard、关注项、动态、任务列表/树/详情、问题列表/详情、证据分页、Git 证据、认知会话/详情/周期、Gate 概览/历史/详情、审计列表/详情查询，直接输出 `@flowtask/mobile-contracts` 白名单 DTO；每个入口按所需能力默认拒绝，Gateway 仍须在传输层完成设备认证与能力检查。Gateway 不查询数据库、不聚合任务行；手机统计不虚构项目数/Agent 在线/进程存活。
+- 查询口径：Dashboard 任务计数按真实状态，`blockedByDependencies` 仅统计待办/进行中且存在非 completed（含 cancelled）直接依赖的任务；`severeOpen` 仅 open/in_progress 且 fatal/serious；关注项为 issue_open、issue_in_progress、unmet_dependency、manual_review_pending；动态/首页最近动态同口径且只来自允许类别的真实审计摘要。分页以不透明游标稳定排序，所有列表/数组在 Core 按契约上限截断/限制（任务树 500 节点、详情摘要 100/50/50、问题详情 100/100/200、证据/列表默认 20 最大 50、Git 默认 50 最大 100、Gate 数组 1000）。`maxDepth`/limit/游标非法返回 `VALIDATION_FAILED`，当前实现同步查询，RPC 超时由 Gateway 统一处理。
+- 输出脱敏：审计列表/详情仅投影摘要字段，不读取或返回 before/after/设备内部 ID；活动不包含 device/brainstorm 等不支持类别；Gate 概览/历史/详情不返回 policy/policySnapshot/workspaceRoot/命令/环境/输出位置/原始 stdout/stderr/原始证据 content/检查 details；文件证据不返回 content/relativePath；认知详情不返回 policy/triggerKey 等内部状态；系统生成的摘要、错误摘要、Gate 证据结论/摘要统一做路径隐藏与长度上限；无法从权威服务得到的记录不展示。`state.execution.lastReportedAt` 取最近内环上报时间，`dataUpdatedAt` 取状态快照时间，不表示进程在线/存活。
+
 ## 10. 到期提醒
 
 - 主进程每 30 秒检查 `due_at <= now` 且状态为 pending/in_progress 的任务；

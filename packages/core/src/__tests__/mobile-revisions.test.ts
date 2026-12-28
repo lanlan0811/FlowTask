@@ -129,7 +129,7 @@ describe('M2-02 任务与问题真实修订号', () => {
     const events: unknown[] = []
     core.onDomainEvent((event) => events.push(event))
 
-    const root = core.mobile.createTask(ACTOR, { title: '移动任务' })
+    const root = core.mobile.createTask(ACTOR, { title: '移动任务' }, 'rev-task-root-0001').result
     expect(root).toMatchObject({ title: '移动任务', revision: 1, status: 'pending' })
     const createAudit = core.logs
       .audit({ source: 'mobile', action: 'task.create', limit: 20 })
@@ -145,7 +145,7 @@ describe('M2-02 任务与问题真实修订号', () => {
         title: '不应创建的子任务',
         parentId: root.id,
         expectedParentRevision: 99
-      })
+      }, 'rev-task-child-conflict-1')
     )
     expect(conflict).toMatchObject({ code: 'REVISION_CONFLICT', details: { currentRevision: 1 } })
     expect(core.tasks.detail(root.id).children).toHaveLength(0)
@@ -154,7 +154,7 @@ describe('M2-02 任务与问题真实修订号', () => {
       title: '移动子任务',
       parentId: root.id,
       expectedParentRevision: 1
-    })
+    }, 'rev-task-child-0001').result
     expect(child).toMatchObject({ parentId: root.id, revision: 1 })
 
     const updated = core.mobile.updateTask(ACTOR, root.id, {
@@ -182,14 +182,14 @@ describe('M2-02 任务与问题真实修订号', () => {
       expectedRevision: 2,
       percent: 30,
       note: '移动端进度'
-    })
+    }, 'rev-progress-0001').result
     expect(progressed).toMatchObject({ revision: 3, progressPercent: 30, progressNote: '移动端进度' })
     const progressConflict = currentRevisionError(() =>
       core.mobile.reportTaskProgress(ACTOR, root.id, {
         expectedRevision: 2,
         percent: 60,
         note: '过期进度'
-      })
+      }, 'rev-progress-conflict-1')
     )
     expect(progressConflict).toMatchObject({ code: 'REVISION_CONFLICT', details: { currentRevision: 3 } })
     expect(core.tasks.detail(root.id).task).toMatchObject({ progressPercent: 30, revision: 3 })
@@ -199,7 +199,7 @@ describe('M2-02 任务与问题真实修订号', () => {
         taskId: root.id,
         expectedTaskRevision: 2,
         title: '过期问题'
-      })
+      }, 'rev-issue-conflict-1')
     )
     expect(issueConflict).toMatchObject({ code: 'REVISION_CONFLICT', details: { currentRevision: 3 } })
     expect(core.issues.list({ taskId: root.id }).items).toHaveLength(0)
@@ -208,7 +208,7 @@ describe('M2-02 任务与问题真实修订号', () => {
       expectedTaskRevision: 3,
       title: '移动问题',
       severity: 'serious'
-    })
+    }, 'rev-issue-create-0001').result
     expect(issue).toMatchObject({
       title: '移动问题',
       revision: 1,
@@ -222,7 +222,7 @@ describe('M2-02 任务与问题真实修订号', () => {
         kind: 'note',
         title: '过期证据',
         content: '不应写入'
-      })
+      }, 'rev-evidence-conflict-1')
     )
     expect(evidenceConflict).toMatchObject({ code: 'REVISION_CONFLICT', details: { currentRevision: 3 } })
     expect(core.evidence.list({ taskId: root.id })).toHaveLength(0)
@@ -231,7 +231,7 @@ describe('M2-02 任务与问题真实修订号', () => {
       kind: 'note',
       title: '移动证据',
       content: '只通过 Core 服务写入'
-    })
+    }, 'rev-evidence-0001').result
     expect(evidence).toMatchObject({
       title: '移动证据',
       content: '只通过 Core 服务写入',
@@ -254,7 +254,7 @@ describe('M2-02 任务与问题真实修订号', () => {
     // 客户端不能通过请求体或 actor 伪造来源/操作者/设备上下文。
     expect(
       errorCode(() =>
-        core.mobile.createTask(ACTOR, { title: '伪造来源', source: 'ui' } as never)
+        core.mobile.createTask(ACTOR, { title: '伪造来源', source: 'ui' } as never, 'rev-task-forge-0001')
       )
     ).toBe('VALIDATION_FAILED')
     expect(
@@ -274,7 +274,7 @@ describe('M2-02 任务与问题真实修订号', () => {
           title: '伪造字段',
           content: 'x',
           deviceId: ACTOR.deviceId
-        } as never)
+        } as never, 'rev-evidence-forge-0001')
       )
     ).toBe('VALIDATION_FAILED')
 
@@ -345,7 +345,7 @@ describe('M2-02 任务与问题真实修订号', () => {
       const migrations = reopened.sqlite
         .prepare('SELECT id FROM __flowtask_migrations ORDER BY id')
         .all() as Array<{ id: string }>
-      expect(migrations.at(-1)?.id).toBe('0015_task_issue_revisions')
+      expect(migrations.at(-1)?.id).toBe('0016_mobile_idempotency')
       const constraints = reopened.sqlite
         .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name IN ('tasks', 'issues') ORDER BY name")
         .all() as Array<{ sql: string }>
