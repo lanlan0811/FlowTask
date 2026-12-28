@@ -11,7 +11,9 @@ function gatewaySources(): Array<{ file: string; source: string }> {
     .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
     .map((entry) => ({
       file: entry.name,
-      source: fs.readFileSync(path.join(GATEWAY_DIR, entry.name), 'utf8')
+      source: fs
+        .readFileSync(path.join(GATEWAY_DIR, entry.name), 'utf8')
+        .replace(/\r\n/g, '\n')
     }))
 }
 
@@ -26,7 +28,10 @@ describe('M2-04 Gateway 静态依赖边界', () => {
   it('Gateway 与适配器只依赖白名单 Core 门面，不导入数据库、Repository 或私有实现', () => {
     const sources = [
       ...gatewaySources(),
-      { file: 'mobile-core-adapter.ts', source: fs.readFileSync(ADAPTER_FILE, 'utf8') }
+      {
+        file: 'mobile-core-adapter.ts',
+        source: fs.readFileSync(ADAPTER_FILE, 'utf8').replace(/\r\n/g, '\n')
+      }
     ]
     const forbiddenModule =
       /^(?:better-sqlite3|drizzle-orm|node:sqlite)$|(?:core-context|corecontext|repositor|packages\/core)|(?:^|\/)(?:db|database|schema)(?:\/|$)/i
@@ -52,10 +57,14 @@ describe('M2-04 Gateway 静态依赖边界', () => {
   })
 
   it('Gateway 路由层不直接导入 Core 类型或实现，只通过 MobileCoreClient 与设备鉴权服务', () => {
-    const mobileApi = fs.readFileSync(path.join(GATEWAY_DIR, 'mobile-api.ts'), 'utf8')
+    const mobileApi = fs
+      .readFileSync(path.join(GATEWAY_DIR, 'mobile-api.ts'), 'utf8')
+      .replace(/\r\n/g, '\n')
     expect(mobileApi).not.toMatch(/from\s+['"]@flowtask\/core(?:\/[^'"]*)?['"]/)
     expect(mobileApi).not.toMatch(/from\s+['"](?:better-sqlite3|drizzle-orm|node:sqlite)['"]/)
-    expect(mobileApi).toContain("import {\n  IMPLEMENTED_MOBILE_CAPABILITIES\n} from './capabilities'")
+    expect(mobileApi).toMatch(
+      /import\s*\{\s*IMPLEMENTED_MOBILE_CAPABILITIES\s*\}\s*from\s*['"]\.\/capabilities['"]/
+    )
     expect(mobileApi).toMatch(/type MobileCoreClient/)
     expect(mobileApi).toContain('services.access.authorizeRequest(request.headers.authorization, required,')
     expect(mobileApi).toContain("remoteAddress: request.ip")
