@@ -184,7 +184,9 @@ describe('M1-06 Android 原生安全边界（静态约束）', () => {
     expect(diagnosticPage).toContain('scannerBoundaryReport')
   })
 
-  it('Android 清单与原生资源禁用备份/设备迁移与明文流量，保留相机权限', () => {
+  it('源码 Android 清单请求禁备份/明文流量，原生资源排除全部备份与迁移域并保留相机权限', () => {
+    // HBuilderX 5.41 云端基础模板实测仍合并 allowBackup=true；合并清单与有效备份排除规则见
+    // docs/mobile/m1-native-boundary.md §3.4/§4.5，本测试仅固定仓库源配置与资源约束。
     expect(manifest).toContain('android:allowBackup="false"')
     expect(manifest).toContain('android:usesCleartextTraffic="false"')
     expect(manifest).toContain('android:networkSecurityConfig="@xml/network_security_config"')
