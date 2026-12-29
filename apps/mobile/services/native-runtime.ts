@@ -30,6 +30,14 @@ import {
 import type { MobileCreateEvidenceRequest, MobileCreateIssueRequest, MobileCreateTaskRequest, MobileTaskProgressRequest, MobileTaskSummary, MobileUpdateTaskRequest } from '../contracts/mobile-contracts'
 import { loadActivityList as runLoadActivityList, type ActivityListResult } from './activity-service'
 import {
+	loadCognitiveCycles as runLoadCognitiveCycles,
+	loadCognitiveSessionDetail as runLoadCognitiveSessionDetail,
+	loadCognitiveSessions as runLoadCognitiveSessions,
+	type CognitiveCyclesResult,
+	type CognitiveDetailResult,
+	type CognitiveSessionsResult
+} from './cognitive-service'
+import {
 	createEvidence as runCreateEvidence,
 	createIssue as runCreateIssue,
 	loadEvidenceList as runLoadEvidenceList,
@@ -232,6 +240,15 @@ export function createEvidenceData(taskId: string, body: MobileCreateEvidenceReq
 }
 export function loadActivityData(cursor?: string): Promise<ActivityListResult> {
 	return runLoadActivityList({ dataClient, vault }, cursor)
+}
+export function loadCognitiveSessionsData(cursor?: string): Promise<CognitiveSessionsResult> {
+	return runLoadCognitiveSessions({ dataClient, vault }, cursor)
+}
+export function loadCognitiveSessionDetailData(id: string): Promise<CognitiveDetailResult> {
+	return runLoadCognitiveSessionDetail({ dataClient, vault }, id)
+}
+export function loadCognitiveCyclesData(id: string, cursor?: string): Promise<CognitiveCyclesResult> {
+	return runLoadCognitiveCycles({ dataClient, vault }, id, cursor)
 }
 
 export { MOBILE_APP_VERSION }

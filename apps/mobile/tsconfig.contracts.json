@@ -22,6 +22,7 @@
     "services/task-service.ts",
     "services/issue-service.ts",
     "services/activity-service.ts",
+    "services/cognitive-service.ts",
     "services/mobile-query-cache.ts",
     "services/mobile-cache-store.ts",
     "services/mobile-session-gate.ts",

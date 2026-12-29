@@ -1,0 +1,90 @@
+<template>
+	<view class="runs-tab">
+		<view class="runs-head">
+			<text class="runs-title">运行</text>
+			<GlassButton label="刷新运行" variant="secondary" @click="reload" />
+		</view>
+		<text class="runs-notice">仅展示 Core 权威认知会话与最近上报的只读快照；不代表进程存活，也不提供控制。</text>
+		<AppStateView v-if="showStateOnly" :kind="viewState" :title="failureTitle" :message="failureMessage" action-label="重新加载" @action="reload" />
+		<template v-else>
+			<text v-if="items.length === 0" class="runs-empty">暂无认知会话。</text>
+			<GlassCard v-for="item in items" :key="item.id" class="run-item">
+				<view class="run-row">
+					<text class="run-title">认知会话 {{ item.id.slice(0, 8) }}</text>
+					<GlassBadge :label="item.status" tone="info" />
+				</view>
+				<text class="run-meta">根任务 {{ item.rootTaskId }} · 来源 {{ item.origin }} · 控制器 {{ item.controller }} · 修订 {{ item.revision }}</text>
+				<text class="run-meta">{{ describeRecentReport(item.lastCycleAt) }}</text>
+				<GlassButton label="查看只读详情" variant="secondary" @click="openDetail(item.id)" />
+			</GlassCard>
+			<GlassButton v-if="nextCursor !== null" label="加载更多" variant="secondary" block @click="loadMore" />
+		</template>
+		<GlassSheet :visible="detailVisible" title="认知会话（只读）" subtitle="Core 权威快照" @close="detailVisible = false">
+			<AppStateView v-if="detailLoading" kind="loading" />
+			<view v-else-if="detail !== null">
+				<text class="run-detail">状态 {{ detail.session.status }} · 修订 {{ detail.session.revision }} · 周期 {{ detail.cycleCount }} · 决策 {{ detail.decisionCount }}</text>
+				<text class="run-detail">{{ describeRecentReport(detail.state === null ? null : detail.state.dataUpdatedAt) }}</text>
+				<text v-if="detail.state !== null" class="run-detail">进度 {{ detail.state.progress.completed }}/{{ detail.state.progress.total }} · 最近活动 {{ detail.state.progress.lastActivityAt ?? '—' }}</text>
+				<text v-if="detail.state !== null" class="run-detail">当前任务 {{ detail.state.execution.currentTaskTitle ?? '—' }} · 最近上报 {{ detail.state.execution.lastReportedAt }}</text>
+				<text class="runs-subtitle">真实执行周期记录</text>
+				<text v-if="cycles.length === 0" class="run-detail">暂无周期记录。</text>
+				<text v-for="c in cycles" :key="c.id" class="run-detail">#{{ c.seq }} · {{ c.status }} · {{ c.startedAt }} · {{ c.decision ?? '—' }} · verifyOk={{ c.verifyOk !== false }}</text>
+			</view>
+		</GlassSheet>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed, onMounted, ref } from 'vue'
+	import AppStateView from '../state/AppStateView.uvue'
+	import GlassBadge from '../glass/GlassBadge.uvue'
+	import GlassButton from '../glass/GlassButton.uvue'
+	import GlassCard from '../glass/GlassCard.uvue'
+	import GlassSheet from '../glass/GlassSheet.uvue'
+	import { presentMobileFailure } from '../../services/mobile-view-state'
+	import type { MobileViewState } from '../../services/mobile-view-state'
+	import type { MobileCognitiveCycle, MobileCognitiveSession, MobileCognitiveSessionDetail } from '../../contracts/mobile-contracts'
+	import { describeRecentReport } from '../../services/cognitive-service'
+	import { loadCognitiveCyclesData, loadCognitiveSessionDetailData, loadCognitiveSessionsData } from '../../services/native-runtime'
+
+	const viewState = ref<MobileViewState>('loading')
+	const failureTitle = ref(''); const failureMessage = ref('')
+	const items = ref<MobileCognitiveSession[]>([])
+	const nextCursor = ref<string | null>(null)
+	const detailVisible = ref(false); const detailLoading = ref(false)
+	const detail = ref<MobileCognitiveSessionDetail | null>(null)
+	const cycles = ref<MobileCognitiveCycle[]>([])
+	const showStateOnly = computed(() => viewState.value === 'loading' || viewState.value === 'error' || viewState.value === 'offline' || viewState.value === 'permission_denied')
+	function applyFailure(f: { code: string; title: string; message: string }): void { const p = presentMobileFailure(f as never); failureTitle.value = p.title; failureMessage.value = p.message }
+	async function reload(): Promise<void> {
+		const r = await loadCognitiveSessionsData()
+		viewState.value = r.state; items.value = r.page === null ? [] : r.page.items; nextCursor.value = r.page === null ? null : r.page.nextCursor
+		if (r.failure !== null) applyFailure(r.failure)
+	}
+	async function loadMore(): Promise<void> {
+		if (nextCursor.value === null) return
+		const r = await loadCognitiveSessionsData(nextCursor.value)
+		if (r.page !== null) { items.value = items.value.concat(r.page.items); nextCursor.value = r.page.nextCursor }
+	}
+	async function openDetail(id: string): Promise<void> {
+		detailVisible.value = true; detailLoading.value = true; detail.value = null; cycles.value = []
+		const r = await loadCognitiveSessionDetailData(id); detailLoading.value = false; detail.value = r.detail
+		if (r.failure !== null) applyFailure(r.failure)
+		const c = await loadCognitiveCyclesData(id); cycles.value = c.page === null ? [] : c.page.items
+	}
+	onMounted(() => { void reload() })
+</script>
+
+<style>
+	.runs-tab { flex-direction: column; }
+	.runs-head { flex-direction: row; align-items: center; justify-content: space-between; }
+	.runs-title { font-size: 18px; font-weight: 700; color: #F4F7FC; }
+	.runs-notice { margin: 6px 0; font-size: 12px; line-height: 18px; color: #A8B3C5; }
+	.runs-empty { font-size: 13px; color: #A8B3C5; }
+	.run-item { padding: 12px 14px; margin-bottom: 8px; }
+	.run-row { flex-direction: row; align-items: center; justify-content: space-between; }
+	.run-title { font-size: 15px; font-weight: 600; color: #F4F7FC; }
+	.run-meta { margin-top: 3px; font-size: 12px; line-height: 18px; color: #748198; }
+	.run-detail { margin-top: 4px; font-size: 13px; line-height: 20px; color: #A8B3C5; }
+	.runs-subtitle { margin-top: 10px; font-size: 15px; font-weight: 700; color: #F4F7FC; }
+</style>
