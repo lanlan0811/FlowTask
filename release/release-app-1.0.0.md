@@ -27,7 +27,7 @@ FlowTask Android 1.0.0 是首个正式移动端版本。手机通过桌面端托
 - `CAMERA`：仅用于扫描桌面端本地生成的配对二维码；二维码在设备本地解码，不上传到第三方服务。
 - 不集成广告、统计或行为分析 SDK；`uniStatistics` 关闭。
 - 设备凭证只保存在 Android Keystore 加密保险库，不进入 `uni.setStorage`、普通文件、日志、崩溃报告或系统备份。
-- 应用关闭系统备份与设备迁移（`allowBackup=false`、`fullBackupContent` 与 `dataExtractionRules` 全量排除），避免恢复备份时复活已撤销设备。
+- 源码声明 `allowBackup=false`，并通过 `fullBackupContent` 与 `dataExtractionRules` 排除全部五个应用数据域；DCloud 5.41 云端模板仍会把合并后的 `allowBackup` 置为 `true`，因此不把该标志当作唯一保护。设备凭证与缓存位于 `noBackupFilesDir`/Android Keystore，且备份与设备迁移规则全量排除，恢复备份不会复活已撤销设备或带入明文 Token/敏感缓存。
 - 应用私有目录、日志与合并 Manifest 不保存明文 Token 或敏感缓存；错误响应只展示稳定错误码对应的用户文案，不回显服务端堆栈、路径、SQL 或秘密。
 
 ## 安全设计与修复

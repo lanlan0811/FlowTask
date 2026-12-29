@@ -58,6 +58,24 @@ if (manifest['app-android']?.distribute?.packagename !== release.packageName) {
 if (manifest['app-android']?.distribute?.minSdkVersion !== release.minSdkVersion) {
   fail('manifest.json minSdkVersion 与发布配置不一致')
 }
+const excludedPermissions = manifest['app-android']?.distribute?.excludePermissions
+if (!Array.isArray(excludedPermissions)) {
+  fail('manifest.json 缺少 excludePermissions 最小权限收敛配置')
+} else {
+  for (const permission of [
+    'WRITE_EXTERNAL_STORAGE',
+    'READ_EXTERNAL_STORAGE',
+    'READ_MEDIA_IMAGES',
+    'READ_MEDIA_VIDEO',
+    'READ_MEDIA_VISUAL_USER_SELECTED',
+    'RECORD_AUDIO',
+    'READ_PHONE_STATE'
+  ]) {
+    if (!excludedPermissions.some((entry) => String(entry).includes(`android.permission.${permission}`))) {
+      fail(`manifest.json excludePermissions 缺少 ${permission}`)
+    }
+  }
+}
 if (!mobileConfig.includes(`MOBILE_APP_VERSION = '${release.versionName}'`)) {
   fail('移动端 MOBILE_APP_VERSION 与发布配置不一致')
 }
