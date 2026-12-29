@@ -21,6 +21,7 @@
 			<scroll-view v-show="activeTab === 'tasks'" class="tab-scroll" direction="vertical">
 				<view class="tab-content">
 					<TasksTab />
+					<IssuesEvidenceTab />
 				</view>
 			</scroll-view>
 
@@ -98,6 +99,7 @@
 	import SolidSurface from '../../components/glass/SolidSurface.uvue'
 	import HomeDashboard from '../../components/home/HomeDashboard.uvue'
 	import TasksTab from '../../components/tasks/TasksTab.uvue'
+	import IssuesEvidenceTab from '../../components/tasks/IssuesEvidenceTab.uvue'
 	import { MOBILE_TAB_ITEMS } from '../../theme/navigation'
 	import type { MobileTabId } from '../../theme/navigation'
 	import { useGlassRuntime } from '../../composables/use-glass-runtime'

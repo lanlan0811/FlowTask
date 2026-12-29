@@ -1,0 +1,167 @@
+<template>
+	<view class="issues-tab">
+		<view class="issues-head">
+			<text class="issues-title">问题与证据</text>
+			<GlassButton v-if="canCreateIssue" label="新建问题" variant="secondary" @click="openCreateIssue" />
+		</view>
+		<view class="issues-filter-row">
+			<GlassButton v-for="option in severityOptions" :key="option.value" :label="option.label"
+				:variant="severityFilter === option.value ? 'primary' : 'secondary'" @click="setSeverity(option.value)" />
+		</view>
+		<StateBanner v-if="writeForbiddenText.length > 0" kind="permission_denied" :message="writeForbiddenText" />
+		<AppStateView v-if="showStateOnly" :kind="viewState" :title="failureTitle" :message="failureMessage" action-label="重新加载" @action="load" />
+		<text v-else-if="issues.length === 0" class="issues-empty">暂无问题。</text>
+		<GlassCard v-for="issue in issues" :key="issue.id" class="issue-card">
+			<view class="issue-title-row">
+				<text class="issue-title">{{ issue.title }}</text>
+				<GlassBadge :label="severityLabel(issue.severity)" :tone="issue.severity === 'fatal' || issue.severity === 'serious' ? 'danger' : 'warning'" />
+			</view>
+			<text class="issue-meta">{{ issueStatusLabel(issue.status) }} · 关联任务 {{ issue.taskId }} · 修订 {{ issue.revision }} · {{ formatLocalTime(issue.updatedAt) }}</text>
+			<GlassButton label="查看问题详情" variant="secondary" @click="openIssue(issue.id)" />
+		</GlassCard>
+
+		<GlassSheet :visible="detailVisible" :title="detailTitle" subtitle="问题详情（只读）" @close="closeIssue">
+			<AppStateView v-if="detailLoading" kind="loading" />
+			<view v-else-if="detail !== null">
+				<text class="issue-detail-line">状态 {{ issueStatusLabel(detail.status) }} · 严重度 {{ severityLabel(detail.severity) }} · 修订 {{ detail.revision }}</text>
+				<text class="issue-detail-description">{{ safeEvidenceText(detail.description) }}</text>
+				<text class="issue-detail-line">关联任务 {{ detail.taskId }} · 处理记录 {{ detail.verifications.length }} 条</text>
+				<text class="issue-detail-line">验收标准 {{ detail.criteria.length }} 条</text>
+				<text class="issues-subtitle">证据（只读列表）</text>
+				<text v-if="evidenceItems.length === 0" class="issue-detail-line">暂无证据。</text>
+				<view v-for="item in evidenceItems" :key="item.id" class="evidence-item">
+					<text class="issue-detail-line">{{ item.kind }} · {{ item.title }} · {{ item.source }}</text>
+					<text v-if="item.content !== undefined" class="issue-detail-description">{{ safeEvidenceText(item.content) }}</text>
+					<text class="issue-detail-line">{{ formatLocalDateTime(item.createdAt) }}</text>
+				</view>
+				<text class="issues-subtitle">Git 证据（只读）</text>
+				<text v-if="gitItems.length === 0" class="issue-detail-line">暂无 Git 证据。</text>
+				<text v-for="commit in gitItems" :key="commit.id" class="issue-detail-line">{{ commit.sha.slice(0, 8) }} · {{ commit.subject }} · {{ commit.author }}</text>
+				<StateBanner v-if="feedback.length > 0" kind="stale" :message="feedback" />
+				<GlassButton v-if="canCreateEvidence" label="添加文本/链接证据" variant="secondary" @click="beginEvidence" />
+				<view v-if="evidenceForm" class="issue-form">
+					<GlassButton label="文本" :variant="evidenceKind === 'note' ? 'primary' : 'secondary'" @click="evidenceKind = 'note'" />
+					<GlassButton label="链接" :variant="evidenceKind === 'link' ? 'primary' : 'secondary'" @click="evidenceKind = 'link'" />
+					<input class="issue-input" v-model="evidenceTitle" placeholder="证据标题" :maxlength="200" />
+					<textarea class="issue-textarea" v-model="evidenceContent" placeholder="证据内容或链接" />
+					<GlassButton label="提交证据" variant="primary" :disabled="busy" @click="saveEvidence" />
+				</view>
+			</view>
+		</GlassSheet>
+
+		<GlassSheet :visible="createVisible" title="新建问题" subtitle="关联任务" @close="createVisible = false">
+			<view class="issue-form">
+				<input class="issue-input" v-model="newTaskId" placeholder="关联任务 ID" />
+				<input class="issue-input" v-model="newTaskRevision" type="number" placeholder="任务当前修订号（expectedTaskRevision）" />
+				<input class="issue-input" v-model="newTitle" placeholder="问题标题" :maxlength="200" />
+				<textarea class="issue-textarea" v-model="newDescription" placeholder="问题描述" />
+				<GlassButton label="创建问题" variant="primary" :disabled="busy" @click="saveIssue" />
+				<text v-if="createMessage.length > 0" class="issue-detail-line">{{ createMessage }}</text>
+			</view>
+		</GlassSheet>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed, onMounted, ref } from 'vue'
+	import AppStateView from '../state/AppStateView.uvue'
+	import StateBanner from '../state/StateBanner.uvue'
+	import GlassBadge from '../glass/GlassBadge.uvue'
+	import GlassButton from '../glass/GlassButton.uvue'
+	import GlassCard from '../glass/GlassCard.uvue'
+	import GlassSheet from '../glass/GlassSheet.uvue'
+	import { formatLocalDateTime, formatLocalTime } from '../../services/format'
+	import { presentMobileFailure } from '../../services/mobile-view-state'
+	import type { MobileViewState } from '../../services/mobile-view-state'
+	import type { MobileEvidenceItem, MobileGitCommitItem, MobileIssueDetail, MobileIssueSeverity, MobileIssueStatus, MobileIssueSummary } from '../../contracts/mobile-contracts'
+	import { issueWriteFailureMessage, safeEvidenceText } from '../../services/issue-service'
+	import { makeIdempotencyKey } from '../../services/task-service'
+	import {
+		createEvidenceData, createIssueData, loadEvidenceListData, loadGitEvidenceListData,
+		loadIssueDetailData, loadIssueListData, loadTaskDetailData, readSavedSessionSummary
+	} from '../../services/native-runtime'
+
+	const severityOptions = [
+		{ value: '' as MobileIssueSeverity | '', label: '全部' },
+		{ value: 'fatal' as MobileIssueSeverity, label: '致命' },
+		{ value: 'serious' as MobileIssueSeverity, label: '严重' },
+		{ value: 'normal' as MobileIssueSeverity, label: '普通' },
+		{ value: 'suggestion' as MobileIssueSeverity, label: '建议' }
+	]
+	const viewState = ref<MobileViewState>('loading')
+	const failureTitle = ref(''); const failureMessage = ref('')
+	const issues = ref<MobileIssueSummary[]>([])
+	const severityFilter = ref<MobileIssueSeverity | ''>('')
+	const detailVisible = ref(false); const detailLoading = ref(false); const detail = ref<MobileIssueDetail | null>(null)
+	const evidenceItems = ref<MobileEvidenceItem[]>([]); const gitItems = ref<MobileGitCommitItem[]>([])
+	const evidenceForm = ref(false); const evidenceKind = ref<'note' | 'link'>('note')
+	const evidenceTitle = ref(''); const evidenceContent = ref(''); const feedback = ref(''); const busy = ref(false)
+	const createVisible = ref(false); const newTaskId = ref(''); const newTaskRevision = ref(''); const newTitle = ref(''); const newDescription = ref(''); const createMessage = ref('')
+	const taskRevision = ref(0)
+	const summary = readSavedSessionSummary()
+	const perms = summary === null ? [] : summary.permissions
+	const canCreateIssue = perms.indexOf('issues:create') >= 0
+	const canCreateEvidence = perms.indexOf('evidence:create') >= 0
+	const writeForbiddenText = computed(() => perms.length === 0 ? '尚未连接或没有问题权限；只读。' : (!canCreateIssue && !canCreateEvidence ? '当前设备只有问题只读权限，写操作已禁用。' : ''))
+	const showStateOnly = computed(() => viewState.value === 'loading' || viewState.value === 'error' || viewState.value === 'offline' || viewState.value === 'permission_denied')
+	const detailTitle = computed(() => detail.value === null ? '问题详情' : detail.value.title)
+
+	function severityLabel(v: string): string { if (v === 'fatal') return '致命'; if (v === 'serious') return '严重'; if (v === 'normal') return '普通'; return '建议' }
+	function issueStatusLabel(v: MobileIssueStatus): string { if (v === 'open') return '待处理'; if (v === 'in_progress') return '处理中'; return '已解决' }
+	function applyFailure(f: { code: string; title: string; message: string }): void { const p = presentMobileFailure(f as never); failureTitle.value = p.title; failureMessage.value = p.message }
+	async function load(): Promise<void> {
+		const r = await loadIssueListData({ severity: severityFilter.value === '' ? undefined : severityFilter.value })
+		viewState.value = r.state; issues.value = r.page === null ? [] : r.page.items
+		if (r.failure !== null) applyFailure(r.failure)
+	}
+	function setSeverity(v: MobileIssueSeverity | ''): void { severityFilter.value = v; void load() }
+	async function openIssue(id: string): Promise<void> {
+		detailVisible.value = true; detailLoading.value = true; feedback.value = ''; evidenceForm.value = false
+		const r = await loadIssueDetailData(id); detailLoading.value = false; detail.value = r.detail
+		if (r.detail !== null) {
+			const ev = await loadEvidenceListData(r.detail.taskId); evidenceItems.value = ev.page === null ? [] : ev.page.items
+			const git = await loadGitEvidenceListData(r.detail.taskId); gitItems.value = git.list === null ? [] : git.list.items
+			const td = await loadTaskDetailData(r.detail.taskId); taskRevision.value = td.detail === null ? 0 : td.detail.task.revision
+		}
+	}
+	function closeIssue(): void { detailVisible.value = false; detail.value = null; evidenceForm.value = false }
+	function beginEvidence(): void { evidenceForm.value = true; evidenceKind.value = 'note'; evidenceTitle.value = ''; evidenceContent.value = ''; feedback.value = '' }
+	async function saveEvidence(): Promise<void> {
+		if (detail.value === null || busy.value) return
+		busy.value = true
+		const r = await createEvidenceData(detail.value.taskId, { expectedTaskRevision: taskRevision.value, kind: evidenceKind.value, title: evidenceTitle.value, content: evidenceContent.value, issueId: detail.value.id }, makeIdempotencyKey())
+		busy.value = false
+		if (r.ok) { feedback.value = '证据已提交'; evidenceForm.value = false; await openIssue(detail.value.id) }
+		else feedback.value = issueWriteFailureMessage(r.failure!)
+	}
+	function openCreateIssue(): void { newTaskId.value = ''; newTaskRevision.value = ''; newTitle.value = ''; newDescription.value = ''; createMessage.value = ''; createVisible.value = true }
+	async function saveIssue(): Promise<void> {
+		if (busy.value) return
+		const rev = Number(newTaskRevision.value)
+		if (newTaskId.value.trim().length === 0 || newTitle.value.trim().length === 0 || !Number.isInteger(rev) || rev < 1) { createMessage.value = '请填写任务 ID、任务修订号与问题标题。'; return }
+		busy.value = true
+		const r = await createIssueData({ taskId: newTaskId.value.trim(), expectedTaskRevision: rev, title: newTitle.value.trim(), description: newDescription.value }, makeIdempotencyKey())
+		busy.value = false
+		if (r.ok) { createVisible.value = false; await load() } else createMessage.value = issueWriteFailureMessage(r.failure!)
+	}
+	onMounted(() => { void load() })
+</script>
+
+<style>
+	.issues-tab { flex-direction: column; margin-top: 16px; }
+	.issues-head { flex-direction: row; align-items: center; justify-content: space-between; }
+	.issues-title { font-size: 18px; font-weight: 700; color: #F4F7FC; }
+	.issues-filter-row { flex-direction: row; flex-wrap: wrap; margin: 8px 0; }
+	.issues-empty { font-size: 13px; color: #A8B3C5; margin: 8px 0; }
+	.issue-card { padding: 12px 14px; margin-bottom: 8px; }
+	.issue-title-row { flex-direction: row; align-items: flex-start; justify-content: space-between; }
+	.issue-title { flex: 1; padding-right: 8px; font-size: 15px; font-weight: 600; color: #F4F7FC; }
+	.issue-meta { margin-top: 3px; font-size: 12px; color: #748198; }
+	.issue-detail-line { margin-top: 4px; font-size: 13px; line-height: 20px; color: #A8B3C5; }
+	.issue-detail-description { margin-top: 6px; font-size: 14px; line-height: 22px; color: #F4F7FC; }
+	.issues-subtitle { margin-top: 12px; font-size: 15px; font-weight: 700; color: #F4F7FC; }
+	.evidence-item { padding: 8px 0; border-bottom-width: 1px; border-bottom-style: solid; border-bottom-color: rgba(220,232,255,0.1); }
+	.issue-form { margin-top: 8px; }
+	.issue-input { height: 44px; padding: 0 12px; margin-top: 6px; border-radius: 12px; border-width: 1px; border-style: solid; border-color: rgba(220,232,255,0.24); background-color: #0D1420; color: #F4F7FC; font-size: 14px; }
+	.issue-textarea { height: 80px; padding: 8px 12px; margin-top: 6px; border-radius: 12px; border-width: 1px; border-style: solid; border-color: rgba(220,232,255,0.24); background-color: #0D1420; color: #F4F7FC; font-size: 14px; }
+</style>

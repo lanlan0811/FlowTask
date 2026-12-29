@@ -27,7 +27,21 @@ import {
 	type TaskTreeResult,
 	type TaskWriteResult
 } from './task-service'
-import type { MobileCreateTaskRequest, MobileTaskProgressRequest, MobileTaskSummary, MobileUpdateTaskRequest } from '../contracts/mobile-contracts'
+import type { MobileCreateEvidenceRequest, MobileCreateIssueRequest, MobileCreateTaskRequest, MobileTaskProgressRequest, MobileTaskSummary, MobileUpdateTaskRequest } from '../contracts/mobile-contracts'
+import {
+	createEvidence as runCreateEvidence,
+	createIssue as runCreateIssue,
+	loadEvidenceList as runLoadEvidenceList,
+	loadGitEvidenceList as runLoadGitEvidenceList,
+	loadIssueDetail as runLoadIssueDetail,
+	loadIssueList as runLoadIssueList,
+	type EvidenceListResult,
+	type GitListResult,
+	type IssueDetailResult,
+	type IssueListFilters,
+	type IssueListResult,
+	type IssueWriteResult
+} from './issue-service'
 import type { DeviceIdentity, SessionSummary } from './models'
 import { summarizeSession } from './models'
 import { createPairingFlow, type PairingOutcome, type PairingProgress } from './pairing-flow'
@@ -195,6 +209,25 @@ export function updateTaskData(taskId: string, body: MobileUpdateTaskRequest): P
 
 export function reportTaskProgressData(taskId: string, body: MobileTaskProgressRequest, key: string): Promise<TaskWriteResult<MobileTaskSummary>> {
 	return runReportTaskProgress({ dataClient, vault }, taskId, body, key)
+}
+
+export function loadIssueListData(filters: IssueListFilters = {}): Promise<IssueListResult> {
+	return runLoadIssueList({ dataClient, vault }, filters)
+}
+export function loadIssueDetailData(id: string): Promise<IssueDetailResult> {
+	return runLoadIssueDetail({ dataClient, vault }, id)
+}
+export function loadEvidenceListData(taskId: string): Promise<EvidenceListResult> {
+	return runLoadEvidenceList({ dataClient, vault }, taskId)
+}
+export function loadGitEvidenceListData(taskId: string): Promise<GitListResult> {
+	return runLoadGitEvidenceList({ dataClient, vault }, taskId)
+}
+export function createIssueData(body: MobileCreateIssueRequest, key: string): Promise<IssueWriteResult<import('../contracts/mobile-contracts').MobileIssueSummary>> {
+	return runCreateIssue({ dataClient, vault }, body, key)
+}
+export function createEvidenceData(taskId: string, body: MobileCreateEvidenceRequest, key: string): Promise<IssueWriteResult<import('../contracts/mobile-contracts').MobileEvidenceItem>> {
+	return runCreateEvidence({ dataClient, vault }, taskId, body, key)
 }
 
 export { MOBILE_APP_VERSION }
