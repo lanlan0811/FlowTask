@@ -28,6 +28,7 @@ import {
 	type TaskWriteResult
 } from './task-service'
 import type { MobileCreateEvidenceRequest, MobileCreateIssueRequest, MobileCreateTaskRequest, MobileTaskProgressRequest, MobileTaskSummary, MobileUpdateTaskRequest } from '../contracts/mobile-contracts'
+import { loadActivityList as runLoadActivityList, type ActivityListResult } from './activity-service'
 import {
 	createEvidence as runCreateEvidence,
 	createIssue as runCreateIssue,
@@ -228,6 +229,9 @@ export function createIssueData(body: MobileCreateIssueRequest, key: string): Pr
 }
 export function createEvidenceData(taskId: string, body: MobileCreateEvidenceRequest, key: string): Promise<IssueWriteResult<import('../contracts/mobile-contracts').MobileEvidenceItem>> {
 	return runCreateEvidence({ dataClient, vault }, taskId, body, key)
+}
+export function loadActivityData(cursor?: string): Promise<ActivityListResult> {
+	return runLoadActivityList({ dataClient, vault }, cursor)
 }
 
 export { MOBILE_APP_VERSION }
