@@ -17,6 +17,7 @@
     "services/http-client.ts",
     "services/mobile-api.ts",
     "services/mobile-data-client.ts",
+    "services/mobile-event-client.ts",
     "services/home-dashboard-service.ts",
     "services/task-service.ts",
     "services/issue-service.ts",
