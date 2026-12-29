@@ -3,6 +3,7 @@ import type { MobileFailure } from './mobile-errors'
 /** 统一业务状态：页面只依赖这 7 种受控状态，不自行猜测错误原因。 */
 export type MobileViewState =
 	| 'loading'
+	| 'success'
 	| 'empty'
 	| 'error'
 	| 'offline'

@@ -1,0 +1,252 @@
+<template>
+	<view class="home-dashboard">
+		<view class="home-top">
+			<text class="home-eyebrow">当前主机</text>
+			<text class="home-host">{{ hostName }}</text>
+			<view class="home-connection-row">
+				<GlassBadge :label="connectionLabel" :tone="connectionTone" />
+				<text class="home-last-sync">最后同步 {{ lastSyncText }}</text>
+			</view>
+		</view>
+
+		<AppStateView
+			v-if="showStateOnly"
+			:kind="state"
+			:title="stateTitle"
+			:message="stateMessage"
+			:action-label="stateAction"
+			@action="handleStateAction"
+		/>
+
+		<view v-else-if="dashboard !== null" class="home-content">
+			<StateBanner v-if="state === 'empty'" kind="empty" message="暂无任务，桌面端还没有可展示的记录。" />
+			<StateBanner
+				v-if="state === 'stale'"
+				kind="stale"
+				:message="'数据可能已过期：当前显示上次成功同步的只读缓存。'"
+				action-label="重新验证并刷新"
+				@action="handleRetry"
+			/>
+			<StateBanner
+				v-if="state === 'partial_failure'"
+				kind="partial_failure"
+				:message="'部分模块加载失败：' + failedSections.join('、')"
+				action-label="重试失败模块"
+				@action="handleRetry"
+			/>
+
+			<text class="home-section-title">任务统计</text>
+			<GlassCard class="home-stats-card">
+				<view class="home-stats-grid">
+					<view v-for="stat in taskStats" :key="stat.label" class="home-stat">
+						<text class="home-stat-value">{{ stat.value }}</text>
+						<text class="home-stat-label">{{ stat.label }}</text>
+					</view>
+				</view>
+			</GlassCard>
+
+			<text class="home-section-title">问题概览</text>
+			<GlassCard class="home-stats-card">
+				<view class="home-stats-grid home-issue-grid">
+					<view v-for="stat in issueStats" :key="stat.label" class="home-stat">
+						<text class="home-stat-value">{{ stat.value }}</text>
+						<text class="home-stat-label">{{ stat.label }}</text>
+					</view>
+				</view>
+			</GlassCard>
+
+			<view class="home-section-head">
+				<text class="home-section-title">待处理事项</text>
+				<text class="home-count">{{ dashboard.attentionCount }} 项</text>
+			</view>
+			<GlassCard v-if="attentionItems.length === 0" class="home-empty-card">
+				<text class="home-empty-text">暂无待处理事项。</text>
+			</GlassCard>
+			<GlassCard v-for="item in attentionItems" :key="item.kind + ':' + item.id" class="home-item-card">
+				<view class="home-item-title-row">
+					<text class="home-item-title">{{ item.title }}</text>
+					<GlassBadge :label="attentionReasonLabel(item.reason)" tone="warning" />
+				</view>
+				<text class="home-item-meta">{{ item.kind === 'issue' ? '问题' : '任务' }} · {{ formatLocalTime(item.updatedAt) }}</text>
+			</GlassCard>
+
+			<text class="home-section-title">最近动态</text>
+			<GlassCard v-if="recentActivity.length === 0" class="home-empty-card">
+				<text class="home-empty-text">暂无最近动态。</text>
+			</GlassCard>
+			<GlassCard v-for="activity in recentActivity" :key="activity.id" class="home-item-card">
+				<text class="home-activity-summary">{{ activity.summary }}</text>
+				<text class="home-item-meta">{{ activityCategoryLabel(activity.category) }} · {{ formatLocalTime(activity.occurredAt) }}</text>
+			</GlassCard>
+
+			<GlassButton label="刷新首页" variant="secondary" block @click="handleRetry" />
+			<text class="home-footnote">数据来自桌面端 Core 受限查询服务 · 生成于 {{ formatLocalDateTime(dashboard.generatedAt) }}</text>
+		</view>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed, ref } from 'vue'
+	import AppStateView from '../state/AppStateView.uvue'
+	import StateBanner from '../state/StateBanner.uvue'
+	import GlassBadge from '../glass/GlassBadge.uvue'
+	import GlassButton from '../glass/GlassButton.uvue'
+	import GlassCard from '../glass/GlassCard.uvue'
+	import { formatLocalDateTime, formatLocalTime } from '../../services/format'
+	import { presentMobileFailure } from '../../services/mobile-view-state'
+	import type { MobileViewState } from '../../services/mobile-view-state'
+	import type { HomeDashboardData } from '../../services/home-dashboard-service'
+	import { loadHomeDashboard, readSavedSessionSummary } from '../../services/native-runtime'
+	import type { SessionSummary } from '../../services/models'
+
+	type StatRow = { label: string; value: number }
+	type Props = { preview?: HomeDashboardData | null }
+	const props = withDefaults(defineProps<Props>(), { preview: null })
+
+	const state = ref<MobileViewState>('loading')
+	const dashboard = ref<HomeDashboardData | null>(null)
+	const failedSections = ref<string[]>([])
+	const stateTitle = ref('')
+	const stateMessage = ref('')
+	const stateAction = ref('')
+	const failureCode = ref('')
+	const summary = ref<SessionSummary | null>(null)
+
+	const hostName = computed(() => {
+		if (summary.value === null) return 'FlowTask 主机'
+		return summary.value.server.serverName.length > 0 ? summary.value.server.serverName : 'FlowTask 主机'
+	})
+	const connectionLabel = computed(() => {
+		if (state.value === 'loading') return '验证中'
+		if (state.value === 'success' || state.value === 'empty' || state.value === 'partial_failure') return '已连接'
+		if (state.value === 'stale' || state.value === 'offline') return '未连接'
+		return '连接异常'
+	})
+	const connectionTone = computed(() =>
+		state.value === 'success' || state.value === 'empty' || state.value === 'partial_failure'
+			? 'success'
+			: state.value === 'loading' ? 'info' : state.value === 'stale' || state.value === 'offline' ? 'warning' : 'danger'
+	)
+	const lastSyncText = computed(() => {
+		const value = dashboard.value !== null && dashboard.value.lastSuccessfulSyncAt.length > 0
+			? dashboard.value.lastSuccessfulSyncAt
+			: (summary.value !== null ? summary.value.lastSyncAt : '')
+		return formatLocalDateTime(value)
+	})
+	const showStateOnly = computed(() =>
+		state.value === 'error' || state.value === 'offline' || state.value === 'permission_denied' || dashboard.value === null
+	)
+	const taskStats = computed<StatRow[]>(() => {
+		if (dashboard.value === null) return []
+		const t = dashboard.value.taskCounts
+		return [
+			{ label: '任务总数', value: t.total },
+			{ label: '待办', value: t.pending },
+			{ label: '进行中', value: t.inProgress },
+			{ label: '已完成', value: t.completed },
+			{ label: '已取消', value: t.cancelled },
+			{ label: '依赖阻塞', value: t.blockedByDependencies }
+		]
+	})
+	const issueStats = computed<StatRow[]>(() => {
+		if (dashboard.value === null) return []
+		const i = dashboard.value.issueCounts
+		return [
+			{ label: '待处理', value: i.open },
+			{ label: '处理中', value: i.inProgress },
+			{ label: '严重未关闭', value: i.severeOpen }
+		]
+	})
+	const attentionItems = computed(() => dashboard.value === null ? [] : dashboard.value.attention.slice(0, 20))
+	const recentActivity = computed(() => dashboard.value === null ? [] : dashboard.value.recentActivity.slice(0, 5))
+
+	function attentionReasonLabel(reason: string): string {
+		if (reason === 'issue_open') return '待处理问题'
+		if (reason === 'issue_in_progress') return '处理中问题'
+		if (reason === 'unmet_dependency') return '依赖未完成'
+		if (reason === 'manual_review_pending') return '待人工复核'
+		return reason
+	}
+
+	function activityCategoryLabel(category: string): string {
+		if (category === 'task') return '任务'
+		if (category === 'issue') return '问题'
+		if (category === 'evidence') return '证据'
+		if (category === 'cognitive_session') return '认知会话'
+		if (category === 'delivery_gate') return 'Delivery Gate'
+		return category
+	}
+
+	async function handleRetry(): Promise<void> {
+		state.value = 'loading'
+		stateTitle.value = ''
+		stateMessage.value = ''
+		stateAction.value = ''
+		summary.value = readSavedSessionSummary()
+		const loaded = await loadHomeDashboard()
+		dashboard.value = loaded.data
+		failedSections.value = loaded.failedSections
+		state.value = loaded.state
+		if (loaded.failure !== null) {
+			const presented = presentMobileFailure(loaded.failure)
+			failureCode.value = loaded.failure.code
+			stateTitle.value = presented.title
+			stateMessage.value = presented.message
+			stateAction.value = presented.actionLabel
+		} else if (loaded.state === 'empty') {
+			stateTitle.value = '暂无任务'
+			stateMessage.value = '桌面端还没有任务；可在具备 tasks:create 权限并连接成功后使用任务功能。'
+			stateAction.value = ''
+		} else if (loaded.state === 'success') {
+			stateTitle.value = ''
+			stateMessage.value = ''
+			stateAction.value = ''
+		}
+	}
+
+	function handleStateAction(): void {
+		const code = failureCode.value
+		if (code === 'UNAUTHENTICATED' || code === 'DEVICE_REVOKED' || code === 'IDENTITY_MISMATCH' ||
+			code.startsWith('TLS_')) {
+			uni.reLaunch({ url: '/pages/connect/index' })
+			return
+		}
+		void handleRetry()
+	}
+
+	onMounted(() => {
+		summary.value = readSavedSessionSummary()
+		if (props.preview !== null) {
+			dashboard.value = props.preview
+			state.value = 'success'
+			return
+		}
+		void handleRetry()
+	})
+</script>
+
+<style>
+	.home-dashboard { flex-direction: column; }
+	.home-top { margin-bottom: 12px; }
+	.home-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 1.2px; line-height: 16px; color: #7C9CFF; }
+	.home-host { font-size: 24px; font-weight: 700; line-height: 32px; color: #F4F7FC; }
+	.home-connection-row { flex-direction: row; align-items: center; margin-top: 5px; }
+	.home-last-sync { margin-left: 8px; font-size: 12px; line-height: 18px; color: #A8B3C5; }
+	.home-content { flex-direction: column; }
+	.home-section-title { margin-top: 16px; margin-bottom: 8px; font-size: 17px; font-weight: 700; line-height: 24px; color: #F4F7FC; }
+	.home-section-head { flex-direction: row; align-items: center; justify-content: space-between; }
+	.home-count { font-size: 12px; color: #A8B3C5; }
+	.home-stats-card { padding: 14px; }
+	.home-stats-grid { flex-direction: row; flex-wrap: wrap; }
+	.home-stat { width: 33.333%; padding: 8px 4px; }
+	.home-stat-value { font-size: 24px; font-weight: 700; line-height: 30px; color: #F4F7FC; }
+	.home-stat-label { font-size: 12px; line-height: 18px; color: #A8B3C5; }
+	.home-empty-card { padding: 14px; margin-bottom: 10px; }
+	.home-empty-text { font-size: 13px; color: #A8B3C5; }
+	.home-item-card { padding: 12px 14px; margin-bottom: 8px; }
+	.home-item-title-row { flex-direction: row; align-items: flex-start; justify-content: space-between; }
+	.home-item-title { flex: 1; padding-right: 8px; font-size: 15px; font-weight: 600; line-height: 22px; color: #F4F7FC; }
+	.home-item-meta { margin-top: 3px; font-size: 12px; line-height: 18px; color: #748198; }
+	.home-activity-summary { font-size: 14px; line-height: 21px; color: #F4F7FC; }
+	.home-footnote { margin-top: 8px; margin-bottom: 8px; font-size: 12px; line-height: 18px; color: #748198; text-align: center; }
+</style>

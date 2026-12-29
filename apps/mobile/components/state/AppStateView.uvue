@@ -28,6 +28,7 @@
 
 	const titles: Record<MobileViewState, string> = {
 		loading: '正在加载',
+		success: '已同步',
 		empty: '暂无内容',
 		error: '加载失败',
 		offline: '当前离线',
@@ -37,6 +38,7 @@
 	}
 	const messages: Record<MobileViewState, string> = {
 		loading: '正在从桌面端读取最新数据…',
+		success: '已从桌面端获取最新数据。',
 		empty: '桌面端目前没有可展示的记录。',
 		error: '读取数据失败，请稍后重试。',
 		offline: '无法连接桌面端。当前只显示上次成功同步的只读缓存，数据可能已过期；写操作已禁用。',

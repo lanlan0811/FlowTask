@@ -12,6 +12,8 @@ import type { LocalQrScanResult } from '../utils/local-qr-scanner'
 import { describeFailure } from './mobile-errors'
 import type { MobileFailure } from './mobile-errors'
 import { createMobileApi, type MobileApi } from './mobile-api'
+import { createMobileDataClient, type MobileDataClient } from './mobile-data-client'
+import { loadHomeDashboard as runLoadHomeDashboard, type HomeDashboardResult } from './home-dashboard-service'
 import type { DeviceIdentity, SessionSummary } from './models'
 import { summarizeSession } from './models'
 import { createPairingFlow, type PairingOutcome, type PairingProgress } from './pairing-flow'
@@ -41,6 +43,7 @@ const transport: SecureHttpsTransport = {
 	request: secureHttpsRequest
 }
 const api: MobileApi = createMobileApi(createSecureHttpClient(transport))
+const dataClient: MobileDataClient = createMobileDataClient(createSecureHttpClient(transport))
 const deps: SessionServiceDeps = {
 	api,
 	vault,
@@ -149,6 +152,11 @@ export function readGlassMaterialPolicy(): GlassMaterialPolicyReport {
 			reason: '玻璃策略不可用，使用实色降级'
 		}
 	}
+}
+
+/** 首页 Dashboard 的唯一业务入口：凭证、设备身份与原生网络都留在服务层内。 */
+export async function loadHomeDashboard(): Promise<HomeDashboardResult> {
+	return await runLoadHomeDashboard({ dataClient, vault, now: () => Date.now() })
 }
 
 export { MOBILE_APP_VERSION }

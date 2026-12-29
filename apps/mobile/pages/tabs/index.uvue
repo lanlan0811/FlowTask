@@ -14,18 +14,7 @@
 
 			<scroll-view v-show="activeTab === 'home'" class="tab-scroll" direction="vertical">
 				<view class="tab-content">
-					<GlassCard class="tabs-card">
-						<text class="tabs-card-title">首页外壳</text>
-						<text class="tabs-card-body">连接状态、真实任务统计、待处理事项与最近动态将在 M3-03 通过 /mobile/v1 接入。</text>
-					</GlassCard>
-					<SolidSurface class="tabs-receipt">
-						<text class="tabs-receipt-label">M3-01 外壳状态保留验证</text>
-						<text class="tabs-receipt-value">{{ stateCounts[0] }} 次</text>
-						<GlassButton label="本地状态 +1（仅外壳验收）" variant="secondary" block @click="bumpState(0)" />
-					</SolidSurface>
-					<view v-for="sample in backgroundSamples" :key="sample" class="tabs-sample">
-						<text class="tabs-sample-text">Glass 背景滚动样本 {{ sample }}</text>
-					</view>
+					<HomeDashboard />
 				</view>
 			</scroll-view>
 
@@ -115,6 +104,7 @@
 	import GlassSheet from '../../components/glass/GlassSheet.uvue'
 	import GlassTabBar from '../../components/glass/GlassTabBar.uvue'
 	import SolidSurface from '../../components/glass/SolidSurface.uvue'
+	import HomeDashboard from '../../components/home/HomeDashboard.uvue'
 	import { MOBILE_TAB_ITEMS } from '../../theme/navigation'
 	import type { MobileTabId } from '../../theme/navigation'
 	import { useGlassRuntime } from '../../composables/use-glass-runtime'
@@ -126,7 +116,6 @@
 	const safeTop = ref(0)
 	const safeBottom = ref(0)
 	const keyboardHeight = ref(0)
-	const backgroundSamples = [1, 2, 3, 4, 5, 6, 7, 8]
 	let keyboardListenerId = 0
 
 	const runtime = useGlassRuntime()

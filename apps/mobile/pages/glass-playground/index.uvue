@@ -17,6 +17,9 @@
 					<text class="playground-panel-text">当前视觉模式 {{ visualMode }} · 性能档位 {{ effectiveTier }} · 动效 {{ motionMode }}</text>
 				</SolidSurface>
 
+				<text class="playground-section-title">首页 Dashboard 布局预检（样例数据，非真实业务）</text>
+				<HomeDashboard :preview="homePreview" />
+
 				<text class="playground-section-title">材质与组件</text>
 				<GlassCard v-for="variant in glassVariants" :key="variant" :variant="variant" class="playground-gap">
 					<view class="playground-row">
@@ -40,7 +43,6 @@
 				<text class="playground-section-title">统一状态组件</text>
 				<AppStateView v-for="sample in stateSamples" :key="sample" :kind="sample" class="playground-gap" />
 				<StateBanner kind="stale" action-label="重新验证并刷新" @action="showToast('重新验证并刷新')" />
-
 				<text class="playground-section-title">按钮与反馈</text>
 				<view class="playground-row playground-row-wrap playground-gap">
 					<GlassButton label="主操作" variant="primary" @click="showToast('主操作反馈')" />
@@ -123,8 +125,10 @@
 	import SolidSurface from '../../components/glass/SolidSurface.uvue'
 	import AppStateView from '../../components/state/AppStateView.uvue'
 	import StateBanner from '../../components/state/StateBanner.uvue'
+	import HomeDashboard from '../../components/home/HomeDashboard.uvue'
 	import { useGlassRuntime } from '../../composables/use-glass-runtime'
 	import type { MobileViewState } from '../../services/mobile-view-state'
+	import type { HomeDashboardData } from '../../services/home-dashboard-service'
 	import { setGlassPerformance, setReduceMotion, uiPreferences } from '../../state/ui-preferences'
 	import { describeGlassMaterial } from '../../theme/glass'
 	import {
@@ -143,6 +147,15 @@
 	const motionMode = runtime.motionMode
 	const glassVariants = GLASS_VARIANTS
 	const stateSamples: MobileViewState[] = ['loading', 'empty', 'error', 'offline', 'permission_denied', 'stale', 'partial_failure']
+	const homePreview: HomeDashboardData = {
+		generatedAt: '2026-12-29T08:00:00.000Z',
+		taskCounts: { total: 12, pending: 3, inProgress: 2, completed: 6, cancelled: 1, blockedByDependencies: 1 },
+		issueCounts: { open: 2, inProgress: 1, severeOpen: 1 },
+		attentionCount: 1,
+		attention: [{ kind: 'issue', id: 'preview-issue-1', title: '布局预检样例：待处理问题', reason: 'issue_open', severity: 'serious', status: 'open', updatedAt: '2026-12-29T07:30:00.000Z' }],
+		recentActivity: [{ id: 'preview-activity-1', category: 'task', action: 'updated', summary: '布局预检样例：任务已更新', entityId: 'preview-task-1', taskId: 'preview-task-1', occurredAt: '2026-12-29T07:31:00.000Z', source: 'ui' }],
+		lastSuccessfulSyncAt: '2026-12-29T08:00:00.000Z'
+	}
 	const scrollSamples = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 	const tierOptions = GLASS_PERFORMANCE_TIERS.map((id: GlassPerformanceTier) => ({
 		id,
