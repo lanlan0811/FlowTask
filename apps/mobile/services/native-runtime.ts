@@ -38,6 +38,18 @@ import {
 	type CognitiveSessionsResult
 } from './cognitive-service'
 import {
+	loadAuditDetail as runLoadAuditDetail,
+	loadAuditList as runLoadAuditList,
+	loadGateOverview as runLoadGateOverview,
+	loadGateRunDetail as runLoadGateRunDetail,
+	loadGateRuns as runLoadGateRuns,
+	type AuditDetailResult,
+	type AuditListResult,
+	type GateOverviewResult,
+	type GateRunDetailResult,
+	type GateRunsResult
+} from './governance-service'
+import {
 	createEvidence as runCreateEvidence,
 	createIssue as runCreateIssue,
 	loadEvidenceList as runLoadEvidenceList,
@@ -250,5 +262,10 @@ export function loadCognitiveSessionDetailData(id: string): Promise<CognitiveDet
 export function loadCognitiveCyclesData(id: string, cursor?: string): Promise<CognitiveCyclesResult> {
 	return runLoadCognitiveCycles({ dataClient, vault }, id, cursor)
 }
+export function loadGateOverviewData(taskId: string): Promise<GateOverviewResult> { return runLoadGateOverview({ dataClient, vault }, taskId) }
+export function loadGateRunsData(taskId: string): Promise<GateRunsResult> { return runLoadGateRuns({ dataClient, vault }, taskId) }
+export function loadGateRunDetailData(runId: string): Promise<GateRunDetailResult> { return runLoadGateRunDetail({ dataClient, vault }, runId) }
+export function loadAuditListData(cursor?: string): Promise<AuditListResult> { return runLoadAuditList({ dataClient, vault }, cursor) }
+export function loadAuditDetailData(id: string): Promise<AuditDetailResult> { return runLoadAuditDetail({ dataClient, vault }, id) }
 
 export { MOBILE_APP_VERSION }

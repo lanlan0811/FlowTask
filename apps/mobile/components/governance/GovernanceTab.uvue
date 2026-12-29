@@ -1,0 +1,109 @@
+<template>
+	<view class="gov-tab">
+		<text class="gov-title">Delivery Gate 与审计（只读）</text>
+		<text class="gov-notice">仅展示 Core 权威受限查询结果；本页不提供任何管理入口。</text>
+		<view class="gov-row">
+			<input class="gov-input" v-model="taskIdInput" placeholder="输入根任务 ID 查看 Gate" />
+			<GlassButton label="查看 Gate" variant="secondary" @click="loadGate" />
+		</view>
+		<StateBanner v-if="gateMessage.length > 0" kind="stale" :message="gateMessage" />
+		<view v-if="overview !== null">
+			<GlassCard class="gov-card">
+				<text class="gov-line">根任务 {{ overview.rootTitle ?? overview.rootTaskId }} · 根存在 {{ overview.rootExists }}</text>
+				<text class="gov-line">enforced {{ overview.enforced }} · profile {{ overview.profile ?? '—' }} · workspaceBound {{ overview.workspaceBound }}</text>
+				<text class="gov-line">readiness {{ overview.readiness.ready }} · completionAllowed {{ overview.completionAllowed }} · snapshotMatches {{ overview.snapshotMatches }} · revalidationRequired {{ overview.revalidationRequired }}</text>
+				<text class="gov-line">counts 必需{{ overview.counts.required }} / 总{{ overview.counts.total }} / 通过{{ overview.counts.passed }} / 失败{{ overview.counts.failed }} / 阻塞{{ overview.counts.blocked }} / 待处理{{ overview.counts.pending }} / 运行{{ overview.counts.running }} / 跳过{{ overview.counts.skipped }}</text>
+				<text class="gov-line">blockingCodes {{ overview.blockingCodes.join('、') }}</text>
+			</GlassCard>
+			<GlassCard v-for="run in runs" :key="run.id" class="gov-card">
+				<text class="gov-line">Run {{ run.id }} · {{ run.status }} · outcome {{ run.outcome ?? '—' }} · attempt {{ run.attempt }} · revision {{ run.revision }}</text>
+				<text class="gov-line">snapshot {{ run.snapshotHash }} · policyVersion {{ run.policyVersion }}</text>
+				<GlassButton label="查看 Gate 运行详情" variant="secondary" @click="openRun(run.id)" />
+			</GlassCard>
+			<GlassSheet :visible="runVisible" title="Gate 运行详情（只读）" @close="runVisible = false">
+				<text v-if="runDetail !== null" class="gov-line">checks {{ runDetail.checks.length }} · evidence {{ runDetail.evidence.length }} · executions {{ runDetail.executions.length }} · repairs {{ runDetail.repairs.length }}</text>
+				<text v-for="check in detailChecks" :key="check.id" class="gov-line">{{ check.checkKey }} · {{ check.status }} · required {{ check.required }} · {{ check.title }}</text>
+			</GlassSheet>
+		</view>
+		<text class="gov-subtitle">审计历史</text>
+		<AppStateView v-if="auditState === 'loading' || auditState === 'error' || auditState === 'offline' || auditState === 'permission_denied'" :kind="auditState" action-label="重新加载" @action="reloadAudit" />
+		<template v-else>
+			<text v-if="auditItems.length === 0" class="gov-line">暂无审计记录。</text>
+			<GlassCard v-for="item in auditItems" :key="item.id" class="gov-card">
+				<text class="gov-line">{{ item.action }} · {{ item.entityType }} · {{ item.createdAt }}</text>
+				<text class="gov-line">来源 {{ item.source }} · 操作者 {{ item.actor }} · {{ item.summary }}</text>
+				<GlassButton label="查看审计详情" variant="secondary" @click="openAudit(item.id)" />
+			</GlassCard>
+			<GlassButton v-if="auditCursor !== null" label="加载更多审计" variant="secondary" block @click="loadMoreAudit" />
+		</template>
+		<GlassSheet :visible="auditVisible" title="审计详情（只读）" @close="auditVisible = false">
+			<text v-if="auditDetail !== null" class="gov-line">{{ auditDetail.action }} · {{ auditDetail.entityType }} {{ auditDetail.entityId }}</text>
+			<text v-if="auditDetail !== null" class="gov-line">来源 {{ auditDetail.source }} · 操作者 {{ auditDetail.actor }}</text>
+			<text v-if="auditDetail !== null" class="gov-line">{{ auditDetail.summary }}</text>
+			<text v-if="auditDetail !== null" class="gov-line">{{ auditDetail.createdAt }}</text>
+		</GlassSheet>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed, onMounted, ref } from 'vue'
+	import AppStateView from '../state/AppStateView.uvue'
+	import StateBanner from '../state/StateBanner.uvue'
+	import GlassButton from '../glass/GlassButton.uvue'
+	import GlassCard from '../glass/GlassCard.uvue'
+	import GlassSheet from '../glass/GlassSheet.uvue'
+	import {
+		loadAuditDetailData, loadAuditListData, loadGateOverviewData, loadGateRunDetailData, loadGateRunsData
+	} from '../../services/native-runtime'
+	import type { MobileAuditItem, MobileDeliveryGateOverview, MobileDeliveryGateRunDetail, MobileDeliveryGateRunSummary } from '../../contracts/mobile-contracts'
+	import type { MobileViewState } from '../../services/mobile-view-state'
+	const taskIdInput = ref('')
+	const gateMessage = ref('')
+	const overview = ref<MobileDeliveryGateOverview | null>(null)
+	const runs = ref<MobileDeliveryGateRunSummary[]>([])
+	const runVisible = ref(false)
+	const runDetail = ref<MobileDeliveryGateRunDetail | null>(null)
+	const detailChecks = computed(() => runDetail.value === null ? [] : runDetail.value.checks)
+	const auditState = ref<MobileViewState>('loading')
+	const auditItems = ref<MobileAuditItem[]>([])
+	const auditCursor = ref<string | null>(null)
+	const auditVisible = ref(false)
+	const auditDetail = ref<MobileAuditItem | null>(null)
+	async function loadGate(): Promise<void> {
+		gateMessage.value = ''
+		if (taskIdInput.value.trim().length === 0) { gateMessage.value = '请输入根任务 ID。'; return }
+		const o = await loadGateOverviewData(taskIdInput.value.trim())
+		overview.value = o.overview
+		if (o.failure !== null) gateMessage.value = o.failure.message
+		const r = await loadGateRunsData(taskIdInput.value.trim())
+		runs.value = r.response === null ? [] : r.response.items
+	}
+	async function openRun(id: string): Promise<void> {
+		runVisible.value = true
+		const r = await loadGateRunDetailData(id); runDetail.value = r.detail
+	}
+	async function reloadAudit(): Promise<void> {
+		auditState.value = 'loading'
+		const r = await loadAuditListData(); auditState.value = r.state
+		auditItems.value = r.page === null ? [] : r.page.items
+		auditCursor.value = r.page === null ? null : r.page.nextCursor
+	}
+	async function loadMoreAudit(): Promise<void> {
+		if (auditCursor.value === null) return
+		const r = await loadAuditListData(auditCursor.value)
+		if (r.page !== null) { auditItems.value = auditItems.value.concat(r.page.items); auditCursor.value = r.page.nextCursor }
+	}
+	async function openAudit(id: string): Promise<void> { auditVisible.value = true; const r = await loadAuditDetailData(id); auditDetail.value = r.item }
+	onMounted(() => { void reloadAudit() })
+</script>
+
+<style>
+	.gov-tab { flex-direction: column; }
+	.gov-title { font-size: 18px; font-weight: 700; color: #F4F7FC; }
+	.gov-notice { margin: 4px 0 8px; font-size: 12px; color: #A8B3C5; }
+	.gov-row { flex-direction: row; align-items: center; }
+	.gov-input { flex: 1; height: 44px; padding: 0 12px; margin-right: 8px; border-radius: 12px; border-width: 1px; border-style: solid; border-color: rgba(220,232,255,0.24); background-color: #0D1420; color: #F4F7FC; font-size: 14px; }
+	.gov-card { padding: 12px 14px; margin-top: 8px; }
+	.gov-line { margin-top: 3px; font-size: 12px; line-height: 18px; color: #A8B3C5; }
+	.gov-subtitle { margin-top: 16px; font-size: 18px; font-weight: 700; color: #F4F7FC; }
+</style>
