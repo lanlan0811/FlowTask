@@ -281,7 +281,7 @@
 	.tabs-sample-text {
 		font-size: 13px;
 		line-height: 19px;
-		color: #748198;
+		color: #7D8AA2;
 	}
 
 	.sheet-copy {
@@ -308,6 +308,6 @@
 		margin-top: 8px;
 		font-size: 12px;
 		line-height: 18px;
-		color: #748198;
+		color: #7D8AA2;
 	}
 </style>

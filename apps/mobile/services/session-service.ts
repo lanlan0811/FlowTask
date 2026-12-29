@@ -1,6 +1,8 @@
 import { describeFailure, shouldClearCredentials, withFailureAction, withFailureMessage } from './mobile-errors'
 import type { MobileFailure } from './mobile-errors'
 import type { MobileApi } from './mobile-api'
+import { MINIMUM_DESKTOP_VERSION } from '../config/mobile'
+import { isDesktopVersionSupported } from './desktop-compatibility'
 import type { SessionSummary, StoredSession } from './models'
 import { summarizeSession } from './models'
 import {
@@ -86,6 +88,15 @@ export async function verifyStoredSession(
 	const connection = connectionResult.value
 	if (connection.serverId !== session.connection.serverId) {
 		return failVerification(deps, session, describeFailure('IDENTITY_MISMATCH'))
+	}
+	if (!isDesktopVersionSupported(connection.desktopVersion)) {
+		const incompatible = withFailureMessage(
+			describeFailure('VERSION_UNSUPPORTED'),
+			'桌面端版本过低',
+			`FlowTask 移动端 1.0.0 需要桌面端 ${MINIMUM_DESKTOP_VERSION} 或更高版本。请先升级桌面端，再返回本页重新验证连接。`,
+			'retry_verify'
+		)
+		return failVerification(deps, session, incompatible)
 	}
 
 	const deviceResult = await deps.api.getDevice(session.connection, session.token)

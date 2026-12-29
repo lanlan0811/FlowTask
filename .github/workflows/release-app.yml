@@ -1,0 +1,240 @@
+name: Mobile Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 正式移动端标签（mobile-v1.0.0）
+        required: true
+        default: mobile-v1.0.0
+        type: string
+      source_commit:
+        description: 已通过 CI 与 Mobile CI 的 main 提交 SHA
+        required: true
+        type: string
+
+concurrency:
+  group: mobile-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify CI, draft assets, APK identity and signature
+    runs-on: windows-latest
+    timeout-minutes: 25
+    outputs:
+      release_id: ${{ steps.draft.outputs.release_id }}
+      version: ${{ steps.config.outputs.version }}
+    steps:
+      - name: Checkout frozen source commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_commit }}
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Verify source commit is current main
+        shell: pwsh
+        env:
+          SOURCE_SHA: ${{ inputs.source_commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = $env:SOURCE_SHA.Trim().ToLowerInvariant()
+          if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'source_commit 必须为 40 位提交 SHA' }
+          git fetch origin main --quiet
+          $main = (git rev-parse origin/main).Trim().ToLowerInvariant()
+          $head = (git rev-parse HEAD).Trim().ToLowerInvariant()
+          if ($head -ne $sha) { throw "检出提交 $head 与输入 $sha 不一致" }
+          if ($main -ne $sha) { throw "source_commit 必须等于当前 main：main=$main，输入=$sha" }
+          git merge-base --is-ancestor $sha origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'source_commit 不在 main 历史中' }
+
+      - name: Read and validate mobile release config
+        id: config
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node scripts/check-mobile-release-config.mjs
+          $config = Get-Content -Raw -LiteralPath 'scripts/mobile-release-config.json' | ConvertFrom-Json
+          if ('${{ inputs.tag }}' -ne $config.tag) {
+            throw "tag 输入必须为 $($config.tag)，实际为 ${{ inputs.tag }}"
+          }
+          "version=$($config.versionName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Verify ci.yml and ci-app.yml succeeded for this commit
+        shell: pwsh
+        env:
+          SOURCE_SHA: ${{ inputs.source_commit }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = $env:SOURCE_SHA.Trim().ToLowerInvariant()
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = 'application/vnd.github+json'
+            'X-GitHub-Api-Version' = '2022-11-28'
+            'User-Agent' = 'FlowTask-Mobile-Release'
+          }
+          foreach ($workflow in @('ci.yml', 'ci-app.yml')) {
+            $uri = "https://api.github.com/repos/${{ github.repository }}/actions/workflows/$workflow/runs?head_sha=$sha&per_page=100"
+            $response = Invoke-RestMethod -Uri $uri -Headers $headers
+            $matched = @($response.workflow_runs | Where-Object {
+              $_.head_sha -eq $sha -and $_.event -eq 'push' -and $_.head_branch -eq 'main' -and $_.conclusion -eq 'success'
+            })
+            if ($matched.Count -lt 1) {
+              throw "未找到提交 $sha 在 $workflow 上成功的 main push 运行，拒绝发布"
+            }
+            Write-Host "$workflow verified: $($matched[0].html_url)"
+          }
+
+      - name: Locate Android build tools
+        id: tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:ANDROID_SDK_ROOT }
+          if (-not $sdk) { throw '未找到 ANDROID_HOME / ANDROID_SDK_ROOT' }
+          $buildTools = Get-ChildItem -LiteralPath (Join-Path $sdk 'build-tools') -Directory |
+            Sort-Object Name -Descending | Select-Object -First 1
+          if (-not $buildTools) { throw '未找到 Android build-tools' }
+          $aapt2 = Join-Path $buildTools.FullName 'aapt2.exe'
+          $apksigner = Join-Path $buildTools.FullName 'apksigner.bat'
+          if (-not (Test-Path -LiteralPath $aapt2)) { throw '未找到 aapt2.exe' }
+          if (-not (Test-Path -LiteralPath $apksigner)) { throw '未找到 apksigner.bat' }
+          "aapt2=$aapt2" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "apksigner=$apksigner" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Download and verify draft Release assets and APK
+        id: draft
+        shell: pwsh
+        env:
+          SOURCE_SHA: ${{ inputs.source_commit }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AAPT2: ${{ steps.tools.outputs.aapt2 }}
+          APKSIGNER: ${{ steps.tools.outputs.apksigner }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = $env:SOURCE_SHA.Trim().ToLowerInvariant()
+          $config = Get-Content -Raw -LiteralPath 'scripts/mobile-release-config.json' | ConvertFrom-Json
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = 'application/vnd.github+json'
+            'X-GitHub-Api-Version' = '2022-11-28'
+            'User-Agent' = 'FlowTask-Mobile-Release'
+          }
+          $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/${{ github.repository }}/releases?per_page=100" -Headers $headers
+          $release = @($releases | Where-Object { $_.tag_name -eq $config.tag }) | Select-Object -First 1
+          if (-not $release) { throw "未找到草稿 Release $($config.tag)" }
+          if (-not $release.draft) { throw "Release $($config.tag) 已不是草稿，拒绝重复发布" }
+          if ($release.prerelease) { throw '正式移动端 Release 不得标记为预发布' }
+          if ($release.target_commitish -ne $sha) {
+            throw "草稿 target_commitish=$($release.target_commitish) 与冻结提交 $sha 不一致"
+          }
+          $notes = (Get-Content -Raw -LiteralPath $config.releaseNotes -Encoding UTF8).Replace("`r`n", "`n").TrimEnd()
+          $body = ([string]$release.body).Replace("`r`n", "`n").TrimEnd()
+          if ($body -ne $notes) { throw '草稿 Release 正文与仓库发布说明不一致' }
+          $assetNames = @($release.assets | ForEach-Object { $_.name } | Sort-Object)
+          $expectedNames = @(@($config.assetName, $config.checksumName) | Sort-Object)
+          if ($assetNames.Count -ne 2 -or (($assetNames -join '|') -ne ($expectedNames -join '|'))) {
+            throw "草稿资产必须且只能包含 $($config.assetName) 与 $($config.checksumName)，实际：$($assetNames -join ', ')"
+          }
+          $temp = Join-Path $env:RUNNER_TEMP 'flowtask-mobile-release-verify'
+          Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $temp -Force | Out-Null
+          $assetHeaders = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/octet-stream'; 'User-Agent' = 'FlowTask-Mobile-Release' }
+          $apkPath = Join-Path $temp $config.assetName
+          $checksumPath = Join-Path $temp $config.checksumName
+          foreach ($name in @($config.assetName, $config.checksumName)) {
+            $asset = @($release.assets | Where-Object { $_.name -eq $name })[0]
+            $target = if ($name -eq $config.assetName) { $apkPath } else { $checksumPath }
+            Invoke-WebRequest -Uri $asset.url -Headers $assetHeaders -OutFile $target -UseBasicParsing
+            if ((Get-Item -LiteralPath $target).Length -ne [int64]$asset.size) {
+              throw "附件 $name 下载字节数与 Release API 不一致"
+            }
+          }
+          $checksumText = [System.IO.File]::ReadAllText($checksumPath, [System.Text.Encoding]::UTF8)
+          $match = [regex]::Match($checksumText, '^([0-9a-fA-F]{64})  ([^\r\n]+)\r?\n?$')
+          if (-not $match.Success -or $match.Groups[2].Value -ne $config.assetName) {
+            throw 'APK SHA-256 校验文件格式无效或文件名不匹配'
+          }
+          $actualHash = (Get-FileHash -LiteralPath $apkPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne $match.Groups[1].Value.ToLowerInvariant()) {
+            throw 'APK 与 SHA-256 校验文件不一致'
+          }
+          $badging = (& $env:AAPT2 dump badging $apkPath 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "aapt2 dump badging 失败：$badging" }
+          $package = [regex]::Match($badging, "package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'")
+          if (-not $package.Success) { throw '无法从 APK 读取包名与版本信息' }
+          if ($package.Groups[1].Value -ne $config.packageName) { throw "APK 包名不符：$($package.Groups[1].Value)" }
+          if ($package.Groups[2].Value -ne [string]$config.versionCode) { throw "APK versionCode 不符：$($package.Groups[2].Value)" }
+          if ($package.Groups[3].Value -ne $config.versionName) { throw "APK versionName 不符：$($package.Groups[3].Value)" }
+          $minSdk = [regex]::Match($badging, "(?:minSdkVersion|sdkVersion):'(\d+)'")
+          if (-not $minSdk.Success -or [int]$minSdk.Groups[1].Value -ne [int]$config.minSdkVersion) {
+            throw 'APK minSdkVersion 不符'
+          }
+          if ($badging -match 'application-debuggable') { throw 'APK 为 debuggable 调试包，拒绝发布' }
+          $signature = (& $env:APKSIGNER verify --print-certs $apkPath 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "APK 签名校验失败：$signature" }
+          $cert = [regex]::Match($signature, 'certificate SHA-256 digest:\s*([0-9a-fA-F:]+)')
+          if (-not $cert.Success) { throw '无法从 apksigner 读取签名证书指纹' }
+          $certSha = ($cert.Groups[1].Value -replace ':', '').ToLowerInvariant()
+          if ($certSha -ne $config.signingCertificateSha256) { throw "APK 签名证书指纹不符：$certSha" }
+          if ($signature -match 'Signer #2') { throw 'APK 存在多个签名者，拒绝发布' }
+          Write-Host "APK verified: $($config.packageName) $($config.versionName) ($($config.versionCode)), minSdk=$($config.minSdkVersion), sha256=$actualHash, cert=$certSha"
+          "release_id=$($release.id)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+  publish:
+    name: Publish GitHub mobile-v1.0.0 Release
+    needs: verify
+    runs-on: windows-latest
+    environment:
+      name: mobile-release
+    steps:
+      - name: Publish verified draft Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.verify.outputs.release_id }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = 'application/vnd.github+json'
+            'X-GitHub-Api-Version' = '2022-11-28'
+            'User-Agent' = 'FlowTask-Mobile-Release'
+          }
+          $body = @{ draft = $false; prerelease = $false; make_latest = 'true' } | ConvertTo-Json
+          $release = Invoke-RestMethod -Method Patch -Uri "https://api.github.com/repos/${{ github.repository }}/releases/$env:RELEASE_ID" -Headers $headers -ContentType 'application/json' -Body $body
+          if ($release.draft -or $release.prerelease) { throw 'GitHub Release 发布状态复核失败' }
+          Write-Host "Published GitHub Release: $($release.html_url)"
+
+  gitcode:
+    name: Publish GitCode mobile-v1.0.0 Release
+    needs: publish
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_commit }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Publish GitCode mobile release
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_REPO: lan0811/flowtask
+          TARGET_SHA: ${{ inputs.source_commit }}
+          VERSION: '1.0.0'
+        run: node scripts/publish-gitcode-mobile-release.mjs

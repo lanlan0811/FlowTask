@@ -1,7 +1,7 @@
 # FlowTask Mobile — 架构设计（Android 1.0.0）
 
-> 状态：**1.0.0 架构基线（M0 冻结）；M1 安全连接与 M2 Core/移动 API 已实现并验收**。基线 `main=6c53b27`、桌面版本 2.6.6；实现进度与未支持项见 [M2 收口审计](m2-06-m2-closure.md)。
-> 当前事实（M2 收口）：M1 Gateway/TLS/配对/设备权限/桌面审批与 Android 原生安全插件、连接/设置页面已实现；M2 共享契约、Core mobile 来源/修订/幂等/受限查询、28 条 REST 与 WSS `/mobile/v1/events` 服务端已实现并验收。M3 移动业务 UI、M4 Android WSS 客户端/查询失效/运行与动态页面、M5 真机加固、M6 发布尚未完成；`ci-app.yml`/`release-app.yml` 尚未创建。M0 真实工具链门禁通过前不得开始业务页面。
+> 状态：**1.0.0 已实现并进入发布（2026-12-30）**。移动端 P0/P1 页面、Android 服务层与只读缓存、共享契约、Core/Gateway REST/WSS、桌面移动访问 UI、`ci-app.yml` 与 `release-app.yml` 均已落地；桌面端同步升级至 `2.7.0`，移动端 1.0.0 要求桌面端不低于 `2.7.0`。
+> 验收边界：按用户 2026-12-30 决定跳过真机测试；自动化、契约、静态架构、安全回归、依赖审计与 HBuilder 真实编译作为发布门禁，未执行的真机/性能/可访问性项在发布说明与验收记录中明确标记为未验证，不写成通过。历史阶段记录见 [M2 收口审计](m2-06-m2-closure.md) 与各 M3/M4 验收文档。
 > 目标：Android 12（API 31）及以上正式签名 APK 1.0.0；手机通过局域网 HTTPS/WSS 连接桌面托管的 Mobile Gateway，完成授权范围内任务管理、只读运行监控和前台实时刷新。桌面端继续是唯一数据源与规则执行者。
 > 配套契约：[API 契约](api.md)、[安全基线](security.md)、[UI/UX 设计](FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)、[M0 Core 映射](m0-core-mapping.md)。本文与计划 `.dsh/plans/mobile-android-1.0.0.md` 不一致时以计划为准。
 
@@ -11,7 +11,7 @@
 
 - 正式包名 `cn.flowtask.mobile`，`versionName=1.0.0`，`minSdk=31`，仅 Android、uni-app x 蒸汽模式、Vue 3 + TypeScript + UTS、SVG 图标。
 - P0 + P1 全部形成真实可用端到端功能：配对/重连/撤销、首页、任务、问题与文本/链接证据、运行只读、动态实时刷新、Gate/审计只读、设置/诊断、离线只读缓存。
-- 安全、真机矩阵、性能与可访问性门槛全部通过；无已知严重安全问题；正式 APK 由固定证书签署，经 `release-app.yml` 核验并人工批准后发布 GitHub Release。
+- 安全回归、契约/静态架构、依赖审计、真实 HBuilder 编译与双端 CI 同一提交全绿；正式 APK 由固定证书签署，经 `release-app.yml` 核验后发布 GitHub 与 GitCode Release。真机矩阵/性能/可访问性未执行项按用户决定标为未验证，不冒充通过。
 
 ### 1.0.0 非目标与延后
 
@@ -149,6 +149,6 @@ P2（本地通知、生物识别、多主机、完整离线增强、后台常驻
 - Gateway 只通过 Core 移动门面调用业务服务，不直接访问 SQLite；`source=mobile`、设备 ID 与审计归属由 Core/Gateway 可信构造，客户端不可伪造。
 - `/mobile/v1` 只包含冻结路由；所有移动路由执行设备认证、到期检查、能力检查、Schema/上限/限流/超时/脱敏；移除旧 `projects/agents/验证/文件证据/管理控制` 路由。
 - 配对 2 分钟、一次性、原子消费、审批后领取一次 Token；Token 只存哈希、无 refresh、90 天到期；撤销后 REST 立即拒绝且 WSS 立即关闭。
-- Android 凭证 Keystore AES-GCM，明文不入 Storage/普通文件/日志/备份；Keystore/密文异常 fail closed；TLS 固定/链/有效期/IP SAN/主机名与明文拒绝通过真机验收。
-- 五 Tab 页面与 P0/P1 功能在 API31/33+ 真机可用；离线只读、过期标记、断线禁写、恢复先认证刷新；冲突不覆盖；无空壳/死按钮；TalkBack/字体缩放/触控/返回/键盘/减少动效达标。
-- 文档现状、API 契约、Core 映射、验收证据与正式 APK 一致；CI/发布均对应当前 `main` 提交，人工发布审批与 FlowTask 交付门禁真实通过。
+- Android 凭证 Keystore AES-GCM，明文不入 Storage/普通文件/日志/备份；Keystore/密文异常 fail closed；TLS 固定/链/有效期/IP SAN/主机名与明文拒绝由自动化、静态审计与已执行的原生边界测试覆盖。
+- 五 Tab 页面与 P0/P1 功能已实现；离线只读、过期标记、断线禁写、恢复先认证刷新与冲突不覆盖由自动化覆盖；真实 API31/33+ 设备、TalkBack 全量、低性能/省电模式与性能功耗按用户决定跳过并标未验证。
+- 文档现状、API 契约、Core 映射、验收证据与正式 APK 一致；桌面端 `ci.yml` 与移动端 `ci-app.yml` 对同一 `main` 提交全绿，`release-app.yml` 核验签名/包名/版本/哈希后发布，FCVM 交付门禁按真实结果处理。

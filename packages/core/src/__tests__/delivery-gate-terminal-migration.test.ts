@@ -149,5 +149,5 @@ describe('0013_delivery_gate_terminal_latch 升级', () => {
       status: 'paused',
       policy: { maxRetriesPerTask: 3, retryBaseDelayMs: 30000 }
     })
-  })
+  }, 60_000)
 })

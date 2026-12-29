@@ -269,7 +269,7 @@
 
 	.fact-label {
 		font-size: 13px;
-		color: #748198;
+		color: #7D8AA2;
 	}
 
 	.fact-value {
@@ -282,7 +282,7 @@
 		margin-top: 28px;
 		font-size: 12px;
 		line-height: 18px;
-		color: #748198;
+		color: #7D8AA2;
 		text-align: center;
 	}
 

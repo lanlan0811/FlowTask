@@ -246,7 +246,7 @@
 	.home-item-card { padding: 12px 14px; margin-bottom: 8px; }
 	.home-item-title-row { flex-direction: row; align-items: flex-start; justify-content: space-between; }
 	.home-item-title { flex: 1; padding-right: 8px; font-size: 15px; font-weight: 600; line-height: 22px; color: #F4F7FC; }
-	.home-item-meta { margin-top: 3px; font-size: 12px; line-height: 18px; color: #748198; }
+	.home-item-meta { margin-top: 3px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
 	.home-activity-summary { font-size: 14px; line-height: 21px; color: #F4F7FC; }
-	.home-footnote { margin-top: 8px; margin-bottom: 8px; font-size: 12px; line-height: 18px; color: #748198; text-align: center; }
+	.home-footnote { margin-top: 8px; margin-bottom: 8px; font-size: 12px; line-height: 18px; color: #7D8AA2; text-align: center; }
 </style>

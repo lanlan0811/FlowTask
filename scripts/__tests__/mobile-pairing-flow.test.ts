@@ -123,7 +123,7 @@ describe('M1-07 配对状态机', () => {
 		const loaded = loadStoredSession(memory.vault)
 		expect(loaded.corrupted).toBe(false)
 		expect(loaded.session?.lastSyncAt).toBe(TEST_NOW_ISO)
-		expect(loaded.session?.server.desktopVersion).toBe('2.6.6')
+		expect(loaded.session?.server.desktopVersion).toBe('2.7.0')
 		expect(loaded.session?.token).toBe(TEST_TOKEN)
 	})
 

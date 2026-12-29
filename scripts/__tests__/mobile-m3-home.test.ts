@@ -29,7 +29,7 @@ const session: StoredSession = {
 	token: 'A'.repeat(43),
 	device: { id: '00000000-0000-4000-8000-000000000002', name: 'vivo', platform: 'android', createdAt: nowIso, expiresAt: new Date(1800000000000).toISOString() },
 	permissions: ['device:read', 'device:revoke-self', 'dashboard:read', 'activity:read'],
-	server: { serverId: '00000000-0000-4000-8000-000000000001', serverName: '书房主机', apiVersion: 1, desktopVersion: '2.6.6' },
+	server: { serverId: '00000000-0000-4000-8000-000000000001', serverName: '书房主机', apiVersion: 1, desktopVersion: '2.7.0' },
 	pairedAt: nowIso,
 	lastSyncAt: nowIso
 }
@@ -141,7 +141,8 @@ describe('M3-03 首页 Dashboard 受限查询与状态', () => {
 		}
 		expect(contrast('#F4F7FC', '#0B0F17')).toBeGreaterThan(4.5)
 		expect(contrast('#A8B3C5', '#0B0F17')).toBeGreaterThan(4.5)
-		expect(contrast('#748198', '#0B0F17')).toBeGreaterThan(4.5)
+		expect(contrast('#7D8AA2', '#0B0F17')).toBeGreaterThan(4.5)
+		expect(contrast('#7D8AA2', '#121A27')).toBeGreaterThan(4.5)
 		expect(contrast('#F4F7FC', '#121A27')).toBeGreaterThan(4.5)
 	})
 })

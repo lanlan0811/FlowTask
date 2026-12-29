@@ -84,7 +84,7 @@
 	.run-item { padding: 12px 14px; margin-bottom: 8px; }
 	.run-row { flex-direction: row; align-items: center; justify-content: space-between; }
 	.run-title { font-size: 15px; font-weight: 600; color: #F4F7FC; }
-	.run-meta { margin-top: 3px; font-size: 12px; line-height: 18px; color: #748198; }
+	.run-meta { margin-top: 3px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
 	.run-detail { margin-top: 4px; font-size: 13px; line-height: 20px; color: #A8B3C5; }
 	.runs-subtitle { margin-top: 10px; font-size: 15px; font-weight: 700; color: #F4F7FC; }
 </style>

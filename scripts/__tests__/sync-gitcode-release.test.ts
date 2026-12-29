@@ -11,6 +11,7 @@ import {
   syncGitCodeRelease
 } from '../sync-gitcode-release.mjs'
 import { publishGitCodeRelease } from '../publish-gitcode-release.mjs'
+import { publishGitCodeMobileRelease } from '../publish-gitcode-mobile-release.mjs'
 
 const TOKEN = 'gitcode-test-token-secret'
 const VERSION = '1.2.3'
@@ -721,5 +722,53 @@ describe('publish-gitcode-release 脚本', () => {
         { retries: 0, retryDelaysMs: [0], log: () => undefined }
       )
     ).rejects.toThrow(/仓库格式无效/)
+  })
+})
+
+describe('移动端 GitCode Release 同步', () => {
+  it('使用 mobile-v 标签和 APK 文件名创建独立 Release 并上传两个附件', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'flowtask-mobile-release-script-'))
+    tempDirs.push(dir)
+    const apkName = `FlowTask-Mobile-${VERSION}.apk`
+    const apkPath = path.join(dir, apkName)
+    const bytes = Buffer.from(`flowtask-mobile-${VERSION}-`.repeat(1024))
+    await fs.writeFile(apkPath, bytes)
+    const checksum = await writeChecksumFile(apkPath)
+    const notesFile = path.join(dir, 'release-notes.md')
+    await fs.writeFile(notesFile, FULL_NOTES, 'utf8')
+    const server = await startServer()
+    const baseUrl = `https://github.com/lanlan0811/FlowTask/releases/download/mobile-v${VERSION}`
+    const result = await publishGitCodeMobileRelease(
+      {
+        token: TOKEN,
+        version: VERSION,
+        notesFile,
+        apiBase: server.apiBase,
+        target: 'abc123commit',
+        log: () => undefined
+      },
+      {
+        fetchImpl: async (url, init) => {
+          const target = String(url)
+          if (target === `${baseUrl}/${apkName}.sha256`) {
+            return new Response(`${checksum.hash}  ${apkName}\n`, { status: 200 })
+          }
+          if (target === `${baseUrl}/${apkName}`) return new Response(bytes, { status: 200 })
+          return fetch(target, init)
+        },
+        retries: 0,
+        retryDelaysMs: [0],
+        log: () => undefined
+      }
+    )
+    expect(result.tag).toBe(`mobile-v${VERSION}`)
+    expect(result.action).toBe('created')
+    expect(result.uploaded.sort()).toEqual([apkName, `${apkName}.sha256`].sort())
+    expect(server.releases[0]).toMatchObject({
+      tag_name: `mobile-v${VERSION}`,
+      name: `简程 FlowTask 移动端 v${VERSION}`,
+      target_commitish: 'abc123commit'
+    })
+    expect(server.uploads.get(apkName)).toEqual(bytes)
   })
 })

@@ -11,7 +11,7 @@ export const DESIGN_TOKENS = {
 		bgSunken: '#0D1420',
 		textPrimary: '#F4F7FC',
 		textSecondary: '#A8B3C5',
-		textMuted: '#748198',
+		textMuted: '#7D8AA2',
 		accentPrimary: '#7C9CFF',
 		statusSuccess: '#42D6A4',
 		statusWarning: '#F4B860',

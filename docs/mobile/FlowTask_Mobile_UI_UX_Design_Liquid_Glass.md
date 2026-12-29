@@ -2,14 +2,14 @@
 ## Android · uni-app x · Liquid Glass
 
 - 文档版本：1.2
-- 状态：设计基线（Android 1.0.0，M0 冻结；实现状态在 M5 按实际验收结果回填）
+- 状态：Android 1.0.0 已实现并进入发布（2026-12-30）；按用户决定跳过真机测试，未验证项不写成通过
 - 产品：FlowTask Mobile
 - 目标平台：仅 Android，最低 Android 12（API 31）
 - 客户端工程：`apps/mobile`（uni-app x，蒸汽/Vapor 模式）
 - 核心玻璃方案：uni-app x 原生渲染组件 + `backdrop-filter` 磨砂基线；Android 13+ AGSL 折射增强仅在真机验证通过后启用，未通过不阻塞 1.0.0
-- 更新日期：2026-12-28
+- 更新日期：2026-12-30
 
-> 1.0.0 范围以 `.dsh/plans/mobile-android-1.0.0.md` 及 [api.md](api.md)、[m0-core-mapping.md](m0-core-mapping.md) 为准。实现状态（M2 收口）：`apps/mobile` 已有 M1 原生安全插件与连接/设置相关页面，M2 完成桌面 Gateway 服务端与共享契约；五 Tab 业务页面、查询缓存、Android WSS 客户端与真机验收尚未实施（M3/M4/M5），本文仍是这些阶段的设计依据。未实现/延后/不支持项见 [M2 收口审计](m2-06-m2-closure.md)。本文旧设计中的项目、负责人、“我的任务”、Agent 在线监控、通知设置与文件证据上传等不属于 1.0.0，已被移除或延后。
+> 1.0.0 范围以 `.dsh/plans/mobile-android-1.0.0.md` 及 [api.md](api.md)、[m0-core-mapping.md](m0-core-mapping.md) 为准。实现状态：`apps/mobile` 已具备 M1 原生安全插件与连接/配对页、M3 的五 Tab/Glass 组件/加密只读缓存/首页/任务/问题与证据页、M4 的运行/动态/Gate/审计/设置/诊断与 WSS 客户端，以及 `ci-app.yml`/`release-app.yml` 发布门禁。按用户 2026-12-30 决定跳过真机测试；AGSL 真实折射因缺少真机性能门槛证据而保持安全降级、不启用。未实现/延后/不支持项与未验证项见发布说明与验收记录。
 
 ---
 
@@ -124,7 +124,7 @@ FlowTask 的视觉方向是“深色运维控制台 + 克制的液态玻璃”�
 | `surface.glass.opacity` | 0.06–0.14 | 玻璃色调混合强度，按背景调整 |
 | `text.primary` | `#F4F7FC` | 主文字 |
 | `text.secondary` | `#A8B3C5` | 次级文字 |
-| `text.muted` | `#748198` | 辅助文字 |
+| `text.muted` | `#7D8AA2` | 辅助文字 |
 | `accent.primary` | `#7C9CFF` | 主操作、选中态 |
 | `status.success` | `#42D6A4` | 成功、完成 |
 | `status.warning` | `#F4B860` | 等待、风险 |
@@ -717,7 +717,7 @@ Glass Playground 必须独立于业务流程，用于验证材质参数、滚动
 
 ## 15. 开发阶段与验收标准
 
-> 实施顺序和门禁以计划 M0→M6 与 FlowTask 任务树为准。本节保留设计验收细项；**M0 真实工具链门禁未通过前不得开始任何业务页面**，原 P0-A/B/C 与 P1 按 M0–M4 映射实施。
+> 实施顺序和门禁以计划 M0→M6 与 FlowTask 任务树为准。M0 真实工具链门禁已在业务页面开工前完成，P0/P1 按 M0–M4 映射实施。最终发布边界按计划 §8 的 2026-12-30 用户决定执行：真机测试跳过并如实标记未验证，自动化、CI 与正式 APK 身份/签名核验作为发布门禁。
 
 ### M0 + M3-01（原 P0-A）：Glass Playground 与基础设施
 

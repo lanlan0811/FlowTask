@@ -276,7 +276,7 @@
 	.task-row--child { border-color: rgba(124,156,255,0.3); }
 	.task-row-top { flex-direction: row; align-items: flex-start; justify-content: space-between; }
 	.task-title { flex: 1; padding-right: 8px; font-size: 15px; font-weight: 600; line-height: 22px; color: #F4F7FC; }
-	.task-meta { margin-top: 3px; font-size: 12px; line-height: 18px; color: #748198; }
+	.task-meta { margin-top: 3px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
 	.task-row-actions { flex-direction: row; margin-top: 6px; }
 	.task-detail-line { margin-top: 4px; font-size: 13px; line-height: 20px; color: #A8B3C5; }
 	.task-detail-description { margin-top: 10px; font-size: 14px; line-height: 22px; color: #F4F7FC; }
@@ -286,5 +286,5 @@
 	.task-form-title { margin-bottom: 6px; font-size: 15px; font-weight: 700; color: #F4F7FC; }
 	.task-form-input { height: 44px; padding: 0 12px; margin-top: 6px; border-radius: 12px; border-width: 1px; border-style: solid; border-color: rgba(220,232,255,0.24); background-color: #0D1420; color: #F4F7FC; font-size: 14px; }
 	.task-form-textarea { height: 80px; padding: 8px 12px; margin-top: 6px; border-radius: 12px; border-width: 1px; border-style: solid; border-color: rgba(220,232,255,0.24); background-color: #0D1420; color: #F4F7FC; font-size: 14px; }
-	.task-form-hint { margin-top: 6px; font-size: 12px; line-height: 18px; color: #748198; }
+	.task-form-hint { margin-top: 6px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
 </style>

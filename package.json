@@ -1,6 +1,6 @@
 {
   "name": "flowtask",
-  "version": "2.6.6",
+  "version": "2.7.0",
   "private": true,
   "description": "简程 FlowTask - 本地优先的 Vibe Coding 任务调度中心",
   "license": "MIT",
@@ -24,7 +24,8 @@
     "postinstall": "node scripts/setup-native.cjs",
     "sync:mobile-contracts": "node scripts/sync-mobile-contracts.mjs",
     "typecheck:mobile-contracts": "npm run typecheck -w @flowtask/mobile-contracts && tsc --noEmit -p apps/mobile/tsconfig.contracts.json",
-    "check:mobile-contracts": "npm run build -w @flowtask/mobile-contracts && node scripts/check-mobile-contracts.mjs"
+    "check:mobile-contracts": "npm run build -w @flowtask/mobile-contracts && node scripts/check-mobile-contracts.mjs",
+    "check:mobile-release": "node scripts/check-mobile-release-config.mjs"
   },
   "engines": {
     "node": ">=22.12.0"

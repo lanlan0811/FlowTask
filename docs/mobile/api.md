@@ -1,9 +1,9 @@
 # FlowTask Mobile — API 契约（1.0.0，M0 冻结）
 
-> 状态：**1.0.0 契约基线（M0-01 冻结，M2-01 已固化为共享实现）**；M1 配对/连接/当前设备端点与 M2 全部 28 条 REST、WSS `/mobile/v1/events` 服务端已实现并验收；Android 客户端消费、业务 UI 与真机验收仍属 M3/M4/M5，本文不把客户端未实现内容写成已完成。M2 收口核对见 [M2 收口审计](m2-06-m2-closure.md)。
-> 基线：2026-12-28，`main=6c53b27`、桌面版本 2.6.6。
+> 状态：**1.0.0 契约与双端实现完成，进入发布（2026-12-30）**。M1 配对/连接/当前设备、M2 全部 28 条 REST 与 WSS `/mobile/v1/events`、M3/M4 Android 业务与实时页面均已实现；`ci-app.yml` 已接入契约漂移与真实 HBuilder 编译，`release-app.yml` 负责正式 APK 核验与发布。
+> 基线：桌面版本 `2.7.0`，移动端 `1.0.0`（`versionCode=1000099`，最低 Android 12/API 31）。按用户决定跳过真机测试，未验证设备项不写成通过。
 > 唯一共享实现来源：`packages/mobile-contracts`（纯 TypeScript 类型与零运行时依赖校验器，不依赖 Node/Electron/Core）；Android 工程使用其逐字节镜像 `apps/mobile/contracts/mobile-contracts.ts`。桌面 Gateway 与手机端消费同一份能力/错误码/端点常量、校验器和共享正反样例。
-> 每个端点的现有 Core 服务、新增缺口与阶段见 [M0 Core 映射](m0-core-mapping.md)。本文与计划 `.dsh/plans/mobile-android-1.0.0.md` 冲突时以计划为准；M2 收口状态见 [M2 收口审计](m2-06-m2-closure.md)，最终发布文档状态在 M5 回填。
+> 每个端点的现有 Core 服务、新增缺口与阶段见 [M0 Core 映射](m0-core-mapping.md)。本文与计划 `.dsh/plans/mobile-android-1.0.0.md` 冲突时以计划为准；历史 M2 收口状态见 [M2 收口审计](m2-06-m2-closure.md)，1.0.0 最终状态见本页与 [M6 发布记录](m6-1.0.0-release.md)。
 
 ## 1. 目标、范围与冻结原则
 
@@ -319,7 +319,8 @@
 
 - 当前唯一 API 版本为 `v1`；`apiVersion` 为整数 `1`，基础路径 `/mobile/v1`。新增不破坏兼容的可选字段可在 v1 内加入，手机忽略未知响应字段；删除/重命名/语义变更必须新开 `/mobile/v2`。QR 的 `apiVersion` 与 `/connection.apiVersion` 不一致时，手机拒绝连接并提示升级。
 - 能力名称/错误码属于契约的一部分；变更需同步 `packages/mobile-contracts`、手机端镜像、本文、共享样例与 CI 漂移检查，不能只改一端。
-- 桌面版本（`desktopVersion`/`serverVersion`）仅用于诊断与显示，不代替 `apiVersion` 协商；不要求桌面与手机包版本号相同。
+- `apiVersion` 仍是接口兼容性协商的唯一协议字段；桌面版本（`desktopVersion`/`serverVersion`）用于诊断显示与最低版本校验。移动端 1.0.0 额外要求桌面端语义版本不低于 `2.7.0`，低于该版本时保留本机加密凭证但拒绝进入已连接状态并提示先升级桌面端；该门槛不改变 `/mobile/v1` 的线协议。
+- 移动端 `versionName=1.0.0`、`versionCode=1000099`；正式发布标签 `mobile-v1.0.0`，桌面端同步发布 `v2.7.0`。
 - 1.0.0 不兼容任何旧移动接口；不存在的路由返回 404，未授权路由返回 403，版本不支持返回 426。
 
 ## 10. 与实现阶段的对应
@@ -336,12 +337,12 @@
 | 完整安全/功能/设备矩阵/性能/文档/候选冻结 | M5 |
 | CI、发布核验、正式 APK、发布后复验 | M6 |
 
-**未通过 M0 真实验证前不得开始业务页面。** 本文件冻结的是契约与范围，不是功能完成声明；每项实现完成后需按计划补验收证据，并在 M5 将四份移动端文档状态更新为已实现/延后/不支持。
+**M0 真实工具链门禁已在业务页面开工前完成。** 本文件冻结的是契约与范围；四份移动端文档已按 1.0.0 最终实现状态更新，真机未验证项在发布说明与验收记录中单独标注。
 
 ## 11. 共享实现与漂移检查（M2-01）
 
 - **唯一来源**：`packages/mobile-contracts/src/index.ts` 仅含纯 TypeScript 与常量，不导入 Node 内建、Electron、Core、数据库或第三方运行时依赖；导出 `MOBILE_API_VERSION`、`MOBILE_API_PREFIX`、`MOBILE_HTTP_HEADERS`、`MOBILE_LIMITS`、`MOBILE_CAPABILITY_CATALOG`、`MOBILE_ERROR_CODES`/HTTP 状态、`MOBILE_EVENT_CAPABILITIES`/资源类型、全部 DTO 类型、`MOBILE_ROUTES`（28 条 REST 端点及其认证/能力/幂等/修订/成功状态/校验器）和 `MOBILE_CONTRACT_VALIDATORS`（52 个严格白名单运行时校验器）。
 - **手机端镜像**：`apps/mobile/contracts/mobile-contracts.ts` 与源文件逐字节一致，只由 `npm run sync:mobile-contracts` 生成和更新，禁止手工编辑；`apps/mobile/services/mobile-api.ts`、`pairing-payload.ts`、`validation.ts`、`capabilities.ts`、`models.ts` 与 `config/mobile.ts` 消费同一份镜像。桌面 Gateway 的能力目录、二维码、配对 TTL/设备身份校验、错误码 HTTP 状态/响应头、请求体上限与 M1 配对/连接/设备响应类型直接消费 `@flowtask/mobile-contracts`。
 - **共享样例**：`packages/mobile-contracts/samples/v1/positive.json`（正例，覆盖全部校验器）、`negative.json`（未知字段、越界、重复能力、修订/幂等语义、禁止透传的 artifact 路径/快照/命令/环境/Agent 领域等负例）、`protocol.json`（幂等键与修订号正反向量）。桌面契约测试与手机端镜像测试使用同一组 JSON；校验失败只包含路径、稳定问题码与固定文案，不回显被拒绝值。
-- **可执行门禁**：`npm run typecheck:mobile-contracts` 校验契约包及手机端消费者类型（无 Node/DOM 类型依赖）；`npm run check:mobile-contracts` 构建契约包后检查镜像逐字节一致、源文件无运行时导入、样例正反结果与覆盖、端点数/能力/错误码/事件映射结构，并把 `MOBILE_ROUTES`、能力目录、错误码表与事件能力表同本文逐项比对，发现漂移即失败。`ci-app.yml` 的接入按计划在 M6-01 完成；当前根 `npm run typecheck`/`npm test` 已包含该包与契约测试。
+- **可执行门禁**：`npm run typecheck:mobile-contracts` 校验契约包及手机端消费者类型（无 Node/DOM 类型依赖）；`npm run check:mobile-contracts` 构建契约包后检查镜像逐字节一致、源文件无运行时导入、样例正反结果与覆盖、端点数/能力/错误码/事件映射结构，并把 `MOBILE_ROUTES`、能力目录、错误码表与事件能力表同本文逐项比对，发现漂移即失败。`ci-app.yml` 已接入该门禁；根 `npm run typecheck`/`npm test` 同时包含该包与契约测试。
 - **边界**：M2-01 只固化契约与共享校验/样例并接入 M1 已实现端点；其余 `MOBILE_ROUTES` 中的业务路由由 M2-02–M2-04 在 Core 与 Gateway 实现，不能把本节的契约/端点清单当作实现完成声明；未支持能力继续通过目录、错误码、严格 Schema 与禁止路由明确排除。

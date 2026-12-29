@@ -1,6 +1,6 @@
 # FlowTask Mobile（Android）
 
-基于 **uni-app x（蒸汽/Vapor 模式）** 的 FlowTask Android 客户端工程。当前已提供 M1 的首次连接、扫码配对、连接与安全设置页，M3-01 的集中设计 token、11 个受控 Glass/Solid 组件、五 Tab 悬浮导航外壳与 Glass Playground（仅开发验收，不进正式导航），以及原生安全边界诊断入口；任务、问题、运行与动态等 P0/P1 业务页按计划在 M3/M4 继续实现。
+基于 **uni-app x（蒸汽/Vapor 模式）** 的 FlowTask Android 客户端工程。1.0.0 已实现 P0 + P1：扫码配对与 Keystore 凭证、首页、任务/问题/证据、只读运行、动态、Gate/审计、设置/诊断、加密只读缓存、前台 WSS 刷新，以及集中设计 token、11 个受控 Glass/Solid 组件、五 Tab 悬浮导航与原生安全边界。正式包 `versionName=1.0.0`、`versionCode=1000099`、最低 Android 12（API 31），要求桌面端不低于 `2.7.0`。
 
 ## 平台基线
 
@@ -58,6 +58,8 @@ apps/mobile/
 - [UI/UX 设计规范](../../docs/mobile/FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)
 - [安全设计](../../docs/mobile/security.md)
 - [API 契约](../../docs/mobile/api.md)
+- [1.0.0 发布记录与真机未验证边界](../../docs/mobile/m6-1.0.0-release.md)
+- [M5-01 安全与完整回归记录](../../docs/mobile/m5-01-regression.md)
 - [M1-06 原生安全边界实现记录](../../docs/mobile/m1-native-boundary.md)
 
 ## 开发约束

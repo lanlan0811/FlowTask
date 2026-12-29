@@ -87,7 +87,7 @@ export function createServerInfo(overrides: Partial<ServerInfo> = {}): ServerInf
 		serverId: TEST_SERVER_ID,
 		serverName: '开发工作站',
 		apiVersion: 1,
-		desktopVersion: '2.6.6',
+		desktopVersion: '2.7.0',
 		...overrides
 	}
 }
@@ -98,7 +98,7 @@ export function createConnectionInfo(overrides: Partial<ConnectionInfo> = {}): C
 		serverId: TEST_SERVER_ID,
 		serverName: '开发工作站',
 		apiVersion: 1,
-		desktopVersion: '2.6.6',
+		desktopVersion: '2.7.0',
 		serverTime: TEST_NOW_ISO,
 		capabilities: ['device:read', 'device:revoke-self'],
 		...overrides

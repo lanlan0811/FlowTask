@@ -101,13 +101,17 @@ export async function syncGitCodeRelease(options, deps = {}) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) {
     throw new Error(`版本号格式无效：${version}`)
   }
-  const tag = `v${version}`
+  const tag = String(options.tag ?? `v${version}`)
+  if (!/^(?:mobile-)?v\d+\.\d+\.\d+$/.test(tag)) {
+    throw new Error(`Release 标签格式无效：${tag}`)
+  }
   const exePath = path.resolve(String(options.exePath ?? ''))
   const checksumPath = path.resolve(String(options.checksumPath ?? ''))
   const notesPath = path.resolve(String(options.notesFile ?? ''))
   const fileName = path.basename(exePath)
-  if (fileName !== `FlowTask-${version}-x64.exe`) {
-    throw new Error(`安装包文件名必须为 FlowTask-${version}-x64.exe，当前为 ${fileName}`)
+  const expectedFileName = String(options.fileName ?? `FlowTask-${version}-x64.exe`)
+  if (fileName !== expectedFileName) {
+    throw new Error(`安装包文件名必须为 ${expectedFileName}，当前为 ${fileName}`)
   }
 
   let notes
@@ -119,7 +123,9 @@ export async function syncGitCodeRelease(options, deps = {}) {
   if (typeof notes !== 'string' || !notes.trim()) {
     throw new Error('发布说明文件为空')
   }
-  const releaseName = String(options.name ?? '').trim() || `简程 FlowTask v${version}`
+  const releaseName =
+    String(options.name ?? '').trim() ||
+    (fileName.endsWith('.apk') ? `简程 FlowTask 移动端 v${version}` : `简程 FlowTask v${version}`)
   let checksumText
   try {
     checksumText = await readFileImpl(checksumPath, 'utf8')

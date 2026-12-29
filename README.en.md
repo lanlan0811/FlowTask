@@ -32,7 +32,7 @@ FlowTask is a local-first task orchestration hub for Windows desktops. It connec
 
 FlowTask does not bundle a model and does not depend on the cloud: business data is stored in local SQLite, and every write from external AI passes through the same domain rules, audit trail, and invocation logs. Key decisions such as finalization, manual review, and delivery policy are left to you in the desktop UI.
 
-> **v2.6.6 external AI, resources, and installer experience**: External AI can create a brainstorm when the user has explicitly supplied the seed idea; MCP calls gain server-side single-flight protection, and the MCP page adds a safe setup prompt. This release also adds five read-only built-in templates, a skills page with a deterministic ZIP, a 5° startup depth tilt, and a WPF liquid-glass installer shell. It adds no database migration or MCP tool. See the [release notes](release/release-2.6.6.md) and [v2.6.6 acceptance record](docs/v2.6.6-acceptance.md).
+> **v2.7.0 with Android Mobile 1.0.0**: The desktop app is upgraded to 2.7.0, and Mobile 1.0.0 requires desktop 2.7.0 or newer. Android 12+ phones can pair by QR code and manage tasks and issues through the desktop-hosted Mobile Gateway, with read-only runs, activity, Gate, audit and foreground refresh. See the [desktop release notes](release/release-2.7.0.md), [mobile release notes](release/release-app-1.0.0.md) and [mobile release record](docs/mobile/m6-1.0.0-release.md).
 
 ## How it works
 

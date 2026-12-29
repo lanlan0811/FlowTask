@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { isDesktopVersionSupported } from '../../apps/mobile/services/desktop-compatibility'
 import { describeFailure } from '../../apps/mobile/services/mobile-errors'
 import { SESSION_VAULT_KEY, loadStoredSession } from '../../apps/mobile/services/session-vault'
 import {
@@ -81,6 +82,40 @@ describe('M1-07 重连认证与会话元数据刷新', () => {
 			expect(result.failure?.code, code).toBe(code)
 			expect(memory.entries.has(SESSION_VAULT_KEY), code).toBe(true)
 		}
+	})
+
+	it('桌面端低于 2.7.0 时拒绝连接并保留凭证，提示先升级桌面端', async () => {
+		const { memory } = storedVault()
+		const stub = createStubApi({
+			async getConnection() {
+				return { ok: true, value: createConnectionInfo({ desktopVersion: '2.6.6' }) }
+			}
+		})
+		const result = await verifyStoredSessionInVault({
+			api: stub.api,
+			vault: memory.vault,
+			now: () => TEST_NOW_MS
+		})
+		expect(result.status).toBe('offline')
+		expect(result.failure?.code).toBe('VERSION_UNSUPPORTED')
+		expect(result.failure?.title).toBe('桌面端版本过低')
+		expect(result.failure?.message).toContain('2.7.0')
+		expect(result.failure?.recommendedAction).toBe('retry_verify')
+		expect(stub.calls.map((call) => call.method)).toEqual(['getConnection'])
+		expect(memory.entries.has(SESSION_VAULT_KEY)).toBe(true)
+		expect(memory.controls.clearCount).toBe(0)
+	})
+
+	it('桌面端兼容版本比较正确处理预发布版与非法输入', () => {
+		expect(isDesktopVersionSupported('2.7.0')).toBe(true)
+		expect(isDesktopVersionSupported('2.7.1')).toBe(true)
+		expect(isDesktopVersionSupported('2.8.0-rc.1')).toBe(true)
+		expect(isDesktopVersionSupported('3.0.0')).toBe(true)
+		expect(isDesktopVersionSupported('2.7.0-rc.1')).toBe(false)
+		expect(isDesktopVersionSupported('2.6.9')).toBe(false)
+		expect(isDesktopVersionSupported('')).toBe(false)
+		expect(isDesktopVersionSupported('2.7')).toBe(false)
+		expect(isDesktopVersionSupported('v2.7.0')).toBe(false)
 	})
 
 	it('设备撤销或凭证失效后 fail closed 清除凭证并回到未配对', async () => {

@@ -24,7 +24,7 @@ const session: StoredSession = {
 	token: 'A'.repeat(43),
 	device: { id: '00000000-0000-4000-8000-000000000002', name: 'vivo', platform: 'android', createdAt: now, expiresAt: new Date(1800000000000).toISOString() },
 	permissions: ['device:read', 'device:revoke-self', 'tasks:read', 'tasks:create', 'tasks:update', 'tasks:progress'],
-	server: { serverId: '00000000-0000-4000-8000-000000000001', serverName: 'host', apiVersion: 1, desktopVersion: '2.6.6' },
+	server: { serverId: '00000000-0000-4000-8000-000000000001', serverName: 'host', apiVersion: 1, desktopVersion: '2.7.0' },
 	pairedAt: now,
 	lastSyncAt: now
 }

@@ -156,7 +156,7 @@
 	.issue-card { padding: 12px 14px; margin-bottom: 8px; }
 	.issue-title-row { flex-direction: row; align-items: flex-start; justify-content: space-between; }
 	.issue-title { flex: 1; padding-right: 8px; font-size: 15px; font-weight: 600; color: #F4F7FC; }
-	.issue-meta { margin-top: 3px; font-size: 12px; color: #748198; }
+	.issue-meta { margin-top: 3px; font-size: 12px; color: #7D8AA2; }
 	.issue-detail-line { margin-top: 4px; font-size: 13px; line-height: 20px; color: #A8B3C5; }
 	.issue-detail-description { margin-top: 6px; font-size: 14px; line-height: 22px; color: #F4F7FC; }
 	.issues-subtitle { margin-top: 12px; font-size: 15px; font-weight: 700; color: #F4F7FC; }
