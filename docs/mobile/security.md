@@ -74,6 +74,7 @@
 
 - 凭证使用 Android Keystore 中**不可导出**的密钥做 AES-GCM 加密后保存于应用私有存储；密钥不得导出到应用代码/服务器/备份。凭证与敏感缓存不进入 `uni.setStorage`（DCStorage）、普通文件明文、页面状态、日志、崩溃报告、分析事件或 Android 备份/设备迁移。
 - Android Manifest/数据提取规则须禁止备份敏感数据（如 `android:allowBackup="false"` 或等价的严格规则），并验证合并后 Manifest；release 包禁止明文流量。不要依赖不清晰的多个副本。
+- 1.0.0 最终 APK 复核：DCloud 5.41 模板仍将 `allowBackup` 合并为 `true`，因此采用等价严格保护——Keystore/凭证位于 `noBackupFilesDir`，`fullBackupContent` 与 `dataExtractionRules` 对 root/file/database/sharedpref/external 全五域排除，且 `usesCleartextTraffic=false`；合并清单仅保留 INTERNET、CAMERA、ACCESS_NETWORK_STATE 与 Android 内部签名权限，已移除框架默认的存储/媒体/录音/电话权限。
 - Keystore 不可用、密钥失效、完整性校验失败或密文损坏时 fail closed：清除不可用凭证/敏感缓存，进入重新配对，不回退明文、不提供“忽略错误继续”。
 - 离线缓存仅只读，保存最后成功同步时间与数据时间，明确标记可能过期；断线/未认证/TLS 不匹配时禁用全部写操作，不排队离线写入；恢复/重连先重新认证并刷新后才恢复写。
 - 清除/撤销凭证时同步清理对应缓存和查询状态；卸载后不保留可复用凭证。手机端诊断摘要不包含 Token、私钥、绝对路径或完整业务载荷。
