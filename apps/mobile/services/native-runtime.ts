@@ -14,6 +14,20 @@ import type { MobileFailure } from './mobile-errors'
 import { createMobileApi, type MobileApi } from './mobile-api'
 import { createMobileDataClient, type MobileDataClient } from './mobile-data-client'
 import { loadHomeDashboard as runLoadHomeDashboard, type HomeDashboardResult } from './home-dashboard-service'
+import {
+	createTask as runCreateTask,
+	loadTaskDetail as runLoadTaskDetail,
+	loadTaskList as runLoadTaskList,
+	loadTaskTree as runLoadTaskTree,
+	reportTaskProgress as runReportTaskProgress,
+	updateTask as runUpdateTask,
+	type TaskDetailResult,
+	type TaskListFilters,
+	type TaskListResult,
+	type TaskTreeResult,
+	type TaskWriteResult
+} from './task-service'
+import type { MobileCreateTaskRequest, MobileTaskProgressRequest, MobileTaskSummary, MobileUpdateTaskRequest } from '../contracts/mobile-contracts'
 import type { DeviceIdentity, SessionSummary } from './models'
 import { summarizeSession } from './models'
 import { createPairingFlow, type PairingOutcome, type PairingProgress } from './pairing-flow'
@@ -157,6 +171,30 @@ export function readGlassMaterialPolicy(): GlassMaterialPolicyReport {
 /** 首页 Dashboard 的唯一业务入口：凭证、设备身份与原生网络都留在服务层内。 */
 export async function loadHomeDashboard(): Promise<HomeDashboardResult> {
 	return await runLoadHomeDashboard({ dataClient, vault, now: () => Date.now() })
+}
+
+export function loadTaskListData(filters: TaskListFilters = {}): Promise<TaskListResult> {
+	return runLoadTaskList({ dataClient, vault }, filters)
+}
+
+export function loadTaskTreeData(maxDepth: number = 8): Promise<TaskTreeResult> {
+	return runLoadTaskTree({ dataClient, vault }, maxDepth)
+}
+
+export function loadTaskDetailData(taskId: string): Promise<TaskDetailResult> {
+	return runLoadTaskDetail({ dataClient, vault }, taskId)
+}
+
+export function createTaskData(body: MobileCreateTaskRequest, key: string): Promise<TaskWriteResult<MobileTaskSummary>> {
+	return runCreateTask({ dataClient, vault }, body, key)
+}
+
+export function updateTaskData(taskId: string, body: MobileUpdateTaskRequest): Promise<TaskWriteResult<MobileTaskSummary>> {
+	return runUpdateTask({ dataClient, vault }, taskId, body)
+}
+
+export function reportTaskProgressData(taskId: string, body: MobileTaskProgressRequest, key: string): Promise<TaskWriteResult<MobileTaskSummary>> {
+	return runReportTaskProgress({ dataClient, vault }, taskId, body, key)
 }
 
 export { MOBILE_APP_VERSION }

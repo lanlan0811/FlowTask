@@ -20,15 +20,7 @@
 
 			<scroll-view v-show="activeTab === 'tasks'" class="tab-scroll" direction="vertical">
 				<view class="tab-content">
-					<GlassCard class="tabs-card">
-						<text class="tabs-card-title">任务外壳</text>
-						<text class="tabs-card-body">根任务分组、筛选搜索、任务树、详情、新建、编辑、进度与冲突处理将在 M3-04 接入。</text>
-					</GlassCard>
-					<SolidSurface class="tabs-receipt">
-						<text class="tabs-receipt-label">M3-01 外壳状态保留验证</text>
-						<text class="tabs-receipt-value">{{ stateCounts[1] }} 次</text>
-						<GlassButton label="本地状态 +1（仅外壳验收）" variant="secondary" block @click="bumpState(1)" />
-					</SolidSurface>
+					<TasksTab />
 				</view>
 			</scroll-view>
 
@@ -105,6 +97,7 @@
 	import GlassTabBar from '../../components/glass/GlassTabBar.uvue'
 	import SolidSurface from '../../components/glass/SolidSurface.uvue'
 	import HomeDashboard from '../../components/home/HomeDashboard.uvue'
+	import TasksTab from '../../components/tasks/TasksTab.uvue'
 	import { MOBILE_TAB_ITEMS } from '../../theme/navigation'
 	import type { MobileTabId } from '../../theme/navigation'
 	import { useGlassRuntime } from '../../composables/use-glass-runtime'
