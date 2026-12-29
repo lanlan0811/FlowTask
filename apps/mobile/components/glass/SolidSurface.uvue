@@ -1,0 +1,33 @@
+<template>
+	<view class="solid-surface" :class="'solid-surface--' + tone">
+		<slot></slot>
+	</view>
+</template>
+
+<script setup lang="ts">
+	type Props = {
+		tone?: 'default' | 'raised' | 'danger'
+	}
+	withDefaults(defineProps<Props>(), { tone: 'default' })
+</script>
+
+<style>
+	.solid-surface {
+		background-color: #121A27;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.14);
+		border-radius: 18px;
+		padding: 14px;
+	}
+
+	.solid-surface--raised {
+		background-color: #172132;
+		border-color: rgba(220, 232, 255, 0.2);
+	}
+
+	.solid-surface--danger {
+		background-color: #2B1820;
+		border-color: rgba(255, 107, 120, 0.42);
+	}
+</style>

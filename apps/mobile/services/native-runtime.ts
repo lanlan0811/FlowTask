@@ -1,4 +1,5 @@
 import {
+	getGlassMaterialPolicy,
 	secureHttpsRequest,
 	secureVaultClear,
 	secureVaultGet,
@@ -28,6 +29,7 @@ import {
 	type SessionViewState
 } from './session-service'
 import { normalizeDeviceName } from './validation'
+import type { GlassMaterialPolicyReport } from '../theme/glass'
 
 const vault: SecureVault = {
 	put: secureVaultPut,
@@ -123,6 +125,30 @@ export async function revokeSavedDevice(): Promise<RevocationOutcome> {
 		}
 	}
 	return await revokeStoredSession(deps, loaded.session)
+}
+
+/** 原生 Glass 策略的唯一业务读取入口；失败时按最保守的磨砂降级处理。 */
+export function readGlassMaterialPolicy(): GlassMaterialPolicyReport {
+	try {
+		const policy = getGlassMaterialPolicy()
+		return {
+			apiLevel: policy.apiLevel,
+			platformSupported: policy.platformSupported,
+			runtimeShaderPresent: policy.runtimeShaderPresent,
+			verifiedForProduction: policy.verifiedForProduction,
+			mode: policy.mode,
+			reason: policy.reason
+		}
+	} catch (_error) {
+		return {
+			apiLevel: 0,
+			platformSupported: false,
+			runtimeShaderPresent: false,
+			verifiedForProduction: false,
+			mode: 'frosted_fallback',
+			reason: '玻璃策略不可用，使用实色降级'
+		}
+	}
 }
 
 export { MOBILE_APP_VERSION }

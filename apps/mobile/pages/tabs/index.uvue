@@ -1,0 +1,350 @@
+<template>
+	<view class="tabs-page">
+		<view class="tabs-ambient tabs-ambient--top"></view>
+		<view class="tabs-ambient tabs-ambient--bottom"></view>
+
+		<view class="tabs-page-body" :style="contentStyle">
+			<view class="tabs-header">
+				<view class="tabs-header-copy">
+					<text class="tabs-eyebrow">FLOWTASK MOBILE</text>
+					<text class="tabs-title">{{ currentTitle }}</text>
+				</view>
+				<GlassButton label="外壳说明" variant="ghost" @click="openHelp" />
+			</view>
+
+			<scroll-view v-show="activeTab === 'home'" class="tab-scroll" direction="vertical">
+				<view class="tab-content">
+					<GlassCard class="tabs-card">
+						<text class="tabs-card-title">首页外壳</text>
+						<text class="tabs-card-body">连接状态、真实任务统计、待处理事项与最近动态将在 M3-03 通过 /mobile/v1 接入。</text>
+					</GlassCard>
+					<SolidSurface class="tabs-receipt">
+						<text class="tabs-receipt-label">M3-01 外壳状态保留验证</text>
+						<text class="tabs-receipt-value">{{ stateCounts[0] }} 次</text>
+						<GlassButton label="本地状态 +1（仅外壳验收）" variant="secondary" block @click="bumpState(0)" />
+					</SolidSurface>
+					<view v-for="sample in backgroundSamples" :key="sample" class="tabs-sample">
+						<text class="tabs-sample-text">Glass 背景滚动样本 {{ sample }}</text>
+					</view>
+				</view>
+			</scroll-view>
+
+			<scroll-view v-show="activeTab === 'tasks'" class="tab-scroll" direction="vertical">
+				<view class="tab-content">
+					<GlassCard class="tabs-card">
+						<text class="tabs-card-title">任务外壳</text>
+						<text class="tabs-card-body">根任务分组、筛选搜索、任务树、详情、新建、编辑、进度与冲突处理将在 M3-04 接入。</text>
+					</GlassCard>
+					<SolidSurface class="tabs-receipt">
+						<text class="tabs-receipt-label">M3-01 外壳状态保留验证</text>
+						<text class="tabs-receipt-value">{{ stateCounts[1] }} 次</text>
+						<GlassButton label="本地状态 +1（仅外壳验收）" variant="secondary" block @click="bumpState(1)" />
+					</SolidSurface>
+				</view>
+			</scroll-view>
+
+			<scroll-view v-show="activeTab === 'runs'" class="tab-scroll" direction="vertical">
+				<view class="tab-content">
+					<GlassCard class="tabs-card">
+						<text class="tabs-card-title">运行外壳</text>
+						<text class="tabs-card-body">认知会话/FCVM 只读详情与真实执行记录将在 M4 接入；本外壳不展示任何虚构在线状态。</text>
+					</GlassCard>
+					<SolidSurface class="tabs-receipt">
+						<text class="tabs-receipt-label">M3-01 外壳状态保留验证</text>
+						<text class="tabs-receipt-value">{{ stateCounts[2] }} 次</text>
+						<GlassButton label="本地状态 +1（仅外壳验收）" variant="secondary" block @click="bumpState(2)" />
+					</SolidSurface>
+				</view>
+			</scroll-view>
+
+			<scroll-view v-show="activeTab === 'activity'" class="tab-scroll" direction="vertical">
+				<view class="tab-content">
+					<GlassCard class="tabs-card">
+						<text class="tabs-card-title">动态外壳</text>
+						<text class="tabs-card-body">任务、问题、认知会话与 Delivery Gate 的真实活动聚合将在 M4 接入。</text>
+					</GlassCard>
+					<SolidSurface class="tabs-receipt">
+						<text class="tabs-receipt-label">M3-01 外壳状态保留验证</text>
+						<text class="tabs-receipt-value">{{ stateCounts[3] }} 次</text>
+						<GlassButton label="本地状态 +1（仅外壳验收）" variant="secondary" block @click="bumpState(3)" />
+					</SolidSurface>
+				</view>
+			</scroll-view>
+
+			<scroll-view v-show="activeTab === 'settings'" class="tab-scroll" direction="vertical">
+				<view class="tab-content">
+					<GlassCard class="tabs-card">
+						<text class="tabs-card-title">设置外壳</text>
+						<text class="tabs-card-body">当前主机、设备与权限、重新配对、诊断摘要、减少动效与关于将在 M4-05 接入；连接与安全详情仍由 M1 页面提供。</text>
+					</GlassCard>
+					<SolidSurface class="tabs-receipt">
+						<text class="tabs-receipt-label">M3-01 外壳状态保留验证</text>
+						<text class="tabs-receipt-value">{{ stateCounts[4] }} 次</text>
+						<GlassButton label="本地状态 +1（仅外壳验收）" variant="secondary" block @click="bumpState(4)" />
+					</SolidSurface>
+				</view>
+			</scroll-view>
+		</view>
+
+		<GlassTabBar
+			:items="tabs"
+			:active-id="activeTab"
+			:bottom-inset="safeBottom + keyboardHeight"
+			@change="handleTabChange"
+		/>
+
+		<GlassSheet
+			:visible="helpVisible"
+			title="五 Tab 悬浮导航"
+			subtitle="M3-01 外壳说明"
+			:bottom-offset="safeBottom + keyboardHeight"
+			@close="closeHelp"
+		>
+			<text class="sheet-copy">首页、任务、运行、动态、设置按设计规范固定排序。切换 Tab 不会卸载页面，因此各 Tab 的滚动位置与本地状态都保留。</text>
+			<text class="sheet-copy">弹层打开时，系统返回键先关闭弹层；在非首页 Tab 按返回键会先回到首页。</text>
+			<input class="sheet-input" type="text" placeholder="输入文字验证键盘遮挡与 Insets" />
+			<text class="sheet-hint">键盘高度 {{ keyboardHeight }}px · 底部安全区 {{ safeBottom }}px</text>
+		</GlassSheet>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed, reactive, ref } from 'vue'
+	import GlassButton from '../../components/glass/GlassButton.uvue'
+	import GlassCard from '../../components/glass/GlassCard.uvue'
+	import GlassSheet from '../../components/glass/GlassSheet.uvue'
+	import GlassTabBar from '../../components/glass/GlassTabBar.uvue'
+	import SolidSurface from '../../components/glass/SolidSurface.uvue'
+	import { MOBILE_TAB_ITEMS } from '../../theme/navigation'
+	import type { MobileTabId } from '../../theme/navigation'
+	import { useGlassRuntime } from '../../composables/use-glass-runtime'
+
+	const tabs = MOBILE_TAB_ITEMS
+	const activeTab = ref<MobileTabId>('home')
+	const helpVisible = ref(false)
+	const stateCounts = reactive([0, 0, 0, 0, 0])
+	const safeTop = ref(0)
+	const safeBottom = ref(0)
+	const keyboardHeight = ref(0)
+	const backgroundSamples = [1, 2, 3, 4, 5, 6, 7, 8]
+	let keyboardListenerId = 0
+
+	const runtime = useGlassRuntime()
+	const currentTitle = computed(() => {
+		const item = tabs.find((tab) => tab.id === activeTab.value)
+		return item === undefined ? 'FlowTask' : item.label
+	})
+	const contentStyle = computed(
+		() =>
+			'padding-top: ' + (safeTop.value + 8).toString() + 'px; padding-bottom: ' +
+			(safeBottom.value + 104).toString() + 'px;'
+	)
+
+	function readWindowInsets(): void {
+		try {
+			const info = uni.getWindowInfo()
+			safeTop.value = info.safeAreaInsets.top
+			safeBottom.value = info.safeAreaInsets.bottom
+		} catch (_error) {
+			safeTop.value = 0
+			safeBottom.value = 0
+		}
+	}
+
+	function handleTabChange(id: MobileTabId): void {
+		activeTab.value = id
+	}
+
+	function bumpState(index: number): void {
+		stateCounts[index] = stateCounts[index] + 1
+	}
+
+	function openHelp(): void {
+		helpVisible.value = true
+	}
+
+	function closeHelp(): void {
+		helpVisible.value = false
+	}
+
+	onLoad(() => {
+		readWindowInsets()
+		keyboardListenerId = uni.onKeyboardHeightChange((res) => {
+			keyboardHeight.value = res.height
+		})
+	})
+
+	onShow(() => {
+		readWindowInsets()
+	})
+
+	onUnload(() => {
+		if (keyboardListenerId !== 0) {
+			uni.offKeyboardHeightChange(keyboardListenerId)
+			keyboardListenerId = 0
+		}
+	})
+
+	onBackPress(() => {
+		if (helpVisible.value) {
+			helpVisible.value = false
+			return true
+		}
+		if (activeTab.value !== 'home') {
+			activeTab.value = 'home'
+			return true
+		}
+		return false
+	})
+</script>
+
+<style>
+	.tabs-page {
+		flex: 1;
+		position: relative;
+		background-color: #0B0F17;
+		overflow: hidden;
+	}
+
+	.tabs-ambient {
+		position: absolute;
+		border-radius: 999px;
+	}
+
+	.tabs-ambient--top {
+		top: -180px;
+		right: -120px;
+		width: 360px;
+		height: 360px;
+		background-color: rgba(124, 156, 255, 0.12);
+	}
+
+	.tabs-ambient--bottom {
+		bottom: -200px;
+		left: -140px;
+		width: 420px;
+		height: 420px;
+		background-color: rgba(66, 214, 164, 0.08);
+	}
+
+	.tabs-page-body {
+		flex: 1;
+		padding-left: 16px;
+		padding-right: 16px;
+	}
+
+	.tabs-header {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding-bottom: 8px;
+	}
+
+	.tabs-header-copy {
+		flex: 1;
+	}
+
+	.tabs-eyebrow {
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: 1.4px;
+		line-height: 16px;
+		color: #7C9CFF;
+	}
+
+	.tabs-title {
+		font-size: 26px;
+		font-weight: 700;
+		line-height: 34px;
+		color: #F4F7FC;
+	}
+
+	.tab-scroll {
+		flex: 1;
+		height: 100%;
+	}
+
+	.tab-content {
+		padding-bottom: 24px;
+	}
+
+	.tabs-card {
+		margin-bottom: 12px;
+	}
+
+	.tabs-card-title {
+		font-size: 18px;
+		font-weight: 700;
+		line-height: 26px;
+		color: #F4F7FC;
+	}
+
+	.tabs-card-body {
+		margin-top: 6px;
+		font-size: 14px;
+		line-height: 21px;
+		color: #A8B3C5;
+	}
+
+	.tabs-receipt {
+		margin-bottom: 12px;
+	}
+
+	.tabs-receipt-label {
+		font-size: 12px;
+		line-height: 18px;
+		color: #A8B3C5;
+	}
+
+	.tabs-receipt-value {
+		margin-top: 4px;
+		margin-bottom: 10px;
+		font-size: 22px;
+		font-weight: 700;
+		line-height: 30px;
+		color: #F4F7FC;
+	}
+
+	.tabs-sample {
+		padding: 16px;
+		margin-bottom: 8px;
+		border-radius: 16px;
+		background-color: rgba(220, 232, 255, 0.04);
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.08);
+	}
+
+	.tabs-sample-text {
+		font-size: 13px;
+		line-height: 19px;
+		color: #748198;
+	}
+
+	.sheet-copy {
+		font-size: 14px;
+		line-height: 22px;
+		color: #C7D5EA;
+		margin-bottom: 10px;
+	}
+
+	.sheet-input {
+		margin-top: 6px;
+		height: 48px;
+		padding: 0 14px;
+		border-radius: 12px;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.24);
+		background-color: #0D1420;
+		color: #F4F7FC;
+		font-size: 15px;
+	}
+
+	.sheet-hint {
+		margin-top: 8px;
+		font-size: 12px;
+		line-height: 18px;
+		color: #748198;
+	}
+</style>

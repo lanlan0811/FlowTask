@@ -31,6 +31,7 @@
 			</view>
 			<button class="scan-button" @click="startLocalScan">本地扫码自检（仅诊断）</button>
 			<text class="scan-report">{{ scanSelfTestReport }}</text>
+			<button class="scan-button" @click="openGlassPlayground">打开 Glass Playground（仅开发验收）</button>
 			<text class="footnote">正式业务页面与高保真视觉在 M1-07/M3 实现；本页不进入正式导航</text>
 		</view>
 		</scroll-view>
@@ -160,6 +161,10 @@
 			scanSelfTestReport.value = 'scanLocal=' + result.status +
 				(result.status == 'ok' ? ';payloadLength=' + result.value.length.toString() : '')
 		})
+	}
+
+	function openGlassPlayground(): void {
+		uni.navigateTo({ url: '/pages/glass-playground/index' })
 	}
 
 	onShow(() => {

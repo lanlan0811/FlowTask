@@ -16,6 +16,9 @@
     "services/mobile-errors.ts",
     "services/http-client.ts",
     "services/mobile-api.ts",
-    "services/pairing-payload.ts"
+    "services/pairing-payload.ts",
+    "theme/tokens.ts",
+    "theme/glass.ts",
+    "theme/navigation.ts"
   ]
 }

@@ -38,6 +38,7 @@
 						<button class="primary-button" :disabled="busy" @click="handleScan">扫描桌面端二维码</button>
 						<text class="card-footnote">仅通过相机扫码与本地解码，不读取相册，不上传图片。</text>
 					</view>
+					<button v-if="boundarySelfTestConfig.enabled" class="primary-button" @click="openGlassPlaygroundDev">M3-01 开发验收入口（Glass Playground）</button>
 					<view class="card facts-card">
 						<view class="fact-row">
 							<view class="icon-box">
@@ -220,6 +221,7 @@
 	import { describeFailure } from '../../services/mobile-errors'
 	import type { MobileFailure } from '../../services/mobile-errors'
 	import { formatLocalDateTime, formatLocalTime } from '../../services/format'
+	import { boundarySelfTestConfig } from '../index/boundary-selftest-config'
 	import type { SessionSummary } from '../../services/models'
 	import type { PairingProgress } from '../../services/pairing-flow'
 	import {
@@ -233,6 +235,10 @@
 	} from '../../services/native-runtime'
 	import type { SessionViewState } from '../../services/session-service'
 	import { normalizeDeviceName } from '../../services/validation'
+
+	function openGlassPlaygroundDev(): void {
+		uni.navigateTo({ url: '/pages/glass-playground/index' })
+	}
 
 	type Stage =
 		| 'booting'

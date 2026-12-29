@@ -1,0 +1,117 @@
+<template>
+	<view
+		class="glass-button"
+		:class="buttonClass"
+		:hover-class="pressedClass"
+		:hover-start-time="20"
+		:hover-stay-time="70"
+		@click="handleClick"
+	>
+		<text class="glass-button-label" :class="labelClass">{{ loading ? '处理中…' : label }}</text>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed } from 'vue'
+	import { uiPreferences } from '../../state/ui-preferences'
+	import type { ButtonVariant } from '../../theme/tokens'
+
+	type Props = {
+		label: string
+		variant?: ButtonVariant
+		disabled?: boolean
+		loading?: boolean
+		block?: boolean
+	}
+	const props = withDefaults(defineProps<Props>(), {
+		variant: 'secondary',
+		disabled: false,
+		loading: false,
+		block: false
+	})
+	const emit = defineEmits<{ click: [] }>()
+
+	const inactive = computed(() => props.disabled || props.loading)
+	const buttonClass = computed(() => {
+		const parts = ['glass-button--' + props.variant]
+		if (props.block) parts.push('glass-button--block')
+		if (inactive.value) parts.push('glass-button--disabled')
+		return parts.join(' ')
+	})
+	const labelClass = computed(() => {
+		const parts: string[] = []
+		if (props.variant === 'primary') parts.push('glass-button-label--primary')
+		if (inactive.value) parts.push('glass-button-label--disabled')
+		return parts.join(' ')
+	})
+	const pressedClass = computed(() =>
+		inactive.value || uiPreferences.reduceMotion ? 'none' : 'glass-button--pressed'
+	)
+
+	function handleClick(): void {
+		if (inactive.value) return
+		emit('click')
+	}
+</script>
+
+<style>
+	.glass-button {
+		min-height: 48px;
+		padding: 0 18px;
+		border-radius: 12px;
+		border-width: 1px;
+		border-style: solid;
+		align-items: center;
+		justify-content: center;
+		transition-property: transform, opacity, background-color;
+		transition-duration: 120ms;
+	}
+
+	.glass-button--block {
+		width: 100%;
+	}
+
+	.glass-button--primary {
+		background-color: #7C9CFF;
+		border-color: #A9BEFF;
+	}
+
+	.glass-button--secondary {
+		background-color: rgba(220, 232, 255, 0.08);
+		border-color: rgba(220, 232, 255, 0.22);
+	}
+
+	.glass-button--danger {
+		background-color: #3A1C24;
+		border-color: #8A3D4B;
+	}
+
+	.glass-button--ghost {
+		background-color: rgba(0, 0, 0, 0);
+		border-color: rgba(220, 232, 255, 0.12);
+	}
+
+	.glass-button--pressed {
+		transform: scale(0.98);
+		opacity: 0.9;
+	}
+
+	.glass-button--disabled {
+		opacity: 0.42;
+	}
+
+	.glass-button-label {
+		font-size: 15px;
+		font-weight: 600;
+		line-height: 22px;
+		color: #F4F7FC;
+	}
+
+	.glass-button-label--primary {
+		color: #0B0F17;
+	}
+
+	.glass-button-label--disabled {
+		opacity: 0.8;
+	}
+</style>

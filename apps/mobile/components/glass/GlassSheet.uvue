@@ -1,0 +1,103 @@
+<template>
+	<view v-if="visible" class="glass-sheet-root" :style="rootStyle">
+		<view class="glass-sheet-scrim" @click="requestClose"></view>
+		<GlassSurface variant="frosted" class="glass-sheet-panel" :style="panelStyle">
+			<view class="glass-sheet-header">
+				<view class="glass-sheet-heading">
+					<text class="glass-sheet-title">{{ title }}</text>
+					<text v-if="subtitle.length > 0" class="glass-sheet-subtitle">{{ subtitle }}</text>
+				</view>
+				<GlassIconButton icon="/static/icons/close.svg" label="关闭弹层" @click="requestClose" />
+			</view>
+			<scroll-view class="glass-sheet-body" direction="vertical">
+				<slot></slot>
+			</scroll-view>
+		</GlassSurface>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed } from 'vue'
+	import GlassIconButton from './GlassIconButton.uvue'
+	import GlassSurface from './GlassSurface.uvue'
+
+	type Props = {
+		visible: boolean
+		title: string
+		subtitle?: string
+		bottomOffset?: number
+	}
+	const props = withDefaults(defineProps<Props>(), { subtitle: '', bottomOffset: 0 })
+	const emit = defineEmits<{ close: [] }>()
+	const rootStyle = computed(
+		() => 'padding-bottom: ' + (props.bottomOffset > 0 ? props.bottomOffset : 0).toString() + 'px;'
+	)
+	// 键盘弹出时底部偏移会占掉可视高度；降低面板上限，避免顶部被裁掉。
+	const panelStyle = computed(() =>
+		props.bottomOffset > 0 ? 'max-height: 60%;' : 'max-height: 86%;'
+	)
+
+	function requestClose(): void {
+		emit('close')
+	}
+</script>
+
+<style>
+	.glass-sheet-root {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		z-index: 200;
+		justify-content: flex-end;
+	}
+
+	.glass-sheet-scrim {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		background-color: rgba(4, 8, 14, 0.62);
+	}
+
+	.glass-sheet-panel {
+		max-height: 86%;
+		border-top-left-radius: 30px;
+		border-top-right-radius: 30px;
+		border-bottom-left-radius: 0;
+		border-bottom-right-radius: 0;
+		padding: 16px 16px 18px 16px;
+	}
+
+	.glass-sheet-header {
+		flex-direction: row;
+		align-items: flex-start;
+		justify-content: space-between;
+		margin-bottom: 8px;
+	}
+
+	.glass-sheet-heading {
+		flex: 1;
+		padding-right: 12px;
+	}
+
+	.glass-sheet-title {
+		font-size: 20px;
+		font-weight: 700;
+		line-height: 28px;
+		color: #F4F7FC;
+	}
+
+	.glass-sheet-subtitle {
+		margin-top: 2px;
+		font-size: 13px;
+		line-height: 19px;
+		color: #A8B3C5;
+	}
+
+	.glass-sheet-body {
+		max-height: 70%;
+	}
+</style>

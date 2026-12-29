@@ -17,6 +17,20 @@
 			"style": {
 				"navigationBarTitleText": "原生安全边界诊断"
 			}
+		},
+		{
+			"path": "pages/tabs/index",
+			"style": {
+				"navigationBarTitleText": "FlowTask",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/glass-playground/index",
+			"style": {
+				"navigationBarTitleText": "Glass Playground",
+				"navigationStyle": "custom"
+			}
 		}
 	],
 	"globalStyle": {

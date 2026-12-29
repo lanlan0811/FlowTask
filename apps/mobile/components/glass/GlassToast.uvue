@@ -1,0 +1,41 @@
+<template>
+	<view v-if="visible" class="glass-toast-root">
+		<SolidSurface :tone="tone === 'danger' ? 'danger' : 'raised'" class="glass-toast">
+			<text class="glass-toast-text">{{ message }}</text>
+		</SolidSurface>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import SolidSurface from './SolidSurface.uvue'
+
+	type Props = {
+		visible: boolean
+		message: string
+		tone?: 'neutral' | 'success' | 'warning' | 'danger'
+	}
+	withDefaults(defineProps<Props>(), { tone: 'neutral' })
+</script>
+
+<style>
+	.glass-toast-root {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 110px;
+		z-index: 240;
+		align-items: center;
+	}
+
+	.glass-toast {
+		max-width: 86%;
+		padding: 10px 16px;
+		border-radius: 999px;
+	}
+
+	.glass-toast-text {
+		font-size: 14px;
+		line-height: 20px;
+		color: #F4F7FC;
+	}
+</style>

@@ -1,6 +1,6 @@
 # FlowTask Mobile（Android）
 
-基于 **uni-app x（蒸汽/Vapor 模式）** 的 FlowTask Android 客户端工程。当前已提供 M1 的首次连接、扫码配对、连接与安全设置页，以及原生安全边界诊断入口；任务、问题、运行与动态等 P0/P1 页面按计划在 M2–M4 继续实现。
+基于 **uni-app x（蒸汽/Vapor 模式）** 的 FlowTask Android 客户端工程。当前已提供 M1 的首次连接、扫码配对、连接与安全设置页，M3-01 的集中设计 token、11 个受控 Glass/Solid 组件、五 Tab 悬浮导航外壳与 Glass Playground（仅开发验收，不进正式导航），以及原生安全边界诊断入口；任务、问题、运行与动态等 P0/P1 业务页按计划在 M3/M4 继续实现。
 
 ## 平台基线
 
@@ -26,8 +26,14 @@ apps/mobile/
 ├── contracts/               # M2-01 共享契约逐字节镜像（仅由同步脚本生成）
 ├── nativeResources/         # Android 资源（网络安全配置、备份/迁移排除规则）
 ├── config/mobile.ts         # 应用版本与移动 API 版本常量
+├── theme/                   # M3-01 集中设计 token、Tab 定义与 Glass 门控纯逻辑
+├── state/                   # M3-01 减少动效/性能档位等 App 内 UI 偏好
+├── composables/             # M3-01 Glass 运行时策略 composable
+├── components/glass/        # M3-01 11 个受控 Glass/Solid 组件
 ├── pages/connect/           # 首次连接、扫码、身份验证、等待批准、配对成功与错误反馈
 ├── pages/settings/          # 当前主机/设备/权限、最后同步、重连、重新配对、清除与撤销
+├── pages/tabs/              # M3-01 五 Tab 悬浮导航外壳（首页/任务/运行/动态/设置）
+├── pages/glass-playground/  # M3-01 Glass Playground（仅开发验收，不进正式导航）
 ├── pages/index/             # M1 原生安全边界诊断页（不进入正式导航）与测试夹具配置
 ├── services/                # 固定 CA 网络出口、配对状态机、Keystore 会话校验与原生适配层
 ├── utils/local-qr-scanner.ts # 业务页唯一的本地二维码扫码适配层

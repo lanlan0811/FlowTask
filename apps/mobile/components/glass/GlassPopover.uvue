@@ -1,0 +1,70 @@
+<template>
+	<view v-if="visible" class="glass-popover-root">
+		<view class="glass-popover-scrim" @click="requestClose"></view>
+		<GlassSurface variant="regular" class="glass-popover-panel">
+			<view class="glass-popover-header">
+				<text class="glass-popover-title">{{ title }}</text>
+				<GlassIconButton icon="/static/icons/close.svg" label="关闭浮层" @click="requestClose" />
+			</view>
+			<slot></slot>
+		</GlassSurface>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import GlassIconButton from './GlassIconButton.uvue'
+	import GlassSurface from './GlassSurface.uvue'
+
+	type Props = {
+		visible: boolean
+		title: string
+	}
+	defineProps<Props>()
+	const emit = defineEmits<{ close: [] }>()
+
+	function requestClose(): void {
+		emit('close')
+	}
+</script>
+
+<style>
+	.glass-popover-root {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		z-index: 210;
+	}
+
+	.glass-popover-scrim {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+	}
+
+	.glass-popover-panel {
+		position: absolute;
+		top: 92px;
+		right: 16px;
+		width: 240px;
+		padding: 12px;
+		border-radius: 18px;
+	}
+
+	.glass-popover-header {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 4px;
+	}
+
+	.glass-popover-title {
+		font-size: 15px;
+		font-weight: 700;
+		line-height: 22px;
+		color: #F4F7FC;
+	}
+</style>

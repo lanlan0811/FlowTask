@@ -1,0 +1,100 @@
+<template>
+	<view v-if="visible" class="glass-dialog-root">
+		<view class="glass-dialog-scrim" @click="requestCancel"></view>
+		<GlassSurface variant="frosted" class="glass-dialog-panel">
+			<text class="glass-dialog-title">{{ title }}</text>
+			<text class="glass-dialog-message">{{ message }}</text>
+			<view class="glass-dialog-actions">
+				<GlassButton class="glass-dialog-action" :label="cancelLabel" variant="secondary" @click="requestCancel" />
+				<GlassButton
+					class="glass-dialog-action"
+					:label="confirmLabel"
+					:variant="tone === 'danger' ? 'danger' : 'primary'"
+					@click="requestConfirm"
+				/>
+			</view>
+		</GlassSurface>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import GlassButton from './GlassButton.uvue'
+	import GlassSurface from './GlassSurface.uvue'
+
+	type Props = {
+		visible: boolean
+		title: string
+		message: string
+		confirmLabel?: string
+		cancelLabel?: string
+		tone?: 'default' | 'danger'
+	}
+	withDefaults(defineProps<Props>(), {
+		confirmLabel: '确认',
+		cancelLabel: '取消',
+		tone: 'default'
+	})
+	const emit = defineEmits<{ confirm: []; cancel: [] }>()
+
+	function requestConfirm(): void {
+		emit('confirm')
+	}
+
+	function requestCancel(): void {
+		emit('cancel')
+	}
+</script>
+
+<style>
+	.glass-dialog-root {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		z-index: 220;
+		align-items: center;
+		justify-content: center;
+		padding: 24px;
+	}
+
+	.glass-dialog-scrim {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		background-color: rgba(4, 8, 14, 0.7);
+	}
+
+	.glass-dialog-panel {
+		width: 100%;
+		max-width: 340px;
+		padding: 20px;
+		border-radius: 24px;
+	}
+
+	.glass-dialog-title {
+		font-size: 19px;
+		font-weight: 700;
+		line-height: 27px;
+		color: #F4F7FC;
+	}
+
+	.glass-dialog-message {
+		margin-top: 8px;
+		font-size: 14px;
+		line-height: 21px;
+		color: #A8B3C5;
+	}
+
+	.glass-dialog-actions {
+		flex-direction: row;
+		justify-content: flex-end;
+		margin-top: 18px;
+	}
+
+	.glass-dialog-action {
+		margin-left: 10px;
+	}
+</style>

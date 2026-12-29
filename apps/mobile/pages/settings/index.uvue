@@ -108,6 +108,7 @@
 						</view>
 						<button :class="state === 'offline' ? 'primary-button' : 'secondary-button'" :disabled="state === 'checking' || state === 'revoking'" @click="handleVerify">重新验证连接</button>
 						<text class="card-footnote">重新验证会重新检查固定 CA、设备凭证、服务器身份、权限与有效期，并刷新最后同步时间。</text>
+						<button v-if="state === 'connected'" class="primary-button" @click="openTabs">进入 FlowTask 主界面</button>
 					</view>
 
 					<view class="card">
@@ -462,6 +463,10 @@
 	function openConnect(): void {
 		operationSerial += 1
 		uni.reLaunch({ url: '/pages/connect/index' })
+	}
+
+	function openTabs(): void {
+		uni.reLaunch({ url: '/pages/tabs/index' })
 	}
 
 	async function executeRevoke(): Promise<void> {

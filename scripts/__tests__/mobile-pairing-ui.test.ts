@@ -67,11 +67,15 @@ describe('M1-07 正式配对与连接安全 UI（静态安全约束）', () => {
 		expect(pagesConfig.pages.map((page) => page.path)).toEqual([
 			'pages/connect/index',
 			'pages/settings/index',
-			'pages/index/index'
+			'pages/index/index',
+			'pages/tabs/index',
+			'pages/glass-playground/index'
 		])
 		expect(pagesConfig.pages[0].style.navigationBarTitleText).toBe('连接桌面端')
 		expect(pagesConfig.pages[1].style.navigationBarTitleText).toBe('连接与安全')
 		expect(pagesConfig.pages[2].style.navigationBarTitleText).toBe('原生安全边界诊断')
+		expect(pagesConfig.pages[3].style.navigationBarTitleText).toBe('FlowTask')
+		expect(pagesConfig.pages[4].style.navigationBarTitleText).toBe('Glass Playground')
 		expect(connectPage).not.toContain('pages/index/index')
 		expect(settingsPage).not.toContain('pages/index/index')
 	})

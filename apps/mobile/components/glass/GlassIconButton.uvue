@@ -1,0 +1,97 @@
+<template>
+	<view
+		class="glass-icon-button"
+		:class="buttonClass"
+		:hover-class="pressedClass"
+		:hover-start-time="20"
+		:hover-stay-time="70"
+		@click="handleClick"
+	>
+		<image class="glass-icon-button-icon" :src="icon" mode="aspectFit"></image>
+		<text class="glass-icon-button-label">{{ label }}</text>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed } from 'vue'
+	import { uiPreferences } from '../../state/ui-preferences'
+
+	type Props = {
+		icon: string
+		label: string
+		tone?: 'default' | 'accent' | 'danger'
+		disabled?: boolean
+	}
+	const props = withDefaults(defineProps<Props>(), {
+		tone: 'default',
+		disabled: false
+	})
+	const emit = defineEmits<{ click: [] }>()
+
+	const buttonClass = computed(() => {
+		const parts = ['glass-icon-button--' + props.tone]
+		if (props.disabled) parts.push('glass-icon-button--disabled')
+		return parts.join(' ')
+	})
+	const pressedClass = computed(() =>
+		props.disabled || uiPreferences.reduceMotion ? 'none' : 'glass-icon-button--pressed'
+	)
+
+	function handleClick(): void {
+		if (props.disabled) return
+		emit('click')
+	}
+</script>
+
+<style>
+	.glass-icon-button {
+		width: 48px;
+		height: 48px;
+		min-width: 48px;
+		min-height: 48px;
+		border-radius: 14px;
+		border-width: 1px;
+		border-style: solid;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		transition-property: transform, opacity;
+		transition-duration: 120ms;
+	}
+
+	.glass-icon-button--default {
+		background-color: rgba(220, 232, 255, 0.08);
+		border-color: rgba(220, 232, 255, 0.2);
+	}
+
+	.glass-icon-button--accent {
+		background-color: rgba(124, 156, 255, 0.16);
+		border-color: rgba(124, 156, 255, 0.35);
+	}
+
+	.glass-icon-button--danger {
+		background-color: #3A1C24;
+		border-color: #8A3D4B;
+	}
+
+	.glass-icon-button--pressed {
+		transform: scale(0.96);
+		opacity: 0.9;
+	}
+
+	.glass-icon-button--disabled {
+		opacity: 0.42;
+	}
+
+	.glass-icon-button-icon {
+		width: 20px;
+		height: 20px;
+	}
+
+	.glass-icon-button-label {
+		margin-top: 1px;
+		font-size: 10px;
+		line-height: 13px;
+		color: #A8B3C5;
+	}
+</style>

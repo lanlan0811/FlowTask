@@ -1,0 +1,55 @@
+<template>
+	<text class="glass-badge" :class="'glass-badge--' + tone">{{ label }}</text>
+</template>
+
+<script setup lang="ts">
+	import type { BadgeTone } from '../../theme/tokens'
+
+	type Props = {
+		label: string
+		tone?: BadgeTone
+	}
+	withDefaults(defineProps<Props>(), { tone: 'neutral' })
+</script>
+
+<style>
+	.glass-badge {
+		padding: 3px 9px;
+		border-radius: 999px;
+		border-width: 1px;
+		border-style: solid;
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 18px;
+	}
+
+	.glass-badge--neutral {
+		color: #C7D5EA;
+		background-color: #1A2436;
+		border-color: #33435C;
+	}
+
+	.glass-badge--success {
+		color: #9BEFD4;
+		background-color: #112D26;
+		border-color: #1F6B53;
+	}
+
+	.glass-badge--warning {
+		color: #F3D39D;
+		background-color: #2B2418;
+		border-color: #594627;
+	}
+
+	.glass-badge--danger {
+		color: #FFD6D9;
+		background-color: #2B1820;
+		border-color: #6B2E38;
+	}
+
+	.glass-badge--info {
+		color: #BFE3FF;
+		background-color: #172A3C;
+		border-color: #2D5678;
+	}
+</style>
