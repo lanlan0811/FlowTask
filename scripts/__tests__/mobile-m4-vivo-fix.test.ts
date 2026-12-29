@@ -6,7 +6,7 @@ import { pairingConnection, TEST_TOKEN } from './mobile-test-helpers'
 
 const connection = pairingConnection()
 const permissions: MobileCapability[] = ['tasks:read']
-const writePermissions: MobileCapability[] = ['tasks:progress']
+const writePermissions: MobileCapability[] = ['tasks:progress', 'issues:create']
 const summary = {
 	id: '00000000-0000-4000-8000-000000000010',
 	parentId: null,
@@ -121,5 +121,37 @@ describe('M4-07 vivo 真机回归：带查询参数的只读请求', () => {
 		expect(result.ok).toBe(false)
 		if (!result.ok) expect(result.failure.code).toBe('VALIDATION_ERROR')
 		expect(called).toBe(false)
+	})
+
+	it('createIssue 接受网关返回的问题详情（含 criteria/verifications）', async () => {
+		const issueDetail = {
+			id: '00000000-0000-4000-8000-000000000020',
+			taskId: summary.id,
+			title: 'vivo-e2e-issue',
+			description: '',
+			severity: 'normal',
+			status: 'open',
+			acceptanceMode: 'ai_self',
+			revision: 1,
+			createdAt: new Date(0).toISOString(),
+			updatedAt: new Date(0).toISOString(),
+			resolvedAt: null,
+			criteria: [{ id: '00000000-0000-4000-8000-000000000021', content: '复现并确认', status: 'pending', position: 0 }],
+			verifications: []
+		}
+		const client = createMobileDataClient(
+			createSecureHttpClient({
+				async request(): Promise<string> {
+					return JSON.stringify({ ok: true, status: 201, body: JSON.stringify(issueDetail), requestId: 'req-issue' })
+				}
+			})
+		)
+		const result = await client.createIssue(
+			{ connection, token: TEST_TOKEN, permissions: writePermissions },
+			{ taskId: summary.id, expectedTaskRevision: 1, title: 'vivo-e2e-issue' },
+			'm3-04-test-issue-123456'
+		)
+		expect(result.ok).toBe(true)
+		if (result.ok) expect(result.value.verifications).toEqual([])
 	})
 })

@@ -16,7 +16,6 @@ import {
 	validateMobileGitCommitListResponse,
 	validateMobileIssueDetail,
 	validateMobileIssuePage,
-	validateMobileIssueSummary,
 	validateMobileTaskDetail,
 	validateMobileTaskPage,
 	validateMobileTaskSummary,
@@ -42,7 +41,6 @@ import type {
 	MobileGitCommitListResponse,
 	MobileIssueDetail,
 	MobileIssuePage,
-	MobileIssueSummary,
 	MobileTaskDetail,
 	MobileTaskPage,
 	MobileTaskProgressRequest,
@@ -112,7 +110,7 @@ export interface MobileDataClient {
 	createTask(ctx: MobileDataContext, body: MobileCreateTaskRequest, idempotencyKey: string): Promise<Result<MobileTaskSummary>>
 	updateTask(ctx: MobileDataContext, id: string, body: MobileUpdateTaskRequest): Promise<Result<MobileTaskSummary>>
 	reportTaskProgress(ctx: MobileDataContext, id: string, body: MobileTaskProgressRequest, idempotencyKey: string): Promise<Result<MobileTaskSummary>>
-	createIssue(ctx: MobileDataContext, body: MobileCreateIssueRequest, idempotencyKey: string): Promise<Result<MobileIssueSummary>>
+	createIssue(ctx: MobileDataContext, body: MobileCreateIssueRequest, idempotencyKey: string): Promise<Result<MobileIssueDetail>>
 	createEvidence(ctx: MobileDataContext, taskId: string, body: MobileCreateEvidenceRequest, idempotencyKey: string): Promise<Result<MobileEvidenceItem>>
 }
 
@@ -191,7 +189,7 @@ export function createMobileDataClient(http: SecureHttpClient): MobileDataClient
 		createTask: (ctx, body, key) => write(ctx, 'tasks:create', 'POST', '/tasks', body, key, validateMobileTaskSummary),
 		updateTask: (ctx, taskId, body) => write(ctx, 'tasks:update', 'PATCH', '/tasks/' + id(taskId), body, undefined, validateMobileTaskSummary),
 		reportTaskProgress: (ctx, taskId, body, key) => write(ctx, 'tasks:progress', 'POST', '/tasks/' + id(taskId) + '/progress', body, key, validateMobileTaskSummary),
-		createIssue: (ctx, body, key) => write(ctx, 'issues:create', 'POST', '/issues', body, key, validateMobileIssueSummary),
+		createIssue: (ctx, body, key) => write(ctx, 'issues:create', 'POST', '/issues', body, key, validateMobileIssueDetail),
 		createEvidence: (ctx, taskId, body, key) => write(ctx, 'evidence:create', 'POST', '/tasks/' + id(taskId) + '/evidence', body, key, validateMobileEvidenceItem)
 	}
 }

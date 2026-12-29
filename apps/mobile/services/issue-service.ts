@@ -7,8 +7,7 @@ import type {
 	MobileIssueDetail,
 	MobileIssuePage,
 	MobileIssueSeverity,
-	MobileIssueStatus,
-	MobileIssueSummary
+	MobileIssueStatus
 } from '../contracts/mobile-contracts'
 import type { MobileDataClient, MobileDataContext } from './mobile-data-client'
 import type { SecureVault } from './session-vault'
@@ -62,7 +61,7 @@ export async function loadGitEvidenceList(deps: IssueServiceDeps, taskId: string
 	if (!r.ok) return { state: stateFor(r.failure), list: null, failure: r.failure }
 	return { state: 'success', list: r.value, failure: null }
 }
-export async function createIssue(deps: IssueServiceDeps, body: MobileCreateIssueRequest, key: string = makeIdempotencyKey()): Promise<IssueWriteResult<MobileIssueSummary>> {
+export async function createIssue(deps: IssueServiceDeps, body: MobileCreateIssueRequest, key: string = makeIdempotencyKey()): Promise<IssueWriteResult<MobileIssueDetail>> {
 	const ctx = contextOf(deps.vault)
 	if (ctx === null) return { ok: false, value: null, failure: describeFailure('UNAUTHENTICATED'), conflict: false }
 	const r = await deps.dataClient.createIssue(ctx, body, key)
