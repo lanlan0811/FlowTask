@@ -150,7 +150,7 @@ export function createMobileDataClient(http: SecureHttpClient): MobileDataClient
 		validator: (value: unknown) => { ok: true; value: T } | { ok: false; issues: unknown[] }
 	): Promise<Result<T>> {
 		if (ctx.permissions.indexOf(capability) < 0) return denied<T>()
-		if (idempotencyKey !== undefined && (idempotencyKey.length < 16 || idempotencyKey.length > 128)) {
+		if (idempotencyKey !== undefined && !/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey)) {
 			return { ok: false, failure: describeFailure('VALIDATION_ERROR') }
 		}
 		const response = await http.requestJson({
@@ -158,7 +158,8 @@ export function createMobileDataClient(http: SecureHttpClient): MobileDataClient
 			method,
 			path: MOBILE_API_PREFIX + path,
 			token: ctx.token,
-			body: idempotencyKey === undefined ? body : { ...(body as Record<string, unknown>), idempotencyKey }
+			body,
+			...(idempotencyKey === undefined ? {} : { idempotencyKey })
 		})
 		if (!response.ok) return response
 		const parsed = validator(response.value.value)

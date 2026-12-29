@@ -6,6 +6,27 @@ import { pairingConnection, TEST_TOKEN } from './mobile-test-helpers'
 
 const connection = pairingConnection()
 const permissions: MobileCapability[] = ['tasks:read']
+const writePermissions: MobileCapability[] = ['tasks:progress']
+const summary = {
+	id: '00000000-0000-4000-8000-000000000010',
+	parentId: null,
+	title: '任务 A',
+	description: '',
+	status: 'in_progress' as const,
+	priority: 'high' as const,
+	dueAt: null,
+	blockDeep: false,
+	position: 0,
+	tags: [],
+	startedAt: null,
+	completedAt: null,
+	progressPercent: 60,
+	progressNote: 'vivo E2E',
+	progressUpdatedAt: new Date(0).toISOString(),
+	createdAt: new Date(0).toISOString(),
+	updatedAt: new Date(0).toISOString(),
+	revision: 4
+}
 
 function nativeTaskPage(): string {
 	return JSON.stringify({
@@ -53,6 +74,52 @@ describe('M4-07 vivo 真机回归：带查询参数的只读请求', () => {
 		const result = await http.requestJson({ connection, token: TEST_TOKEN, method: 'GET', path })
 		expect(result.ok).toBe(false)
 		if (!result.ok) expect(result.failure.code).toBe('SECURITY_BLOCKED')
+		expect(called).toBe(false)
+	})
+
+	it('写操作幂等键放在 Idempotency-Key 请求头，绝不混入请求体', async () => {
+		let requestText = ''
+		const client = createMobileDataClient(
+			createSecureHttpClient({
+				async request(value: string): Promise<string> {
+					requestText = value
+					return JSON.stringify({ ok: true, status: 200, body: JSON.stringify(summary), requestId: 'req-write' })
+				}
+			})
+		)
+		const key = 'm3-04-test-1234567890'
+		const result = await client.reportTaskProgress(
+			{ connection, token: TEST_TOKEN, permissions: writePermissions },
+			summary.id,
+			{ expectedRevision: 3, percent: 60, note: 'vivo E2E' },
+			key
+		)
+		expect(result.ok).toBe(true)
+		const request = JSON.parse(requestText) as { headers: Array<{ name: string; value: string }>; body: string; path: string }
+		expect(request.path).toBe('/mobile/v1/tasks/' + summary.id + '/progress')
+		expect(request.headers).toContainEqual({ name: 'Idempotency-Key', value: key })
+		expect(request.headers).not.toContainEqual({ name: 'Idempotency-Key', value: '' })
+		expect(JSON.parse(request.body)).toEqual({ expectedRevision: 3, percent: 60, note: 'vivo E2E' })
+	})
+
+	it('非法幂等键在传输前被拒绝，避免无效写入到达网关', async () => {
+		let called = false
+		const http = createSecureHttpClient({
+			async request(): Promise<string> {
+				called = true
+				return nativeTaskPage()
+			}
+		})
+		const result = await http.requestJson({
+			connection,
+			token: TEST_TOKEN,
+			method: 'POST',
+			path: '/mobile/v1/tasks',
+			body: { title: 'x' },
+			idempotencyKey: 'short'
+		})
+		expect(result.ok).toBe(false)
+		if (!result.ok) expect(result.failure.code).toBe('VALIDATION_ERROR')
 		expect(called).toBe(false)
 	})
 })

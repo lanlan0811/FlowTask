@@ -17,6 +17,7 @@ export interface SecureRequestInput {
 	path: string
 	token?: string
 	body?: unknown
+	idempotencyKey?: string
 }
 
 export interface HttpResponse {
@@ -176,6 +177,12 @@ export function createSecureHttpClient(transport: SecureHttpsTransport): SecureH
 		]
 		if (input.token !== undefined) {
 			headers.push({ name: 'Authorization', value: 'Bearer ' + input.token })
+		}
+		if (input.idempotencyKey !== undefined) {
+			if (!/^[A-Za-z0-9_-]{16,128}$/.test(input.idempotencyKey)) {
+				return { ok: false, failure: describeFailure('VALIDATION_ERROR') }
+			}
+			headers.push({ name: 'Idempotency-Key', value: input.idempotencyKey })
 		}
 		let bodyText = ''
 		if (input.body !== undefined) {
