@@ -1,9 +1,9 @@
 # FlowTask Mobile — API 契约（1.0.0，M0 冻结）
 
-> 状态：**1.0.0 契约基线（M0-01 冻结，M2-01 已固化为共享实现）**；配对、连接与当前设备端点已随 M1 实现，其余 `/mobile/v1` 业务端点按计划在 M2–M4 实现，本文不把未实现端点写成已完成。
+> 状态：**1.0.0 契约基线（M0-01 冻结，M2-01 已固化为共享实现）**；M1 配对/连接/当前设备端点与 M2 全部 28 条 REST、WSS `/mobile/v1/events` 服务端已实现并验收；Android 客户端消费、业务 UI 与真机验收仍属 M3/M4/M5，本文不把客户端未实现内容写成已完成。M2 收口核对见 [M2 收口审计](m2-06-m2-closure.md)。
 > 基线：2026-12-28，`main=6c53b27`、桌面版本 2.6.6。
 > 唯一共享实现来源：`packages/mobile-contracts`（纯 TypeScript 类型与零运行时依赖校验器，不依赖 Node/Electron/Core）；Android 工程使用其逐字节镜像 `apps/mobile/contracts/mobile-contracts.ts`。桌面 Gateway 与手机端消费同一份能力/错误码/端点常量、校验器和共享正反样例。
-> 每个端点的现有 Core 服务、新增缺口与阶段见 [M0 Core 映射](m0-core-mapping.md)。本文与计划 `.dsh/plans/mobile-android-1.0.0.md` 冲突时以计划为准；实现状态在 M5 最终文档中回填。
+> 每个端点的现有 Core 服务、新增缺口与阶段见 [M0 Core 映射](m0-core-mapping.md)。本文与计划 `.dsh/plans/mobile-android-1.0.0.md` 冲突时以计划为准；M2 收口状态见 [M2 收口审计](m2-06-m2-closure.md)，最终发布文档状态在 M5 回填。
 
 ## 1. 目标、范围与冻结原则
 

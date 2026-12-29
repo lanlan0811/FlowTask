@@ -52,6 +52,7 @@ interface Harness {
   pairing: MobilePairingService
   clock: { current: Date }
   logs: string[]
+  routes: Array<{ method: string; url: string }>
   pair(permissions?: string[]): Promise<{ token: string; deviceId: string; deviceName: string }>
   inject(
     method: string,
@@ -99,6 +100,13 @@ async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
   const baseCore = createMobileCoreClient(core)
   const effectiveCore = options.wrapCore ? options.wrapCore(baseCore) : baseCore
   const app: FastifyInstance = Fastify({ logger: false, bodyLimit: 256 * 1024 })
+  const routes: Array<{ method: string; url: string }> = []
+  app.addHook('onRoute', (route) => {
+    const methods = Array.isArray(route.method) ? route.method : [route.method]
+    for (const method of methods) {
+      if (method !== 'HEAD') routes.push({ method, url: route.url })
+    }
+  })
   registerMobileApiRoutes(app, {
     pairing,
     access,
@@ -150,7 +158,7 @@ async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
       },
       ...(payload === undefined ? {} : { payload: JSON.stringify(payload) })
     })
-  return { app, core, access, pairing, clock, logs, pair, inject }
+  return { app, core, access, pairing, clock, logs, routes, pair, inject }
 }
 
 afterEach(async () => {
@@ -317,6 +325,14 @@ describe('M2-04 Gateway /mobile/v1 全量业务路由', () => {
         `${route.method} ${route.path}`
       ).toBe(true)
     }
+    const actualRoutes = harness.routes
+      .map((route) => `${route.method} ${route.url}`)
+      .sort()
+    const expectedRoutes = MOBILE_ROUTES.map(
+      (route) => `${route.method} /mobile/v1${route.path.replace(/\{([^}]+)\}/g, ':$1')}`
+    ).sort()
+    expect(actualRoutes).toEqual(expectedRoutes)
+    expect(actualRoutes).toHaveLength(28)
 
     const deviceRoutes = MOBILE_ROUTES.filter((route) => route.auth === 'device')
     expect(deviceRoutes).toHaveLength(26)

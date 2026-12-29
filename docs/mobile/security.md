@@ -1,8 +1,8 @@
 # FlowTask Mobile — 安全基线（Android 1.0.0）
 
-> 状态：**1.0.0 安全基线（M0 冻结）**。基线 `main=6c53b27`、桌面版本 2.6.6。
+> 状态：**1.0.0 安全基线（M0 冻结）；M1 安全连接与 M2 Core/移动 API 已实现并验收**。基线 `main=6c53b27`、桌面版本 2.6.6。
 > 适用：Android 12（API 31）及以上，`cn.flowtask.mobile`；uni-app x Steam/Vapor + UTS 原生边界。
-> 当前仓库尚无任何移动网关/设备凭证/移动原生插件实现；本文是 M1–M6 的安全实现与验收依据，不是已通过声明。接口细节见 [api.md](api.md)，Core 映射见 [m0-core-mapping.md](m0-core-mapping.md)。
+> 实现状态（M2 收口）：M1 移动网关/设备凭证/原生安全插件与 M2 Gateway REST/WSS 服务端、Core mobile 门面已实现并留存验收证据；M3 业务 UI、M4 Android WSS 客户端与实时监控、M5 真机加固、M6 发布仍未完成，本文其余内容是持续安全约束与后续验收依据，不表示整个 1.0.0 已通过。实现/未支持项清单见 [M2 收口审计](m2-06-m2-closure.md)。接口细节见 [api.md](api.md)，Core 映射历史快照见 [m0-core-mapping.md](m0-core-mapping.md)。
 > 威胁模型：同一局域网不自动可信。桌面端默认不开放移动访问；每台设备独立认证、授权与撤销；桌面端始终是人工审批、验收与数据所有权主体。
 
 ## 1. 安全目标

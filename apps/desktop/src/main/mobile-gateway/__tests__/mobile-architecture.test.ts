@@ -19,12 +19,12 @@ function gatewaySources(): Array<{ file: string; source: string }> {
 
 function importSpecifiers(source: string): string[] {
   const specifiers: string[] = []
-  const pattern = /\b(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"]([^'"]+)['"]/g
+  const pattern = /\b(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"]([^'"]+)['"]/g
   for (const match of source.matchAll(pattern)) specifiers.push(match[1]!)
   return specifiers
 }
 
-describe('M2-04 Gateway 静态依赖边界', () => {
+describe('M2 Gateway 静态依赖边界', () => {
   it('Gateway 与适配器只依赖白名单 Core 门面，不导入数据库、Repository 或私有实现', () => {
     const sources = [
       ...gatewaySources(),
@@ -103,5 +103,42 @@ describe('M2-04 Gateway 静态依赖边界', () => {
     expect(controller).toContain('this.eventHub = registerMobileApiRoutes(app, {')
     expect(controller).toContain('this.eventHub?.publishDomainEvent(event)')
     expect(controller).toContain('this.eventHub = null')
+  })
+
+  it('MobileCoreClient 与主进程适配器只暴露 23 个白名单移动方法', () => {
+    const coreClient = fs
+      .readFileSync(path.join(GATEWAY_DIR, 'core-client.ts'), 'utf8')
+      .replace(/\r\n/g, '\n')
+    const adapter = fs.readFileSync(ADAPTER_FILE, 'utf8').replace(/\r\n/g, '\n')
+    const start = coreClient.indexOf('export interface MobileCoreClient {')
+    expect(start).toBeGreaterThanOrEqual(0)
+    const end = coreClient.indexOf('\n}', start)
+    expect(end).toBeGreaterThan(start)
+    const declarations = coreClient.slice(start, end)
+    const methods = [...declarations.matchAll(/^ {2}([A-Za-z]+)\(/gm)].map((match) => match[1]!)
+    expect(methods).toHaveLength(23)
+    expect(new Set(methods).size).toBe(23)
+    const adapterCalls = [...adapter.matchAll(/\bmobile\.([A-Za-z]+)\(/g)].map(
+      (match) => match[1]!
+    )
+    expect(new Set(adapterCalls)).toEqual(new Set(methods))
+    expect(adapter).not.toMatch(/reflection|Reflect\.|\[[^\]]+\]\s*\(/)
+  })
+
+  it('桌面渲染层 IPC/预加载不暴露 Core mobile 业务门面或绕过设备鉴权', () => {
+    const sources = [
+      'apps/desktop/src/main/ipc.ts',
+      'apps/desktop/src/preload/index.ts',
+      'apps/desktop/src/preload/ipc-limiter.ts'
+    ].map((relative) => ({
+      file: relative,
+      source: fs.readFileSync(path.resolve(relative), 'utf8').replace(/\r\n/g, '\n')
+    }))
+    const forbidden =
+      /(?:core\s*\.\s*mobile|mobile\.(?:createTask|updateTask|reportTaskProgress|createIssue|createEvidence|getDashboard|getAttention|getActivities|listTasks|getTaskTree|getTaskDetail|listIssues|getIssueDetail|listEvidence|listGitCommits|listCognitiveSessions|getCognitiveSessionDetail|listCognitiveCycles|getTaskDeliveryGate|listDeliveryGateRuns|getDeliveryGateRunDetail|listAudit|getAuditDetail|recordAudit)\b)/
+    for (const { file, source } of sources) {
+      expect(source, file).not.toMatch(forbidden)
+      expect(source, file).not.toMatch(/['"]mobile\.(?:createTask|recordAudit)['"]/)
+    }
   })
 })

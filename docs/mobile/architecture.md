@@ -1,7 +1,7 @@
 # FlowTask Mobile — 架构设计（Android 1.0.0）
 
-> 状态：**1.0.0 架构基线（M0 冻结）**。基线 `main=6c53b27`、桌面版本 2.6.6。
-> 当前事实：`apps/mobile` 仍是 uni-app x（Vapor）占位工程；Mobile Gateway、原生安全插件、移动 API/客户端业务与 `ci-app.yml`/`release-app.yml` 均未实现。M0 真实工具链门禁通过前不得开始业务页面。
+> 状态：**1.0.0 架构基线（M0 冻结）；M1 安全连接与 M2 Core/移动 API 已实现并验收**。基线 `main=6c53b27`、桌面版本 2.6.6；实现进度与未支持项见 [M2 收口审计](m2-06-m2-closure.md)。
+> 当前事实（M2 收口）：M1 Gateway/TLS/配对/设备权限/桌面审批与 Android 原生安全插件、连接/设置页面已实现；M2 共享契约、Core mobile 来源/修订/幂等/受限查询、28 条 REST 与 WSS `/mobile/v1/events` 服务端已实现并验收。M3 移动业务 UI、M4 Android WSS 客户端/查询失效/运行与动态页面、M5 真机加固、M6 发布尚未完成；`ci-app.yml`/`release-app.yml` 尚未创建。M0 真实工具链门禁通过前不得开始业务页面。
 > 目标：Android 12（API 31）及以上正式签名 APK 1.0.0；手机通过局域网 HTTPS/WSS 连接桌面托管的 Mobile Gateway，完成授权范围内任务管理、只读运行监控和前台实时刷新。桌面端继续是唯一数据源与规则执行者。
 > 配套契约：[API 契约](api.md)、[安全基线](security.md)、[UI/UX 设计](FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)、[M0 Core 映射](m0-core-mapping.md)。本文与计划 `.dsh/plans/mobile-android-1.0.0.md` 不一致时以计划为准。
 

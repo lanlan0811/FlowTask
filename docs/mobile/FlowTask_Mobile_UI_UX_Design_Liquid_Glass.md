@@ -9,7 +9,7 @@
 - 核心玻璃方案：uni-app x 原生渲染组件 + `backdrop-filter` 磨砂基线；Android 13+ AGSL 折射增强仅在真机验证通过后启用，未通过不阻塞 1.0.0
 - 更新日期：2026-12-28
 
-> 1.0.0 范围以 `.dsh/plans/mobile-android-1.0.0.md` 及 [api.md](api.md)、[m0-core-mapping.md](m0-core-mapping.md) 为准。当前 `apps/mobile` 仍是占位工程；在 M0 真实工具链（签名测试 APK、API31/33+ 真机、HBuilder V/UTS/无头编译）通过前不得开始业务页面。本文旧设计中的项目、负责人、“我的任务”、Agent 在线监控、通知设置与文件证据上传等不属于 1.0.0，已被移除或延后。
+> 1.0.0 范围以 `.dsh/plans/mobile-android-1.0.0.md` 及 [api.md](api.md)、[m0-core-mapping.md](m0-core-mapping.md) 为准。实现状态（M2 收口）：`apps/mobile` 已有 M1 原生安全插件与连接/设置相关页面，M2 完成桌面 Gateway 服务端与共享契约；五 Tab 业务页面、查询缓存、Android WSS 客户端与真机验收尚未实施（M3/M4/M5），本文仍是这些阶段的设计依据。未实现/延后/不支持项见 [M2 收口审计](m2-06-m2-closure.md)。本文旧设计中的项目、负责人、“我的任务”、Agent 在线监控、通知设置与文件证据上传等不属于 1.0.0，已被移除或延后。
 
 ---
 
