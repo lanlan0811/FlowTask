@@ -39,7 +39,7 @@
 
 			<scroll-view v-show="activeTab === 'settings'" class="tab-scroll" direction="vertical">
 				<view class="tab-content">
-					<GovernanceTab />
+					<SettingsTab />
 				</view>
 			</scroll-view>
 		</view>
@@ -78,7 +78,7 @@
 	import IssuesEvidenceTab from '../../components/tasks/IssuesEvidenceTab.uvue'
 	import ActivityTab from '../../components/activity/ActivityTab.uvue'
 	import RunsTab from '../../components/runs/RunsTab.uvue'
-	import GovernanceTab from '../../components/governance/GovernanceTab.uvue'
+	import SettingsTab from '../../components/settings/SettingsTab.uvue'
 	import { MOBILE_TAB_ITEMS } from '../../theme/navigation'
 	import type { MobileTabId } from '../../theme/navigation'
 	import { useGlassRuntime } from '../../composables/use-glass-runtime'

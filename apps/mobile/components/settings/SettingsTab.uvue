@@ -1,0 +1,91 @@
+<template>
+	<view class="settings-tab">
+		<text class="settings-title">设置</text>
+		<GlassCard class="settings-card">
+			<text class="settings-card-title">当前主机与设备</text>
+			<text class="settings-line">主机 {{ hostText }}</text>
+			<text class="settings-line">设备 {{ deviceText }} · 状态 {{ connected ? '已连接' : '未连接' }}</text>
+			<text class="settings-line">最后同步 {{ lastSyncText }}</text>
+			<text class="settings-line">权限 {{ permissionText }}</text>
+			<GlassButton label="重新验证连接" variant="secondary" :disabled="busy" @click="revalidate" />
+			<GlassButton label="打开连接与安全详情" variant="secondary" @click="openSecurityPage" />
+		</GlassCard>
+		<GlassCard class="settings-card">
+			<text class="settings-card-title">连接操作</text>
+			<text class="settings-line">重新配对将清除本机凭证并返回连接桌面端页；其他已配对设备请在桌面端“移动端访问”管理。</text>
+			<GlassButton label="重新扫码配对" variant="secondary" :disabled="busy" @click="repair" />
+			<GlassButton label="断开并清除本机凭证" variant="danger" :disabled="busy" @click="disconnect" />
+			<text v-if="message.length > 0" class="settings-line">{{ message }}</text>
+		</GlassCard>
+		<GlassCard class="settings-card">
+			<text class="settings-card-title">诊断摘要</text>
+			<text class="settings-line">连接 {{ hostText }} · 接口版本 {{ apiVersionText }} · 桌面版本 {{ desktopVersionText }}</text>
+			<text class="settings-line">服务器 ID {{ serverIdText }}</text>
+			<text class="settings-line">CA 指纹 {{ fingerprintText }}</text>
+			<text class="settings-line">TLS：固定 CA 校验、仅私有 IPv4、拒绝明文；网络问题请检查同一私有 Wi-Fi、桌面移动访问已开启与防火墙端口。</text>
+			<text class="settings-line">诊断只展示配置与状态摘要，不包含 Token、私钥、本机绝对路径或敏感业务载荷。</text>
+		</GlassCard>
+		<GlassCard class="settings-card">
+			<text class="settings-card-title">减少动效</text>
+			<GlassButton :label="uiPreferences.reduceMotion ? '减少动效：开' : '减少动效：关'" variant="secondary" @click="toggleMotion" />
+			<text class="settings-line">即时生效：关闭按压形变、过渡与持续光效。</text>
+		</GlassCard>
+		<GlassCard class="settings-card">
+			<text class="settings-card-title">关于</text>
+			<text class="settings-line">FlowTask Mobile {{ appVersion }} · 仅 Android · 最低 Android 12（API 31）</text>
+			<text class="settings-line">本地优先 · 固定 CA · Keystore 加密只读缓存</text>
+		</GlassCard>
+		<GovernanceTab />
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed, onMounted, ref } from 'vue'
+	import GlassButton from '../glass/GlassButton.uvue'
+	import GlassCard from '../glass/GlassCard.uvue'
+	import GovernanceTab from '../governance/GovernanceTab.uvue'
+	import { MOBILE_APP_VERSION } from '../../config/mobile'
+	import { formatLocalDateTime } from '../../services/format'
+	import { getMobileCapabilityInfo } from '../../services/capabilities'
+	import { setReduceMotion, uiPreferences } from '../../state/ui-preferences'
+	import { clearSavedSession, readSavedSessionSummary, verifySavedSession } from '../../services/native-runtime'
+	import type { SessionSummary } from '../../services/models'
+
+	const summary = ref<SessionSummary | null>(readSavedSessionSummary())
+	const busy = ref(false)
+	const message = ref('')
+	const appVersion = MOBILE_APP_VERSION
+	const connected = computed(() => summary.value !== null)
+	const hostText = computed(() => summary.value === null ? '未配对' : summary.value.connection.host + ':' + summary.value.connection.port.toString())
+	const deviceText = computed(() => summary.value === null ? '—' : summary.value.device.name)
+	const lastSyncText = computed(() => summary.value === null ? '尚未同步' : formatLocalDateTime(summary.value.lastSyncAt))
+	const permissionText = computed(() => summary.value === null ? '—' : summary.value.permissions.map((id) => {
+		const info = getMobileCapabilityInfo(id)
+		return info === null ? id : info.label
+	}).join('、'))
+	const apiVersionText = computed(() => summary.value === null ? '—' : 'v' + summary.value.connection.apiVersion.toString())
+	const desktopVersionText = computed(() => summary.value === null ? '—' : summary.value.server.desktopVersion)
+	const serverIdText = computed(() => summary.value === null ? '—' : summary.value.connection.serverId)
+	const fingerprintText = computed(() => summary.value === null ? '—' : summary.value.connection.caFingerprint)
+
+	async function revalidate(): Promise<void> {
+		busy.value = true; message.value = ''
+		const r = await verifySavedSession()
+		summary.value = readSavedSessionSummary()
+		busy.value = false
+		message.value = r.status === 'connected' ? '已重新认证并刷新' : '验证未通过，请到连接与安全页查看'
+	}
+	function openSecurityPage(): void { uni.navigateTo({ url: '/pages/settings/index' }) }
+	function repair(): void { clearSavedSession(); uni.reLaunch({ url: '/pages/connect/index' }) }
+	function disconnect(): void { clearSavedSession(); message.value = '本机凭证与缓存已清除'; uni.reLaunch({ url: '/pages/connect/index' }) }
+	function toggleMotion(): void { setReduceMotion(!uiPreferences.reduceMotion) }
+	onMounted(() => { summary.value = readSavedSessionSummary() })
+</script>
+
+<style>
+	.settings-tab { flex-direction: column; }
+	.settings-title { font-size: 20px; font-weight: 700; color: #F4F7FC; margin-bottom: 8px; }
+	.settings-card { padding: 12px 14px; margin-bottom: 10px; }
+	.settings-card-title { font-size: 15px; font-weight: 700; color: #F4F7FC; margin-bottom: 4px; }
+	.settings-line { margin-top: 3px; font-size: 12px; line-height: 18px; color: #A8B3C5; }
+</style>
