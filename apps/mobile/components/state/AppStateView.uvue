@@ -1,0 +1,92 @@
+<template>
+	<GlassCard class="app-state-view">
+		<view v-if="kind === 'loading'" class="app-state-skeleton">
+			<view class="app-state-skeleton-line app-state-skeleton-line--wide"></view>
+			<view class="app-state-skeleton-line"></view>
+			<view class="app-state-skeleton-line app-state-skeleton-line--short"></view>
+		</view>
+		<text class="app-state-title">{{ shownTitle }}</text>
+		<text class="app-state-message">{{ shownMessage }}</text>
+		<GlassButton v-if="actionLabel.length > 0" class="app-state-action" :label="actionLabel" variant="secondary" @click="handleAction" />
+	</GlassCard>
+</template>
+
+<script setup lang="ts">
+	import { computed } from 'vue'
+	import GlassButton from '../glass/GlassButton.uvue'
+	import GlassCard from '../glass/GlassCard.uvue'
+	import type { MobileViewState } from '../../services/mobile-view-state'
+
+	type Props = {
+		kind: MobileViewState
+		title?: string
+		message?: string
+		actionLabel?: string
+	}
+	const props = withDefaults(defineProps<Props>(), { title: '', message: '', actionLabel: '' })
+	const emit = defineEmits<{ action: [] }>()
+
+	const titles: Record<MobileViewState, string> = {
+		loading: '正在加载',
+		empty: '暂无内容',
+		error: '加载失败',
+		offline: '当前离线',
+		permission_denied: '没有权限',
+		stale: '数据可能已过期',
+		partial_failure: '部分内容加载失败'
+	}
+	const messages: Record<MobileViewState, string> = {
+		loading: '正在从桌面端读取最新数据…',
+		empty: '桌面端目前没有可展示的记录。',
+		error: '读取数据失败，请稍后重试。',
+		offline: '无法连接桌面端。当前只显示上次成功同步的只读缓存，数据可能已过期；写操作已禁用。',
+		permission_denied: '当前设备没有该内容的访问权限，请在桌面端“移动端访问”核对授权。',
+		stale: '这是上次成功同步的只读缓存，可能不是最新状态；重新连接并刷新后恢复写操作。',
+		partial_failure: '部分区块加载失败，可重试未加载的部分。'
+	}
+	const shownTitle = computed(() => props.title.length > 0 ? props.title : titles[props.kind])
+	const shownMessage = computed(() => props.message.length > 0 ? props.message : messages[props.kind])
+
+	function handleAction(): void {
+		emit('action')
+	}
+</script>
+
+<style>
+	.app-state-view {
+		padding: 18px;
+	}
+
+	.app-state-skeleton {
+		margin-bottom: 12px;
+	}
+
+	.app-state-skeleton-line {
+		height: 12px;
+		margin-top: 6px;
+		border-radius: 6px;
+		background-color: rgba(220, 232, 255, 0.1);
+		width: 74%;
+	}
+
+	.app-state-skeleton-line--wide { width: 100%; }
+	.app-state-skeleton-line--short { width: 46%; }
+
+	.app-state-title {
+		font-size: 17px;
+		font-weight: 700;
+		line-height: 24px;
+		color: #F4F7FC;
+	}
+
+	.app-state-message {
+		margin-top: 5px;
+		font-size: 14px;
+		line-height: 21px;
+		color: #A8B3C5;
+	}
+
+	.app-state-action {
+		margin-top: 12px;
+	}
+</style>

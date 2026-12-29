@@ -1,0 +1,38 @@
+<template>
+	<view class="state-banner" :class="'state-banner--' + kind">
+		<text class="state-banner-text">{{ message.length > 0 ? message : defaultMessage }}</text>
+		<GlassButton v-if="actionLabel.length > 0" :label="actionLabel" variant="ghost" @click="handleAction" />
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed } from 'vue'
+	import GlassButton from '../glass/GlassButton.uvue'
+	import type { MobileViewState } from '../../services/mobile-view-state'
+
+	type Props = { kind: MobileViewState; message?: string; actionLabel?: string }
+	const props = withDefaults(defineProps<Props>(), { message: '', actionLabel: '' })
+	const emit = defineEmits<{ action: [] }>()
+	const defaultMessage = computed(() => {
+		if (props.kind === 'stale') return '数据可能已过期，请重新验证并刷新。'
+		if (props.kind === 'offline') return '当前离线，只读缓存可见，写操作已禁用。'
+		if (props.kind === 'permission_denied') return '权限不足，请联系桌面端核对授权。'
+		if (props.kind === 'partial_failure') return '部分内容加载失败，可重试。'
+		return '请稍后重试。'
+	})
+	function handleAction(): void { emit('action') }
+</script>
+
+<style>
+	.state-banner {
+		padding: 10px 12px;
+		border-radius: 14px;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(244, 184, 96, 0.45);
+		background-color: rgba(244, 184, 96, 0.1);
+	}
+
+	.state-banner--permission_denied { border-color: rgba(255, 107, 120, 0.45); }
+	.state-banner-text { font-size: 13px; line-height: 20px; color: #F4F7FC; }
+</style>

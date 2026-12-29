@@ -37,6 +37,10 @@
 					</view>
 				</SolidSurface>
 
+				<text class="playground-section-title">统一状态组件</text>
+				<AppStateView v-for="sample in stateSamples" :key="sample" :kind="sample" class="playground-gap" />
+				<StateBanner kind="stale" action-label="重新验证并刷新" @action="showToast('重新验证并刷新')" />
+
 				<text class="playground-section-title">按钮与反馈</text>
 				<view class="playground-row playground-row-wrap playground-gap">
 					<GlassButton label="主操作" variant="primary" @click="showToast('主操作反馈')" />
@@ -117,7 +121,10 @@
 	import GlassSheet from '../../components/glass/GlassSheet.uvue'
 	import GlassToast from '../../components/glass/GlassToast.uvue'
 	import SolidSurface from '../../components/glass/SolidSurface.uvue'
+	import AppStateView from '../../components/state/AppStateView.uvue'
+	import StateBanner from '../../components/state/StateBanner.uvue'
 	import { useGlassRuntime } from '../../composables/use-glass-runtime'
+	import type { MobileViewState } from '../../services/mobile-view-state'
 	import { setGlassPerformance, setReduceMotion, uiPreferences } from '../../state/ui-preferences'
 	import { describeGlassMaterial } from '../../theme/glass'
 	import {
@@ -135,6 +142,7 @@
 	const effectiveTier = runtime.tier
 	const motionMode = runtime.motionMode
 	const glassVariants = GLASS_VARIANTS
+	const stateSamples: MobileViewState[] = ['loading', 'empty', 'error', 'offline', 'permission_denied', 'stale', 'partial_failure']
 	const scrollSamples = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 	const tierOptions = GLASS_PERFORMANCE_TIERS.map((id: GlassPerformanceTier) => ({
 		id,

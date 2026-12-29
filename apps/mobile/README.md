@@ -36,6 +36,7 @@ apps/mobile/
 ├── pages/glass-playground/  # M3-01 Glass Playground（仅开发验收，不进正式导航）
 ├── pages/index/             # M1 原生安全边界诊断页（不进入正式导航）与测试夹具配置
 ├── services/                # 固定 CA 网络出口、配对状态机、Keystore 会话校验与原生适配层
+│                            # M3-02：类型化 mobile-data-client、查询缓存、加密只读缓存与写入闸门
 ├── utils/local-qr-scanner.ts # 业务页唯一的本地二维码扫码适配层
 ├── static/logo.svg          # FlowTask 品牌矢量图标
 ├── static/icons/            # 本地 SVG 界面图标（无 emoji）
