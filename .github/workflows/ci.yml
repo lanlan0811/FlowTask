@@ -37,6 +37,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Check desktop runtime dependency closure
+        run: npm run check:desktop-runtime-deps
+
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
 

@@ -32,7 +32,7 @@
 
 FlowTask 不内置模型、不依赖云端：业务数据保存在本机 SQLite，外部 AI 的每次写入都经过同一套领域规则、审计与调用日志；定稿、人工复核与交付策略等关键决定只留给桌面界面中的你。
 
-> **v2.7.0 与 Android 移动端 1.0.0 配套发布**：桌面端同步升级到 2.7.0，移动端 1.0.0 要求桌面端不低于 2.7.0；Android 12+ 手机可通过桌面托管的 Mobile Gateway 完成扫码配对、任务与问题管理、只读运行/动态/Gate/审计和前台实时刷新。详见 [桌面端发布说明](release/release-2.7.0.md)、[移动端发布说明](release/release-app-1.0.0.md) 与 [移动端发布记录](docs/mobile/m6-1.0.0-release.md)。
+> **v2.7.1 桌面端启动修复**：修复 2.7.0 打包缺少 `@peculiar/asn1-schema` 导致主进程无法启动的问题，并新增生产依赖闭包检查与打包态启动冒烟。Android 移动端 1.0.0 继续兼容，要求桌面端不低于 2.7.0；Android 12+ 手机可通过桌面托管的 Mobile Gateway 完成扫码配对、任务与问题管理、只读运行/动态/Gate/审计和前台实时刷新。详见 [桌面端发布说明](release/release-2.7.1.md)、[移动端发布说明](release/release-app-1.0.0.md) 与 [移动端发布记录](docs/mobile/m6-1.0.0-release.md)。
 
 ## 工作闭环
 

@@ -1,6 +1,6 @@
 {
   "name": "flowtask",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "private": true,
   "description": "简程 FlowTask - 本地优先的 Vibe Coding 任务调度中心",
   "license": "MIT",
@@ -19,7 +19,8 @@
     "test:unit": "cross-env ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run",
     "test:e2e": "npm run build && playwright test",
     "test:e2e:budget": "node scripts/check-e2e-budget.mjs",
-    "package:win": "npm run build && npm run package:win -w apps/desktop",
+    "check:desktop-runtime-deps": "node scripts/check-desktop-runtime-deps.mjs",
+    "package:win": "npm run check:desktop-runtime-deps && npm run build && npm run package:win -w apps/desktop && node scripts/smoke-packaged-desktop.mjs",
     "db:generate": "npm run db:generate -w @flowtask/core",
     "postinstall": "node scripts/setup-native.cjs",
     "sync:mobile-contracts": "node scripts/sync-mobile-contracts.mjs",

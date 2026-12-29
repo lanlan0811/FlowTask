@@ -1,6 +1,6 @@
 {
   "name": "flowtask-desktop",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "private": true,
   "description": "简程 FlowTask - 本地优先的 Vibe Coding 任务调度中心",
   "author": "FlowTask",
@@ -15,7 +15,9 @@
   },
   "dependencies": {
     "@napi-rs/image": "1.16.1",
+    "@peculiar/asn1-schema": "3.3.0",
     "@peculiar/x509": "3.1.0",
+    "asn1js": "4.1.0",
     "better-sqlite3": "13.2.0",
     "fastify": "5.12.10",
     "gifuct-js": "2.1.2",
@@ -29,10 +31,10 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@flowtask/api": "2.7.0",
-    "@flowtask/brainstorm-workbench": "2.7.0",
-    "@flowtask/contracts": "2.7.0",
-    "@flowtask/core": "2.7.0",
+    "@flowtask/api": "2.7.1",
+    "@flowtask/brainstorm-workbench": "2.7.1",
+    "@flowtask/contracts": "2.7.1",
+    "@flowtask/core": "2.7.1",
     "@flowtask/mobile-contracts": "1.0.0",
     "@hookform/resolvers": "7.0.22",
     "@radix-ui/react-alert-dialog": "1.2.6",

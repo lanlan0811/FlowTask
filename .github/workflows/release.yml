@@ -55,7 +55,7 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Windows installer
+      - name: Build and smoke-test Windows installer
         if: steps.preflight.outputs.exists == 'false'
         run: npm run package:win
 
