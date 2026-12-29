@@ -43,8 +43,8 @@ if (release.minSdkVersion !== 31) fail('正式 minSdkVersion 必须为 31（Andr
 if (!/^[0-9a-f]{64}$/.test(release.signingCertificateSha256 ?? '')) {
   fail('公开的签名证书 SHA-256 指纹格式无效')
 }
-if (release.minifyEnabled !== true || release.mappings !== true) {
-  fail('正式云打包必须开启 R8（minifyEnabled）与 mapping 生成')
+if (release.minifyEnabled !== false || release.mappings !== false) {
+  fail('按用户 2026-12-30 要求，正式云打包不启用付费 R8/mapping（minifyEnabled=false、mappings=false）')
 }
 if (release.hbuilderVersion !== '5.41.2026122701-alpha') fail('HBuilder 固定版本与 M0 验证版本不一致')
 if (!fs.existsSync(path.join(root, release.releaseNotes))) fail(`缺少发布说明 ${release.releaseNotes}`)
@@ -97,5 +97,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `移动端发布配置 OK：${release.packageName} ${release.versionName} (${release.versionCode})，minSdk=${release.minSdkVersion}，桌面端最低 ${release.minimumDesktopVersion}，R8=true，标签 ${release.tag}`
+  `移动端发布配置 OK：${release.packageName} ${release.versionName} (${release.versionCode})，minSdk=${release.minSdkVersion}，桌面端最低 ${release.minimumDesktopVersion}，R8=false（用户要求不启用混淆），标签 ${release.tag}`
 )

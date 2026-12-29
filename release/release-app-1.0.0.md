@@ -50,7 +50,7 @@ FlowTask Android 1.0.0 是首个正式移动端版本。手机通过桌面端托
 ## 版本、校验与构建来源
 
 - 版本规则：`versionName=1.0.0`；`versionCode` 按预发布低于正式版的单调规则分配，`1.0.0-rc.1 = 1000001`，正式版 `1.0.0 = 1000099`，后续版本不得复用或降级。
-- 正式 APK 只在本机使用固定版本 HBuilderX `5.41.2026122701-alpha` 发起云打包，签名证书来自 `C:\AndroidKey`，开启 R8 混淆与优化并生成 mapping；证书、口令与私钥不进入仓库、Release 或日志。
+- 正式 APK 只在本机使用固定版本 HBuilderX `5.41.2026122701-alpha` 发起云打包，签名证书来自 `C:\AndroidKey`；按用户 2026-12-30 要求不启用需付费的 R8 混淆/映射（`minifyEnabled=false`、`mappings=false`）。证书、口令与私钥不进入仓库、Release 或日志。
 - 构建来源：`main` 上通过桌面 `ci.yml` 与移动端 `ci-app.yml` 的同一冻结提交；最终源提交、云打包票据、APK 大小与 SHA-256 在发布后记录到 `docs/mobile/m6-1.0.0-release.md`。
 - 签名证书公开 SHA-256 指纹（无口令/私钥）：`58:B3:B6:0A:0B:DD:A0:FC:A8:AB:E8:2B:EB:1B:C4:7F:5E:33:8A:72:65:4A:A6:52:5F:31:D9:37:58:88:FB:21`。
 - 下载后请同时取得 `FlowTask-Mobile-1.0.0.apk.sha256`，核对 SHA-256 与 APK 一致；可用 Android 构建工具执行 `apksigner verify --print-certs` 核对签名指纹，并用 `aapt2 dump badging` 核对包名、版本名、版本码与 `minSdkVersion=31`。

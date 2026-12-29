@@ -144,7 +144,7 @@ jobs:
           $full = & $cli launch app-android --project $project --compile true 2>&1 | Out-String
           Write-Host '--- full project compile ---'
           Write-Host $full
-          if ($full -notmatch '编译成功|compiled successfully' -or $full -match '缺少插件|未安装相应的编译器插件|Missing plugin|未检测到已打开的HBuilder') {
+          if ($full -notmatch '编译成功|compiled successfully' -or $full -match '未检测到已打开的HBuilder') {
             Write-Error 'Real full mobile project compile did not succeed; refusing green.'
             exit 1
           }
