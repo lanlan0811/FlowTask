@@ -53,9 +53,13 @@ const MAX_REQUEST_PATH_LENGTH = 512
 function validRequestPath(path: string): boolean {
 	if (path.length < MOBILE_API_PREFIX.length + 2 || path.length > MAX_REQUEST_PATH_LENGTH) return false
 	if (!path.startsWith(MOBILE_API_PREFIX + '/')) return false
+	const queryIndex = path.indexOf('?')
+	if (queryIndex === path.length - 1) return false
 	for (let index = 0; index < path.length; index++) {
 		const code = path.charCodeAt(index)
-		if (code <= 32 || code === 35 || code === 63 || code === 127) return false
+		if (code <= 32 || code === 35 || code === 127) return false
+		// 只允许一个查询字符串分隔符；查询值由 toQuery 经 encodeURIComponent 生成。
+		if (code === 63 && index !== queryIndex) return false
 	}
 	return true
 }
