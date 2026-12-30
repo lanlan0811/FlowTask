@@ -227,9 +227,43 @@ using System.Runtime.InteropServices;
             Fail "WPF uninstaller compilation failed with exit code $LASTEXITCODE."
         }
 
+        # electron-builder downloads its pinned NSIS toolchain lazily when it
+        # first compiles NSIS.  A clean CI runner has an empty cache, but the
+        # uninstaller engine must be compiled before electron-builder runs, so
+        # resolve (and download) the same pinned tools through its own helper
+        # first.  This keeps CI and local builds on the identical toolchain.
+        $ensureNsisPath = Join-Path $buildDir 'ensure-nsis.cjs'
+        $ensureNsisResultPath = Join-Path $buildDir 'nsis-tools.json'
+        $ensureNsisSource = @"
+const fs = require('node:fs')
+const path = require('node:path')
+const toolsets = require(path.join(process.argv[2], 'node_modules', 'app-builder-lib', 'out', 'toolsets', 'windows.js'))
+Promise.all([toolsets.getMakeNsisPath(null, null), toolsets.getNsisPluginsPath(null, null)])
+  .then(([nsis, plugins]) => {
+    fs.writeFileSync(process.argv[3], JSON.stringify({ makensis: nsis.path, plugins }))
+  })
+  .catch((error) => {
+    console.error(error && error.stack ? error.stack : String(error))
+    process.exit(1)
+  })
+"@
+        [IO.File]::WriteAllText($ensureNsisPath, $ensureNsisSource, (New-Object Text.UTF8Encoding($false)))
+        $ensureOutput = & node $ensureNsisPath $repoRoot $ensureNsisResultPath 2>&1
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $ensureNsisResultPath)) {
+            Fail ("Failed to prepare the pinned NSIS toolchain: " + ($ensureOutput -join ' '))
+        }
+        $nsisTools = Get-Content -LiteralPath $ensureNsisResultPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $makensis = [string]$nsisTools.makensis
+        $nsisPluginsDir = Join-Path ([string]$nsisTools.plugins) 'x86-unicode'
+        if (-not (Test-Path -LiteralPath $makensis)) {
+            Fail "The pinned NSIS compiler makensis.exe was not found at $makensis."
+        }
+        if (-not (Test-Path -LiteralPath $nsisPluginsDir)) {
+            Fail "The pinned NSIS plugin directory was not found at $nsisPluginsDir."
+        }
+
         $nsisTemplatesDir = Join-Path $repoRoot 'node_modules\app-builder-lib\templates\nsis'
         $nsisIncludeDir = Join-Path $nsisTemplatesDir 'include'
-        $nsisPluginsDir = Join-Path $env:LOCALAPPDATA 'electron-builder\Cache\nsis\nsis-resources-3.4.1\plugins\x86-unicode'
         $nsisDefinesPath = Join-Path $nsisGeneratedDir 'flowtask-build.nsh'
         $nsisDefines = @"
 !define FLOWTASK_NSIS_DIR $(ConvertTo-NsisLiteral $nsisDir)
@@ -251,14 +285,6 @@ using System.Runtime.InteropServices;
 "@
         [IO.File]::WriteAllText($nsisDefinesPath, $nsisDefines, (New-Object Text.UTF8Encoding($false)))
 
-        $makensis = Join-Path $env:LOCALAPPDATA 'electron-builder\Cache\nsis\nsis-3.0.4.1\makensis.exe'
-        if (-not (Test-Path -LiteralPath $makensis)) {
-            $foundNsis = Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'electron-builder\Cache\nsis') -Recurse -Filter 'makensis.exe' -File -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
-            if ($null -ne $foundNsis) { $makensis = $foundNsis.FullName }
-        }
-        if (-not (Test-Path -LiteralPath $makensis)) {
-            Fail 'The bundled NSIS compiler makensis.exe was not found.'
-        }
         Write-Host '[installer] Compiling NSIS uninstaller engine...'
         $uninstallerScript = Join-Path $nsisDir 'uninstaller-engine.nsi'
         & $makensis /INPUTCHARSET UTF8 /WX /V2 $uninstallerScript
