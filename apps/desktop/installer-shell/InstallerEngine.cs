@@ -129,6 +129,25 @@ namespace FlowTaskInstaller
                 {
                     throw new InstallerShellException(4, request.ValidationError);
                 }
+                if (
+                    !request.Silent &&
+                    !request.UpdateIntent &&
+                    !string.IsNullOrEmpty(request.RequestedLocation)
+                )
+                {
+                    string normalizedLocation;
+                    string locationError;
+                    if (!InstallerArguments.TryNormalizeInstallLocation(
+                        request.RequestedLocation,
+                        out normalizedLocation,
+                        out locationError
+                    ))
+                    {
+                        throw new InstallerShellException(4, locationError);
+                    }
+                    request.RequestedLocation = normalizedLocation;
+                    _log.Info("Fresh interactive install location: " + normalizedLocation);
+                }
                 Report(progress, InstallStage.PreparingTemp, "正在准备临时目录…");
                 tempRoot = CreateTempDirectory();
                 string innerPath = Path.Combine(tempRoot, "FlowTaskSetupEngine.exe");

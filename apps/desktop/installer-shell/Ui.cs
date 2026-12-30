@@ -249,6 +249,26 @@ namespace FlowTaskInstaller
             return box;
         }
 
+        public static TextBox InstallPathInput(string automationId)
+        {
+            TextBox box = new TextBox();
+            box.FontFamily = UiFont;
+            box.FontSize = 12;
+            box.Height = 32;
+            box.Padding = new Thickness(8, 0, 8, 0);
+            box.VerticalContentAlignment = VerticalAlignment.Center;
+            box.TextWrapping = TextWrapping.NoWrap;
+            box.BorderThickness = new Thickness(1);
+            box.SetResourceReference(Control.ForegroundProperty, KeyText);
+            box.SetResourceReference(Control.BackgroundProperty, KeyOptionBg);
+            box.SetResourceReference(Control.BorderBrushProperty, KeyOptionBorder);
+            if (!string.IsNullOrEmpty(automationId))
+            {
+                AutomationProperties.SetAutomationId(box, automationId);
+            }
+            return box;
+        }
+
         public static Viewbox Icon(
             string geometry,
             double size,

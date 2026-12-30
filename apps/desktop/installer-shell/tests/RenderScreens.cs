@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Runtime.Serialization;
 using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
@@ -51,7 +52,8 @@ namespace FlowTaskInstaller
             InstallerLog log = InstallerLog.Create();
             try
             {
-                RunInstallerPreparing(outputDirectory, log);
+                RunFreshInstallPrepare(outputDirectory, log);
+                RunUpdatePrepare(outputDirectory, log);
                 RunInstallerWaiting(outputDirectory, log, 8.0, "8s");
                 RunInstallerWaiting(outputDirectory, log, 26.0, "25s");
                 RunInstallerFailure(outputDirectory, log);
@@ -79,7 +81,106 @@ namespace FlowTaskInstaller
             return Failures.Count == 0 ? 0 : 1;
         }
 
-        private static void RunInstallerPreparing(string outputDirectory, InstallerLog log)
+        private static void RunFreshInstallPrepare(string outputDirectory, InstallerLog log)
+        {
+            for (int sizeIndex = 0; sizeIndex < InstallerSizes.Length; sizeIndex += 2)
+            {
+                int width = InstallerSizes[sizeIndex];
+                int height = InstallerSizes[sizeIndex + 1];
+                MainWindow window = null;
+                try
+                {
+                    window = CreateFreshInstallerWindow(log, null, null);
+                    SetField(window, "_motionEnabled", false);
+                    Invoke(window, "RenderState");
+                    ShowWindow(window, width, height);
+                    Pump(80);
+                    window.UpdateLayout();
+                    string caseName = "installer-fresh-default-" + width + "x" + height;
+                    AssertPrepareLayout(window, caseName);
+                    RadioButton defaultRadio = FindById(window, "location-default") as RadioButton;
+                    RadioButton customRadio = FindById(window, "location-custom") as RadioButton;
+                    TextBox locationInput = FindById(window, "install-location-input") as TextBox;
+                    Button browse = FindById(window, "browse-install-location") as Button;
+                    Button install = FindById(window, "install-button") as Button;
+                    Check(defaultRadio != null && defaultRadio.IsChecked == true, caseName + " default location selected");
+                    Check(customRadio != null && customRadio.IsChecked != true, caseName + " custom location not selected");
+                    Check(locationInput != null && locationInput.IsReadOnly, caseName + " default path is read-only");
+                    Check(
+                        locationInput != null &&
+                            locationInput.Text == InstallerArguments.GetDefaultInstallLocation(InstallMode.CurrentUser),
+                        caseName + " default path matches current-user default"
+                    );
+                    Check(browse != null && !browse.IsEnabled, caseName + " browse disabled in default mode");
+                    Check(install != null && install.IsEnabled, caseName + " install enabled for valid default path");
+                    Capture(window, outputDirectory, caseName + ".png");
+                    Pass(caseName + " rendered and bounded");
+                }
+                catch (Exception error)
+                {
+                    Fail("fresh default prepare " + width + "x" + height + ": " + error.Message);
+                }
+                finally
+                {
+                    CloseWindow(window);
+                }
+
+                window = null;
+                try
+                {
+                    window = CreateFreshInstallerWindow(log, null, null);
+                    SetField(window, "_motionEnabled", false);
+                    Invoke(window, "RenderState");
+                    ShowWindow(window, width, height);
+                    Pump(80);
+                    RadioButton customRadio = FindById(window, "location-custom") as RadioButton;
+                    TextBox locationInput = FindById(window, "install-location-input") as TextBox;
+                    Check(customRadio != null, "fresh custom radio exists");
+                    if (customRadio != null) customRadio.IsChecked = true;
+                    if (locationInput != null) locationInput.Text = "D:\\FlowTask Custom Install\\2.7.5";
+                    window.UpdateLayout();
+                    Pump(40);
+                    string caseName = "installer-fresh-custom-" + width + "x" + height;
+                    AssertPrepareLayout(window, caseName);
+                    Button browse = FindById(window, "browse-install-location") as Button;
+                    Button install = FindById(window, "install-button") as Button;
+                    FrameworkElement error = FindById(window, "install-location-error");
+                    Check(locationInput != null && !locationInput.IsReadOnly, caseName + " custom path is editable");
+                    Check(browse != null && browse.IsEnabled, caseName + " browse enabled in custom mode");
+                    Check(install != null && install.IsEnabled, caseName + " install enabled for valid custom path");
+                    Check(error != null && error.Visibility != Visibility.Visible, caseName + " no error for valid custom path");
+                    Capture(window, outputDirectory, caseName + ".png");
+                    Pass(caseName + " rendered and bounded");
+
+                    if (locationInput != null) locationInput.Text = "C:\\Windows";
+                    window.UpdateLayout();
+                    Pump(40);
+                    string invalidCaseName = "installer-fresh-invalid-" + width + "x" + height;
+                    AssertPrepareLayout(window, invalidCaseName);
+                    error = FindById(window, "install-location-error");
+                    install = FindById(window, "install-button") as Button;
+                    Check(error != null && error.IsVisible, invalidCaseName + " error is visible");
+                    Check(
+                        error != null && error is TextBlock && !string.IsNullOrWhiteSpace(((TextBlock)error).Text),
+                        invalidCaseName + " error has explanatory text"
+                    );
+                    Check(install != null && !install.IsEnabled, invalidCaseName + " install disabled for invalid path");
+                    AssertInside(window, error, FindById(window, "stage-content"), invalidCaseName + " error text");
+                    Capture(window, outputDirectory, invalidCaseName + ".png");
+                    Pass(invalidCaseName + " rendered and bounded");
+                }
+                catch (Exception error)
+                {
+                    Fail("fresh custom prepare " + width + "x" + height + ": " + error.Message);
+                }
+                finally
+                {
+                    CloseWindow(window);
+                }
+            }
+        }
+
+        private static void RunUpdatePrepare(string outputDirectory, InstallerLog log)
         {
             MainWindow window = null;
             try
@@ -89,17 +190,50 @@ namespace FlowTaskInstaller
                 Invoke(window, "RenderState");
                 ShowWindow(window, 940, 650);
                 Pump(80);
-                Capture(window, outputDirectory, "installer-preparing.png");
-                Pass("installer preparing rendered");
+                Check(FindById(window, "location-custom") == null, "update prepare has no custom location controls");
+                Check(FindById(window, "location-default") == null, "update prepare has no default location controls");
+                Check(FindById(window, "install-button") != null, "update prepare has install action");
+                Capture(window, outputDirectory, "installer-update-preparing.png");
+                Pass("installer update preparing rendered without location override");
             }
             catch (Exception error)
             {
-                Fail("installer preparing: " + error.Message);
+                Fail("installer update preparing: " + error.Message);
             }
             finally
             {
                 CloseWindow(window);
             }
+        }
+
+        private static void AssertPrepareLayout(Window window, string caseName)
+        {
+            FrameworkElement stage = FindById(window, "stage-content");
+            FrameworkElement scroll = FindById(window, "prepare-scroll");
+            Check(stage != null, caseName + " stage-content exists");
+            Check(scroll != null, caseName + " prepare-scroll exists");
+            AssertInside(window, scroll, stage, caseName + " prepare scroll");
+            FrameworkElement defaultRadio = FindById(window, "location-default");
+            FrameworkElement customRadio = FindById(window, "location-custom");
+            FrameworkElement modeCurrent = FindById(window, "mode-current");
+            FrameworkElement modeAll = FindById(window, "mode-all");
+            FrameworkElement input = FindById(window, "install-location-input");
+            FrameworkElement browse = FindById(window, "browse-install-location");
+            FrameworkElement install = FindById(window, "install-button");
+            Check(defaultRadio != null && defaultRadio.IsVisible, caseName + " default location radio visible");
+            Check(customRadio != null && customRadio.IsVisible, caseName + " custom location radio visible");
+            Check(modeCurrent != null && modeCurrent.IsVisible, caseName + " current-user mode radio visible");
+            Check(modeAll != null && modeAll.IsVisible, caseName + " all-users mode radio visible");
+            Check(input != null && input.IsVisible, caseName + " location input visible");
+            Check(browse != null && browse.IsVisible, caseName + " browse button visible");
+            Check(install != null && install.IsVisible, caseName + " install button visible");
+            AssertInside(window, defaultRadio, stage, caseName + " default location radio");
+            AssertInside(window, customRadio, stage, caseName + " custom location radio");
+            AssertInside(window, modeCurrent, stage, caseName + " current-user mode radio");
+            AssertInside(window, modeAll, stage, caseName + " all-users mode radio");
+            AssertInside(window, input, stage, caseName + " location input");
+            AssertInside(window, browse, stage, caseName + " browse button");
+            AssertInside(window, install, stage, caseName + " install button");
         }
 
         private static void RunInstallerWaiting(
@@ -332,6 +466,35 @@ namespace FlowTaskInstaller
                     CloseWindow(window);
                 }
             }
+        }
+
+        private static MainWindow CreateFreshInstallerWindow(
+            InstallerLog log,
+            InstallMode? explicitMode,
+            string requestedLocation
+        )
+        {
+            InstallerArguments arguments = (InstallerArguments)FormatterServices.GetUninitializedObject(
+                typeof(InstallerArguments)
+            );
+            SetProperty(arguments, "RawArguments", string.Empty);
+            SetProperty(arguments, "Silent", false);
+            SetProperty(arguments, "HasSilentSwitch", false);
+            SetProperty(arguments, "ExplicitMode", explicitMode);
+            SetProperty(arguments, "ExistingMode", null);
+            SetProperty(arguments, "ExistingLocation", null);
+            SetProperty(arguments, "ExistingVersion", null);
+            SetProperty(arguments, "ExplicitUpdate", false);
+            SetProperty(arguments, "ExpectedVersion", null);
+            SetProperty(arguments, "RequestedLocation", requestedLocation);
+            SetProperty(arguments, "IsUpdate", false);
+            SetProperty(arguments, "IsRepair", false);
+            SetProperty(arguments, "InstallationDamaged", false);
+            SetProperty(arguments, "AutoStartUpdate", false);
+            SetProperty(arguments, "UpdateValidationError", null);
+            SetProperty(arguments, "AppProcessId", null);
+            SetProperty(arguments, "ReadyToken", null);
+            return new MainWindow(arguments, log);
         }
 
         private static MainWindow CreateInstallerWindow(InstallerLog log, bool damaged)

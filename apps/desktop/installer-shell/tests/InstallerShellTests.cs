@@ -60,6 +60,25 @@ namespace FlowTaskInstaller
             {
                 Check(!string.IsNullOrEmpty(log.FilePath) && File.Exists(log.FilePath), "engine log file created");
                 InstallerEngine engine = new InstallerEngine(log);
+                if (mode == "engine-invalid-location")
+                {
+                    InstallerRequest invalidLocationRequest = Request(
+                        string.Empty,
+                        false,
+                        false,
+                        null,
+                        InstallMode.CurrentUser
+                    );
+                    invalidLocationRequest.RequestedLocation = "C:\\Windows";
+                    InstallerOutcome invalidLocationOutcome = engine.Run(invalidLocationRequest, null);
+                    Check(!invalidLocationOutcome.Success, "invalid custom location is rejected before launch");
+                    Check(invalidLocationOutcome.ExitCode == 4, "invalid custom location uses shell exit code 4");
+                    Check(
+                        !File.Exists(Environment.GetEnvironmentVariable("FLOWTASK_FAKE_INNER_LOG")),
+                        "invalid custom location never executes the embedded engine"
+                    );
+                    return _failures;
+                }
                 List<InstallStage> stages = new List<InstallStage>();
                 string dPath = Path.Combine(workDir, "Install Dir With Spaces");
                 InstallerRequest request = Request(
@@ -213,6 +232,141 @@ namespace FlowTaskInstaller
                 ),
                 "silent launch does not rewrite embedded /d= text"
             );
+            InstallerRequest customLocationRequest = Request(
+                "--updated /D=C:\\Old Location",
+                false,
+                false,
+                null,
+                InstallMode.CurrentUser
+            );
+            customLocationRequest.RequestedLocation = "C:\\My Apps\\FlowTask";
+            Equal(
+                "/S /currentuser --updated /D=C:\\My Apps\\FlowTask",
+                InstallerArguments.BuildInnerArguments(customLocationRequest),
+                "custom interactive location replaces existing /D= and stays last with spaces"
+            );
+            InstallerRequest customExplicitModeRequest = Request(
+                "/currentuser --updated /D=C:\\Old Location",
+                false,
+                false,
+                InstallMode.CurrentUser,
+                InstallMode.AllUsers
+            );
+            customExplicitModeRequest.RequestedLocation = "D:\\New Path\\FlowTask\\";
+            Equal(
+                "/S /currentuser --updated /D=D:\\New Path\\FlowTask",
+                InstallerArguments.BuildInnerArguments(customExplicitModeRequest),
+                "custom location trims trailing separator and keeps explicit mode"
+            );
+            InstallerRequest updateWithLocationRequest = Request(
+                "/D=C:\\Existing Location",
+                false,
+                false,
+                null,
+                InstallMode.CurrentUser
+            );
+            updateWithLocationRequest.UpdateIntent = true;
+            updateWithLocationRequest.RequestedLocation = "D:\\Other Location";
+            string updateArguments = InstallerArguments.BuildInnerArguments(updateWithLocationRequest);
+            Check(
+                updateArguments.EndsWith(" /D=C:\\Existing Location", StringComparison.Ordinal) &&
+                    updateArguments.IndexOf("D:\\Other Location", StringComparison.Ordinal) < 0,
+                "update request never overrides its existing /D= location"
+            );
+            InstallerRequest silentWithLocationRequest = Request(
+                "/S /currentuser /D=C:\\Silent Location",
+                true,
+                true,
+                null,
+                InstallMode.CurrentUser
+            );
+            silentWithLocationRequest.RequestedLocation = "D:\\Ignored";
+            Equal(
+                "/S /currentuser /D=C:\\Silent Location",
+                InstallerArguments.BuildInnerArguments(silentWithLocationRequest),
+                "silent launch preserves raw /D= even when a UI location is supplied"
+            );
+
+            Check(
+                InstallerArguments.GetDefaultInstallLocation(InstallMode.CurrentUser)
+                    .EndsWith("\\" + BuildInfo.ProductName, StringComparison.OrdinalIgnoreCase),
+                "current-user default location ends with the product folder"
+            );
+            Check(
+                InstallerArguments.GetDefaultInstallLocation(InstallMode.AllUsers)
+                    .EndsWith("\\" + BuildInfo.ProductName, StringComparison.OrdinalIgnoreCase),
+                "all-users default location ends with the product folder"
+            );
+            string customLocationRoot = Path.Combine(
+                Path.GetTempPath(),
+                "flowtask-custom-location-" + Guid.NewGuid().ToString("N")
+            );
+            string normalizedLocation;
+            string locationError;
+            Check(
+                InstallerArguments.TryNormalizeInstallLocation(
+                    customLocationRoot + "\\",
+                    out normalizedLocation,
+                    out locationError
+                ) && normalizedLocation == Path.GetFullPath(customLocationRoot).TrimEnd('\\', '/'),
+                "new absolute custom location normalizes and trims trailing separator"
+            );
+            Check(
+                InstallerArguments.TryNormalizeInstallLocation(
+                    "%TEMP%\\flowtask-env-location",
+                    out normalizedLocation,
+                    out locationError
+                ),
+                "custom location expands environment variables"
+            );
+            Check(
+                !InstallerArguments.TryNormalizeInstallLocation("relative\\FlowTask", out normalizedLocation, out locationError),
+                "relative custom location is rejected"
+            );
+            Check(
+                !InstallerArguments.TryNormalizeInstallLocation("C:\\Apps\\..\\Windows", out normalizedLocation, out locationError),
+                "traversal custom location is rejected"
+            );
+            Check(
+                !InstallerArguments.TryNormalizeInstallLocation("C:\\Windows", out normalizedLocation, out locationError),
+                "protected custom location is rejected"
+            );
+            Check(
+                !InstallerArguments.TryNormalizeInstallLocation("C:\\Apps\\$FlowTask", out normalizedLocation, out locationError),
+                "custom location containing NSIS variable syntax is rejected"
+            );
+            Check(
+                !InstallerArguments.TryNormalizeInstallLocation(
+                    "C:\\" + new string('x', 230),
+                    out normalizedLocation,
+                    out locationError
+                ),
+                "overlong custom location is rejected"
+            );
+            Directory.CreateDirectory(customLocationRoot);
+            try
+            {
+                File.WriteAllText(Path.Combine(customLocationRoot, "unrelated.txt"), "x");
+                Check(
+                    !InstallerArguments.TryNormalizeInstallLocation(customLocationRoot, out normalizedLocation, out locationError),
+                    "non-empty unrelated custom location is rejected"
+                );
+                File.Delete(Path.Combine(customLocationRoot, "unrelated.txt"));
+                Check(
+                    InstallerArguments.TryNormalizeInstallLocation(customLocationRoot, out normalizedLocation, out locationError),
+                    "empty existing custom location is accepted"
+                );
+                File.WriteAllText(Path.Combine(customLocationRoot, BuildInfo.ExecutableName), "x");
+                Check(
+                    InstallerArguments.TryNormalizeInstallLocation(customLocationRoot, out normalizedLocation, out locationError),
+                    "FlowTask-owned existing custom location is accepted"
+                );
+            }
+            finally
+            {
+                try { Directory.Delete(customLocationRoot, true); }
+                catch { }
+            }
 
             Check(InstallerArguments.FindDPathParameterStart("/S /d=C:\\D=value") == 3, "case-insensitive /d= token is found");
             Check(InstallerArguments.FindDPathParameterStart("--x/d=not-a-token") == -1, "mid-token /d= is not treated as NSIS /D");

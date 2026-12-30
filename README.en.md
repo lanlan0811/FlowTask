@@ -32,7 +32,7 @@ FlowTask is a local-first task orchestration hub for Windows desktops. It connec
 
 FlowTask does not bundle a model and does not depend on the cloud: business data is stored in local SQLite, and every write from external AI passes through the same domain rules, audit trail, and invocation logs. Key decisions such as finalization, manual review, and delivery policy are left to you in the desktop UI.
 
-> **v2.7.4 uninstall-residue and long-wait UI fixes**: the uninstall recovery entry now lives under `resources` and embeds the NSIS engine, and the WPF uninstall front end embeds the same engine, so cross-volume silent uninstall no longer locks itself; half-uninstalled 2.7.3 installations with missing executables, uninstall entries, or version values can be repaired/reinstalled directly with the 2.7.4 installer. In-progress install, update, and uninstall views now use a fixed status area, a scrollable two-column phase grid, and fixed wait feedback/actions; long failure-log paths are fully selectable and copyable. Tasks, settings, plugins, and local data are preserved, REST/MCP/database/updater IPC contracts are unchanged, and Android Mobile 1.0.0 remains compatible. See the [release notes](release/release-2.7.4.md).
+> **v2.7.5 custom install directory**: the Windows first-time installer now offers “Default install / Custom install”, allowing you to type or browse for an installation directory. The default path follows the current-user/all-users choice, and invalid paths disable installation with an explanation. Updates, repairs, and silent installs keep their existing directory and `/D=` semantics. Tasks, settings, plugins, and local data are preserved, REST/MCP/database/updater IPC contracts are unchanged, and Android Mobile 1.0.0 remains compatible. See the [release notes](release/release-2.7.5.md).
 
 ## How it works
 
@@ -123,7 +123,7 @@ Windows 10/11 x64. Go to [GitHub Releases](https://github.com/lanlan0811/FlowTas
 
 Run the setup wizard and choose an installation location as needed. You can verify the installer hash with the `.sha256` file for the same version. On first launch, the data directory and API token are generated on this machine; auto-update is enabled by default and can be switched to another update source or turned off in Settings.
 
-The current setup wizard shows preparing, installing, complete, or failed state; a fresh install defaults to the current user and also offers all users. `/S`, `/D=`, `/currentuser`, `/allusers`, and updater arguments are forwarded faithfully to the embedded NSIS, and silent mode shows no window.
+The current setup wizard shows preparing, installing, complete, or failed state; a fresh install defaults to the current user and also offers all users, with a “Default install / Custom install” directory choice. `/S`, `/D=`, `/currentuser`, `/allusers`, and updater arguments are forwarded faithfully to the embedded NSIS, and silent mode shows no window.
 
 ### Run from source
 

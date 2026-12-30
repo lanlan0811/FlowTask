@@ -98,6 +98,15 @@ namespace FlowTaskInstaller
         private double _currentParallaxY;
 
         private Button _defaultButton;
+        private Button _installButton;
+        private RadioButton _defaultLocationRadio;
+        private RadioButton _customLocationRadio;
+        private TextBox _installLocationInput;
+        private Button _browseLocationButton;
+        private TextBlock _locationErrorText;
+        private bool _useCustomInstallLocation;
+        private bool _locationControlsReady;
+        private string _selectedInstallLocation;
 
         private TextBlock _progressMessage;
         private TextBlock _elapsedText;
@@ -164,6 +173,14 @@ namespace FlowTaskInstaller
             }
         }
 
+        private bool IsInitialInstall
+        {
+            get
+            {
+                return !IsUpdateOperation && !_arguments.ExistingMode.HasValue;
+            }
+        }
+
         private OperationKind CurrentOperationKind
         {
             get
@@ -189,6 +206,16 @@ namespace FlowTaskInstaller
             _log = log;
             _engine = new InstallerEngine(log);
             _selectedMode = arguments.InitialMode;
+            if (!string.IsNullOrEmpty(arguments.RequestedLocation))
+            {
+                _selectedInstallLocation = arguments.RequestedLocation;
+                _useCustomInstallLocation = true;
+            }
+            else
+            {
+                _selectedInstallLocation = InstallerArguments.GetDefaultInstallLocation(_selectedMode);
+                _useCustomInstallLocation = false;
+            }
             _highContrast = SystemParameters.HighContrast;
             _motionEnabled = SystemParameters.ClientAreaAnimation && !_highContrast;
             _windowShadowEffect = Ui.Shadow(38, 12, 0.28);
@@ -811,7 +838,13 @@ namespace FlowTaskInstaller
 
         private FrameworkElement BuildPrepareView()
         {
-            StackPanel root = new StackPanel();
+            StackPanel content = new StackPanel();
+            _locationControlsReady = false;
+            _installLocationInput = null;
+            _defaultLocationRadio = null;
+            _customLocationRadio = null;
+            _browseLocationButton = null;
+            _locationErrorText = null;
             if (IsUpdateOperation)
             {
                 string fromVersion = string.IsNullOrEmpty(_arguments.ExistingVersion)
@@ -835,11 +868,11 @@ namespace FlowTaskInstaller
                       "\n安装类型：" +
                       (_arguments.ExistingMode.HasValue ? ModeLabel(_arguments.ExistingMode.Value) : "未知") +
                       "\n只替换程序文件与卸载登记；任务、设置、插件和本机数据保持不变。";
-                root.Children.Add(BuildModeCard(title, description));
+                content.Children.Add(BuildModeCard(title, description));
             }
             else if (_arguments.ExplicitMode.HasValue)
             {
-                root.Children.Add(
+                content.Children.Add(
                     BuildModeCard(
                         _arguments.ExplicitMode.Value == InstallMode.AllUsers ? "为这台电脑上的所有用户安装" : "仅为我安装",
                         _arguments.ExplicitMode.Value == InstallMode.AllUsers
@@ -852,14 +885,18 @@ namespace FlowTaskInstaller
             {
                 RadioButton currentRadio = CreateModeRadio(
                     "仅为我安装",
-                    "安装到当前用户，不需要管理员权限（推荐）。",
+                    IsInitialInstall
+                        ? "安装到当前用户，无需管理员权限（推荐）。"
+                        : "安装到当前用户，不需要管理员权限（推荐）。",
                     InstallMode.CurrentUser,
                     _selectedMode == InstallMode.CurrentUser,
                     "mode-current"
                 );
                 RadioButton allRadio = CreateModeRadio(
-                    "为这台电脑上的所有用户安装",
-                    "安装到系统范围，会出现 Windows 管理员确认。",
+                    IsInitialInstall ? "为所有用户安装" : "为这台电脑上的所有用户安装",
+                    IsInitialInstall
+                        ? "安装到系统范围，会请求管理员确认。"
+                        : "安装到系统范围，会出现 Windows 管理员确认。",
                     InstallMode.AllUsers,
                     _selectedMode == InstallMode.AllUsers,
                     "mode-all"
@@ -867,13 +904,36 @@ namespace FlowTaskInstaller
                 currentRadio.Checked += delegate
                 {
                     _selectedMode = InstallMode.CurrentUser;
+                    OnInstallModeChanged();
                 };
                 allRadio.Checked += delegate
                 {
                     _selectedMode = InstallMode.AllUsers;
+                    OnInstallModeChanged();
                 };
-                root.Children.Add(currentRadio);
-                root.Children.Add(allRadio);
+                if (IsInitialInstall)
+                {
+                    Grid modeGrid = new Grid();
+                    modeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    modeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    currentRadio.Margin = new Thickness(0, 0, 8, 10);
+                    allRadio.Margin = new Thickness(8, 0, 0, 10);
+                    Grid.SetColumn(currentRadio, 0);
+                    Grid.SetColumn(allRadio, 1);
+                    modeGrid.Children.Add(currentRadio);
+                    modeGrid.Children.Add(allRadio);
+                    content.Children.Add(modeGrid);
+                }
+                else
+                {
+                    content.Children.Add(currentRadio);
+                    content.Children.Add(allRadio);
+                }
+            }
+
+            if (IsInitialInstall)
+            {
+                content.Children.Add(BuildInstallLocationCard());
             }
 
             Border note = new Border();
@@ -895,6 +955,15 @@ namespace FlowTaskInstaller
                     noteText += " 此安装类型会请求 Windows 管理员授权（UAC）；取消授权不会修改程序文件。";
                 }
             }
+            else if (IsInitialInstall)
+            {
+                noteText =
+                    "自定义安装只改程序目录；任务、设置与插件保留。所有用户安装会请求 UAC。";
+                if (_arguments.ExplicitMode.HasValue)
+                {
+                    noteText += " 安装类型由启动参数指定。";
+                }
+            }
             else if (_arguments.ExplicitMode.HasValue)
             {
                 noteText = _arguments.ExistingMode.HasValue
@@ -914,10 +983,10 @@ namespace FlowTaskInstaller
             }
             noteCopy.Children.Add(Ui.Text(noteText, 11.5, Ui.KeyMuted, FontWeights.Normal, true, 18.5));
             note.Child = noteCopy;
-            root.Children.Add(note);
+            content.Children.Add(note);
 
             Grid actions = new Grid();
-            actions.Margin = new Thickness(0, 18, 0, 0);
+            actions.Margin = new Thickness(0, 12, 0, 0);
             ColumnDefinition leftAction = new ColumnDefinition();
             leftAction.Width = GridLength.Auto;
             ColumnDefinition actionSpacer = new ColumnDefinition();
@@ -946,9 +1015,204 @@ namespace FlowTaskInstaller
             install.HorizontalAlignment = HorizontalAlignment.Right;
             Grid.SetColumn(install, 2);
             actions.Children.Add(install);
+            _installButton = install;
             RegisterDefaultButton(install);
-            root.Children.Add(actions);
-            return root;
+            if (IsInitialInstall)
+            {
+                ValidateInstallLocation();
+            }
+
+            Grid layout = new Grid();
+            layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            ScrollViewer scroll = new ScrollViewer();
+            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            scroll.CanContentScroll = false;
+            scroll.Focusable = false;
+            content.Margin = new Thickness(0, 0, 6, 0);
+            scroll.Content = content;
+            AutomationProperties.SetAutomationId(scroll, "prepare-scroll");
+            layout.Children.Add(scroll);
+            Grid.SetRow(actions, 1);
+            layout.Children.Add(actions);
+            return layout;
+        }
+
+        private Border BuildInstallLocationCard()
+        {
+            Border card = new Border();
+            card.CornerRadius = new CornerRadius(12);
+            card.BorderThickness = new Thickness(1);
+            card.Padding = new Thickness(14, 10, 14, 10);
+            card.Margin = new Thickness(0, 0, 0, 10);
+            card.SetResourceReference(Border.BackgroundProperty, Ui.KeyOptionBg);
+            card.SetResourceReference(Border.BorderBrushProperty, Ui.KeyOptionBorder);
+
+            StackPanel root = new StackPanel();
+            Grid header = new Grid();
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock title = Ui.Text("安装位置", 12.5, Ui.KeyText, FontWeights.SemiBold, false, 0);
+            title.VerticalAlignment = VerticalAlignment.Center;
+            header.Children.Add(title);
+
+            StackPanel choices = new StackPanel();
+            choices.Orientation = Orientation.Horizontal;
+            choices.VerticalAlignment = VerticalAlignment.Center;
+            _defaultLocationRadio = CreateLocationRadio("默认安装", "location-default");
+            _customLocationRadio = CreateLocationRadio("自定义安装", "location-custom");
+            _defaultLocationRadio.Margin = new Thickness(0, 0, 12, 0);
+            _defaultLocationRadio.Checked += delegate
+            {
+                if (!_locationControlsReady) return;
+                _useCustomInstallLocation = false;
+                _selectedInstallLocation = InstallerArguments.GetDefaultInstallLocation(_selectedMode);
+                UpdateLocationControls();
+            };
+            _customLocationRadio.Checked += delegate
+            {
+                if (!_locationControlsReady) return;
+                _useCustomInstallLocation = true;
+                UpdateLocationControls();
+                if (_installLocationInput != null)
+                {
+                    _installLocationInput.Focus();
+                    _installLocationInput.SelectAll();
+                }
+            };
+            choices.Children.Add(_defaultLocationRadio);
+            choices.Children.Add(_customLocationRadio);
+            Grid.SetColumn(choices, 1);
+            header.Children.Add(choices);
+            root.Children.Add(header);
+
+            Grid pathRow = new Grid();
+            pathRow.Margin = new Thickness(0, 7, 0, 0);
+            pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _installLocationInput = Ui.InstallPathInput("install-location-input");
+            _installLocationInput.TextChanged += OnInstallLocationTextChanged;
+            pathRow.Children.Add(_installLocationInput);
+            _browseLocationButton = Ui.CreateButton("浏览…", Ui.IconFolder, false, false, "browse-install-location", _motionEnabled);
+            _browseLocationButton.Height = 32;
+            _browseLocationButton.FontSize = 11.5;
+            _browseLocationButton.Margin = new Thickness(8, 0, 0, 0);
+            _browseLocationButton.Click += OnBrowseLocationClick;
+            Grid.SetColumn(_browseLocationButton, 1);
+            pathRow.Children.Add(_browseLocationButton);
+            root.Children.Add(pathRow);
+
+            _locationErrorText = Ui.Text(string.Empty, 10.5, Ui.KeyDanger, FontWeights.Normal, true, 15.5);
+            _locationErrorText.Margin = new Thickness(0, 5, 0, 0);
+            _locationErrorText.Visibility = Visibility.Collapsed;
+            AutomationProperties.SetAutomationId(_locationErrorText, "install-location-error");
+            root.Children.Add(_locationErrorText);
+
+            card.Child = root;
+            _locationControlsReady = true;
+            UpdateLocationControls();
+            return card;
+        }
+
+        private RadioButton CreateLocationRadio(string label, string automationId)
+        {
+            RadioButton radio = new RadioButton();
+            radio.GroupName = "flowtask-install-location";
+            radio.Content = label;
+            radio.FontFamily = Ui.UiFont;
+            radio.FontSize = 11.5;
+            radio.VerticalAlignment = VerticalAlignment.Center;
+            radio.SetResourceReference(Control.ForegroundProperty, Ui.KeyText);
+            AutomationProperties.SetAutomationId(radio, automationId);
+            AutomationProperties.SetName(radio, label);
+            return radio;
+        }
+
+        private void UpdateLocationControls()
+        {
+            if (!IsInitialInstall || _installLocationInput == null) return;
+            bool previous = _locationControlsReady;
+            _locationControlsReady = false;
+            _installLocationInput.IsReadOnly = !_useCustomInstallLocation;
+            _installLocationInput.Text = _selectedInstallLocation ?? string.Empty;
+            if (_defaultLocationRadio != null) _defaultLocationRadio.IsChecked = !_useCustomInstallLocation;
+            if (_customLocationRadio != null) _customLocationRadio.IsChecked = _useCustomInstallLocation;
+            if (_browseLocationButton != null) _browseLocationButton.IsEnabled = _useCustomInstallLocation;
+            _locationControlsReady = previous;
+            ValidateInstallLocation();
+        }
+
+        private void OnInstallModeChanged()
+        {
+            if (!IsInitialInstall || _useCustomInstallLocation) return;
+            _selectedInstallLocation = InstallerArguments.GetDefaultInstallLocation(_selectedMode);
+            UpdateLocationControls();
+        }
+
+        private void OnInstallLocationTextChanged(object sender, TextChangedEventArgs eventArgs)
+        {
+            if (!_locationControlsReady || !_useCustomInstallLocation) return;
+            _selectedInstallLocation = _installLocationInput != null ? _installLocationInput.Text : string.Empty;
+            ValidateInstallLocation();
+        }
+
+        private bool ValidateInstallLocation()
+        {
+            if (!IsInitialInstall) return true;
+            string value = _installLocationInput != null ? _installLocationInput.Text : _selectedInstallLocation;
+            string normalized;
+            string error;
+            bool valid = InstallerArguments.TryNormalizeInstallLocation(value, out normalized, out error);
+            if (valid) _selectedInstallLocation = normalized;
+            if (_locationErrorText != null)
+            {
+                _locationErrorText.Text = error ?? string.Empty;
+                _locationErrorText.Visibility = valid ? Visibility.Collapsed : Visibility.Visible;
+            }
+            if (_installButton != null) _installButton.IsEnabled = valid;
+            return valid;
+        }
+
+        private void OnBrowseLocationClick(object sender, RoutedEventArgs eventArgs)
+        {
+            if (!_locationControlsReady || !_useCustomInstallLocation || _installLocationInput == null) return;
+            string initial = _installLocationInput.Text.Trim();
+            try
+            {
+                while (!string.IsNullOrEmpty(initial) && !Directory.Exists(initial))
+                {
+                    string parent = System.IO.Path.GetDirectoryName(initial);
+                    if (string.IsNullOrEmpty(parent) || string.Equals(parent, initial, StringComparison.OrdinalIgnoreCase))
+                    {
+                        initial = null;
+                        break;
+                    }
+                    initial = parent;
+                }
+            }
+            catch
+            {
+                initial = null;
+            }
+            using (System.Windows.Forms.FolderBrowserDialog dialog = new System.Windows.Forms.FolderBrowserDialog())
+            {
+                dialog.Description = "选择 FlowTask 安装目录";
+                dialog.ShowNewFolderButton = true;
+                if (!string.IsNullOrEmpty(initial) && Directory.Exists(initial))
+                {
+                    dialog.SelectedPath = initial;
+                }
+                if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+                {
+                    _selectedInstallLocation = dialog.SelectedPath;
+                    bool previous = _locationControlsReady;
+                    _locationControlsReady = false;
+                    _installLocationInput.Text = dialog.SelectedPath;
+                    _locationControlsReady = previous;
+                    ValidateInstallLocation();
+                }
+            }
         }
 
         private Border BuildModeCard(string title, string description)
@@ -985,7 +1249,7 @@ namespace FlowTaskInstaller
             dotHost.Children.Add(dot);
             grid.Children.Add(dotHost);
             StackPanel copy = new StackPanel();
-            copy.Children.Add(Ui.Text(title, 13.5, Ui.KeyText, FontWeights.SemiBold, false, 0));
+            copy.Children.Add(Ui.Text(title, 13.5, Ui.KeyText, FontWeights.SemiBold, true, 18));
             TextBlock desc = Ui.Text(description, 11.5, Ui.KeyMuted, FontWeights.Normal, true, 18);
             desc.Margin = new Thickness(0, 3, 0, 0);
             copy.Children.Add(desc);
@@ -1642,7 +1906,13 @@ namespace FlowTaskInstaller
             _selectedMode = _arguments.ExplicitMode.HasValue
                 ? _arguments.ExplicitMode.Value
                 : _selectedMode;
-            _request = _arguments.CreateRequest(_selectedMode);
+            string requestedLocation = null;
+            if (IsInitialInstall)
+            {
+                if (!ValidateInstallLocation()) return;
+                requestedLocation = _selectedInstallLocation;
+            }
+            _request = _arguments.CreateRequest(_selectedMode, requestedLocation);
             _lastStageMessage = "正在准备临时目录…";
             _operationStartedAt = DateTime.UtcNow;
             _lastProgressAt = _operationStartedAt;
@@ -1664,7 +1934,8 @@ namespace FlowTaskInstaller
                 ". Selected mode=" +
                 _selectedMode +
                 ", existingMode=" +
-                (_arguments.ExistingMode.HasValue ? _arguments.ExistingMode.Value.ToString() : "none")
+                (_arguments.ExistingMode.HasValue ? _arguments.ExistingMode.Value.ToString() : "none") +
+                (string.IsNullOrEmpty(requestedLocation) ? string.Empty : ", location=" + requestedLocation)
             );
 
             InstallerOutcome outcome = null;

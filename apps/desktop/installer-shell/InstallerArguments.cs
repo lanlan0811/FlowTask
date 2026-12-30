@@ -19,6 +19,7 @@ namespace FlowTaskInstaller
         public string ExistingLocation { get; set; }
         public InstallMode? ExistingMode { get; set; }
         public bool InstallationDamaged { get; set; }
+        public string RequestedLocation { get; set; }
         public string ValidationError { get; set; }
         public int? AppProcessId { get; set; }
     }
@@ -58,6 +59,11 @@ namespace FlowTaskInstaller
 
         public InstallerRequest CreateRequest(InstallMode requestedMode)
         {
+            return CreateRequest(requestedMode, null);
+        }
+
+        public InstallerRequest CreateRequest(InstallMode requestedMode, string requestedLocation)
+        {
             InstallerRequest request = new InstallerRequest();
             request.RawArguments = RawArguments;
             request.Silent = Silent;
@@ -71,6 +77,7 @@ namespace FlowTaskInstaller
             request.ExistingLocation = ExistingLocation;
             request.ExistingMode = ExistingMode;
             request.InstallationDamaged = InstallationDamaged;
+            request.RequestedLocation = requestedLocation;
             request.ValidationError = UpdateValidationError;
             request.AppProcessId = AppProcessId;
             return request;
@@ -331,6 +338,11 @@ namespace FlowTaskInstaller
             if (string.IsNullOrWhiteSpace(location)) return false;
             if (location.IndexOf('\0') >= 0 || location.IndexOf('"') >= 0) return false;
             if (location.IndexOf('*') >= 0 || location.IndexOf('?') >= 0) return false;
+            if (location.IndexOf('$') >= 0) return false;
+            for (int index = 0; index < location.Length; index++)
+            {
+                if (char.IsControl(location[index])) return false;
+            }
             if (!Path.IsPathRooted(location)) return false;
             string[] segments = location.Split(new char[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
             for (int index = 0; index < segments.Length; index++)
@@ -465,6 +477,92 @@ namespace FlowTaskInstaller
             }
         }
 
+        public static string GetDefaultInstallLocation(InstallMode mode)
+        {
+            string root = null;
+            if (mode == InstallMode.AllUsers)
+            {
+                root = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                if (string.IsNullOrEmpty(root))
+                {
+                    root = Environment.GetEnvironmentVariable("ProgramFiles");
+                }
+            }
+            else
+            {
+                root = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+                if (string.IsNullOrEmpty(root))
+                {
+                    root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                }
+                if (!string.IsNullOrEmpty(root))
+                {
+                    root = Path.Combine(root, "Programs");
+                }
+            }
+            if (string.IsNullOrEmpty(root))
+            {
+                root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            }
+            if (string.IsNullOrEmpty(root))
+            {
+                root = Path.GetTempPath();
+            }
+            return Path.Combine(root, BuildInfo.ProductName);
+        }
+
+        public static bool TryNormalizeInstallLocation(
+            string input,
+            out string normalized,
+            out string error
+        )
+        {
+            normalized = null;
+            error = null;
+            if (string.IsNullOrWhiteSpace(input))
+            {
+                error = "请输入安装目录。";
+                return false;
+            }
+            string expanded;
+            try
+            {
+                expanded = Environment.ExpandEnvironmentVariables(input.Trim());
+            }
+            catch
+            {
+                error = "安装目录格式无效。";
+                return false;
+            }
+            expanded = expanded.TrimEnd('\\', '/');
+            if (!IsSafeInstallLocation(expanded))
+            {
+                error = "请输入安全的绝对本地目录，不能使用盘符根目录、系统保护目录、父目录遍历或非法字符。";
+                return false;
+            }
+            if (!IsSafeExistingInstallationLocation(expanded))
+            {
+                error = "该目录已包含其他文件；请选择空目录、新目录或已有 FlowTask 安装目录。";
+                return false;
+            }
+            try
+            {
+                normalized = Path.GetFullPath(expanded).TrimEnd('\\', '/');
+            }
+            catch
+            {
+                error = "安装目录格式无效。";
+                return false;
+            }
+            if (normalized.Length > 220)
+            {
+                normalized = null;
+                error = "安装目录过长，请选择更短的路径。";
+                return false;
+            }
+            return true;
+        }
+
         /// <summary>
         /// Returns the raw command-line tail after the executable token. Keeping the tail
         /// verbatim preserves quoting, unknown updater switches, and a trailing unquoted /D=.
@@ -555,6 +653,18 @@ namespace FlowTaskInstaller
         public static string BuildInnerArguments(InstallerRequest request)
         {
             string raw = (request.RawArguments ?? string.Empty).Trim();
+            int dPathIndex = FindDPathParameterStart(raw);
+            bool overrideLocation =
+                !request.Silent &&
+                !request.UpdateIntent &&
+                !string.IsNullOrEmpty(request.RequestedLocation);
+            if (overrideLocation)
+            {
+                if (dPathIndex >= 0)
+                {
+                    raw = raw.Substring(0, dPathIndex).TrimEnd();
+                }
+            }
             string additions = string.Empty;
             if (!request.HasSilentSwitch)
             {
@@ -575,9 +685,15 @@ namespace FlowTaskInstaller
                     additions += "/expectedversion=" + BuildInfo.Version + " ";
                 }
             }
+            if (overrideLocation)
+            {
+                string prefix = (additions + raw).Trim();
+                return (prefix.Length == 0 ? string.Empty : prefix + " ") +
+                    "/D=" +
+                    request.RequestedLocation.TrimEnd('\\', '/');
+            }
             if (additions.Length == 0) return raw;
 
-            int dPathIndex = FindDPathParameterStart(raw);
             if (dPathIndex >= 0)
             {
                 return (raw.Substring(0, dPathIndex) + additions + raw.Substring(dPathIndex)).TrimEnd();

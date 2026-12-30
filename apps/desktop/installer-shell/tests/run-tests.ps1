@@ -56,7 +56,8 @@ try {
     $utf8 = New-Object Text.UTF8Encoding($false)
     $commonReferences = @(
         (Join-Path $frameworkDir 'System.dll'),
-        (Join-Path $frameworkDir 'System.Core.dll')
+        (Join-Path $frameworkDir 'System.Core.dll'),
+        (Join-Path $frameworkDir 'System.Windows.Forms.dll')
     )
 
     $fakeSource = Join-Path $testsDir 'FakeInner.cs'
@@ -153,6 +154,7 @@ namespace FlowTaskInstaller
     Invoke-Harness $goodHarness 'engine-ok' 'engine-ok' 0 $true
     Invoke-Harness $goodHarness 'engine-exit' 'engine-exit' 23 $true
     Invoke-Harness $badHarness 'engine-badhash' 'engine-badhash' 0 $false
+    Invoke-Harness $goodHarness 'engine-invalid-location' 'engine-invalid-location' 0 $false
 
     Write-Host '[installer-tests] Compiling full WPF shell source for smoke verification...'
     $sharedSources = @(

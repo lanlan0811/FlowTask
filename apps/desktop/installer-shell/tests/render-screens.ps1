@@ -119,6 +119,7 @@ namespace FlowTaskInstaller
     $references = @(
         (Join-Path $frameworkDir 'System.dll'),
         (Join-Path $frameworkDir 'System.Core.dll'),
+        (Join-Path $frameworkDir 'System.Windows.Forms.dll'),
         (Join-Path $wpfDir 'PresentationFramework.dll'),
         (Join-Path $wpfDir 'PresentationCore.dll'),
         (Join-Path $wpfDir 'WindowsBase.dll'),
