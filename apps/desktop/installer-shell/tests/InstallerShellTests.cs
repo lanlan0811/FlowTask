@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text.RegularExpressions;
 
 namespace FlowTaskInstaller
@@ -238,6 +239,101 @@ namespace FlowTaskInstaller
             Check(!InstallerArguments.IsValidToken("../" + new string('a', 29)), "handoff token rejects traversal text");
             Check(UninstallArguments.Quote("C:\\A B") == "\"C:\\A B\"", "uninstall arguments quote paths with spaces");
 
+            Equal(
+                "D:\\Apps\\FlowTask",
+                InstallerArguments.InstallLocationFromUninstallCommand(
+                    "\"D:\\Apps\\FlowTask\\resources\\FlowTaskUninstall.exe\" /currentuser"
+                ),
+                "resources uninstall frontend command resolves to the install directory"
+            );
+            Equal(
+                "D:\\Apps\\FlowTask",
+                InstallerArguments.InstallLocationFromUninstallCommand(
+                    "\"D:\\Apps\\FlowTask\\resources\\FlowTaskUninstallEngine.exe\""
+                ),
+                "resources NSIS engine command resolves to the install directory"
+            );
+            Equal(
+                "D:\\Apps\\FlowTask",
+                InstallerArguments.InstallLocationFromUninstallCommand(
+                    "\"D:\\Apps\\FlowTask\\Uninstall 简程 FlowTask.exe\" /currentuser"
+                ),
+                "legacy root uninstaller command still resolves to the install directory"
+            );
+            Check(InstallerArguments.IsSafeInstallLocation("C:\\Apps\\FlowTask"), "normal install path is safe");
+            Check(!InstallerArguments.IsSafeInstallLocation("C:\\"), "drive root is rejected as an install path");
+            Check(!InstallerArguments.IsSafeInstallLocation("C:\\Windows"), "protected Windows folder is rejected");
+            Check(!InstallerArguments.IsSafeInstallLocation("C:\\Apps\\..\\Windows"), "traversal install path is rejected");
+            Check(!InstallerArguments.IsSafeInstallLocation("relative\\FlowTask"), "relative install path is rejected");
+            Check(!InstallerArguments.IsSafeInstallLocation("D:\\Program Files"), "protected Program Files root is rejected");
+            Check(
+                InstallerArguments.IsInstallationHealthy(true, true, true, true, true, true),
+                "complete installation is healthy"
+            );
+            Check(
+                !InstallerArguments.IsInstallationHealthy(true, false, true, true, true, true),
+                "missing executable marks the installation damaged"
+            );
+            Check(
+                !InstallerArguments.IsInstallationHealthy(true, true, true, true, false, true),
+                "missing version marks the installation damaged"
+            );
+            Check(
+                !InstallerArguments.IsInstallationHealthy(true, true, true, true, true, false),
+                "missing uninstall registration marks the installation damaged"
+            );
+
+            string safetyDir = Path.Combine(Path.GetTempPath(), "flowtask-safety-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(safetyDir);
+            try
+            {
+                Check(
+                    InstallerArguments.IsSafeExistingInstallationLocation(safetyDir),
+                    "empty installation directory is safe to repair"
+                );
+                File.WriteAllText(Path.Combine(safetyDir, "unrelated.txt"), "x");
+                Check(
+                    !InstallerArguments.IsSafeExistingInstallationLocation(safetyDir),
+                    "directory with unrelated files and no ownership evidence is rejected"
+                );
+                File.WriteAllText(Path.Combine(safetyDir, BuildInfo.ExecutableName), "x");
+                Check(
+                    InstallerArguments.IsSafeExistingInstallationLocation(safetyDir),
+                    "directory containing the FlowTask executable is recognized as owned"
+                );
+                Check(
+                    InstallerArguments.IsSafeExistingInstallationLocation(
+                        Path.Combine(safetyDir, "missing-install")
+                    ),
+                    "missing installation directory is safe to repair"
+                );
+            }
+            finally
+            {
+                try { Directory.Delete(safetyDir, true); }
+                catch { }
+            }
+
+            string missingDir = Path.Combine(Path.GetTempPath(), "flowtask-missing-uninstall-" + Guid.NewGuid().ToString("N"));
+            UninstallArguments relaxed = new UninstallArguments();
+            SetPrivateProperty(relaxed, "InstallLocation", missingDir);
+            MethodInfo validate = typeof(UninstallArguments).GetMethod(
+                "Validate",
+                BindingFlags.Instance | BindingFlags.NonPublic
+            );
+            validate.Invoke(relaxed, null);
+            Check(
+                string.IsNullOrEmpty(relaxed.ValidationError),
+                "uninstall validation allows a half-uninstalled or missing directory"
+            );
+            UninstallArguments unsafeArgs = new UninstallArguments();
+            SetPrivateProperty(unsafeArgs, "InstallLocation", "C:\\Windows");
+            validate.Invoke(unsafeArgs, null);
+            Check(
+                !string.IsNullOrEmpty(unsafeArgs.ValidationError),
+                "uninstall validation rejects protected install locations"
+            );
+
             Check(
                 ProgressText.StartsMutation("stop") &&
                     ProgressText.StartsMutation("stage") &&
@@ -326,6 +422,15 @@ namespace FlowTaskInstaller
             }
 
             return _failures;
+        }
+
+        private static void SetPrivateProperty(object target, string name, object value)
+        {
+            PropertyInfo property = target.GetType().GetProperty(
+                name,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+            );
+            property.GetSetMethod(true).Invoke(target, new object[] { value });
         }
 
         public static int Main(string[] args)

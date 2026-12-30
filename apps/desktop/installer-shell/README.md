@@ -6,9 +6,11 @@ WPF 外壳负责界面和状态，NSIS 继续承担安装、升级、卸载、�
 MCP 桥更新保护。
 
 2.7.3 起同一构建还会生成随应用打包的 WPF 卸载前端
-`resources/FlowTaskUninstall.exe`。Windows 卸载入口与静默卸载入口注册到该前端，
-NSIS 卸载引擎仍随安装包安装（`Uninstall <产品名>.exe`），作为前端调用引擎与故障
-恢复入口。
+`resources/FlowTaskUninstall.exe`。2.7.4 起卸载恢复入口随应用安装到
+`resources/FlowTaskUninstallEngine.exe`，不再写安装根目录 `Uninstall <产品名>.exe`；
+该入口是内嵌 NSIS 引擎与 SHA-256 的自迁移启动器，WPF 卸载前端也内嵌同一 NSIS 引擎。
+Windows 卸载入口与静默卸载入口注册到 WPF 前端，前端优先解压内嵌引擎，安装目录入口
+只作为兼容回退。
 
 ## 结构与流程
 
@@ -22,7 +24,9 @@ NSIS 卸载引擎仍随安装包安装（`Uninstall <产品名>.exe`），作为
   保证 `/D=` 仍是最后一个不带引号的参数。显式 `/currentuser`、`/allusers` 不被覆盖。
   识别已有安装（同目录、同类型）并生成 `/update`、`/expectedversion=<版本>`；
   校验 `/flowtaskready=`（32 位十六进制）与 `/flowtaskpid=`（正整数），更新交接参数
-  只允许用于原目录原安装类型的覆盖更新。
+  只允许用于原目录原安装类型的覆盖更新。2.7.4 起检测主程序、卸载前端、引擎、版本和
+  卸载登记健康度；缺失任一文件/版本/卸载入口时仍按原目录原类型进入修复/重新安装，
+  并对登记路径做绝对路径、父目录遍历、系统保护目录与 FlowTask 归属校验。
 - `InstallerEngine.cs`：解出内嵌 NSIS 到随机临时目录、校验 SHA-256、以静默模式
   启动、等待真实退出码、清理临时文件。异常退出码会原样成为外壳退出码。2.7.3 起
   创建按会话隔离的本地进度通道并把会话 ID 传给内层；通道不可用时退化为进程存活
@@ -32,11 +36,18 @@ NSIS 卸载引擎仍随安装包安装（`Uninstall <产品名>.exe`），作为
   的阶段与动作文案、取消边界。
 - `UninstallProgram.cs` / `UninstallWindow.cs` / `UninstallEngine.cs` /
   `UninstallArguments.cs`：卸载前端。启动后先复制到 `%TEMP%\FlowTaskUninstall-<随机>`
-  再从临时目录运行，使安装目录中的原文件可以删除；退出后自行清理临时副本。确认页
-  展示版本、安装位置与安装类型并明确本机数据保留；卸载中展示真实阶段、当前动作、
-  已耗时与可测量比例；失败页展示真实退出码、日志位置与重试入口；静默模式不创建
-  窗口并原样返回 NSIS 卸载引擎的退出码。成功后核对程序文件、安装目录、快捷方式与
-  卸载登记均已清理，失败可重试。
+  再从临时目录运行，使安装目录中的原文件可以删除；退出后自行清理临时副本。静默模式
+  会先把正在运行的前端镜像迁移到同卷 TEMP，否则迁移到安装目录父级私有目录，两处
+  都不可写时在修改前返回 14；失败时恢复镜像，退出后自行清理临时/迁移副本。卸载
+  参数允许缺失主程序、卸载前端、引擎或安装目录，以清理半卸载安装；同时拒绝不安全
+  或无法确认归属的目录。确认页展示版本、安装位置与安装类型并明确本机数据保留；
+  卸载中采用固定顶部状态、可滚动两列阶段、固定底部等待操作区；失败页日志路径只读
+  可选中并自动换行。静默模式不创建窗口并原样返回 NSIS 卸载引擎的退出码，成功后
+  核对程序文件、安装目录、快捷方式与卸载登记均已清理，失败可重试。
+- `UninstallEngineLauncher.cs`：安装到 `resources\FlowTaskUninstallEngine.exe` 的
+  恢复启动器。交互运行时委托 WPF 卸载前端；静默运行时先用 .NET 文件移动把自身迁到
+  同卷 TEMP 或安装目录父级私有目录（两处都不可写时在修改前返回 14），再从迁移目录
+  解出经 SHA-256 校验的内嵌 NSIS 引擎、等待真实退出码并传播，成功后延迟清理迁移副本。
 - `InstallerTilt.cs`：主内容框景深倾斜计算，总旋转量不超过 5°。
 - `Ui.cs`：纯代码 WPF 样式、资源和矢量图标；不依赖 XAML 构建任务或第三方包。
 - `nsis/installer.nsi`、`nsis/installSection.nsh`、`nsis/flowtask-update.nsh`、
@@ -50,7 +61,8 @@ NSIS 卸载引擎仍随安装包安装（`Uninstall <产品名>.exe`），作为
   WPF 卸载引擎共用同一 Windows 互斥体与 `%LOCALAPPDATA%\FlowTaskInstaller\state`
   操作标记，避免并发安装/更新/卸载；`update.pending` 由新版本首次启动时校验私有
   备份路径后清理。
-- `build-installer.ps1`：先编译 WPF 卸载前端，再编译 NSIS 卸载引擎；调用
+- `build-installer.ps1`：先解析 electron-builder 锁定的 NSIS 工具链并编译 NSIS 卸载
+  引擎，再把引擎与 SHA-256 作为嵌入资源编译自迁移恢复入口和 WPF 卸载前端；调用
   electron-builder 将内层安装器输出到隔离目录，用系统自带 .NET Framework 4.8
   `csc.exe` 编译 x64 安装外壳，校验 PE 版本与内嵌资源摘要，写入最终安装包并清理
   内层产物。`artifactBuildStarted` 钩子 `apps/desktop/scripts/after-pack-update-manifest.cjs`
@@ -102,7 +114,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File `
   - `10`：磁盘空间不足，未停止应用或修改程序文件。
   - `11`：更新安装包版本与预期版本不一致。
   - `12`：安装目录权限不足或目录不可写。
-  - `13`：检测到另一个安装/更新/卸载正在进行中。
+- `13`：检测到另一个安装/更新/卸载正在进行中。
+- `14`：卸载程序无法在修改前迁移到同卷 TEMP 或安装目录父级可写位置。
   - `1223`：取消 Windows 管理员授权。
 - `1`：外壳未预期错误。
 - `2`：内嵌安装器缺失/摘要格式错误/SHA-256 不匹配，未执行内层安装器。
@@ -112,12 +125,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File `
 ## 验证
 
 ```powershell
-# 参数转发、交接令牌校验、进度通道解析与退化、内嵌哈希、失败清理、退出码、
-# 倾斜边界、完整 WPF 安装外壳与卸载前端 C# 5 WARN AS ERROR 编译回归
+# 参数转发、健康度/路径安全、交接令牌校验、进度通道解析与退化、内嵌哈希、
+# 失败清理、退出码、倾斜边界、完整 WPF 安装外壳与卸载前端 C# 5 WARN AS ERROR 编译回归
 powershell -NoProfile -ExecutionPolicy Bypass -File `
   apps/desktop/installer-shell/tests/run-tests.ps1
 
-# 离屏渲染四态界面截图
+# 离屏渲染界面截图与 940×650/900×620 自动边界断言（更新 8 阶段、8/25 秒提示、
+# 卸载等待态、超长日志路径失败页）
 powershell -NoProfile -ExecutionPolicy Bypass -File `
   apps/desktop/installer-shell/tests/render-screens.ps1
 
@@ -128,4 +142,5 @@ node scripts/acceptance-v266/installer-smoke.mjs <安装包绝对路径>
 
 测试脚本在 Windows 下由 `npm test` 中的 `scripts/__tests__/installer-shell.test.ts`
 自动执行。真实安装冒烟应在隔离安装目录进行，不要与正在进行的真实安装并发运行；
-2.7.3 的覆盖更新、卸载前端与长等待验收记录见 `docs/v2.7.3-acceptance.md`。
+2.7.4 的半卸载修复、跨盘静默卸载、直接运行引擎、文件占用回滚与全用户回归验收记录见
+`docs/v2.7.4-acceptance.md`。

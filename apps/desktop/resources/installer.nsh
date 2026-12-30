@@ -73,6 +73,8 @@ Var pid
   ${Else}
     !insertmacro FlowTaskRegisterUninstaller
     Delete "$FlowTaskStateDir\uninstall.active"
+    Delete "$FlowTaskStateDir\update.active"
+    Delete "$FlowTaskStateDir\update.pending"
     ; A successful normal install also sweeps leftovers from an earlier
     ; interrupted or completed-and-unlaunched update.
     StrCpy $FlowTaskValidateInstallDir "$INSTDIR"
@@ -83,6 +85,9 @@ Var pid
     StrCpy $FlowTaskValidatePrefix "FlowTaskUpdateRegistry-"
     Call FlowTaskCleanupStaleSiblings
   ${EndIf}
+  ; 2.7.3 and earlier installed the NSIS engine at the installation root.  The
+  ; 2.7.4 layout is resources\FlowTaskUninstallEngine.exe only.
+  Delete "$INSTDIR\${UNINSTALL_FILENAME}"
   Delete "$LOCALAPPDATA\flowtask-installer-stop.pid"
   Delete "$INSTDIR\resources\mcp-stdio\index.cjs.flowtask-old"
 !macroend

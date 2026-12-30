@@ -7,6 +7,8 @@
 ; two directory renames.  The old directory and registry keys are kept until
 ; the new version has been verified; failures restore them before exiting.
 
+!include "${FLOWTASK_NSIS_DIR}\flowtask-safety.nsh"
+
 Var FlowTaskUpdateMode
 Var FlowTaskOriginalInstallDir
 Var FlowTaskStagingDir
@@ -25,10 +27,8 @@ Var FlowTaskParseField
 Var FlowTaskRegRoot
 Var FlowTaskUpdateStage
 Var FlowTaskFailureCode
-Var FlowTaskValidateCandidate
 Var FlowTaskValidateInstallDir
 Var FlowTaskValidatePrefix
-Var FlowTaskValidateResult
 Var FlowTaskValidateDir
 Var FlowTaskRecoverInstallDir
 Var FlowTaskRecoverStagingDir
@@ -42,6 +42,11 @@ Var FlowTaskRenameSource
 Var FlowTaskRenameTarget
 Var FlowTaskRenameError
 Var FlowTaskRenameFailed
+Var FlowTaskOldDirectoryPresent
+Var FlowTaskBackupCreated
+Var FlowTaskRegistrySnapshotTaken
+Var FlowTaskUpdateMarkerWritten
+Var FlowTaskInitialInstallDirPresent
 
 Function FlowTaskAppendDiagnostic
   ; Input: $FlowTaskLogMessage. Writes a single local diagnostic line; failures
@@ -333,15 +338,19 @@ FunctionEnd
 
 Function FlowTaskRestoreRegistry
   ; $FlowTaskRegistryBackupDir and $FlowTaskRegRoot must be set.
+  ; Registry snapshots are conditional: a damaged installation may have no
+  ; uninstall registration at all, and rollback must keep that key absent.
   Push $R0
   nsExec::Exec 'reg.exe delete "$FlowTaskRegRoot\Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" /f /reg:64'
   Pop $R0
-  nsExec::Exec 'reg.exe import "$FlowTaskRegistryBackupDir\uninstall.reg" /reg:64'
-  Pop $R0
+  IfFileExists "$FlowTaskRegistryBackupDir\uninstall.reg" 0 +3
+    nsExec::Exec 'reg.exe import "$FlowTaskRegistryBackupDir\uninstall.reg" /reg:64'
+    Pop $R0
   nsExec::Exec 'reg.exe delete "$FlowTaskRegRoot\Software\${APP_GUID}" /f /reg:64'
   Pop $R0
-  nsExec::Exec 'reg.exe import "$FlowTaskRegistryBackupDir\install.reg" /reg:64'
-  Pop $R0
+  IfFileExists "$FlowTaskRegistryBackupDir\install.reg" 0 +3
+    nsExec::Exec 'reg.exe import "$FlowTaskRegistryBackupDir\install.reg" /reg:64'
+    Pop $R0
   Pop $R0
 FunctionEnd
 
@@ -350,7 +359,9 @@ Function FlowTaskRollbackPreSwitch
   ; the original registration and clear the in-progress marker.
   SetOutPath $TEMP
   RMDir /r "$FlowTaskStagingDir"
-  Call FlowTaskRestoreRegistry
+  ${If} $FlowTaskRegistrySnapshotTaken == "1"
+    Call FlowTaskRestoreRegistry
+  ${EndIf}
   RMDir /r "$FlowTaskRegistryBackupDir"
   Call FlowTaskRemoveUpdateMarker
   StrCpy $FlowTaskFailureCode "6"
@@ -382,7 +393,9 @@ Function FlowTaskRollbackPostSwitch
   ${EndIf}
   StrCpy $INSTDIR "$FlowTaskOriginalInstallDir"
   StrCpy $appExe "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-  Call FlowTaskRestoreRegistry
+  ${If} $FlowTaskRegistrySnapshotTaken == "1"
+    Call FlowTaskRestoreRegistry
+  ${EndIf}
   RMDir /r "$FlowTaskStagingDir"
   RMDir /r "$FlowTaskRegistryBackupDir"
   Call FlowTaskRemoveUpdateMarker
@@ -395,6 +408,31 @@ Function FlowTaskRollbackPostSwitch
     StrCpy $FlowTaskFailureCode "7"
   FlowTaskRollbackPostSwitchDone:
   Pop $R0
+FunctionEnd
+
+Function FlowTaskRollbackPostSwitchNoBackup
+  ; The previous installation directory did not exist (half-uninstalled or
+  ; manually removed), so there is no backup to restore.  Remove the freshly
+  ; installed directory, restore the conditional registry snapshot, and keep
+  ; update.active only when deleting the new directory itself fails.
+  StrCpy $FlowTaskFailureCode "7"
+  SetOutPath $TEMP
+  RMDir /r "$FlowTaskOriginalInstallDir"
+  StrCpy $FlowTaskValidateCandidate "$FlowTaskOriginalInstallDir"
+  Call FlowTaskDirectoryExists
+  ${If} $FlowTaskValidateResult == "1"
+    StrCpy $FlowTaskLogMessage "post-switch-rollback-failed error=no-backup-directory-remains"
+    Call FlowTaskAppendDiagnostic
+    Goto FlowTaskRollbackNoBackupDone
+  ${EndIf}
+  RMDir /r "$FlowTaskStagingDir"
+  ${If} $FlowTaskRegistrySnapshotTaken == "1"
+    Call FlowTaskRestoreRegistry
+  ${EndIf}
+  RMDir /r "$FlowTaskRegistryBackupDir"
+  Call FlowTaskRemoveUpdateMarker
+  StrCpy $FlowTaskFailureCode "6"
+  FlowTaskRollbackNoBackupDone:
 FunctionEnd
 
 Function FlowTaskRecoverPreviousUpdate
@@ -482,30 +520,62 @@ Function FlowTaskRecoverPreviousUpdate
     ${Else}
       StrCpy $FlowTaskRegRoot "HKCU"
     ${EndIf}
-    Call FlowTaskRestoreRegistry
+    StrCpy $FlowTaskValidateCandidate $FlowTaskRecoverRegistryDir
+    Call FlowTaskDirectoryExists
+    ${If} $FlowTaskValidateResult == "1"
+      Call FlowTaskRestoreRegistry
+    ${EndIf}
 
-    ${If} ${FileExists} "$FlowTaskRecoverBackupDir\*.*"
+    StrCpy $FlowTaskValidateCandidate $FlowTaskRecoverBackupDir
+    Call FlowTaskDirectoryExists
+    ${If} $FlowTaskValidateResult == "1"
+      ; A backup exists: either the old directory was moved aside, or the new
+      ; directory is already live.  Move any live directory aside, then restore.
       RMDir /r "$FlowTaskRecoverStagingDir"
-      StrCpy $FlowTaskRenameSource "$FlowTaskRecoverInstallDir"
-      StrCpy $FlowTaskRenameTarget "$FlowTaskRecoverStagingDir"
+      StrCpy $FlowTaskValidateCandidate "$FlowTaskRecoverInstallDir"
+      Call FlowTaskDirectoryExists
+      ${If} $FlowTaskValidateResult == "1"
+        StrCpy $FlowTaskRenameSource "$FlowTaskRecoverInstallDir"
+        StrCpy $FlowTaskRenameTarget "$FlowTaskRecoverStagingDir"
+        Call FlowTaskRenameWithRetry
+        ${If} $FlowTaskRenameFailed != "0"
+          StrCpy $FlowTaskLogMessage "recovery-rename-live-failed error=$FlowTaskRenameError"
+          Call FlowTaskAppendDiagnostic
+          StrCpy $FlowTaskFailureCode "7"
+          Goto FlowTaskRecoverRollbackFailed
+        ${EndIf}
+      ${EndIf}
+      StrCpy $FlowTaskRenameSource "$FlowTaskRecoverBackupDir"
+      StrCpy $FlowTaskRenameTarget "$FlowTaskRecoverInstallDir"
       Call FlowTaskRenameWithRetry
       ${If} $FlowTaskRenameFailed != "0"
-        StrCpy $FlowTaskLogMessage "recovery-rename-live-failed error=$FlowTaskRenameError"
+        StrCpy $FlowTaskLogMessage "recovery-restore-backup-failed error=$FlowTaskRenameError"
         Call FlowTaskAppendDiagnostic
         StrCpy $FlowTaskFailureCode "7"
         Goto FlowTaskRecoverRollbackFailed
       ${EndIf}
+      RMDir /r "$FlowTaskRecoverStagingDir"
+    ${Else}
+      ; No backup exists.  If staging still exists, the old directory was never
+      ; moved aside (keep any live old installation and just discard staging).
+      ; If staging is gone, the switched-in new directory has no predecessor
+      ; and must be removed to return to the pre-update state.
+      StrCpy $FlowTaskValidateCandidate $FlowTaskRecoverStagingDir
+      Call FlowTaskDirectoryExists
+      ${If} $FlowTaskValidateResult == "1"
+        RMDir /r "$FlowTaskRecoverStagingDir"
+      ${Else}
+        RMDir /r "$FlowTaskRecoverInstallDir"
+        StrCpy $FlowTaskValidateCandidate "$FlowTaskRecoverInstallDir"
+        Call FlowTaskDirectoryExists
+        ${If} $FlowTaskValidateResult == "1"
+          StrCpy $FlowTaskLogMessage "recovery-remove-new-failed error=no-backup-directory-remains"
+          Call FlowTaskAppendDiagnostic
+          StrCpy $FlowTaskFailureCode "7"
+          Goto FlowTaskRecoverRollbackFailed
+        ${EndIf}
+      ${EndIf}
     ${EndIf}
-    StrCpy $FlowTaskRenameSource "$FlowTaskRecoverBackupDir"
-    StrCpy $FlowTaskRenameTarget "$FlowTaskRecoverInstallDir"
-    Call FlowTaskRenameWithRetry
-    ${If} $FlowTaskRenameFailed != "0"
-      StrCpy $FlowTaskLogMessage "recovery-restore-backup-failed error=$FlowTaskRenameError"
-      Call FlowTaskAppendDiagnostic
-      StrCpy $FlowTaskFailureCode "7"
-      Goto FlowTaskRecoverRollbackFailed
-    ${EndIf}
-    RMDir /r "$FlowTaskRecoverStagingDir"
     RMDir /r "$FlowTaskRecoverRegistryDir"
     Delete "$FlowTaskStateDir\update.active"
     Goto FlowTaskRecoverDone
@@ -569,6 +639,17 @@ Function FlowTaskUpdatePrepare
   StrCpy $FlowTaskUpdateMode "1"
   StrCpy $FlowTaskFailureCode "5"
   StrCpy $FlowTaskOriginalInstallDir "$INSTDIR"
+  StrCpy $FlowTaskRegistrySnapshotTaken "0"
+  StrCpy $FlowTaskUpdateMarkerWritten "0"
+  StrCpy $FlowTaskStagingDir ""
+  StrCpy $FlowTaskBackupDir ""
+  StrCpy $FlowTaskRegistryBackupDir ""
+  StrCpy $FlowTaskRegRoot ""
+  StrCpy $FlowTaskValidateCandidate "$FlowTaskOriginalInstallDir"
+  Call FlowTaskIsSafeInstallDir
+  ${If} $FlowTaskValidateResult != "1"
+    Goto FlowTaskUpdatePrepareFail
+  ${EndIf}
 
   ; --- explicit update intent, expected version and handoff token validation ---
   ; These checks happen before any recovery, registry snapshot, marker or
@@ -620,7 +701,9 @@ Function FlowTaskUpdatePrepare
   StrCpy $FlowTaskValidatePrefix "FlowTaskUpdateRegistry-"
   Call FlowTaskCleanupStaleSiblings
 
-  ; Existing registration and install type must agree with the target.
+  ; The registered location is the only mandatory anchor for repair.  A
+  ; half-uninstalled copy may have lost its executable, uninstall entry, and
+  ; version value; those are exactly the states this transaction must recover.
   ReadRegStr $R0 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" InstallLocation
   ${If} $R0 == ""
     StrCpy $FlowTaskFailureCode "5"
@@ -630,27 +713,20 @@ Function FlowTaskUpdatePrepare
     StrCpy $FlowTaskFailureCode "5"
     Goto FlowTaskUpdatePrepareFail
   ${EndIf}
-  ReadRegStr $R0 SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" UninstallString
-  ${If} $R0 == ""
+  StrCpy $FlowTaskValidateCandidate "$INSTDIR"
+  Call FlowTaskHasOwnedInstallEvidence
+  ${If} $FlowTaskValidateResult != "1"
     StrCpy $FlowTaskFailureCode "5"
     Goto FlowTaskUpdatePrepareFail
   ${EndIf}
   ReadRegStr $FlowTaskExistingVersion SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" DisplayVersion
-  ${If} $FlowTaskExistingVersion == ""
-    StrCpy $FlowTaskFailureCode "5"
-    Goto FlowTaskUpdatePrepareFail
-  ${EndIf}
-  IfFileExists "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0 FlowTaskUpdateMissingApp
-  Goto FlowTaskUpdateVersionCheck
-  FlowTaskUpdateMissingApp:
-    StrCpy $FlowTaskFailureCode "5"
-    Goto FlowTaskUpdatePrepareFail
-  FlowTaskUpdateVersionCheck:
-  ${VersionCompare} "$FlowTaskExistingVersion" "${VERSION}" $R0
-  ${If} $R0 == 1
-    ; Existing version is newer: silent downgrade is never allowed.
-    StrCpy $FlowTaskFailureCode "9"
-    Goto FlowTaskUpdatePrepareFail
+  ${If} $FlowTaskExistingVersion != ""
+    ${VersionCompare} "$FlowTaskExistingVersion" "${VERSION}" $R0
+    ${If} $R0 == 1
+      ; Existing version is newer: silent downgrade is never allowed.
+      StrCpy $FlowTaskFailureCode "9"
+      Goto FlowTaskUpdatePrepareFail
+    ${EndIf}
   ${EndIf}
 
   ; Disk space is checked before stopping the app or writing any file.
@@ -689,13 +765,21 @@ Function FlowTaskUpdatePrepare
   ${If} $R0 != 0
     Goto FlowTaskUpdatePrepareFail
   ${EndIf}
-  nsExec::Exec 'reg.exe export "$FlowTaskRegRoot\Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" "$FlowTaskRegistryBackupDir\uninstall.reg" /y /reg:64'
+  StrCpy $FlowTaskRegistrySnapshotTaken "1"
+  ; The uninstall key is optional for repair.  Snapshot it only when present so
+  ; rollback keeps a missing key missing instead of failing the whole repair.
+  nsExec::Exec 'reg.exe query "$FlowTaskRegRoot\Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" /reg:64'
   Pop $R0
-  ${If} $R0 != 0
-    Goto FlowTaskUpdatePrepareFail
+  ${If} $R0 == 0
+    nsExec::Exec 'reg.exe export "$FlowTaskRegRoot\Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" "$FlowTaskRegistryBackupDir\uninstall.reg" /y /reg:64'
+    Pop $R0
+    ${If} $R0 != 0
+      Goto FlowTaskUpdatePrepareFail
+    ${EndIf}
   ${EndIf}
 
   Call FlowTaskWriteActiveMarker
+  StrCpy $FlowTaskUpdateMarkerWritten "1"
   ; Prevent the stock uninstallOldVersion branch from invoking the old
   ; uninstaller.  The new registration is written after the switch.
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" UninstallString ""
@@ -748,12 +832,14 @@ Function FlowTaskUpdatePrepare
           StrCpy $FlowTaskRegRoot "HKCU"
         ${EndIf}
       ${EndIf}
-      IfFileExists "$FlowTaskRegistryBackupDir\uninstall.reg" 0 FlowTaskUpdatePrepareNoRegistry
+      ${If} $FlowTaskRegistrySnapshotTaken == "1"
         Call FlowTaskRestoreRegistry
-      FlowTaskUpdatePrepareNoRegistry:
+      ${EndIf}
       RMDir /r "$FlowTaskRegistryBackupDir"
     ${EndIf}
-    Call FlowTaskRemoveUpdateMarker
+    ${If} $FlowTaskUpdateMarkerWritten == "1"
+      Call FlowTaskRemoveUpdateMarker
+    ${EndIf}
     SetErrorLevel $FlowTaskFailureCode
     Quit
   FlowTaskUpdatePermissionFail:
@@ -824,7 +910,7 @@ Function FlowTaskValidateStaging
   IfFileExists "$FlowTaskValidateDir\resources\app.asar" 0 FlowTaskValidateStagingDone
   IfFileExists "$FlowTaskValidateDir\resources\FlowTaskUninstall.exe" 0 FlowTaskValidateStagingDone
   IfFileExists "$FlowTaskValidateDir\resources\mcp-stdio\index.cjs" 0 FlowTaskValidateStagingDone
-  IfFileExists "$FlowTaskValidateDir\${UNINSTALL_FILENAME}" 0 FlowTaskValidateStagingDone
+  IfFileExists "$FlowTaskValidateDir\resources\FlowTaskUninstallEngine.exe" 0 FlowTaskValidateStagingDone
   ${GetFileVersion} "$FlowTaskValidateDir\${APP_EXECUTABLE_FILENAME}" $R2
   ${If} $R2 != "${FLOWTASK_FILE_VERSION}"
     StrCpy $FlowTaskValidateReason "exe-version"
@@ -876,6 +962,8 @@ Function FlowTaskUpdateFinish
   Push $R2
   SetOutPath $TEMP
   StrCpy $FlowTaskFailureCode "6"
+  StrCpy $FlowTaskOldDirectoryPresent "0"
+  StrCpy $FlowTaskBackupCreated "0"
   !insertmacro FlowTaskProgress "stage" "extract-complete"
   StrCpy $FlowTaskValidateDir "$FlowTaskStagingDir"
   Call FlowTaskValidateStaging
@@ -889,14 +977,26 @@ Function FlowTaskUpdateFinish
     Goto FlowTaskUpdateFinishFail
   ${EndIf}
 
+  StrCpy $FlowTaskOldDirectoryPresent $FlowTaskInitialInstallDirPresent
+
   !insertmacro FlowTaskProgress "switch" "rename-install-directory"
-  StrCpy $FlowTaskRenameSource "$FlowTaskOriginalInstallDir"
-  StrCpy $FlowTaskRenameTarget "$FlowTaskBackupDir"
-  Call FlowTaskRenameWithRetry
-  ${If} $FlowTaskRenameFailed != "0"
-    StrCpy $FlowTaskLogMessage "rename-old-to-backup-failed error=$FlowTaskRenameError"
-    Call FlowTaskAppendDiagnostic
-    Goto FlowTaskUpdateFinishFail
+  ; A half-uninstalled copy can have no installation directory at all.  Skip
+  ; the old-directory rename in that case and remember that no backup exists.
+  ${If} $FlowTaskOldDirectoryPresent == "1"
+    StrCpy $FlowTaskRenameSource "$FlowTaskOriginalInstallDir"
+    StrCpy $FlowTaskRenameTarget "$FlowTaskBackupDir"
+    Call FlowTaskRenameWithRetry
+    ${If} $FlowTaskRenameFailed != "0"
+      StrCpy $FlowTaskLogMessage "rename-old-to-backup-failed error=$FlowTaskRenameError"
+      Call FlowTaskAppendDiagnostic
+      Goto FlowTaskUpdateFinishFail
+    ${EndIf}
+    StrCpy $FlowTaskBackupCreated "1"
+  ${Else}
+    ; The stock installer .onInit creates $INSTDIR before update preparation.
+    ; Remove that empty placeholder (non-recursive) so the staged directory
+    ; can be renamed into place without creating a fake backup.
+    RMDir "$FlowTaskOriginalInstallDir"
   ${EndIf}
   StrCpy $FlowTaskRenameSource "$FlowTaskStagingDir"
   StrCpy $FlowTaskRenameTarget "$FlowTaskOriginalInstallDir"
@@ -915,6 +1015,7 @@ Function FlowTaskUpdateFinish
   !insertmacro addDesktopLink $keepShortcuts
   !insertmacro FlowTaskRegisterUninstaller
   !insertmacro FlowTaskProgress "register" "registry-and-shortcuts"
+  Delete "$INSTDIR\${UNINSTALL_FILENAME}"
 
   ; Post-switch verification: the live directory must still have the expected
   ; version, key files and manifest before the backup is retained for cleanup.
@@ -923,10 +1024,18 @@ Function FlowTaskUpdateFinish
   ${If} $R0 != 0
     StrCpy $FlowTaskLogMessage "post-switch-validation-failed reason=$FlowTaskValidateReason"
     Call FlowTaskAppendDiagnostic
-    Call FlowTaskRollbackPostSwitch
+    ${If} $FlowTaskBackupCreated == "1"
+      Call FlowTaskRollbackPostSwitch
+    ${Else}
+      Call FlowTaskRollbackPostSwitchNoBackup
+    ${EndIf}
     Goto FlowTaskUpdateFinishFail
   ${EndIf}
-  Call FlowTaskWritePendingMarker
+  ${If} $FlowTaskBackupCreated == "1"
+    Call FlowTaskWritePendingMarker
+  ${Else}
+    Delete "$FlowTaskStateDir\update.pending"
+  ${EndIf}
   Call FlowTaskRemoveUpdateMarker
   Delete "$FlowTaskStateDir\uninstall.active"
   RMDir /r "$FlowTaskRegistryBackupDir"
@@ -935,16 +1044,18 @@ Function FlowTaskUpdateFinish
   Goto FlowTaskUpdateFinishDone
 
   FlowTaskUpdateFinishRestoreRename:
-    StrCpy $FlowTaskRenameSource "$FlowTaskBackupDir"
-    StrCpy $FlowTaskRenameTarget "$FlowTaskOriginalInstallDir"
-    Call FlowTaskRenameWithRetry
-    ${If} $FlowTaskRenameFailed != "0"
-      StrCpy $FlowTaskLogMessage "restore-old-after-failed-switch-failed error=$FlowTaskRenameError"
-      Call FlowTaskAppendDiagnostic
-      Goto FlowTaskUpdateFinishRestoreFailed
+    ${If} $FlowTaskBackupCreated == "1"
+      StrCpy $FlowTaskRenameSource "$FlowTaskBackupDir"
+      StrCpy $FlowTaskRenameTarget "$FlowTaskOriginalInstallDir"
+      Call FlowTaskRenameWithRetry
+      ${If} $FlowTaskRenameFailed != "0"
+        StrCpy $FlowTaskLogMessage "restore-old-after-failed-switch-failed error=$FlowTaskRenameError"
+        Call FlowTaskAppendDiagnostic
+        Goto FlowTaskUpdateFinishRestoreFailed
+      ${EndIf}
+      StrCpy $INSTDIR "$FlowTaskOriginalInstallDir"
+      StrCpy $appExe "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
     ${EndIf}
-    StrCpy $INSTDIR "$FlowTaskOriginalInstallDir"
-    StrCpy $appExe "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
   Goto FlowTaskUpdateFinishFail
   FlowTaskUpdateFinishRestoreFailed:
     StrCpy $FlowTaskFailureCode "7"

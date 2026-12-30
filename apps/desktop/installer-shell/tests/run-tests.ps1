@@ -91,6 +91,8 @@ namespace FlowTaskInstaller
         public const string ExecutableName = "FlowTask Test.exe";
         public const string InstallerResourceName = "FlowTask.InnerInstaller.exe";
         public const string Sha256ResourceName = "FlowTask.InnerInstaller.sha256";
+        public const string UninstallerEngineResourceName = "FlowTask.UninstallerEngine.exe";
+        public const string UninstallerEngineSha256ResourceName = "FlowTask.UninstallerEngine.sha256";
     }
 }
 "@
@@ -177,6 +179,8 @@ namespace FlowTaskInstaller
         public const string ExecutableName = "FlowTask Smoke Test.exe";
         public const string InstallerResourceName = "FlowTask.InnerInstaller.exe";
         public const string Sha256ResourceName = "FlowTask.InnerInstaller.sha256";
+        public const string UninstallerEngineResourceName = "FlowTask.UninstallerEngine.exe";
+        public const string UninstallerEngineSha256ResourceName = "FlowTask.UninstallerEngine.sha256";
     }
 }
 "@
@@ -243,6 +247,30 @@ namespace FlowTaskInstaller
     foreach ($source in $uninstallerSources) { $uninstallerArgs += $source }
     $uninstallerArgs += $smokeBuildInfoPath
     Invoke-Csc $csc $uninstallerArgs 'Full WPF uninstaller compile smoke'
+
+    Write-Host '[installer-tests] Compiling self-migrating uninstall engine launcher...'
+    $launcherExe = Join-Path $workDir 'FlowTaskUninstallEngineLauncherSmoke.exe'
+    $launcherArgs = @(
+        '/nologo',
+        '/target:winexe',
+        '/platform:x64',
+        '/main:FlowTaskInstaller.UninstallEngineLauncher',
+        '/optimize+',
+        '/debug-',
+        '/codepage:65001',
+        '/warn:4',
+        '/warnaserror+',
+        "/out:$launcherExe",
+        "/win32icon:$(Join-Path $desktopDir 'resources\icon.ico')",
+        "/win32manifest:$(Join-Path $shellDir 'app.manifest')",
+        "/resource:$fakeExe,FlowTask.UninstallerEngine.exe",
+        "/resource:$smokeHashPath,FlowTask.UninstallerEngine.sha256"
+    )
+    foreach ($reference in $commonReferences) { $launcherArgs += "/reference:$reference" }
+    foreach ($reference in $wpfRefs) { $launcherArgs += "/reference:$reference" }
+    $launcherArgs += (Join-Path $shellDir 'UninstallEngineLauncher.cs')
+    $launcherArgs += $smokeBuildInfoPath
+    Invoke-Csc $csc $launcherArgs 'Uninstall engine launcher compile smoke'
 
     Write-Host '[installer-tests] All installer shell tests passed.'
 }

@@ -14,6 +14,7 @@ namespace FlowTaskInstaller
         public string InstallLocation { get; private set; }
         public string Version { get; private set; }
         public string UninstallerPath { get; private set; }
+        public string LegacyUninstallerPath { get; private set; }
         public string FrontendPath { get; private set; }
         public string TempDirectory { get; private set; }
         public string ShortcutName { get; private set; }
@@ -56,6 +57,11 @@ namespace FlowTaskInstaller
             {
                 result.UninstallerPath = Path.Combine(
                     result.InstallLocation,
+                    "resources",
+                    "FlowTaskUninstallEngine.exe"
+                );
+                result.LegacyUninstallerPath = Path.Combine(
+                    result.InstallLocation,
                     "Uninstall " + BuildInfo.ProductName + ".exe"
                 );
                 result.FrontendPath = Path.Combine(
@@ -75,30 +81,20 @@ namespace FlowTaskInstaller
                 ValidationError = "未找到 FlowTask 的安装位置或卸载登记。";
                 return;
             }
-            if (!Directory.Exists(InstallLocation))
+            if (!InstallerArguments.IsSafeInstallLocation(InstallLocation))
             {
-                ValidationError = "安装目录不存在：" + InstallLocation;
+                ValidationError = "安装登记中的安装位置不安全，已阻止卸载：" + InstallLocation;
                 return;
             }
-            string appExecutable = Path.Combine(InstallLocation, BuildInfo.ExecutableName);
-            if (!File.Exists(appExecutable))
+            if (!InstallerArguments.IsSafeExistingInstallationLocation(InstallLocation))
             {
-                ValidationError = "安装目录中缺少 FlowTask 程序，无法继续卸载。";
+                ValidationError = "安装目录包含无法确认归属的文件，已阻止卸载：" + InstallLocation;
                 return;
             }
-            // A temp-mode process is itself the copied frontend.  In silent
-            // mode the launcher moves its running image out of the install
-            // directory so the directory can be removed; requiring the
-            // original frontend path here would make that legitimate run fail.
-            if (!FromTemp && !File.Exists(FrontendPath))
-            {
-                ValidationError = "安装目录中缺少卸载前端，无法继续卸载。";
-                return;
-            }
-            if (!File.Exists(UninstallerPath))
-            {
-                ValidationError = "安装目录中缺少 NSIS 卸载引擎，无法继续卸载。";
-            }
+            // A half-uninstalled or partially deleted installation must still
+            // be cleanable.  The embedded engine is authoritative, and the
+            // engine itself no longer needs to live under the install folder.
+            // Missing program/frontend/engine files are therefore not errors.
         }
 
         public string BuildRelaunchArguments(string tempDirectory)

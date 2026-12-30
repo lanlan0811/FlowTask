@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
+using System.Security.Cryptography;
 using System.Threading;
 
 namespace FlowTaskInstaller
@@ -196,9 +198,86 @@ namespace FlowTaskInstaller
                 directory = CreateTempEngineDirectory();
             }
             string enginePath = Path.Combine(directory, "FlowTaskUninstallerEngine.exe");
-            File.Copy(arguments.UninstallerPath, enginePath, true);
+            bool extracted = TryExtractEmbeddedEngine(enginePath);
+            if (!extracted)
+            {
+                string fallback = null;
+                if (!string.IsNullOrEmpty(arguments.UninstallerPath) && File.Exists(arguments.UninstallerPath))
+                {
+                    fallback = arguments.UninstallerPath;
+                }
+                else if (
+                    !string.IsNullOrEmpty(arguments.LegacyUninstallerPath) &&
+                    File.Exists(arguments.LegacyUninstallerPath)
+                )
+                {
+                    fallback = arguments.LegacyUninstallerPath;
+                }
+                if (string.IsNullOrEmpty(fallback))
+                {
+                    throw new InvalidOperationException(
+                        "未找到可用的 NSIS 卸载引擎（内嵌引擎与安装目录兼容回退均不可用）。"
+                    );
+                }
+                _log.Warn("Embedded uninstaller engine unavailable or invalid; using compatibility fallback: " + fallback);
+                File.Copy(fallback, enginePath, true);
+            }
+            else
+            {
+                _log.Info("Extracted and verified the embedded NSIS uninstaller engine.");
+            }
             _cachedEnginePath = enginePath;
             return enginePath;
+        }
+
+        private bool TryExtractEmbeddedEngine(string destinationPath)
+        {
+            try
+            {
+                Assembly assembly = Assembly.GetExecutingAssembly();
+                using (Stream engineStream = assembly.GetManifestResourceStream(BuildInfo.UninstallerEngineResourceName))
+                using (Stream hashStream = assembly.GetManifestResourceStream(BuildInfo.UninstallerEngineSha256ResourceName))
+                {
+                    if (engineStream == null || hashStream == null)
+                    {
+                        return false;
+                    }
+                    byte[] engineBytes;
+                    using (MemoryStream memory = new MemoryStream())
+                    {
+                        engineStream.CopyTo(memory);
+                        engineBytes = memory.ToArray();
+                    }
+                    string expectedHash;
+                    using (StreamReader reader = new StreamReader(hashStream, System.Text.Encoding.ASCII))
+                    {
+                        expectedHash = (reader.ReadToEnd() ?? string.Empty).Trim().ToLowerInvariant();
+                    }
+                    if (expectedHash.Length != 64 || engineBytes.Length == 0)
+                    {
+                        _log.Warn("Embedded uninstaller engine resource is incomplete.");
+                        return false;
+                    }
+                    string actualHash;
+                    using (SHA256 sha = SHA256.Create())
+                    {
+                        byte[] digest = sha.ComputeHash(engineBytes);
+                        actualHash = BitConverter.ToString(digest).Replace("-", string.Empty).ToLowerInvariant();
+                    }
+                    if (!string.Equals(expectedHash, actualHash, StringComparison.Ordinal))
+                    {
+                        _log.Warn("Embedded uninstaller engine SHA-256 mismatch; refusing to execute it.");
+                        return false;
+                    }
+                    File.WriteAllBytes(destinationPath, engineBytes);
+                    return true;
+                }
+            }
+            catch (Exception error)
+            {
+                _log.Warn("Could not extract embedded uninstaller engine: " + error.Message);
+                return false;
+            }
         }
 
         private UninstallOutcome Finish(UninstallOutcome outcome, Action<UninstallProgress> progress)
@@ -460,6 +539,8 @@ namespace FlowTaskInstaller
                     return "NSIS 卸载引擎未能移除全部程序文件，请关闭占用应用后重试。";
                 case 13:
                     return "检测到另一个安装、更新或卸载正在进行中，未移除程序文件。";
+                case 14:
+                    return "无法在修改程序文件前把卸载程序迁移到可写位置，请检查 TEMP 与安装目录父目录权限。";
                 default:
                     return "NSIS 卸载引擎返回非零退出码，卸载未完成。";
             }

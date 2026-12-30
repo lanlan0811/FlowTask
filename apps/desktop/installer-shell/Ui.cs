@@ -222,6 +222,33 @@ namespace FlowTaskInstaller
             return Text(text, fontSize, brushKey, weight, true, 0);
         }
 
+        public static TextBox SelectablePath(string text, string automationId)
+        {
+            TextBox box = new TextBox();
+            box.Text = text ?? string.Empty;
+            box.IsReadOnly = true;
+            box.IsReadOnlyCaretVisible = true;
+            box.IsTabStop = true;
+            box.AcceptsReturn = false;
+            box.TextWrapping = TextWrapping.Wrap;
+            box.BorderThickness = new Thickness(0);
+            box.Padding = new Thickness(0);
+            box.Margin = new Thickness(0);
+            box.Background = Brushes.Transparent;
+            box.FontFamily = MonoFont;
+            box.FontSize = 11;
+            box.MaxHeight = 70;
+            box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            box.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            box.SetResourceReference(Control.ForegroundProperty, KeyMuted);
+            box.SetResourceReference(Control.BorderBrushProperty, KeyMuted);
+            if (!string.IsNullOrEmpty(automationId))
+            {
+                AutomationProperties.SetAutomationId(box, automationId);
+            }
+            return box;
+        }
+
         public static Viewbox Icon(
             string geometry,
             double size,

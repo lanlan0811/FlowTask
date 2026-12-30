@@ -92,7 +92,7 @@ namespace FlowTaskInstaller
             finally
             {
                 log.Dispose();
-                ScheduleSelfCleanup(arguments.TempDirectory);
+                ScheduleSelfCleanup(arguments.TempDirectory, arguments.InstallLocation);
             }
         }
 
@@ -111,46 +111,75 @@ namespace FlowTaskInstaller
                 }
                 return 5;
             }
-            string tempDirectory = Path.Combine(
-                Path.GetTempPath(),
-                "FlowTaskUninstall-" + Guid.NewGuid().ToString("N")
-            );
             string source = null;
+            string workDirectory = null;
+            string childTarget = null;
             string relocatedPath = null;
+            string relocatedDirectory = null;
+            bool workDirectoryIsSibling = false;
             try
             {
-                Directory.CreateDirectory(tempDirectory);
                 source = Process.GetCurrentProcess().MainModule.FileName;
-                string target = Path.Combine(tempDirectory, "FlowTaskUninstall.exe");
-                File.Copy(source, target, true);
-                // In silent mode this process must wait for the temp child to
-                // learn its real exit code, which keeps the running executable
-                // locked.  On the same volume, move the running image out of
-                // the install directory before the child removes that
-                // directory.  On failure the image is moved back so the
-                // installed entry point stays usable for a retry.
+                workDirectory = TryCreateTempWorkDirectory();
+                if (workDirectory == null)
+                {
+                    workDirectory = TryCreatePrivateSiblingDirectory(arguments.InstallLocation);
+                    workDirectoryIsSibling = workDirectory != null;
+                }
+                if (workDirectory == null)
+                {
+                    return 14;
+                }
+                childTarget = Path.Combine(workDirectory, "FlowTaskUninstall.exe");
+                File.Copy(source, childTarget, true);
+
+                // A silent launcher has to wait for the child to learn its real
+                // exit code, which keeps the launcher's running image locked.
+                // Move that image out of the install directory before the child
+                // removes it.  Candidates are a same-volume TEMP directory and
+                // a private sibling of the install directory.  Both are tried
+                // before any program file is changed; failing both returns 14.
                 if (arguments.Silent)
                 {
-                    string sourceRoot = Path.GetPathRoot(Path.GetFullPath(source));
-                    string tempRoot = Path.GetPathRoot(Path.GetFullPath(tempDirectory));
-                    if (string.Equals(sourceRoot, tempRoot, StringComparison.OrdinalIgnoreCase))
+                    if (SameVolume(source, workDirectory))
                     {
-                        try
+                        string candidate = Path.Combine(workDirectory, "FlowTaskUninstall.host.exe");
+                        if (TryMoveRunningImage(source, candidate))
                         {
-                            string hostPath = Path.Combine(tempDirectory, "FlowTaskUninstall.host.exe");
-                            File.Move(source, hostPath);
-                            relocatedPath = hostPath;
-                        }
-                        catch
-                        {
-                            relocatedPath = null;
+                            relocatedPath = candidate;
+                            relocatedDirectory = workDirectory;
                         }
                     }
+                    if (relocatedPath == null)
+                    {
+                        string siblingDirectory = workDirectoryIsSibling
+                            ? workDirectory
+                            : TryCreatePrivateSiblingDirectory(arguments.InstallLocation);
+                        if (siblingDirectory != null)
+                        {
+                            string candidate = Path.Combine(siblingDirectory, "FlowTaskUninstall.host.exe");
+                            if (TryMoveRunningImage(source, candidate))
+                            {
+                                relocatedPath = candidate;
+                                relocatedDirectory = siblingDirectory;
+                            }
+                            else if (!workDirectoryIsSibling)
+                            {
+                                DeleteDirectoryBestEffort(siblingDirectory);
+                            }
+                        }
+                    }
+                    if (relocatedPath == null)
+                    {
+                        DeleteDirectoryBestEffort(workDirectory);
+                        return 14;
+                    }
                 }
+
                 ProcessStartInfo startInfo = new ProcessStartInfo();
-                startInfo.FileName = target;
-                startInfo.Arguments = arguments.BuildRelaunchArguments(tempDirectory);
-                startInfo.WorkingDirectory = tempDirectory;
+                startInfo.FileName = childTarget;
+                startInfo.Arguments = arguments.BuildRelaunchArguments(workDirectory);
+                startInfo.WorkingDirectory = workDirectory;
                 startInfo.UseShellExecute = false;
                 startInfo.CreateNoWindow = arguments.Silent;
                 using (Process child = Process.Start(startInfo))
@@ -158,6 +187,7 @@ namespace FlowTaskInstaller
                     if (child == null)
                     {
                         RestoreRelocatedExecutable(relocatedPath, source);
+                        DeleteDirectoryBestEffort(workDirectory);
                         return 1;
                     }
                     if (!arguments.Silent)
@@ -166,18 +196,30 @@ namespace FlowTaskInstaller
                     }
                     child.WaitForExit();
                     int exitCode = child.ExitCode;
-                    if (relocatedPath != null && exitCode != 0)
+                    if (exitCode != 0)
                     {
                         RestoreRelocatedExecutable(relocatedPath, source);
                         relocatedPath = null;
                     }
-                    ScheduleSelfCleanup(tempDirectory);
+                    ScheduleSelfCleanup(workDirectory, arguments.InstallLocation);
+                    if (
+                        relocatedDirectory != null &&
+                        !string.Equals(
+                            Path.GetFullPath(relocatedDirectory).TrimEnd('\\', '/'),
+                            Path.GetFullPath(workDirectory).TrimEnd('\\', '/'),
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+                    {
+                        ScheduleSelfCleanup(relocatedDirectory, arguments.InstallLocation);
+                    }
                     return exitCode;
                 }
             }
             catch (Exception error)
             {
                 RestoreRelocatedExecutable(relocatedPath, source);
+                DeleteDirectoryBestEffort(workDirectory);
                 if (!arguments.Silent)
                 {
                     MessageBox.Show(
@@ -188,6 +230,88 @@ namespace FlowTaskInstaller
                     );
                 }
                 return 1;
+            }
+        }
+
+        private static string TryCreateTempWorkDirectory()
+        {
+            try
+            {
+                string directory = Path.Combine(
+                    Path.GetTempPath(),
+                    "FlowTaskUninstall-" + Guid.NewGuid().ToString("N")
+                );
+                Directory.CreateDirectory(directory);
+                return directory;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string TryCreatePrivateSiblingDirectory(string installLocation)
+        {
+            if (!InstallerArguments.IsSafeInstallLocation(installLocation)) return null;
+            try
+            {
+                string full = Path.GetFullPath(installLocation).TrimEnd('\\', '/');
+                string parent = Path.GetDirectoryName(full);
+                if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent)) return null;
+                string directory = Path.Combine(
+                    parent,
+                    "FlowTaskUninstall-" + Guid.NewGuid().ToString("N")
+                );
+                Directory.CreateDirectory(directory);
+                return directory;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool SameVolume(string left, string right)
+        {
+            try
+            {
+                string leftRoot = Path.GetPathRoot(Path.GetFullPath(left));
+                string rightRoot = Path.GetPathRoot(Path.GetFullPath(right));
+                return !string.IsNullOrEmpty(leftRoot) &&
+                    string.Equals(leftRoot, rightRoot, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool TryMoveRunningImage(string source, string destination)
+        {
+            try
+            {
+                if (!File.Exists(source)) return false;
+                File.Move(source, destination);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void DeleteDirectoryBestEffort(string directory)
+        {
+            if (string.IsNullOrEmpty(directory)) return;
+            try
+            {
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, true);
+                }
+            }
+            catch
+            {
             }
         }
 
@@ -213,18 +337,30 @@ namespace FlowTaskInstaller
             }
         }
 
-        private static void ScheduleSelfCleanup(string tempDirectory)
+        private static void ScheduleSelfCleanup(string tempDirectory, string installLocation)
         {
             if (string.IsNullOrEmpty(tempDirectory)) return;
             try
             {
-                string root = Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
                 string full = Path.GetFullPath(tempDirectory).TrimEnd('\\', '/');
-                if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return;
                 string leaf = Path.GetFileName(full);
                 if (!leaf.StartsWith("FlowTaskUninstall-", StringComparison.OrdinalIgnoreCase)) return;
                 if (full.IndexOf('"') >= 0) return;
-                string executable = Path.Combine(full, "FlowTaskUninstall.exe");
+                string parent = Path.GetDirectoryName(full);
+                if (string.IsNullOrEmpty(parent)) return;
+                string tempParent = Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\', '/');
+                string installParent = null;
+                if (InstallerArguments.IsSafeInstallLocation(installLocation))
+                {
+                    installParent = Path.GetDirectoryName(Path.GetFullPath(installLocation).TrimEnd('\\', '/'));
+                }
+                bool allowed =
+                    string.Equals(parent, tempParent, StringComparison.OrdinalIgnoreCase) ||
+                    (
+                        !string.IsNullOrEmpty(installParent) &&
+                        string.Equals(parent, installParent, StringComparison.OrdinalIgnoreCase)
+                    );
+                if (!allowed) return;
                 ProcessStartInfo startInfo = new ProcessStartInfo();
                 startInfo.FileName = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.System),
@@ -232,7 +368,9 @@ namespace FlowTaskInstaller
                 );
                 startInfo.Arguments =
                     "/c ping -n 2 127.0.0.1 >nul & del /f /q \"" +
-                    executable +
+                    Path.Combine(full, "FlowTaskUninstall.exe") +
+                    "\" \"" +
+                    Path.Combine(full, "FlowTaskUninstall.host.exe") +
                     "\" >nul 2>&1 & rmdir /s /q \"" +
                     full +
                     "\" >nul 2>&1";

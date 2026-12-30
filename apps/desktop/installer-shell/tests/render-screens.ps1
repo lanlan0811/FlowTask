@@ -83,6 +83,8 @@ namespace FlowTaskInstaller
         public const string ExecutableName = "FlowTask.exe";
         public const string InstallerResourceName = "FlowTask.InnerInstaller.exe";
         public const string Sha256ResourceName = "FlowTask.InnerInstaller.sha256";
+        public const string UninstallerEngineResourceName = "FlowTask.UninstallerEngine.exe";
+        public const string UninstallerEngineSha256ResourceName = "FlowTask.UninstallerEngine.sha256";
     }
 }
 "@
@@ -96,6 +98,9 @@ namespace FlowTaskInstaller
         (Join-Path $shellDir 'ProgressChannel.cs'),
         (Join-Path $shellDir 'ProgressText.cs'),
         (Join-Path $shellDir 'InstallerEngine.cs'),
+        (Join-Path $shellDir 'UninstallArguments.cs'),
+        (Join-Path $shellDir 'UninstallEngine.cs'),
+        (Join-Path $shellDir 'UninstallWindow.cs'),
         (Join-Path $shellDir 'Ui.cs'),
         (Join-Path $shellDir 'MainWindow.cs'),
         (Join-Path $testsDir 'RenderScreens.cs'),
@@ -125,12 +130,9 @@ namespace FlowTaskInstaller
     foreach ($source in $sources) { $cscArgs += $source }
     Invoke-Csc $csc $cscArgs 'Screenshot harness compile'
 
-    Write-Host '[installer-screens] Rendering preparing/installing/complete...'
-    & $renderExe $outputPath ok
-    if ($LASTEXITCODE -ne 0) { Fail 'ok render failed.' }
-    Write-Host '[installer-screens] Rendering failed state...'
-    & $renderExe $outputPath fail
-    if ($LASTEXITCODE -ne 0) { Fail 'failure render failed.' }
+    Write-Host '[installer-screens] Rendering and verifying installer/uninstaller layouts...'
+    & $renderExe $outputPath
+    if ($LASTEXITCODE -ne 0) { Fail 'screen rendering/boundary assertions failed.' }
     $logsDir = Join-Path $outputPath '.logs'
     if (Test-Path -LiteralPath $logsDir) {
         Remove-Item -LiteralPath $logsDir -Recurse -Force -ErrorAction SilentlyContinue

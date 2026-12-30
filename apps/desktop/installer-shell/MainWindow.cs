@@ -144,8 +144,23 @@ namespace FlowTaskInstaller
             get
             {
                 return _request != null
-                    ? (_request.UpdateIntent && string.Equals(_request.ExistingVersion, BuildInfo.Version, StringComparison.OrdinalIgnoreCase))
+                    ? (
+                        _request.UpdateIntent &&
+                        (
+                            _request.InstallationDamaged ||
+                            string.IsNullOrEmpty(_request.ExistingVersion) ||
+                            string.Equals(_request.ExistingVersion, BuildInfo.Version, StringComparison.OrdinalIgnoreCase)
+                        )
+                    )
                     : _arguments.IsRepair;
+            }
+        }
+
+        private bool IsDamagedInstallation
+        {
+            get
+            {
+                return _request != null ? _request.InstallationDamaged : _arguments.InstallationDamaged;
             }
         }
 
@@ -163,7 +178,8 @@ namespace FlowTaskInstaller
             get
             {
                 if (!IsUpdateOperation) return "安装";
-                return IsRepairOperation ? "修复" : "更新";
+                if (!IsRepairOperation) return "更新";
+                return IsDamagedInstallation ? "修复/重新安装" : "修复";
             }
         }
 
@@ -713,9 +729,13 @@ namespace FlowTaskInstaller
             if (_state == ShellState.Preparing)
             {
                 _mainTitle.Text = update ? noun + "简程 FlowTask" : "安装简程 FlowTask";
-                _mainSubtitle.Text = update
-                    ? "检测到同一目录、同一安装类型的已有 FlowTask。将先校验并暂存完整新版本，再切换程序目录；本地任务、设置、插件和本机数据保持不变。"
-                    : "把 FlowTask 安装到这台电脑。安装过程保留本地数据，不会上传任何任务或设置。";
+                _mainSubtitle.Text = IsDamagedInstallation
+                    ? "检测到同一目录、同一安装类型的安装不完整。将按原位置与原安装类型补齐程序文件与卸载登记；本地任务、设置、插件和本机数据保持不变。"
+                    : (
+                        update
+                            ? "检测到同一目录、同一安装类型的已有 FlowTask。将先校验并暂存完整新版本，再切换程序目录；本地任务、设置、插件和本机数据保持不变。"
+                            : "把 FlowTask 安装到这台电脑。安装过程保留本地数据，不会上传任何任务或设置。"
+                    );
             }
             else if (_state == ShellState.Installing)
             {
@@ -798,14 +818,23 @@ namespace FlowTaskInstaller
                     ? "未知版本"
                     : "v" + _arguments.ExistingVersion;
                 string title = IsRepairOperation
-                    ? "修复简程 FlowTask " + fromVersion
+                    ? (
+                        IsDamagedInstallation
+                            ? "修复/重新安装简程 FlowTask"
+                            : "修复简程 FlowTask " + fromVersion
+                    )
                     : "从 " + fromVersion + " 更新到 v" + BuildInfo.Version;
-                string description =
-                    "安装位置：" +
-                    (_arguments.ExistingLocation ?? "未知") +
-                    "\n安装类型：" +
-                    (_arguments.ExistingMode.HasValue ? ModeLabel(_arguments.ExistingMode.Value) : "未知") +
-                    "\n只替换程序文件与卸载登记；任务、设置、插件和本机数据保持不变。";
+                string description = IsDamagedInstallation
+                    ? "安装位置：" +
+                      (_arguments.ExistingLocation ?? "未知") +
+                      "\n安装类型：" +
+                      (_arguments.ExistingMode.HasValue ? ModeLabel(_arguments.ExistingMode.Value) : "未知") +
+                      "\n检测到程序文件、卸载入口或版本登记不完整。将按原位置、原安装类型补齐程序文件与卸载登记；任务、设置、插件和本机数据保持不变。"
+                    : "安装位置：" +
+                      (_arguments.ExistingLocation ?? "未知") +
+                      "\n安装类型：" +
+                      (_arguments.ExistingMode.HasValue ? ModeLabel(_arguments.ExistingMode.Value) : "未知") +
+                      "\n只替换程序文件与卸载登记；任务、设置、插件和本机数据保持不变。";
                 root.Children.Add(BuildModeCard(title, description));
             }
             else if (_arguments.ExplicitMode.HasValue)
@@ -858,8 +887,9 @@ namespace FlowTaskInstaller
             string noteText;
             if (IsUpdateOperation)
             {
-                noteText =
-                    "更新只适用于原目录、原安装类型，不会调用旧卸载器。开始后可能因解压、磁盘写入、安全软件扫描或等待系统授权而较慢，请保持窗口开启。";
+                noteText = IsDamagedInstallation
+                    ? "修复/重新安装只适用于原目录、原安装类型，不会调用旧卸载器；缺失的程序文件、卸载入口或版本登记会被补齐。开始后可能因解压、磁盘写入、安全软件扫描或等待系统授权而较慢，请保持窗口开启。"
+                    : "更新只适用于原目录、原安装类型，不会调用旧卸载器。开始后可能因解压、磁盘写入、安全软件扫描或等待系统授权而较慢，请保持窗口开启。";
                 if (_arguments.ExistingMode == InstallMode.AllUsers || _arguments.ExplicitMode == InstallMode.AllUsers)
                 {
                     noteText += " 此安装类型会请求 Windows 管理员授权（UAC）；取消授权不会修改程序文件。";
@@ -905,7 +935,11 @@ namespace FlowTaskInstaller
             actions.Children.Add(cancel);
 
             string primaryLabel = IsUpdateOperation
-                ? (IsRepairOperation ? "修复 FlowTask" : "更新 FlowTask")
+                ? (
+                    IsRepairOperation
+                        ? (IsDamagedInstallation ? "修复/重新安装 FlowTask" : "修复 FlowTask")
+                        : "更新 FlowTask"
+                )
                 : "安装 FlowTask";
             Button install = Ui.CreateButton(primaryLabel, Ui.IconDownload, true, false, "install-button", _motionEnabled);
             install.Click += OnInstallClick;
@@ -988,26 +1022,55 @@ namespace FlowTaskInstaller
 
         private FrameworkElement BuildInstallingView()
         {
-            StackPanel root = new StackPanel();
-            _progressMessage = Ui.Text(_lastStageMessage ?? "正在准备临时目录…", 14, Ui.KeyText, FontWeights.SemiBold, false, 0);
-            AutomationProperties.SetAutomationId(_progressMessage, "install-phase");
-            root.Children.Add(_progressMessage);
+            Grid root = new Grid();
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            _elapsedText = Ui.Text("已耗时 00:00", 11.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
-            _elapsedText.Margin = new Thickness(0, 5, 0, 0);
+            Grid summary = new Grid();
+            AutomationProperties.SetAutomationId(summary, "progress-summary");
+            summary.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            summary.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            summary.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            summary.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            summary.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _progressMessage = Ui.Text(
+                _lastStageMessage ?? "正在准备临时目录…",
+                13.5,
+                Ui.KeyText,
+                FontWeights.SemiBold,
+                true,
+                18
+            );
+            _progressMessage.VerticalAlignment = VerticalAlignment.Top;
+            AutomationProperties.SetAutomationId(_progressMessage, "install-phase");
+            summary.Children.Add(_progressMessage);
+
+            _elapsedText = Ui.Text("已耗时 00:00", 11, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            _elapsedText.Margin = new Thickness(12, 2, 0, 0);
+            _elapsedText.HorizontalAlignment = HorizontalAlignment.Right;
+            _elapsedText.VerticalAlignment = VerticalAlignment.Top;
             AutomationProperties.SetAutomationId(_elapsedText, "elapsed-time");
-            root.Children.Add(_elapsedText);
+            Grid.SetColumn(_elapsedText, 1);
+            summary.Children.Add(_elapsedText);
+
+            _progressCountText = Ui.Text(string.Empty, 11, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            _progressCountText.Margin = new Thickness(0, 3, 0, 0);
+            _progressCountText.Visibility = Visibility.Collapsed;
+            Grid.SetRow(_progressCountText, 1);
+            Grid.SetColumnSpan(_progressCountText, 2);
+            summary.Children.Add(_progressCountText);
 
             _progressTrack = new Border();
-            _progressTrack.Height = 8;
-            _progressTrack.CornerRadius = new CornerRadius(5);
+            _progressTrack.Height = 6;
+            _progressTrack.CornerRadius = new CornerRadius(4);
             _progressTrack.ClipToBounds = true;
-            _progressTrack.Margin = new Thickness(0, 12, 0, 0);
+            _progressTrack.Margin = new Thickness(0, 8, 0, 0);
             _progressTrack.SetResourceReference(Border.BackgroundProperty, Ui.KeyTrack);
             _progressBar = new Border();
-            _progressBar.Height = 8;
-            _progressBar.Width = 156;
-            _progressBar.CornerRadius = new CornerRadius(5);
+            _progressBar.Height = 6;
+            _progressBar.Width = 148;
+            _progressBar.CornerRadius = new CornerRadius(4);
             _progressBar.HorizontalAlignment = HorizontalAlignment.Left;
             _progressBar.SetResourceReference(Border.BackgroundProperty, Ui.KeyProgress);
             _progressBarTransform = new TranslateTransform();
@@ -1017,82 +1080,102 @@ namespace FlowTaskInstaller
             {
                 StartProgressAnimation();
             };
-            root.Children.Add(_progressTrack);
+            Grid.SetRow(_progressTrack, 2);
+            Grid.SetColumnSpan(_progressTrack, 2);
+            summary.Children.Add(_progressTrack);
+            root.Children.Add(summary);
 
-            _progressCountText = Ui.Text(string.Empty, 11.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
-            _progressCountText.Margin = new Thickness(0, 7, 0, 0);
-            _progressCountText.Visibility = Visibility.Collapsed;
-            root.Children.Add(_progressCountText);
-
-            StackPanel steps = new StackPanel();
-            steps.Margin = new Thickness(0, 14, 0, 0);
+            ScrollViewer phaseScroll = new ScrollViewer();
+            phaseScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            phaseScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            phaseScroll.CanContentScroll = false;
+            phaseScroll.Focusable = false;
+            phaseScroll.Margin = new Thickness(0, 10, 0, 0);
+            AutomationProperties.SetAutomationId(phaseScroll, "phase-scroll");
+            Grid steps = new Grid();
+            steps.Margin = new Thickness(0, 0, 6, 0);
+            steps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            steps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             string[] phases = ProgressText.PhasesFor(CurrentOperationKind);
             for (int index = 0; index < phases.Length; index++)
             {
                 AddProgressStep(steps, phases[index], index, ProgressText.PhaseLabel(phases[index]));
             }
-            root.Children.Add(steps);
+            phaseScroll.Content = steps;
+            Grid.SetRow(phaseScroll, 1);
+            root.Children.Add(phaseScroll);
+
+            StackPanel bottom = new StackPanel();
+            AutomationProperties.SetAutomationId(bottom, "wait-feedback");
+            Grid.SetRow(bottom, 2);
+            root.Children.Add(bottom);
 
             _waitHintText = Ui.Text(string.Empty, 12, Ui.KeyText, FontWeights.SemiBold, true, 18);
-            _waitHintText.Margin = new Thickness(0, 10, 0, 0);
             _waitHintText.Visibility = Visibility.Collapsed;
             AutomationProperties.SetAutomationId(_waitHintText, "wait-hint");
-            root.Children.Add(_waitHintText);
+            bottom.Children.Add(_waitHintText);
 
-            _waitDetailText = Ui.Text(string.Empty, 11.5, Ui.KeyMuted, FontWeights.Normal, true, 18);
-            _waitDetailText.Margin = new Thickness(0, 4, 0, 0);
+            _waitDetailText = Ui.Text(string.Empty, 10.5, Ui.KeyMuted, FontWeights.Normal, true, 16);
+            _waitDetailText.Margin = new Thickness(0, 3, 0, 0);
             _waitDetailText.Visibility = Visibility.Collapsed;
-            root.Children.Add(_waitDetailText);
+            AutomationProperties.SetAutomationId(_waitDetailText, "wait-detail");
+            bottom.Children.Add(_waitDetailText);
+
+            Grid actionRow = new Grid();
+            actionRow.Margin = new Thickness(0, 6, 0, 0);
+            actionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            actionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            actionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            bottom.Children.Add(actionRow);
 
             _waitActions = new StackPanel();
             _waitActions.Orientation = Orientation.Horizontal;
-            _waitActions.Margin = new Thickness(0, 8, 0, 0);
             _waitActions.Visibility = Visibility.Collapsed;
             _viewLogButton = Ui.CreateButton("查看最近日志", Ui.IconFolder, false, false, "view-log-button", _motionEnabled);
-            _viewLogButton.Height = 32;
-            _viewLogButton.FontSize = 11.5;
-            _viewLogButton.Margin = new Thickness(0, 0, 8, 0);
+            _viewLogButton.Height = 30;
+            _viewLogButton.FontSize = 11;
+            _viewLogButton.Margin = new Thickness(0, 0, 6, 0);
             _viewLogButton.Click += delegate { OpenLogFile(); };
             _waitActions.Children.Add(_viewLogButton);
             _copyDiagButton = Ui.CreateButton("复制诊断信息", null, false, false, "copy-diagnostics-button", _motionEnabled);
-            _copyDiagButton.Height = 32;
-            _copyDiagButton.FontSize = 11.5;
+            _copyDiagButton.Height = 30;
+            _copyDiagButton.FontSize = 11;
             _copyDiagButton.Click += delegate { CopyDiagnostics(); };
             _waitActions.Children.Add(_copyDiagButton);
-            root.Children.Add(_waitActions);
+            actionRow.Children.Add(_waitActions);
 
             _cancelButton = Ui.CreateButton("取消", null, false, false, "cancel-running-button", _motionEnabled);
-            _cancelButton.Height = 32;
-            _cancelButton.FontSize = 11.5;
-            _cancelButton.HorizontalAlignment = HorizontalAlignment.Left;
-            _cancelButton.Margin = new Thickness(0, 8, 0, 0);
+            _cancelButton.Height = 30;
+            _cancelButton.FontSize = 11;
+            _cancelButton.HorizontalAlignment = HorizontalAlignment.Right;
             _cancelButton.Click += OnCancelClick;
             _cancelButton.IsEnabled = !_changeStarted && !_cancelRequested;
             _cancelButton.Visibility = _changeStarted ? Visibility.Collapsed : Visibility.Visible;
-            root.Children.Add(_cancelButton);
-
-            TextBlock note = Ui.Text(
-                "只有引擎提供可测量的完成量与总量时才显示比例，否则只显示真实阶段、当前动作与已耗时。进入停止占用或文件变更阶段后不能关闭或取消；完成后不会自动关闭。",
-                11.5,
-                Ui.KeyMuted,
-                FontWeights.Normal,
-                true,
-                18.5
-            );
-            note.Margin = new Thickness(0, 10, 0, 0);
-            root.Children.Add(note);
+            Grid.SetColumn(_cancelButton, 2);
+            actionRow.Children.Add(_cancelButton);
 
             UpdateProgressSteps(_currentPhaseId);
             UpdateElapsedText();
+            UpdateWaitFeedback();
             return root;
         }
 
-        private void AddProgressStep(StackPanel host, string phaseId, int index, string label)
+        private void AddProgressStep(Grid host, string phaseId, int index, string label)
         {
+            int columnIndex = index % 2;
+            int rowIndex = index / 2;
+            while (host.RowDefinitions.Count <= rowIndex)
+            {
+                host.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
             Grid row = new Grid();
-            row.Margin = new Thickness(0, 0, 0, 8);
+            row.Margin = new Thickness(0, 0, columnIndex == 0 ? 12 : 0, 6);
+            AutomationProperties.SetAutomationId(
+                row,
+                "phase-step-" + index.ToString(CultureInfo.InvariantCulture)
+            );
             ColumnDefinition markerColumn = new ColumnDefinition();
-            markerColumn.Width = new GridLength(28);
+            markerColumn.Width = new GridLength(22);
             ColumnDefinition labelColumn = new ColumnDefinition();
             labelColumn.Width = new GridLength(1, GridUnitType.Star);
             ColumnDefinition stateColumn = new ColumnDefinition();
@@ -1102,17 +1185,19 @@ namespace FlowTaskInstaller
             row.ColumnDefinitions.Add(stateColumn);
 
             Grid marker = new Grid();
-            marker.Width = 18;
-            marker.Height = 18;
+            marker.Width = 16;
+            marker.Height = 16;
             marker.HorizontalAlignment = HorizontalAlignment.Left;
             marker.VerticalAlignment = VerticalAlignment.Center;
             row.Children.Add(marker);
 
-            TextBlock labelBlock = Ui.Text(label, 12.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            TextBlock labelBlock = Ui.Text(label, 11.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            labelBlock.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(labelBlock, 1);
             row.Children.Add(labelBlock);
 
-            TextBlock stateBlock = Ui.Text("等待", 11.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            TextBlock stateBlock = Ui.Text("等待", 10.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            stateBlock.VerticalAlignment = VerticalAlignment.Center;
             stateBlock.HorizontalAlignment = HorizontalAlignment.Right;
             Grid.SetColumn(stateBlock, 2);
             row.Children.Add(stateBlock);
@@ -1124,6 +1209,8 @@ namespace FlowTaskInstaller
             visual.Label = labelBlock;
             visual.State = stateBlock;
             _progressSteps.Add(visual);
+            Grid.SetRow(row, rowIndex);
+            Grid.SetColumn(row, columnIndex);
             host.Children.Add(row);
         }
 
@@ -1364,7 +1451,19 @@ namespace FlowTaskInstaller
 
         private FrameworkElement BuildFailedView()
         {
-            StackPanel root = new StackPanel();
+            Grid root = new Grid();
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            ScrollViewer bodyScroll = new ScrollViewer();
+            bodyScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            bodyScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            bodyScroll.CanContentScroll = false;
+            bodyScroll.Focusable = false;
+            AutomationProperties.SetAutomationId(bodyScroll, "failure-body-scroll");
+            StackPanel body = new StackPanel();
+            bodyScroll.Content = body;
+            root.Children.Add(bodyScroll);
+
             Grid summary = new Grid();
             ColumnDefinition iconColumn = new ColumnDefinition();
             iconColumn.Width = GridLength.Auto;
@@ -1399,7 +1498,7 @@ namespace FlowTaskInstaller
             copy.Children.Add(error);
             Grid.SetColumn(copy, 1);
             summary.Children.Add(copy);
-            root.Children.Add(summary);
+            body.Children.Add(summary);
 
             Border facts = new Border();
             facts.CornerRadius = new CornerRadius(12);
@@ -1443,9 +1542,8 @@ namespace FlowTaskInstaller
             Grid.SetColumn(logPanel, 1);
             Grid.SetRow(logPanel, 1);
             string logPath = _outcome != null && !string.IsNullOrEmpty(_outcome.LogPath) ? _outcome.LogPath : _log.FilePath;
-            TextBlock failureLogText = Ui.Text(logPath ?? "日志文件不可用", 11, Ui.KeyMuted, FontWeights.Normal, true, 17);
-            failureLogText.FontFamily = Ui.MonoFont;
-            AutomationProperties.SetAutomationId(failureLogText, "failure-log-path");
+            TextBox failureLogText = Ui.SelectablePath(logPath ?? "日志文件不可用", "failure-log-path");
+            failureLogText.ToolTip = logPath;
             logPanel.Children.Add(failureLogText);
             Button openLog = Ui.CreateButton("打开日志目录", Ui.IconFolder, false, false, "open-log-button", _motionEnabled);
             openLog.Height = 32;
@@ -1459,10 +1557,10 @@ namespace FlowTaskInstaller
             logPanel.Children.Add(openLog);
             factGrid.Children.Add(logPanel);
             facts.Child = factGrid;
-            root.Children.Add(facts);
+            body.Children.Add(facts);
 
             Grid actions = new Grid();
-            actions.Margin = new Thickness(0, 18, 0, 0);
+            actions.Margin = new Thickness(0, 12, 0, 0);
             ColumnDefinition leftAction = new ColumnDefinition();
             leftAction.Width = GridLength.Auto;
             ColumnDefinition spacer = new ColumnDefinition();
@@ -1482,6 +1580,7 @@ namespace FlowTaskInstaller
             Grid.SetColumn(retry, 2);
             actions.Children.Add(retry);
             RegisterDefaultButton(retry);
+            Grid.SetRow(actions, 1);
             root.Children.Add(actions);
             return root;
         }

@@ -60,6 +60,7 @@ namespace FlowTaskInstaller
         private ContentControl _stageHost;
         private TextBlock _progressMessage;
         private TextBlock _elapsedText;
+        private TextBlock _progressCountText;
         private TextBlock _waitHintText;
         private TextBlock _waitDetailText;
         private StackPanel _waitActions;
@@ -296,6 +297,7 @@ namespace FlowTaskInstaller
             );
             pitchCopy.Margin = new Thickness(0, 14, 0, 0);
             content.Children.Add(pitchCopy);
+            pane.Child = content;
             return pane;
         }
 
@@ -477,85 +479,131 @@ namespace FlowTaskInstaller
 
         private FrameworkElement BuildUninstallingView()
         {
-            StackPanel root = new StackPanel();
-            _progressMessage = Ui.Text(_lastProgressMessage(), 14, Ui.KeyText, FontWeights.SemiBold, false, 0);
+            Grid root = new Grid();
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            Grid summary = new Grid();
+            AutomationProperties.SetAutomationId(summary, "progress-summary");
+            summary.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            summary.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            summary.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            summary.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            summary.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _progressMessage = Ui.Text(
+                _lastProgressMessage(),
+                13.5,
+                Ui.KeyText,
+                FontWeights.SemiBold,
+                true,
+                18
+            );
+            _progressMessage.VerticalAlignment = VerticalAlignment.Top;
             AutomationProperties.SetAutomationId(_progressMessage, "uninstall-phase");
-            root.Children.Add(_progressMessage);
-            _elapsedText = Ui.Text("已耗时 00:00", 11.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
-            _elapsedText.Margin = new Thickness(0, 5, 0, 0);
-            root.Children.Add(_elapsedText);
+            summary.Children.Add(_progressMessage);
+            _elapsedText = Ui.Text("已耗时 00:00", 11, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            _elapsedText.Margin = new Thickness(12, 2, 0, 0);
+            _elapsedText.HorizontalAlignment = HorizontalAlignment.Right;
+            _elapsedText.VerticalAlignment = VerticalAlignment.Top;
+            Grid.SetColumn(_elapsedText, 1);
+            summary.Children.Add(_elapsedText);
+
+            _progressCountText = Ui.Text(string.Empty, 11, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            _progressCountText.Margin = new Thickness(0, 3, 0, 0);
+            _progressCountText.Visibility = Visibility.Collapsed;
+            Grid.SetRow(_progressCountText, 1);
+            Grid.SetColumnSpan(_progressCountText, 2);
+            summary.Children.Add(_progressCountText);
+
             _progressTrack = new Border();
-            _progressTrack.Height = 8;
-            _progressTrack.CornerRadius = new CornerRadius(5);
+            _progressTrack.Height = 6;
+            _progressTrack.CornerRadius = new CornerRadius(4);
             _progressTrack.ClipToBounds = true;
-            _progressTrack.Margin = new Thickness(0, 12, 0, 0);
+            _progressTrack.Margin = new Thickness(0, 8, 0, 0);
             _progressTrack.SetResourceReference(Border.BackgroundProperty, Ui.KeyTrack);
             _progressBar = new Border();
-            _progressBar.Height = 8;
-            _progressBar.Width = 156;
-            _progressBar.CornerRadius = new CornerRadius(5);
+            _progressBar.Height = 6;
+            _progressBar.Width = 148;
+            _progressBar.CornerRadius = new CornerRadius(4);
             _progressBar.HorizontalAlignment = HorizontalAlignment.Left;
             _progressBar.SetResourceReference(Border.BackgroundProperty, Ui.KeyProgress);
             _progressBarTransform = new TranslateTransform();
             _progressBar.RenderTransform = _progressBarTransform;
             _progressTrack.Child = _progressBar;
             _progressTrack.SizeChanged += delegate { StartProgressAnimation(); };
-            root.Children.Add(_progressTrack);
+            Grid.SetRow(_progressTrack, 2);
+            Grid.SetColumnSpan(_progressTrack, 2);
+            summary.Children.Add(_progressTrack);
+            root.Children.Add(summary);
 
-            StackPanel steps = new StackPanel();
-            steps.Margin = new Thickness(0, 14, 0, 0);
+            ScrollViewer phaseScroll = new ScrollViewer();
+            phaseScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            phaseScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            phaseScroll.CanContentScroll = false;
+            phaseScroll.Focusable = false;
+            phaseScroll.Margin = new Thickness(0, 10, 0, 0);
+            AutomationProperties.SetAutomationId(phaseScroll, "phase-scroll");
+            Grid steps = new Grid();
+            steps.Margin = new Thickness(0, 0, 6, 0);
+            steps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            steps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             _steps.Clear();
             string[] phases = ProgressText.UninstallPhases;
             for (int index = 0; index < phases.Length; index++)
             {
                 AddStep(steps, phases[index], index, ProgressText.PhaseLabel(phases[index]));
             }
-            root.Children.Add(steps);
+            phaseScroll.Content = steps;
+            Grid.SetRow(phaseScroll, 1);
+            root.Children.Add(phaseScroll);
+
+            StackPanel bottom = new StackPanel();
+            AutomationProperties.SetAutomationId(bottom, "wait-feedback");
+            Grid.SetRow(bottom, 2);
+            root.Children.Add(bottom);
             _waitHintText = Ui.Text(string.Empty, 12, Ui.KeyText, FontWeights.SemiBold, true, 18);
-            _waitHintText.Margin = new Thickness(0, 10, 0, 0);
             _waitHintText.Visibility = Visibility.Collapsed;
-            root.Children.Add(_waitHintText);
-            _waitDetailText = Ui.Text(string.Empty, 11.5, Ui.KeyMuted, FontWeights.Normal, true, 18);
-            _waitDetailText.Margin = new Thickness(0, 4, 0, 0);
+            AutomationProperties.SetAutomationId(_waitHintText, "wait-hint");
+            bottom.Children.Add(_waitHintText);
+            _waitDetailText = Ui.Text(string.Empty, 10.5, Ui.KeyMuted, FontWeights.Normal, true, 16);
+            _waitDetailText.Margin = new Thickness(0, 3, 0, 0);
             _waitDetailText.Visibility = Visibility.Collapsed;
-            root.Children.Add(_waitDetailText);
+            AutomationProperties.SetAutomationId(_waitDetailText, "wait-detail");
+            bottom.Children.Add(_waitDetailText);
+            Grid actionRow = new Grid();
+            actionRow.Margin = new Thickness(0, 6, 0, 0);
+            actionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            actionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            actionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            bottom.Children.Add(actionRow);
             _waitActions = new StackPanel();
             _waitActions.Orientation = Orientation.Horizontal;
-            _waitActions.Margin = new Thickness(0, 8, 0, 0);
             _waitActions.Visibility = Visibility.Collapsed;
             Button viewLog = Ui.CreateButton("查看最近日志", Ui.IconFolder, false, false, "view-log-button", _motionEnabled);
-            viewLog.Height = 32;
-            viewLog.FontSize = 11.5;
-            viewLog.Margin = new Thickness(0, 0, 8, 0);
+            viewLog.Height = 30;
+            viewLog.FontSize = 11;
+            viewLog.Margin = new Thickness(0, 0, 6, 0);
             viewLog.Click += delegate { OpenLogFile(); };
             _waitActions.Children.Add(viewLog);
             Button copyDiag = Ui.CreateButton("复制诊断信息", null, false, false, "copy-diagnostics-button", _motionEnabled);
-            copyDiag.Height = 32;
-            copyDiag.FontSize = 11.5;
+            copyDiag.Height = 30;
+            copyDiag.FontSize = 11;
             copyDiag.Click += delegate { CopyDiagnostics(); };
             _waitActions.Children.Add(copyDiag);
-            root.Children.Add(_waitActions);
+            actionRow.Children.Add(_waitActions);
             _cancelButton = Ui.CreateButton("取消", null, false, false, "cancel-running-button", _motionEnabled);
-            _cancelButton.Height = 32;
-            _cancelButton.FontSize = 11.5;
-            _cancelButton.HorizontalAlignment = HorizontalAlignment.Left;
-            _cancelButton.Margin = new Thickness(0, 8, 0, 0);
+            _cancelButton.Height = 30;
+            _cancelButton.FontSize = 11;
+            _cancelButton.HorizontalAlignment = HorizontalAlignment.Right;
             _cancelButton.Click += OnCancelClick;
             _cancelButton.Visibility = _changeStarted ? Visibility.Collapsed : Visibility.Visible;
             _cancelButton.IsEnabled = !_changeStarted && !_cancelRequested;
-            root.Children.Add(_cancelButton);
-            TextBlock note = Ui.Text(
-                "只有引擎提供可测量数据时才显示比例，否则只显示真实阶段、当前动作和已耗时。进入停止占用或文件移除阶段后不能关闭或取消；完成后不会自动关闭。",
-                11.5,
-                Ui.KeyMuted,
-                FontWeights.Normal,
-                true,
-                18.5
-            );
-            note.Margin = new Thickness(0, 10, 0, 0);
-            root.Children.Add(note);
+            Grid.SetColumn(_cancelButton, 2);
+            actionRow.Children.Add(_cancelButton);
             UpdateSteps(_currentPhaseId);
             UpdateElapsedText();
+            UpdateWaitFeedback();
             return root;
         }
 
@@ -566,12 +614,22 @@ namespace FlowTaskInstaller
             return _lastMessage ?? "正在准备临时卸载引擎并核对安装信息…";
         }
 
-        private void AddStep(StackPanel host, string phaseId, int index, string label)
+        private void AddStep(Grid host, string phaseId, int index, string label)
         {
+            int columnIndex = index % 2;
+            int rowIndex = index / 2;
+            while (host.RowDefinitions.Count <= rowIndex)
+            {
+                host.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
             Grid row = new Grid();
-            row.Margin = new Thickness(0, 0, 0, 8);
+            row.Margin = new Thickness(0, 0, columnIndex == 0 ? 12 : 0, 6);
+            AutomationProperties.SetAutomationId(
+                row,
+                "phase-step-" + index.ToString(CultureInfo.InvariantCulture)
+            );
             ColumnDefinition markerColumn = new ColumnDefinition();
-            markerColumn.Width = new GridLength(28);
+            markerColumn.Width = new GridLength(22);
             ColumnDefinition labelColumn = new ColumnDefinition();
             labelColumn.Width = new GridLength(1, GridUnitType.Star);
             ColumnDefinition stateColumn = new ColumnDefinition();
@@ -580,15 +638,17 @@ namespace FlowTaskInstaller
             row.ColumnDefinitions.Add(labelColumn);
             row.ColumnDefinitions.Add(stateColumn);
             Grid marker = new Grid();
-            marker.Width = 18;
-            marker.Height = 18;
+            marker.Width = 16;
+            marker.Height = 16;
             marker.HorizontalAlignment = HorizontalAlignment.Left;
             marker.VerticalAlignment = VerticalAlignment.Center;
             row.Children.Add(marker);
-            TextBlock labelBlock = Ui.Text(label, 12.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            TextBlock labelBlock = Ui.Text(label, 11.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            labelBlock.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(labelBlock, 1);
             row.Children.Add(labelBlock);
-            TextBlock stateBlock = Ui.Text("等待", 11.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            TextBlock stateBlock = Ui.Text("等待", 10.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            stateBlock.VerticalAlignment = VerticalAlignment.Center;
             stateBlock.HorizontalAlignment = HorizontalAlignment.Right;
             Grid.SetColumn(stateBlock, 2);
             row.Children.Add(stateBlock);
@@ -598,6 +658,8 @@ namespace FlowTaskInstaller
             visual.Label = labelBlock;
             visual.State = stateBlock;
             _steps.Add(visual);
+            Grid.SetRow(row, rowIndex);
+            Grid.SetColumn(row, columnIndex);
             host.Children.Add(row);
         }
 
@@ -711,7 +773,19 @@ namespace FlowTaskInstaller
 
         private FrameworkElement BuildFailedView()
         {
-            StackPanel root = new StackPanel();
+            Grid root = new Grid();
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            ScrollViewer bodyScroll = new ScrollViewer();
+            bodyScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            bodyScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            bodyScroll.CanContentScroll = false;
+            bodyScroll.Focusable = false;
+            AutomationProperties.SetAutomationId(bodyScroll, "failure-body-scroll");
+            StackPanel body = new StackPanel();
+            bodyScroll.Content = body;
+            root.Children.Add(bodyScroll);
+
             StackPanel summary = new StackPanel();
             summary.Orientation = Orientation.Horizontal;
             Border badge = new Border();
@@ -737,7 +811,7 @@ namespace FlowTaskInstaller
             error.Margin = new Thickness(0, 4, 0, 0);
             copy.Children.Add(error);
             summary.Children.Add(copy);
-            root.Children.Add(summary);
+            body.Children.Add(summary);
             Border facts = new Border();
             facts.CornerRadius = new CornerRadius(12);
             facts.BorderThickness = new Thickness(1);
@@ -753,8 +827,8 @@ namespace FlowTaskInstaller
             factCopy.Children.Add(exitValue);
             factCopy.Children.Add(Ui.Text("日志位置", 11.5, Ui.KeyMuted, FontWeights.Normal, false, 0));
             string logPath = _outcome != null && !string.IsNullOrEmpty(_outcome.LogPath) ? _outcome.LogPath : _log.FilePath;
-            TextBlock logText = Ui.Text(logPath ?? "日志文件不可用", 11, Ui.KeyMuted, FontWeights.Normal, true, 17);
-            logText.FontFamily = Ui.MonoFont;
+            TextBox logText = Ui.SelectablePath(logPath ?? "日志文件不可用", "failure-log-path");
+            logText.ToolTip = logPath;
             logText.Margin = new Thickness(0, 3, 0, 8);
             factCopy.Children.Add(logText);
             Button openLog = Ui.CreateButton("打开日志目录", Ui.IconFolder, false, false, "open-log-button", _motionEnabled);
@@ -764,9 +838,9 @@ namespace FlowTaskInstaller
             openLog.Click += delegate { OpenLogFolder(); };
             factCopy.Children.Add(openLog);
             facts.Child = factCopy;
-            root.Children.Add(facts);
+            body.Children.Add(facts);
             Grid actions = new Grid();
-            actions.Margin = new Thickness(0, 16, 0, 0);
+            actions.Margin = new Thickness(0, 12, 0, 0);
             ColumnDefinition left = new ColumnDefinition();
             left.Width = GridLength.Auto;
             ColumnDefinition spacer = new ColumnDefinition();
@@ -784,6 +858,7 @@ namespace FlowTaskInstaller
             Grid.SetColumn(retry, 2);
             actions.Children.Add(retry);
             RegisterDefaultButton(retry);
+            Grid.SetRow(actions, 1);
             root.Children.Add(actions);
             return root;
         }
@@ -884,6 +959,26 @@ namespace FlowTaskInstaller
             {
                 _progressMessage.Text = progress.Message;
                 UpdateSteps(_currentPhaseId);
+            }
+            if (_progressCountText != null)
+            {
+                if (progress.Done.HasValue && progress.Total.HasValue && progress.Total.Value > 0)
+                {
+                    int percent = (int)Math.Floor((double)progress.Done.Value * 100.0 / progress.Total.Value);
+                    _progressCountText.Text =
+                        "已处理 " +
+                        progress.Done.Value.ToString(CultureInfo.InvariantCulture) +
+                        " / " +
+                        progress.Total.Value.ToString(CultureInfo.InvariantCulture) +
+                        "（" +
+                        percent.ToString(CultureInfo.InvariantCulture) +
+                        "%）";
+                    _progressCountText.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    _progressCountText.Visibility = Visibility.Collapsed;
+                }
             }
             UpdateElapsedText();
             UpdateWaitFeedback();

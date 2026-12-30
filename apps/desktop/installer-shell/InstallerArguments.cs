@@ -18,6 +18,7 @@ namespace FlowTaskInstaller
         public string ExistingVersion { get; set; }
         public string ExistingLocation { get; set; }
         public InstallMode? ExistingMode { get; set; }
+        public bool InstallationDamaged { get; set; }
         public string ValidationError { get; set; }
         public int? AppProcessId { get; set; }
     }
@@ -40,6 +41,7 @@ namespace FlowTaskInstaller
         public string RequestedLocation { get; private set; }
         public bool IsUpdate { get; private set; }
         public bool IsRepair { get; private set; }
+        public bool InstallationDamaged { get; private set; }
         public bool AutoStartUpdate { get; private set; }
         public string UpdateValidationError { get; private set; }
         public int? AppProcessId { get; private set; }
@@ -68,6 +70,7 @@ namespace FlowTaskInstaller
             request.ExistingVersion = ExistingVersion;
             request.ExistingLocation = ExistingLocation;
             request.ExistingMode = ExistingMode;
+            request.InstallationDamaged = InstallationDamaged;
             request.ValidationError = UpdateValidationError;
             request.AppProcessId = AppProcessId;
             return request;
@@ -93,6 +96,11 @@ namespace FlowTaskInstaller
             if (existing.HasValue)
             {
                 result.ExistingVersion = ReadDisplayVersion(existing.Value);
+                result.InstallationDamaged = IsInstallationDamaged(
+                    existing.Value,
+                    location,
+                    result.ExistingVersion
+                );
             }
             bool sameMode = !result.ExplicitMode.HasValue || result.ExplicitMode == existing;
             bool sameLocation =
@@ -101,8 +109,11 @@ namespace FlowTaskInstaller
             result.IsUpdate = existing.HasValue && sameMode && sameLocation;
             result.IsRepair =
                 result.IsUpdate &&
-                !string.IsNullOrEmpty(result.ExistingVersion) &&
-                string.Equals(result.ExistingVersion, BuildInfo.Version, StringComparison.OrdinalIgnoreCase);
+                (
+                    result.InstallationDamaged ||
+                    string.IsNullOrEmpty(result.ExistingVersion) ||
+                    string.Equals(result.ExistingVersion, BuildInfo.Version, StringComparison.OrdinalIgnoreCase)
+                );
             result.AutoStartUpdate =
                 result.IsUpdate &&
                 result.ExplicitUpdate &&
@@ -129,6 +140,10 @@ namespace FlowTaskInstaller
                 {
                     result.UpdateValidationError = "更新安装包版本与预期版本不一致，已阻止运行。";
                 }
+                else if (!IsSafeExistingInstallationLocation(location))
+                {
+                    result.UpdateValidationError = "安装登记中的安装位置不安全，或目录无法确认属于 FlowTask，已阻止覆盖更新。";
+                }
                 else if (handoffInvalid || handoffWithoutToken || processIdInvalid)
                 {
                     result.UpdateValidationError = "更新交接参数无效，已阻止运行。";
@@ -137,6 +152,14 @@ namespace FlowTaskInstaller
             else if (handoffInvalid || handoffWithoutUpdate || handoffWithoutToken || processIdInvalid)
             {
                 result.UpdateValidationError = "更新交接参数只能用于原目录、原安装类型的覆盖更新。";
+            }
+            if (
+                string.IsNullOrEmpty(result.UpdateValidationError) &&
+                result.IsUpdate &&
+                !IsSafeExistingInstallationLocation(location)
+            )
+            {
+                result.UpdateValidationError = "安装登记中的安装位置不安全，或目录无法确认属于 FlowTask，已阻止覆盖更新。";
             }
             return result;
         }
@@ -255,6 +278,186 @@ namespace FlowTaskInstaller
                 string normalizedLeft = Path.GetFullPath(left).TrimEnd('\\', '/');
                 string normalizedRight = Path.GetFullPath(right).TrimEnd('\\', '/');
                 return string.Equals(normalizedLeft, normalizedRight, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static bool IsInstallationHealthy(
+            bool directoryExists,
+            bool appExists,
+            bool frontendExists,
+            bool engineExists,
+            bool versionPresent,
+            bool uninstallRegistrationPresent
+        )
+        {
+            return directoryExists &&
+                appExists &&
+                frontendExists &&
+                engineExists &&
+                versionPresent &&
+                uninstallRegistrationPresent;
+        }
+
+        private static bool IsInstallationDamaged(InstallMode mode, string location, string version)
+        {
+            if (!IsSafeInstallLocation(location))
+            {
+                return true;
+            }
+            bool directoryExists = Directory.Exists(location);
+            bool appExists = directoryExists && File.Exists(Path.Combine(location, BuildInfo.ExecutableName));
+            bool frontendExists = directoryExists && File.Exists(Path.Combine(location, "resources", "FlowTaskUninstall.exe"));
+            bool engineExists = directoryExists && (
+                File.Exists(Path.Combine(location, "resources", "FlowTaskUninstallEngine.exe")) ||
+                File.Exists(Path.Combine(location, "Uninstall " + BuildInfo.ProductName + ".exe"))
+            );
+            bool uninstallRegistrationPresent = HasUninstallRegistration(mode);
+            return !IsInstallationHealthy(
+                directoryExists,
+                appExists,
+                frontendExists,
+                engineExists,
+                !string.IsNullOrEmpty(version),
+                uninstallRegistrationPresent
+            );
+        }
+
+        public static bool IsSafeInstallLocation(string location)
+        {
+            if (string.IsNullOrWhiteSpace(location)) return false;
+            if (location.IndexOf('\0') >= 0 || location.IndexOf('"') >= 0) return false;
+            if (location.IndexOf('*') >= 0 || location.IndexOf('?') >= 0) return false;
+            if (!Path.IsPathRooted(location)) return false;
+            string[] segments = location.Split(new char[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int index = 0; index < segments.Length; index++)
+            {
+                if (segments[index] == "..") return false;
+            }
+            try
+            {
+                string full = Path.GetFullPath(location).TrimEnd('\\', '/');
+                if (full.Length < 4) return false;
+                if (full[1] != ':' || full[2] != '\\') return false;
+                string root = Path.GetPathRoot(full);
+                if (string.IsNullOrEmpty(root)) return false;
+                if (string.Equals(full.TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+                string leaf = Path.GetFileName(full);
+                string[] protectedNames = new string[]
+                {
+                    "Windows",
+                    "Program Files",
+                    "Program Files (x86)",
+                    "ProgramData",
+                    "Users",
+                    "System Volume Information",
+                    "$Recycle.Bin",
+                    "Recovery",
+                    "Boot",
+                    "EFI"
+                };
+                for (int index = 0; index < protectedNames.Length; index++)
+                {
+                    if (string.Equals(leaf, protectedNames[index], StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool HasFlowTaskArtifacts(string location)
+        {
+            if (string.IsNullOrEmpty(location) || !Directory.Exists(location)) return false;
+            string[] candidates = new string[]
+            {
+                Path.Combine(location, BuildInfo.ExecutableName),
+                Path.Combine(location, "resources", "FlowTaskUninstall.exe"),
+                Path.Combine(location, "resources", "FlowTaskUninstallEngine.exe"),
+                Path.Combine(location, "Uninstall " + BuildInfo.ProductName + ".exe"),
+                Path.Combine(location, "resources", "app.asar"),
+                Path.Combine(location, "resources", "update-manifest.txt")
+            };
+            for (int index = 0; index < candidates.Length; index++)
+            {
+                if (File.Exists(candidates[index])) return true;
+            }
+            return false;
+        }
+
+        private static bool HasMatchingRecoveryMarker(string location)
+        {
+            try
+            {
+                string localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+                if (string.IsNullOrEmpty(localAppData))
+                {
+                    localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                }
+                if (string.IsNullOrEmpty(localAppData)) return false;
+                string stateDir = Path.Combine(localAppData, "FlowTaskInstaller", "state");
+                string[] markerNames = new string[] { "uninstall.active", "update.active" };
+                for (int index = 0; index < markerNames.Length; index++)
+                {
+                    string markerPath = Path.Combine(stateDir, markerNames[index]);
+                    if (!File.Exists(markerPath)) continue;
+                    string[] lines = File.ReadAllLines(markerPath);
+                    if (lines.Length >= 2 && LocationsEqual(lines[1], location))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+                // An unreadable marker cannot establish ownership.
+            }
+            return false;
+        }
+
+        public static bool IsSafeExistingInstallationLocation(string location)
+        {
+            if (!IsSafeInstallLocation(location)) return false;
+            if (!Directory.Exists(location)) return true;
+            try
+            {
+                if (Directory.GetFileSystemEntries(location).Length == 0) return true;
+                return HasFlowTaskArtifacts(location) || HasMatchingRecoveryMarker(location);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool HasUninstallRegistration(InstallMode mode)
+        {
+            try
+            {
+                RegistryHive hive = mode == InstallMode.AllUsers ? RegistryHive.LocalMachine : RegistryHive.CurrentUser;
+                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64))
+                {
+                    using (
+                        RegistryKey uninstallKey = baseKey.OpenSubKey(
+                            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + BuildInfo.ProductGuid,
+                            false
+                        )
+                    )
+                    {
+                        return uninstallKey != null;
+                    }
+                }
             }
             catch
             {
@@ -465,7 +668,7 @@ namespace FlowTaskInstaller
                         if (uninstallKey != null)
                         {
                             string uninstall = uninstallKey.GetValue("UninstallString") as string;
-                            string parsed = DirectoryFromUninstallCommand(uninstall);
+                            string parsed = InstallLocationFromUninstallCommand(uninstall);
                             if (!string.IsNullOrEmpty(parsed))
                             {
                                 location = parsed;
@@ -508,7 +711,7 @@ namespace FlowTaskInstaller
             }
         }
 
-        private static string DirectoryFromUninstallCommand(string command)
+        public static string InstallLocationFromUninstallCommand(string command)
         {
             if (string.IsNullOrEmpty(command)) return null;
             string trimmed = command.Trim();
@@ -529,7 +732,19 @@ namespace FlowTaskInstaller
             if (string.IsNullOrEmpty(executable)) return null;
             try
             {
-                return Path.GetDirectoryName(executable);
+                string directory = Path.GetDirectoryName(executable);
+                if (string.IsNullOrEmpty(directory)) return null;
+                if (
+                    string.Equals(Path.GetFileName(directory), "resources", StringComparison.OrdinalIgnoreCase) &&
+                    (
+                        string.Equals(Path.GetFileName(executable), "FlowTaskUninstall.exe", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(Path.GetFileName(executable), "FlowTaskUninstallEngine.exe", StringComparison.OrdinalIgnoreCase)
+                    )
+                )
+                {
+                    directory = Path.GetDirectoryName(directory);
+                }
+                return directory;
             }
             catch
             {

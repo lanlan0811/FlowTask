@@ -23,6 +23,7 @@ ShowInstDetails nevershow
 !include "UAC.nsh"
 !insertmacro FUNCTION_STRING_StrRep
 !include "${__FILEDIR__}\flowtask-progress.nsh"
+!include "${__FILEDIR__}\flowtask-safety.nsh"
 
 Name "${FLOWTASK_UNINSTALL_PRODUCT_NAME} 卸载"
 OutFile "${FLOWTASK_UNINSTALLER_ENGINE_OUT}"
@@ -32,8 +33,6 @@ Var installDir
 Var shortcutName
 Var oldDesktopLink
 Var oldStartMenuLink
-Var selfPid
-Var tempCopy
 Var escapedDir
 
 Function .onInit
@@ -74,6 +73,41 @@ Function .onInit
     SetErrorLevel 5
     Quit
   ${EndIf}
+  StrCpy $FlowTaskValidateCandidate "$installDir"
+  Call FlowTaskIsSafeInstallDir
+  ${If} $FlowTaskValidateResult != "1"
+    SetErrorLevel 5
+    Quit
+  ${EndIf}
+  Call FlowTaskHasOwnedInstallEvidence
+  ${If} $FlowTaskValidateResult != "1"
+    SetErrorLevel 5
+    Quit
+  ${EndIf}
+  ${GetParameters} $R0
+  ${GetOptions} $R0 "/fromtemp" $R1
+  ${If} ${Errors}
+    ${GetParameters} $R0
+    ${GetOptions} $R0 "/S" $R1
+    ${If} ${Errors}
+      ; The WPF front end is the only public interactive uninstall surface.
+      ; Delegating immediately also avoids holding a handle in the install
+      ; directory while the front end cleans it.
+      StrCpy $R2 "$installDir\resources\FlowTaskUninstall.exe"
+      IfFileExists "$R2" 0 FlowTaskUninstallerFrontendMissing
+      ${If} $installMode == "all"
+        Exec '"$R2" /allusers'
+      ${Else}
+        Exec '"$R2" /currentuser'
+      ${EndIf}
+      SetErrorLevel 0
+      Quit
+      FlowTaskUninstallerFrontendMissing:
+        MessageBox MB_OK|MB_ICONSTOP "未找到 FlowTask 卸载界面。请重新安装 FlowTask 以修复卸载入口。"
+        SetErrorLevel 5
+        Quit
+    ${EndIf}
+  ${EndIf}
   ${If} $installMode == "all"
     ${IfNot} ${UAC_IsAdmin}
       !insertmacro UAC_RunElevated
@@ -94,25 +128,15 @@ Function .onInit
   ${GetParameters} $R0
   ${GetOptions} $R0 "/fromtemp" $R1
   ${If} ${Errors}
-    System::Call 'kernel32::GetCurrentProcessId() i.R0'
-    StrCpy $selfPid $R0
-    StrCpy $tempCopy "$TEMP\FlowTaskUninstallerEngine-$selfPid.exe"
-    ClearErrors
-    CopyFiles /SILENT "$EXEPATH" "$tempCopy"
-    IfErrors FlowTaskUninstallerMissing
-    ExecWait '"$tempCopy" /fromtemp $R0' $R1
-    Delete "$tempCopy"
-    SetErrorLevel $R1
+    ; The installed resources\FlowTaskUninstallEngine.exe is the .NET recovery
+    ; launcher that migrates its running image.  A raw NSIS engine cannot rename
+    ; its own locked image, so fail before mutating program files.
+    SetErrorLevel 14
     Quit
   ${EndIf}
   ; Acquire the shared operation mutex only in the temp copy that performs the
   ; actual cleanup; the launcher parent stays alive while waiting for it.
   !insertmacro FlowTaskSingleInstance ${FLOWTASK_UNINSTALL_APP_GUID}
-  Goto FlowTaskUninstallerInitDone
-  FlowTaskUninstallerMissing:
-    SetErrorLevel 5
-    Quit
-  FlowTaskUninstallerInitDone:
 FunctionEnd
 
 Function FlowTaskCleanupStalePrefix

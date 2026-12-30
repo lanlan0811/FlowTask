@@ -103,7 +103,11 @@
     !endif
   !endif
 
-  File "/oname=${UNINSTALL_FILENAME}" "${UNINSTALLER_OUT_FILE}"
+  ; 2.7.4+: the NSIS engine lives under resources as a private payload file.
+  ; The public Windows uninstall entry remains the WPF front end.
+  SetOutPath "$INSTDIR\resources"
+  File "/oname=FlowTaskUninstallEngine.exe" "${UNINSTALLER_OUT_FILE}"
+  SetOutPath "$INSTDIR"
 !macroend
 
 !macro registryAddInstallInfo
@@ -124,7 +128,7 @@
 
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" DisplayName "${UNINSTALL_DISPLAY_NAME}$1"
   # https://github.com/electron-userland/electron-builder/issues/750
-  StrCpy $2 "$INSTDIR\${UNINSTALL_FILENAME}"
+  StrCpy $2 "$INSTDIR\resources\FlowTaskUninstall.exe"
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" UninstallString '"$2" $0'
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" QuietUninstallString '"$2" $0 /S'
 

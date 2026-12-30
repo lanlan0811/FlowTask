@@ -142,16 +142,17 @@ try {
     $nsisGeneratedDir = Join-Path $nsisDir 'generated'
     $uninstallerFrontendPath = Join-Path $shellBuildDir 'FlowTaskUninstall.exe'
     $uninstallerEnginePath = Join-Path $shellBuildDir 'FlowTaskUninstallerEngine.exe'
+    $uninstallerLauncherPath = Join-Path $shellBuildDir 'FlowTaskUninstallEngine.exe'
     $iconSource = Join-Path $desktopDir 'resources\icon.ico'
     $manifestSource = Join-Path $shellDir 'app.manifest'
     if (-not (Test-Path -LiteralPath $iconSource)) { Fail "Application icon was not found at $iconSource." }
     if (-not (Test-Path -LiteralPath $manifestSource)) { Fail "Application manifest was not found at $manifestSource." }
 
     try {
-        # The WPF uninstaller front end is part of the application payload, so
-        # it must be compiled before electron-builder packages the app.  The
-        # NSIS uninstaller engine is then compiled from the vendored template
-        # and embedded into the installer as UNINSTALLER_OUT_FILE.
+        # Resolve the pinned NSIS toolchain and compile the uninstaller engine
+        # before the WPF front end: the engine is embedded into the front end
+        # as a hash-verified resource and is also the payload's installed
+        # engine, so both must be ready before electron-builder packages the app.
         Remove-DirectoryIfPresent $shellBuildDir
         Remove-DirectoryIfPresent $nsisGeneratedDir
         New-Item -ItemType Directory -Path $shellBuildDir | Out-Null
@@ -169,6 +170,8 @@ namespace FlowTaskInstaller
         public const string ExecutableName = $(ConvertTo-CSharpLiteral ($productName + '.exe'));
         public const string InstallerResourceName = "FlowTask.InnerInstaller.exe";
         public const string Sha256ResourceName = "FlowTask.InnerInstaller.sha256";
+        public const string UninstallerEngineResourceName = "FlowTask.UninstallerEngine.exe";
+        public const string UninstallerEngineSha256ResourceName = "FlowTask.UninstallerEngine.sha256";
     }
 }
 "@
@@ -196,37 +199,6 @@ using System.Runtime.InteropServices;
             (Join-Path $shellDir 'ProgressChannel.cs'),
             (Join-Path $shellDir 'ProgressText.cs')
         )
-        $uninstallerSources = $sharedSources + @(
-            (Join-Path $shellDir 'InstallerArguments.cs'),
-            (Join-Path $shellDir 'UninstallArguments.cs'),
-            (Join-Path $shellDir 'UninstallEngine.cs'),
-            (Join-Path $shellDir 'UninstallWindow.cs'),
-            (Join-Path $shellDir 'UninstallProgram.cs')
-        )
-        $uninstallerArgs = @(
-            '/nologo',
-            '/target:winexe',
-            '/platform:x64',
-            '/main:FlowTaskInstaller.UninstallProgram',
-            '/optimize+',
-            '/debug-',
-            '/codepage:65001',
-            '/warn:4',
-            '/warnaserror+',
-            "/out:$uninstallerFrontendPath",
-            "/win32icon:$iconSource",
-            "/win32manifest:$manifestSource"
-        )
-        foreach ($referencePath in $referencePaths) { $uninstallerArgs += "/reference:$referencePath" }
-        foreach ($sourceFile in $uninstallerSources) { $uninstallerArgs += $sourceFile }
-        $uninstallerArgs += $buildInfoPath
-        $uninstallerArgs += $uninstallerAssemblyInfoPath
-        Write-Host '[installer] Compiling WPF uninstaller front end...'
-        & $cscPath @uninstallerArgs
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $uninstallerFrontendPath)) {
-            Fail "WPF uninstaller compilation failed with exit code $LASTEXITCODE."
-        }
-
         # electron-builder downloads its pinned NSIS toolchain lazily when it
         # first compiles NSIS.  A clean CI runner has an empty cache, but the
         # uninstaller engine must be compiled before electron-builder runs, so
@@ -273,7 +245,7 @@ Promise.all([toolsets.getMakeNsisPath(null, null), toolsets.getNsisPluginsPath(n
 !ifdef UNINSTALLER_OUT_FILE
   !undef UNINSTALLER_OUT_FILE
 !endif
-!define UNINSTALLER_OUT_FILE $(ConvertTo-NsisLiteral $uninstallerEnginePath)
+!define UNINSTALLER_OUT_FILE $(ConvertTo-NsisLiteral $uninstallerLauncherPath)
 !define FLOWTASK_UNINSTALLER_ENGINE_OUT $(ConvertTo-NsisLiteral $uninstallerEnginePath)
 !define FLOWTASK_FILE_VERSION $(ConvertTo-NsisLiteral $fileVersion)
 !define FLOWTASK_UNINSTALL_PRODUCT_NAME $(ConvertTo-NsisLiteral $productName)
@@ -290,6 +262,67 @@ Promise.all([toolsets.getMakeNsisPath(null, null), toolsets.getNsisPluginsPath(n
         & $makensis /INPUTCHARSET UTF8 /WX /V2 $uninstallerScript
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $uninstallerEnginePath)) {
             Fail "NSIS uninstaller engine compilation failed with exit code $LASTEXITCODE."
+        }
+        $uninstallerEngineHash = Get-Sha256Lower $uninstallerEnginePath
+        $uninstallerEngineHashPath = Join-Path $buildDir 'FlowTask.UninstallerEngine.sha256'
+        [IO.File]::WriteAllText($uninstallerEngineHashPath, $uninstallerEngineHash, [Text.Encoding]::ASCII)
+
+        $launcherArgs = @(
+            '/nologo',
+            '/target:winexe',
+            '/platform:x64',
+            '/main:FlowTaskInstaller.UninstallEngineLauncher',
+            '/optimize+',
+            '/debug-',
+            '/codepage:65001',
+            '/warn:4',
+            '/warnaserror+',
+            "/out:$uninstallerLauncherPath",
+            "/win32icon:$iconSource",
+            "/win32manifest:$manifestSource",
+            "/resource:$uninstallerEnginePath,FlowTask.UninstallerEngine.exe",
+            "/resource:$uninstallerEngineHashPath,FlowTask.UninstallerEngine.sha256"
+        )
+        foreach ($referencePath in $referencePaths) { $launcherArgs += "/reference:$referencePath" }
+        $launcherArgs += (Join-Path $shellDir 'UninstallEngineLauncher.cs')
+        $launcherArgs += $buildInfoPath
+        Write-Host '[installer] Compiling self-migrating uninstall engine launcher...'
+        & $cscPath @launcherArgs
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $uninstallerLauncherPath)) {
+            Fail "Uninstall engine launcher compilation failed with exit code $LASTEXITCODE."
+        }
+
+        $uninstallerSources = $sharedSources + @(
+            (Join-Path $shellDir 'InstallerArguments.cs'),
+            (Join-Path $shellDir 'UninstallArguments.cs'),
+            (Join-Path $shellDir 'UninstallEngine.cs'),
+            (Join-Path $shellDir 'UninstallWindow.cs'),
+            (Join-Path $shellDir 'UninstallProgram.cs')
+        )
+        $uninstallerArgs = @(
+            '/nologo',
+            '/target:winexe',
+            '/platform:x64',
+            '/main:FlowTaskInstaller.UninstallProgram',
+            '/optimize+',
+            '/debug-',
+            '/codepage:65001',
+            '/warn:4',
+            '/warnaserror+',
+            "/out:$uninstallerFrontendPath",
+            "/win32icon:$iconSource",
+            "/win32manifest:$manifestSource",
+            "/resource:$uninstallerEnginePath,FlowTask.UninstallerEngine.exe",
+            "/resource:$uninstallerEngineHashPath,FlowTask.UninstallerEngine.sha256"
+        )
+        foreach ($referencePath in $referencePaths) { $uninstallerArgs += "/reference:$referencePath" }
+        foreach ($sourceFile in $uninstallerSources) { $uninstallerArgs += $sourceFile }
+        $uninstallerArgs += $buildInfoPath
+        $uninstallerArgs += $uninstallerAssemblyInfoPath
+        Write-Host '[installer] Compiling WPF uninstaller front end with embedded engine...'
+        & $cscPath @uninstallerArgs
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $uninstallerFrontendPath)) {
+            Fail "WPF uninstaller compilation failed with exit code $LASTEXITCODE."
         }
 
         Write-Host '[installer] Building embedded NSIS installer...'
@@ -334,6 +367,8 @@ namespace FlowTaskInstaller
         public const string ExecutableName = $(ConvertTo-CSharpLiteral ($productName + '.exe'));
         public const string InstallerResourceName = "FlowTask.InnerInstaller.exe";
         public const string Sha256ResourceName = "FlowTask.InnerInstaller.sha256";
+        public const string UninstallerEngineResourceName = "FlowTask.UninstallerEngine.exe";
+        public const string UninstallerEngineSha256ResourceName = "FlowTask.UninstallerEngine.sha256";
     }
 }
 "@

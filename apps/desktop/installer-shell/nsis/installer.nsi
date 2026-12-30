@@ -63,6 +63,11 @@ Var /GLOBAL keepShortcuts
 Function .onInit
   Call setInstallSectionSpaceRequired
 
+  ; Record whether the target directory existed before the stock template
+  ; creates $INSTDIR.  A missing directory must take the no-backup repair path.
+  StrCpy $FlowTaskValidateCandidate "$INSTDIR"
+  Call FlowTaskDirectoryExists
+  StrCpy $FlowTaskInitialInstallDirPresent $FlowTaskValidateResult
   SetOutPath $INSTDIR
   ${LogSet} on
 
