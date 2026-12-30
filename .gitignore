@@ -16,6 +16,7 @@ AGENTS.md
 **/build/
 **/unpackage/
 apps/desktop/release/
+apps/desktop/installer-shell/nsis/generated/
 test-results/
 playwright-report/
 

@@ -43,6 +43,17 @@ Var pid
 !macroend
 
 !macro customCheckAppRunning
+  ; FlowTask in-place update: validate the existing installation, check disk
+  ; space/permissions, write the update marker and perform the 2.7.3+ ready
+  ; handshake before stopping the app or touching program files.
+  ${GetParameters} $R0
+  ${GetOptions} $R0 "/update" $R1
+  ${IfNot} ${Errors}
+    Call FlowTaskUpdatePrepare
+  ${EndIf}
+  ${If} $FlowTaskUpdateMode == "1"
+    !insertmacro FlowTaskProgress "stop" "stop-app-and-bridge"
+  ${EndIf}
   !insertmacro FlowTaskWriteInstallerStopMarker
   ; The bridge polls every 250ms.  Give it two cycles before falling back
   ; to electron-builder's existing process kill / retry flow.
@@ -53,8 +64,32 @@ Var pid
 !macroend
 
 !macro customInstall
+  ${If} $FlowTaskUpdateMode == "1"
+    Call FlowTaskUpdateFinish
+    ${If} $FlowTaskFailureCode != 0
+      SetErrorLevel $FlowTaskFailureCode
+      Quit
+    ${EndIf}
+  ${Else}
+    !insertmacro FlowTaskRegisterUninstaller
+    Delete "$FlowTaskStateDir\uninstall.active"
+    ; A successful normal install also sweeps leftovers from an earlier
+    ; interrupted or completed-and-unlaunched update.
+    StrCpy $FlowTaskValidateInstallDir "$INSTDIR"
+    StrCpy $FlowTaskValidatePrefix "FlowTaskUpdateStaging-"
+    Call FlowTaskCleanupStaleSiblings
+    StrCpy $FlowTaskValidatePrefix "FlowTaskUpdateBackup-"
+    Call FlowTaskCleanupStaleSiblings
+    StrCpy $FlowTaskValidatePrefix "FlowTaskUpdateRegistry-"
+    Call FlowTaskCleanupStaleSiblings
+  ${EndIf}
   Delete "$LOCALAPPDATA\flowtask-installer-stop.pid"
   Delete "$INSTDIR\resources\mcp-stdio\index.cjs.flowtask-old"
+!macroend
+
+!macro customInit
+  StrCpy $FlowTaskUpdateMode "0"
+  Call FlowTaskInitProgress
 !macroend
 
 !macro customUnInstall

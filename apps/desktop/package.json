@@ -1,6 +1,6 @@
 {
   "name": "flowtask-desktop",
-  "version": "2.7.2",
+  "version": "2.7.3",
   "private": true,
   "description": "简程 FlowTask - 本地优先的 Vibe Coding 任务调度中心",
   "author": "FlowTask",
@@ -31,10 +31,10 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@flowtask/api": "2.7.2",
-    "@flowtask/brainstorm-workbench": "2.7.2",
-    "@flowtask/contracts": "2.7.2",
-    "@flowtask/core": "2.7.2",
+    "@flowtask/api": "2.7.3",
+    "@flowtask/brainstorm-workbench": "2.7.3",
+    "@flowtask/contracts": "2.7.3",
+    "@flowtask/core": "2.7.3",
     "@flowtask/mobile-contracts": "1.0.0",
     "@hookform/resolvers": "7.0.22",
     "@radix-ui/react-alert-dialog": "1.2.6",
@@ -85,6 +85,7 @@
   "build": {
     "appId": "com.flowtask.desktop",
     "productName": "简程 FlowTask",
+    "artifactBuildStarted": "scripts/after-pack-update-manifest.cjs",
     "artifactName": "FlowTask-${version}-${arch}.${ext}",
     "directories": {
       "output": "release",
@@ -120,6 +121,10 @@
         "to": "mcp-stdio/index.cjs"
       },
       {
+        "from": "installer-shell/build/FlowTaskUninstall.exe",
+        "to": "FlowTaskUninstall.exe"
+      },
+      {
         "from": "../../packages/dsh-brainstorm-plugin",
         "to": "resources/dsh-plugin",
         "filter": [
@@ -152,7 +157,8 @@
       "include": "installer.nsh",
       "installerIcon": "resources/icon.ico",
       "uninstallerIcon": "resources/icon.ico",
-      "installerHeaderIcon": "resources/icon.ico"
+      "installerHeaderIcon": "resources/icon.ico",
+      "script": "installer-shell/nsis/installer.nsi"
     }
   }
 }

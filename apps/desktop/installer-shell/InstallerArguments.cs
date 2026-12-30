@@ -5,12 +5,6 @@ using Microsoft.Win32;
 
 namespace FlowTaskInstaller
 {
-    internal enum InstallMode
-    {
-        CurrentUser,
-        AllUsers
-    }
-
     internal sealed class InstallerRequest
     {
         public string RawArguments { get; set; }
@@ -18,6 +12,14 @@ namespace FlowTaskInstaller
         public bool HasSilentSwitch { get; set; }
         public InstallMode? ExplicitMode { get; set; }
         public InstallMode RequestedMode { get; set; }
+        public bool UpdateIntent { get; set; }
+        public string ExpectedVersion { get; set; }
+        public bool AutoStartUpdate { get; set; }
+        public string ExistingVersion { get; set; }
+        public string ExistingLocation { get; set; }
+        public InstallMode? ExistingMode { get; set; }
+        public string ValidationError { get; set; }
+        public int? AppProcessId { get; set; }
     }
 
     /// <summary>
@@ -32,6 +34,15 @@ namespace FlowTaskInstaller
         public InstallMode? ExplicitMode { get; private set; }
         public InstallMode? ExistingMode { get; private set; }
         public string ExistingLocation { get; private set; }
+        public string ExistingVersion { get; private set; }
+        public bool ExplicitUpdate { get; private set; }
+        public string ExpectedVersion { get; private set; }
+        public string RequestedLocation { get; private set; }
+        public bool IsUpdate { get; private set; }
+        public bool IsRepair { get; private set; }
+        public bool AutoStartUpdate { get; private set; }
+        public string UpdateValidationError { get; private set; }
+        public int? AppProcessId { get; private set; }
 
         public InstallMode InitialMode
         {
@@ -51,6 +62,14 @@ namespace FlowTaskInstaller
             request.HasSilentSwitch = HasSilentSwitch;
             request.ExplicitMode = ExplicitMode;
             request.RequestedMode = ExplicitMode.HasValue ? ExplicitMode.Value : requestedMode;
+            request.UpdateIntent = IsUpdate;
+            request.ExpectedVersion = ExpectedVersion;
+            request.AutoStartUpdate = AutoStartUpdate;
+            request.ExistingVersion = ExistingVersion;
+            request.ExistingLocation = ExistingLocation;
+            request.ExistingMode = ExistingMode;
+            request.ValidationError = UpdateValidationError;
+            request.AppProcessId = AppProcessId;
             return request;
         }
 
@@ -61,12 +80,109 @@ namespace FlowTaskInstaller
             result.Silent = HasSwitch(args, "/S");
             result.HasSilentSwitch = result.Silent;
             result.ExplicitMode = ParseExplicitMode(args);
+            result.ExplicitUpdate = HasSwitch(args, "/update");
+            result.ExpectedVersion = ParseValue(args, "/expectedversion=");
+            result.RequestedLocation = ParseRequestedLocation(result.RawArguments);
+            result.ReadyToken = ParseValue(args, "/flowtaskready=");
+            result.AppProcessId = ParseProcessId(ParseValue(args, "/flowtaskpid="));
 
             string location;
             InstallMode? existing = DetectExistingMode(out location);
             result.ExistingMode = existing;
             result.ExistingLocation = location;
+            if (existing.HasValue)
+            {
+                result.ExistingVersion = ReadDisplayVersion(existing.Value);
+            }
+            bool sameMode = !result.ExplicitMode.HasValue || result.ExplicitMode == existing;
+            bool sameLocation =
+                string.IsNullOrEmpty(result.RequestedLocation) ||
+                LocationsEqual(result.RequestedLocation, location);
+            result.IsUpdate = existing.HasValue && sameMode && sameLocation;
+            result.IsRepair =
+                result.IsUpdate &&
+                !string.IsNullOrEmpty(result.ExistingVersion) &&
+                string.Equals(result.ExistingVersion, BuildInfo.Version, StringComparison.OrdinalIgnoreCase);
+            result.AutoStartUpdate =
+                result.IsUpdate &&
+                result.ExplicitUpdate &&
+                !string.IsNullOrEmpty(result.ReadyToken);
+            bool handoffInvalid = !string.IsNullOrEmpty(result.ReadyToken) && !IsValidToken(result.ReadyToken);
+            bool handoffWithoutUpdate =
+                !string.IsNullOrEmpty(result.ReadyToken) && (!result.ExplicitUpdate || !result.IsUpdate);
+            bool handoffWithoutToken = HasSwitchPrefix(args, "/flowtaskready=") && string.IsNullOrEmpty(result.ReadyToken);
+            bool processIdInvalid = HasSwitchPrefix(args, "/flowtaskpid=") && !result.AppProcessId.HasValue;
+            if (result.ExplicitUpdate)
+            {
+                if (!existing.HasValue)
+                {
+                    result.UpdateValidationError = "未检测到已有安装，无法执行覆盖更新。";
+                }
+                else if (!sameMode || !sameLocation)
+                {
+                    result.UpdateValidationError = "覆盖更新只能用于原目录、原安装类型的升级或修复。";
+                }
+                else if (
+                    !string.IsNullOrEmpty(result.ExpectedVersion) &&
+                    !string.Equals(result.ExpectedVersion, BuildInfo.Version, StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    result.UpdateValidationError = "更新安装包版本与预期版本不一致，已阻止运行。";
+                }
+                else if (handoffInvalid || handoffWithoutToken || processIdInvalid)
+                {
+                    result.UpdateValidationError = "更新交接参数无效，已阻止运行。";
+                }
+            }
+            else if (handoffInvalid || handoffWithoutUpdate || handoffWithoutToken || processIdInvalid)
+            {
+                result.UpdateValidationError = "更新交接参数只能用于原目录、原安装类型的覆盖更新。";
+            }
             return result;
+        }
+
+        public string ReadyToken { get; private set; }
+
+        public static bool IsValidToken(string value)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length != 32) return false;
+            for (int index = 0; index < value.Length; index++)
+            {
+                char current = value[index];
+                bool hex =
+                    (current >= '0' && current <= '9') ||
+                    (current >= 'a' && current <= 'f') ||
+                    (current >= 'A' && current <= 'F');
+                if (!hex) return false;
+            }
+            return true;
+        }
+
+        private static int? ParseProcessId(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return null;
+            int parsed;
+            if (!int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out parsed))
+            {
+                return null;
+            }
+            return parsed > 0 ? (int?)parsed : null;
+        }
+
+        private static bool HasSwitchPrefix(string[] args, string prefix)
+        {
+            if (args == null) return false;
+            for (int index = 0; index < args.Length; index++)
+            {
+                if (
+                    args[index] != null &&
+                    args[index].StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static bool HasSwitch(string[] args, string name)
@@ -98,6 +214,52 @@ namespace FlowTaskInstaller
                 }
             }
             return mode;
+        }
+
+        private static string ParseValue(string[] args, string prefix)
+        {
+            if (args == null) return null;
+            for (int index = 0; index < args.Length; index++)
+            {
+                string value = args[index];
+                if (value != null && value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    string parsed = value.Substring(prefix.Length).Trim();
+                    if (parsed.Length >= 2 && parsed[0] == '"' && parsed[parsed.Length - 1] == '"')
+                    {
+                        parsed = parsed.Substring(1, parsed.Length - 2);
+                    }
+                    return parsed;
+                }
+            }
+            return null;
+        }
+
+        private static string ParseRequestedLocation(string rawArguments)
+        {
+            int index = FindDPathParameterStart(rawArguments);
+            if (index < 0) return null;
+            string value = rawArguments.Substring(index + 3).Trim();
+            if (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"')
+            {
+                value = value.Substring(1, value.Length - 2);
+            }
+            return value.Length > 0 ? value : null;
+        }
+
+        private static bool LocationsEqual(string left, string right)
+        {
+            if (string.IsNullOrEmpty(left) || string.IsNullOrEmpty(right)) return false;
+            try
+            {
+                string normalizedLeft = Path.GetFullPath(left).TrimEnd('\\', '/');
+                string normalizedRight = Path.GetFullPath(right).TrimEnd('\\', '/');
+                return string.Equals(normalizedLeft, normalizedRight, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -199,6 +361,17 @@ namespace FlowTaskInstaller
             {
                 additions += request.RequestedMode == InstallMode.AllUsers ? "/allusers " : "/currentuser ";
             }
+            if (request.UpdateIntent)
+            {
+                if (!ContainsToken(raw, "/update"))
+                {
+                    additions += "/update ";
+                }
+                if (!ContainsPrefixToken(raw, "/expectedversion="))
+                {
+                    additions += "/expectedversion=" + BuildInfo.Version + " ";
+                }
+            }
             if (additions.Length == 0) return raw;
 
             int dPathIndex = FindDPathParameterStart(raw);
@@ -211,6 +384,32 @@ namespace FlowTaskInstaller
                 return additions.TrimEnd();
             }
             return (additions + raw).TrimEnd();
+        }
+
+        private static bool ContainsToken(string arguments, string token)
+        {
+            if (string.IsNullOrEmpty(arguments)) return false;
+            string[] parts = arguments.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int index = 0; index < parts.Length; index++)
+            {
+                if (string.Equals(parts[index].Trim('"'), token, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool ContainsPrefixToken(string arguments, string prefix)
+        {
+            if (string.IsNullOrEmpty(arguments)) return false;
+            string[] parts = arguments.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int index = 0; index < parts.Length; index++)
+            {
+                string part = parts[index].Trim('"');
+                if (part.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
 
         public static InstallMode? DetectExistingMode(out string location)
@@ -281,6 +480,32 @@ namespace FlowTaskInstaller
                 // Missing or unreadable registry keys simply mean "no existing installation".
             }
             return false;
+        }
+
+        public static string ReadDisplayVersion(InstallMode mode)
+        {
+            try
+            {
+                RegistryHive hive = mode == InstallMode.AllUsers ? RegistryHive.LocalMachine : RegistryHive.CurrentUser;
+                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64))
+                {
+                    using (
+                        RegistryKey uninstallKey = baseKey.OpenSubKey(
+                            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + BuildInfo.ProductGuid,
+                            false
+                        )
+                    )
+                    {
+                        if (uninstallKey == null) return null;
+                        string version = uninstallKey.GetValue("DisplayVersion") as string;
+                        return string.IsNullOrWhiteSpace(version) ? null : version.Trim();
+                    }
+                }
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private static string DirectoryFromUninstallCommand(string command)

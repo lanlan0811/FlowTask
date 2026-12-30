@@ -18,6 +18,12 @@ function ConvertTo-CSharpLiteral {
     return '"' + $Value.Replace('\', '\\').Replace('"', '\"').Replace("`r", '\r').Replace("`n", '\n') + '"'
 }
 
+function ConvertTo-NsisLiteral {
+    param([string]$Value)
+    if ($null -eq $Value) { $Value = '' }
+    return '"' + $Value.Replace('$', '$$').Replace('"', '$\"') + '"'
+}
+
 function Remove-DirectoryIfPresent {
     param([string]$Path)
     if (Test-Path -LiteralPath $Path) {
@@ -131,8 +137,135 @@ try {
     $buildDir = Join-Path ([IO.Path]::GetTempPath()) ('flowtask-installer-shell-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $buildDir | Out-Null
     $stagingPath = $finalPath + '.staging-' + [Guid]::NewGuid().ToString('N')
+    $shellBuildDir = Join-Path $shellDir 'build'
+    $nsisDir = Join-Path $shellDir 'nsis'
+    $nsisGeneratedDir = Join-Path $nsisDir 'generated'
+    $uninstallerFrontendPath = Join-Path $shellBuildDir 'FlowTaskUninstall.exe'
+    $uninstallerEnginePath = Join-Path $shellBuildDir 'FlowTaskUninstallerEngine.exe'
+    $iconSource = Join-Path $desktopDir 'resources\icon.ico'
+    $manifestSource = Join-Path $shellDir 'app.manifest'
+    if (-not (Test-Path -LiteralPath $iconSource)) { Fail "Application icon was not found at $iconSource." }
+    if (-not (Test-Path -LiteralPath $manifestSource)) { Fail "Application manifest was not found at $manifestSource." }
 
     try {
+        # The WPF uninstaller front end is part of the application payload, so
+        # it must be compiled before electron-builder packages the app.  The
+        # NSIS uninstaller engine is then compiled from the vendored template
+        # and embedded into the installer as UNINSTALLER_OUT_FILE.
+        Remove-DirectoryIfPresent $shellBuildDir
+        Remove-DirectoryIfPresent $nsisGeneratedDir
+        New-Item -ItemType Directory -Path $shellBuildDir | Out-Null
+        New-Item -ItemType Directory -Path $nsisGeneratedDir | Out-Null
+
+        $buildInfoPath = Join-Path $buildDir 'BuildInfo.g.cs'
+        $buildInfo = @"
+namespace FlowTaskInstaller
+{
+    internal static class BuildInfo
+    {
+        public const string ProductName = $(ConvertTo-CSharpLiteral $productName);
+        public const string ProductGuid = $(ConvertTo-CSharpLiteral $productGuid);
+        public const string Version = $(ConvertTo-CSharpLiteral $version);
+        public const string ExecutableName = $(ConvertTo-CSharpLiteral ($productName + '.exe'));
+        public const string InstallerResourceName = "FlowTask.InnerInstaller.exe";
+        public const string Sha256ResourceName = "FlowTask.InnerInstaller.sha256";
+    }
+}
+"@
+        [IO.File]::WriteAllText($buildInfoPath, $buildInfo, (New-Object Text.UTF8Encoding($false)))
+
+        $uninstallerAssemblyInfoPath = Join-Path $buildDir 'AssemblyInfo.Uninstaller.g.cs'
+        $uninstallerAssemblyInfo = @"
+using System.Reflection;
+using System.Runtime.InteropServices;
+
+[assembly: AssemblyTitle($(ConvertTo-CSharpLiteral ($productName + ' Uninstaller')))]
+[assembly: AssemblyDescription("FlowTask Windows uninstaller front end")]
+[assembly: AssemblyCompany("FlowTask")]
+[assembly: AssemblyProduct($(ConvertTo-CSharpLiteral $productName))]
+[assembly: AssemblyCopyright("Copyright (c) FlowTask")]
+[assembly: ComVisible(false)]
+[assembly: AssemblyVersion("$fileVersion")]
+[assembly: AssemblyFileVersion("$fileVersion")]
+"@
+        [IO.File]::WriteAllText($uninstallerAssemblyInfoPath, $uninstallerAssemblyInfo, (New-Object Text.UTF8Encoding($false)))
+
+        $sharedSources = @(
+            (Join-Path $shellDir 'InstallerLog.cs'),
+            (Join-Path $shellDir 'Ui.cs'),
+            (Join-Path $shellDir 'ProgressChannel.cs'),
+            (Join-Path $shellDir 'ProgressText.cs')
+        )
+        $uninstallerSources = $sharedSources + @(
+            (Join-Path $shellDir 'InstallerArguments.cs'),
+            (Join-Path $shellDir 'UninstallArguments.cs'),
+            (Join-Path $shellDir 'UninstallEngine.cs'),
+            (Join-Path $shellDir 'UninstallWindow.cs'),
+            (Join-Path $shellDir 'UninstallProgram.cs')
+        )
+        $uninstallerArgs = @(
+            '/nologo',
+            '/target:winexe',
+            '/platform:x64',
+            '/main:FlowTaskInstaller.UninstallProgram',
+            '/optimize+',
+            '/debug-',
+            '/codepage:65001',
+            '/warn:4',
+            '/warnaserror+',
+            "/out:$uninstallerFrontendPath",
+            "/win32icon:$iconSource",
+            "/win32manifest:$manifestSource"
+        )
+        foreach ($referencePath in $referencePaths) { $uninstallerArgs += "/reference:$referencePath" }
+        foreach ($sourceFile in $uninstallerSources) { $uninstallerArgs += $sourceFile }
+        $uninstallerArgs += $buildInfoPath
+        $uninstallerArgs += $uninstallerAssemblyInfoPath
+        Write-Host '[installer] Compiling WPF uninstaller front end...'
+        & $cscPath @uninstallerArgs
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $uninstallerFrontendPath)) {
+            Fail "WPF uninstaller compilation failed with exit code $LASTEXITCODE."
+        }
+
+        $nsisTemplatesDir = Join-Path $repoRoot 'node_modules\app-builder-lib\templates\nsis'
+        $nsisIncludeDir = Join-Path $nsisTemplatesDir 'include'
+        $nsisPluginsDir = Join-Path $env:LOCALAPPDATA 'electron-builder\Cache\nsis\nsis-resources-3.4.1\plugins\x86-unicode'
+        $nsisDefinesPath = Join-Path $nsisGeneratedDir 'flowtask-build.nsh'
+        $nsisDefines = @"
+!define FLOWTASK_NSIS_DIR $(ConvertTo-NsisLiteral $nsisDir)
+!define FLOWTASK_NSIS_TEMPLATES $(ConvertTo-NsisLiteral $nsisTemplatesDir)
+!define FLOWTASK_NSIS_INCLUDE $(ConvertTo-NsisLiteral $nsisIncludeDir)
+!define FLOWTASK_NSIS_PLUGINS $(ConvertTo-NsisLiteral $nsisPluginsDir)
+!ifdef UNINSTALLER_OUT_FILE
+  !undef UNINSTALLER_OUT_FILE
+!endif
+!define UNINSTALLER_OUT_FILE $(ConvertTo-NsisLiteral $uninstallerEnginePath)
+!define FLOWTASK_UNINSTALLER_ENGINE_OUT $(ConvertTo-NsisLiteral $uninstallerEnginePath)
+!define FLOWTASK_FILE_VERSION $(ConvertTo-NsisLiteral $fileVersion)
+!define FLOWTASK_UNINSTALL_PRODUCT_NAME $(ConvertTo-NsisLiteral $productName)
+!define FLOWTASK_UNINSTALL_PRODUCT_FILENAME $(ConvertTo-NsisLiteral $productName)
+!define FLOWTASK_UNINSTALL_EXECUTABLE_FILENAME $(ConvertTo-NsisLiteral ($productName + '.exe'))
+!define FLOWTASK_UNINSTALL_APP_GUID $(ConvertTo-NsisLiteral $productGuid)
+!define FLOWTASK_UNINSTALL_APP_KEY $(ConvertTo-NsisLiteral $productGuid)
+!define FLOWTASK_UNINSTALL_VERSION $(ConvertTo-NsisLiteral $version)
+"@
+        [IO.File]::WriteAllText($nsisDefinesPath, $nsisDefines, (New-Object Text.UTF8Encoding($false)))
+
+        $makensis = Join-Path $env:LOCALAPPDATA 'electron-builder\Cache\nsis\nsis-3.0.4.1\makensis.exe'
+        if (-not (Test-Path -LiteralPath $makensis)) {
+            $foundNsis = Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'electron-builder\Cache\nsis') -Recurse -Filter 'makensis.exe' -File -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+            if ($null -ne $foundNsis) { $makensis = $foundNsis.FullName }
+        }
+        if (-not (Test-Path -LiteralPath $makensis)) {
+            Fail 'The bundled NSIS compiler makensis.exe was not found.'
+        }
+        Write-Host '[installer] Compiling NSIS uninstaller engine...'
+        $uninstallerScript = Join-Path $nsisDir 'uninstaller-engine.nsi'
+        & $makensis /INPUTCHARSET UTF8 /WX /V2 $uninstallerScript
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $uninstallerEnginePath)) {
+            Fail "NSIS uninstaller engine compilation failed with exit code $LASTEXITCODE."
+        }
+
         Write-Host '[installer] Building embedded NSIS installer...'
         $builderCli = Join-Path $repoRoot 'node_modules\electron-builder\cli.js'
         if (-not (Test-Path -LiteralPath $builderCli)) {
@@ -205,9 +338,13 @@ using System.Runtime.InteropServices;
         Copy-Item -LiteralPath $iconSource -Destination $iconCopy -Force
         Copy-Item -LiteralPath $manifestSource -Destination $manifestCopy -Force
 
-        $sourceFiles = @(Get-ChildItem -LiteralPath $shellDir -Filter '*.cs' -File | Where-Object {
-            $_.Name -ne 'BuildInfo.g.cs' -and $_.Name -ne 'AssemblyInfo.g.cs'
-        } | ForEach-Object { $_.FullName })
+        $sourceFiles = $sharedSources + @(
+            (Join-Path $shellDir 'InstallerTilt.cs'),
+            (Join-Path $shellDir 'InstallerArguments.cs'),
+            (Join-Path $shellDir 'InstallerEngine.cs'),
+            (Join-Path $shellDir 'MainWindow.cs'),
+            (Join-Path $shellDir 'Program.cs')
+        )
         if ($sourceFiles.Count -lt 5) {
             Fail "Installer shell source files are incomplete in $shellDir."
         }
@@ -217,6 +354,7 @@ using System.Runtime.InteropServices;
             '/nologo',
             '/target:winexe',
             '/platform:x64',
+            '/main:FlowTaskInstaller.Program',
             '/optimize+',
             '/debug-',
             '/codepage:65001',
@@ -303,9 +441,11 @@ if (`$actualHash -ne '$innerHash') { throw 'Embedded installer bytes do not matc
         if (-not $KeepIntermediates) {
             Remove-DirectoryIfPresent $innerDir
             Remove-DirectoryIfPresent $buildDir
+            Remove-DirectoryIfPresent $shellBuildDir
+            Remove-DirectoryIfPresent $nsisGeneratedDir
         }
         else {
-            Write-Host "[installer] Intermediates kept at $buildDir and $innerDir"
+            Write-Host "[installer] Intermediates kept at $buildDir, $innerDir, $shellBuildDir and $nsisGeneratedDir"
         }
     }
 }

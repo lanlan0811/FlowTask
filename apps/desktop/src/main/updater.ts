@@ -1,4 +1,6 @@
 import path from 'node:path'
+import fs from 'node:fs'
+import os from 'node:os'
 import type {
   UpdaterDownload,
   UpdaterState,
@@ -17,6 +19,15 @@ import {
   type UpdaterFetch,
   type UpdateSources
 } from './updater-core'
+import {
+  cleanupHandoffDirectory,
+  createInstallerHandoff,
+  describeInstallerExitCode,
+  isReadyFilePresent,
+  removeReadyFile,
+  resolveInstallerHandoffDir,
+  type InstallerHandoff
+} from './installer-state'
 
 const DEFAULT_STARTUP_DELAY_MS = 8_000
 const DEFAULT_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
@@ -33,12 +44,28 @@ export interface UpdaterManagerOptions {
   sources?: UpdateSources
   isPackaged: boolean
   onStateChange: (state: UpdaterState) => void
-  spawnInstaller: (installerPath: string) => void
+  /**
+   * Starts the downloaded installer. Returning an exit promise lets the app
+   * observe an installer that aborts before signalling readiness (for example
+   * a cancelled UAC prompt). A legacy `void` return keeps the pre-handshake
+   * behaviour; packaged builds always return a launch handle.
+   */
+  spawnInstaller: (
+    installerPath: string,
+    handoff: InstallerHandoff
+  ) => InstallerLaunch | void
   quitApp: () => void
+  handoffDir?: string
+  appProcessId?: number
+  handoffPollIntervalMs?: number
   now?: () => Date
   startupDelayMs?: number
   checkIntervalMs?: number
   probeTimeoutMs?: number
+}
+
+export interface InstallerLaunch {
+  exit?: Promise<number | null>
 }
 
 export class UpdaterManager {
@@ -72,6 +99,7 @@ export class UpdaterManager {
     if (this.started) return
     this.started = true
     void pruneUpdateDirectory(this.options.updatesDir)
+    cleanupHandoffDirectory(this.handoffDirectory())
     this.syncPreferenceFields()
     this.syncSchedule()
   }
@@ -229,12 +257,32 @@ export class UpdaterManager {
       throw new UpdaterCoreError('CHECKSUM_MISMATCH', '安装包校验失败，已删除文件，请重新下载')
     }
     const installerPath = path.join(this.options.updatesDir, fileName)
+    const handoffDir = this.handoffDirectory()
+    let handoff: InstallerHandoff
     try {
-      this.options.spawnInstaller(installerPath)
+      fs.mkdirSync(handoffDir, { recursive: true })
+      cleanupHandoffDirectory(handoffDir)
+      handoff = createInstallerHandoff({
+        expectedVersion: this.plan.version,
+        appProcessId: this.options.appProcessId ?? process.pid,
+        handoffDir
+      })
     } catch {
       this.state = {
         ...this.state,
-        phase: 'error',
+        phase: 'downloaded',
+        error: { code: 'INSTALL_FAILED', message: '无法准备更新交接信息，请重试或重新下载' }
+      }
+      this.emit()
+      throw new UpdaterCoreError('INSTALL_FAILED', '无法准备更新交接信息，请重试或重新下载')
+    }
+    let launch: InstallerLaunch | void
+    try {
+      launch = this.options.spawnInstaller(installerPath, handoff)
+    } catch {
+      this.state = {
+        ...this.state,
+        phase: 'downloaded',
         error: { code: 'INSTALL_FAILED', message: '无法启动安装向导' }
       }
       this.emit()
@@ -242,6 +290,40 @@ export class UpdaterManager {
     }
     this.state = { ...this.state, phase: 'installing', error: null }
     this.emit()
+
+    // Wait until the installer confirms it validated the existing install and
+    // completed any elevation. Only then is it safe for the app to quit; a
+    // cancelled UAC prompt or a failed pre-check leaves the app running.
+    if (!launch) {
+      this.handoffToInstaller()
+      return this.getState()
+    }
+    const outcome = await this.waitForInstallerHandoff(handoff, launch)
+    removeReadyFile(handoff.readyFilePath)
+    if (outcome.ready) {
+      this.handoffToInstaller()
+      return this.getState()
+    }
+    this.state = {
+      ...this.state,
+      phase: 'downloaded',
+      error: {
+        code: 'INSTALL_ABORTED',
+        message: describeInstallerExitCode(outcome.exitCode)
+      }
+    }
+    this.emit()
+    return this.getState()
+  }
+
+  private handoffDirectory(): string {
+    return (
+      this.options.handoffDir ??
+      resolveInstallerHandoffDir(process.env.LOCALAPPDATA, os.tmpdir())
+    )
+  }
+
+  private handoffToInstaller(): void {
     setImmediate(() => {
       try {
         this.options.quitApp()
@@ -249,7 +331,51 @@ export class UpdaterManager {
         // 退出失败不影响安装向导
       }
     })
-    return this.getState()
+  }
+
+  private waitForInstallerHandoff(
+    handoff: InstallerHandoff,
+    launch: InstallerLaunch
+  ): Promise<{ ready: boolean; exitCode: number | null }> {
+    const interval = Math.max(10, this.options.handoffPollIntervalMs ?? 100)
+    return new Promise((resolve) => {
+      let settled = false
+      let exitObserved = false
+      let exitCode: number | null = null
+      let timer: NodeJS.Timeout | null = null
+      const finish = (value: { ready: boolean; exitCode: number | null }): void => {
+        if (settled) return
+        settled = true
+        if (timer) clearInterval(timer)
+        timer = null
+        resolve(value)
+      }
+      const check = (): void => {
+        if (settled) return
+        if (isReadyFilePresent(handoff.readyFilePath)) {
+          finish({ ready: true, exitCode: null })
+          return
+        }
+        if (exitObserved) finish({ ready: false, exitCode })
+      }
+      timer = setInterval(check, interval)
+      const exitPromise = launch.exit
+      if (exitPromise) {
+        void exitPromise.then(
+          (code) => {
+            exitObserved = true
+            exitCode = code
+            check()
+          },
+          () => {
+            exitObserved = true
+            exitCode = null
+            check()
+          }
+        )
+      }
+      check()
+    })
   }
 
   private async runCheck(): Promise<UpdaterState> {

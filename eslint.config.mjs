@@ -55,7 +55,7 @@ export default tseslint.config(
     }
   },
   {
-    files: ['scripts/**/*.cjs'],
+    files: ['scripts/**/*.cjs', 'apps/desktop/scripts/**/*.cjs'],
     rules: {
       '@typescript-eslint/no-require-imports': 'off'
     }

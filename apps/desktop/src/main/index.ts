@@ -40,6 +40,11 @@ import { MobileGatewayError } from './mobile-gateway/types'
 import { createDshDesktopTestController } from './dsh-desktop-test-controller'
 import { dispatchCognitiveEscalationNotification } from './cognitive-notification'
 import { UpdaterManager } from './updater'
+import {
+  applyInstallerStartupCleanup,
+  buildUpdateInstallerArguments,
+  inspectInstallerStartupState
+} from './installer-state'
 import { resolveAppUserModelId } from './app-identity'
 import {
   createUpdateSources,
@@ -112,6 +117,22 @@ function resolveBridgePath(): string {
     return path.join(process.resourcesPath, 'mcp-stdio', 'index.cjs')
   }
   return path.resolve(app.getAppPath(), '..', '..', 'packages', 'mcp-stdio', 'dist', 'index.cjs')
+}
+
+function installerBaseDir(): string {
+  return (
+    process.env.LOCALAPPDATA?.trim() ||
+    process.env.TEMP?.trim() ||
+    app.getPath('temp')
+  )
+}
+
+function installerStateDir(): string {
+  return path.join(installerBaseDir(), 'FlowTaskInstaller', 'state')
+}
+
+function installerHandoffDir(): string {
+  return path.join(installerBaseDir(), 'FlowTaskInstaller', 'handoff')
 }
 
 function resolveDshPluginPath(): string {
@@ -468,6 +489,33 @@ async function shutdown(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
+  // A half-finished update/uninstall must never let the database or backend
+  // services start.  The installer owns recovery on its next run; the app only
+  // verifies and cleans the "update completed, first launch" backup.
+  if (app.isPackaged) {
+    const inspection = inspectInstallerStartupState({
+      stateDir: installerStateDir(),
+      installDir: path.dirname(app.getPath('exe')),
+      currentVersion: app.getVersion()
+    })
+    if (inspection.blocked) {
+      dialog.showErrorBox(
+        '简程 FlowTask 无法启动',
+        inspection.blockedMessage ?? '检测到未完成的安装操作，请重新运行安装程序。'
+      )
+      isQuitting = true
+      app.exit(1)
+      return
+    }
+    if (inspection.pendingMarkerPath) {
+      const cleanup = applyInstallerStartupCleanup(inspection)
+      if (cleanup.error) {
+        console.error('[flowtask] 清理上一版本备份失败:', cleanup.error)
+      } else if (cleanup.removedBackup) {
+        console.log('[flowtask] 已清理上一版本备份:', cleanup.removedBackup)
+      }
+    }
+  }
   const dataDir = resolveDataDir(app.getPath('userData'))
   const autoStartTestFile = !app.isPackaged
     ? process.env.FLOWTASK_AUTOSTART_TEST_FILE?.trim()
@@ -599,6 +647,8 @@ async function bootstrap(): Promise<void> {
     },
     fetchImpl: electronFetch,
     updatesDir,
+    handoffDir: installerHandoffDir(),
+    appProcessId: process.pid,
     sources: resolveUpdateSources(),
     isPackaged: app.isPackaged,
     onStateChange: (state) => {
@@ -606,17 +656,30 @@ async function bootstrap(): Promise<void> {
         if (!window.isDestroyed()) window.webContents.send(IPC_UPDATER_CHANNEL, state)
       }
     },
-    spawnInstaller: (installerPath) => {
+    spawnInstaller: (installerPath, handoff) => {
       if (installMarkerPath) {
         fs.writeFileSync(installMarkerPath, installerPath, 'utf8')
-        return
+        fs.writeFileSync(handoff.readyFilePath, 'ready', 'utf8')
+        return { exit: new Promise<number | null>(() => undefined) }
       }
-      const child = spawn(installerPath, [], {
+      const child = spawn(installerPath, buildUpdateInstallerArguments(handoff), {
         detached: true,
         stdio: 'ignore',
         shell: false
       })
+      let settle: (code: number | null) => void = () => undefined
+      let settled = false
+      const exit = new Promise<number | null>((resolve) => {
+        settle = (code) => {
+          if (settled) return
+          settled = true
+          resolve(code)
+        }
+      })
+      child.once('error', () => settle(-1))
+      child.once('exit', (code) => settle(code))
       child.unref()
+      return { exit }
     },
     quitApp: () => {
       if (installMarkerPath) return

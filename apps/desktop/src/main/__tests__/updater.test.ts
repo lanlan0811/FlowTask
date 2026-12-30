@@ -1,10 +1,12 @@
 import fs from 'node:fs/promises'
+import fsSync from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UpdaterState, UpdateSourcePreference } from '@flowtask/contracts'
 import { UpdaterManager } from '../updater'
+import type { InstallerHandoff } from '../installer-state'
 import { installerFileName, type UpdaterFetch } from '../updater-core'
 
 const GITHUB_API = 'https://api.github.com/repos/lanlan0811/FlowTask/releases?per_page=100'
@@ -150,6 +152,12 @@ interface HarnessOptions {
   isPackaged?: boolean
   autoCheckUpdates?: boolean
   updateSource?: UpdateSourcePreference
+  autoReady?: boolean
+  appProcessId?: number
+  spawnInstaller?: (
+    installerPath: string,
+    handoff: InstallerHandoff
+  ) => { exit?: Promise<number | null> } | void
 }
 
 async function createHarness(options: HarnessOptions = {}) {
@@ -162,7 +170,9 @@ async function createHarness(options: HarnessOptions = {}) {
   }
   const states: UpdaterState[] = []
   const spawnCalls: string[] = []
+  const handoffs: InstallerHandoff[] = []
   const quitCalls = { count: 0 }
+  const handoffDir = path.join(dir, 'handoff')
   const manager = new UpdaterManager({
     currentVersion: '2.2.2',
     getPreferences: () => ({ ...preferences }),
@@ -170,7 +180,20 @@ async function createHarness(options: HarnessOptions = {}) {
     updatesDir: dir,
     isPackaged: options.isPackaged ?? true,
     onStateChange: (state) => states.push(state),
-    spawnInstaller: (installerPath) => spawnCalls.push(installerPath),
+    handoffDir,
+    appProcessId: options.appProcessId ?? 4242,
+    handoffPollIntervalMs: 15,
+    spawnInstaller:
+      options.spawnInstaller ??
+      ((installerPath, handoff) => {
+        spawnCalls.push(installerPath)
+        handoffs.push(handoff)
+        if (options.autoReady !== false) {
+          fsSync.mkdirSync(path.dirname(handoff.readyFilePath), { recursive: true })
+          fsSync.writeFileSync(handoff.readyFilePath, 'ready')
+        }
+        return { exit: new Promise<number | null>(() => undefined) }
+      }),
     quitApp: () => {
       quitCalls.count += 1
     },
@@ -179,7 +202,7 @@ async function createHarness(options: HarnessOptions = {}) {
     checkIntervalMs: 5_000,
     probeTimeoutMs: 500
   })
-  return { scenario, dir, preferences, states, spawnCalls, quitCalls, manager }
+  return { scenario, dir, preferences, states, spawnCalls, handoffs, quitCalls, manager, handoffDir }
 }
 
 describe('UpdaterManager 调度', () => {
@@ -312,6 +335,23 @@ describe('UpdaterManager 下载与安装', () => {
     manager.stop()
   })
 
+  it('安装时传递显式更新意图所需的就绪令牌、预期版本与应用进程号', async () => {
+    const harness = await createHarness({ isPackaged: false, appProcessId: 31337 })
+    const { manager, handoffs } = harness
+    manager.start()
+    await manager.check('manual')
+    await manager.download()
+    await manager.install()
+    expect(handoffs).toHaveLength(1)
+    const handoff = handoffs[0]!
+    expect(handoff.expectedVersion).toBe('2.3.0')
+    expect(handoff.appProcessId).toBe(31337)
+    expect(handoff.readyToken).toMatch(/^[0-9a-f]{32}$/)
+    expect(handoff.readyFilePath).toBe(path.join(harness.handoffDir, `${handoff.readyToken}.ready`))
+    expect(await fs.readdir(harness.handoffDir)).toEqual([])
+    manager.stop()
+  })
+
   it('下载失败保留可重试状态，重试成功后可以下载', async () => {
     const harness = await createHarness({ isPackaged: false })
     const { manager, scenario } = harness
@@ -354,5 +394,117 @@ describe('UpdaterManager 下载与安装', () => {
     await harness.manager.check('manual')
     await expect(harness.manager.install()).rejects.toMatchObject({ code: 'STATE_CONFLICT' })
     harness.manager.stop()
+  })
+
+  it('UAC 取消时安装器提前退出：保持运行、回到可重试状态且不退出应用', async () => {
+    let attempts = 0
+    const harness = await createHarness({
+      isPackaged: false,
+      spawnInstaller: (_installerPath, handoff) => {
+        attempts += 1
+        if (attempts === 1) return { exit: Promise.resolve(1223) }
+        fsSync.mkdirSync(path.dirname(handoff.readyFilePath), { recursive: true })
+        fsSync.writeFileSync(handoff.readyFilePath, 'ready')
+        return { exit: new Promise<number | null>(() => undefined) }
+      }
+    })
+    const { manager, quitCalls } = harness
+    manager.start()
+    await manager.check('manual')
+    await manager.download()
+    const failed = await manager.install()
+    expect(failed.phase).toBe('downloaded')
+    expect(failed.error?.code).toBe('INSTALL_ABORTED')
+    expect(failed.error?.message).toContain('取消 Windows 管理员授权')
+    expect(quitCalls.count).toBe(0)
+    expect(await fs.readdir(harness.handoffDir)).toEqual([])
+
+    await manager.install()
+    expect(manager.getState().phase).toBe('installing')
+    expect(manager.getState().error).toBeNull()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(quitCalls.count).toBe(1)
+    expect(attempts).toBe(2)
+    manager.stop()
+  })
+
+  it('安装器在就绪前以非零退出码结束时显示真实原因且不退出应用', async () => {
+    const harness = await createHarness({
+      isPackaged: false,
+      spawnInstaller: () => ({ exit: Promise.resolve(6) })
+    })
+    const { manager, quitCalls } = harness
+    manager.start()
+    await manager.check('manual')
+    await manager.download()
+    const result = await manager.install()
+    expect(result.phase).toBe('downloaded')
+    expect(result.error?.code).toBe('INSTALL_ABORTED')
+    expect(result.error?.message).toContain('已自动恢复旧版本')
+    expect(quitCalls.count).toBe(0)
+    manager.stop()
+  })
+
+  it('应用等待安装器写入就绪文件后才退出', async () => {
+    const harness = await createHarness({
+      isPackaged: false,
+      spawnInstaller: (_installerPath, handoff) => {
+        setTimeout(() => {
+          fsSync.mkdirSync(path.dirname(handoff.readyFilePath), { recursive: true })
+          fsSync.writeFileSync(handoff.readyFilePath, 'ready')
+        }, 40)
+        return { exit: new Promise<number | null>(() => undefined) }
+      }
+    })
+    const { manager, quitCalls } = harness
+    manager.start()
+    await manager.check('manual')
+    await manager.download()
+    const pending = manager.install()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(manager.getState().phase).toBe('installing')
+    expect(quitCalls.count).toBe(0)
+    await pending
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(quitCalls.count).toBe(1)
+    manager.stop()
+  })
+
+  it('无法启动安装器时保留已校验安装包并可重试安装', async () => {
+    const harness = await createHarness({
+      isPackaged: false,
+      spawnInstaller: () => {
+        throw new Error('spawn failed')
+      }
+    })
+    const { manager, quitCalls } = harness
+    manager.start()
+    await manager.check('manual')
+    await manager.download()
+    await expect(manager.install()).rejects.toMatchObject({ code: 'INSTALL_FAILED' })
+    expect(manager.getState().phase).toBe('downloaded')
+    expect(manager.getState().error?.code).toBe('INSTALL_FAILED')
+    expect(quitCalls.count).toBe(0)
+    manager.stop()
+  })
+
+  it('旧式 void spawn 返回值保持立即交接行为', async () => {
+    let called = 0
+    const harness = await createHarness({
+      isPackaged: false,
+      spawnInstaller: () => {
+        called += 1
+      }
+    })
+    const { manager, quitCalls } = harness
+    manager.start()
+    await manager.check('manual')
+    await manager.download()
+    await manager.install()
+    expect(called).toBe(1)
+    expect(manager.getState().phase).toBe('installing')
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(quitCalls.count).toBe(1)
+    manager.stop()
   })
 })

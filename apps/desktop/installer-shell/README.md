@@ -1,33 +1,83 @@
 # FlowTask WPF 安装外壳
 
 该目录只用于生成 Windows 安装程序，不属于产品运行组件。最终仍只交付一个
-`FlowTask-<版本>-x64.exe`：electron-builder 生成的 NSIS 安装器作为内嵌资源，
+`FlowTask-<版本>-x64.exe`：electron-builder 生成的内层 NSIS 安装器作为内嵌资源，
 WPF 外壳负责界面和状态，NSIS 继续承担安装、升级、卸载、快捷方式、进程关闭与
 MCP 桥更新保护。
+
+2.7.3 起同一构建还会生成随应用打包的 WPF 卸载前端
+`resources/FlowTaskUninstall.exe`。Windows 卸载入口与静默卸载入口注册到该前端，
+NSIS 卸载引擎仍随安装包安装（`Uninstall <产品名>.exe`），作为前端调用引擎与故障
+恢复入口。
 
 ## 结构与流程
 
 - `Program.cs`：静默模式直接调用内层安装器且不创建 WPF 窗口；交互模式启动外壳窗口。
 - `MainWindow.cs`：准备、安装中、完成、失败四态界面；准备页选择当前用户/所有用户，
-  安装中禁止关闭，完成后可选启动，失败页显示真实退出码、日志位置与重试。
+  检测到原目录原类型的已有安装时切换为更新/修复界面，不提供目录或类型选择。安装中
+  禁止关闭；完成后可选启动；失败页显示真实退出码、日志位置与重试。进入停止占用或
+  文件变更阶段后禁用取消与关闭；只有引擎实际到达的阶段才点亮，未到达的阶段标记为
+  “未执行”。
 - `InstallerArguments.cs`：读取并原样转发调用参数；在 `/D=` 前插入安装类型，
   保证 `/D=` 仍是最后一个不带引号的参数。显式 `/currentuser`、`/allusers` 不被覆盖。
+  识别已有安装（同目录、同类型）并生成 `/update`、`/expectedversion=<版本>`；
+  校验 `/flowtaskready=`（32 位十六进制）与 `/flowtaskpid=`（正整数），更新交接参数
+  只允许用于原目录原安装类型的覆盖更新。
 - `InstallerEngine.cs`：解出内嵌 NSIS 到随机临时目录、校验 SHA-256、以静默模式
-  启动、等待真实退出码、清理临时文件。异常退出码会原样成为外壳退出码。
+  启动、等待真实退出码、清理临时文件。异常退出码会原样成为外壳退出码。2.7.3 起
+  创建按会话隔离的本地进度通道并把会话 ID 传给内层；通道不可用时退化为进程存活
+  与已耗时显示。
+- `ProgressChannel.cs` / `ProgressText.cs`：读取 `FT1|会话|阶段|动作|完成量|总量|时间`
+  事件，校验会话与字段、忽略畸形/他会话事件并报告退化；定义安装、更新、卸载各自
+  的阶段与动作文案、取消边界。
+- `UninstallProgram.cs` / `UninstallWindow.cs` / `UninstallEngine.cs` /
+  `UninstallArguments.cs`：卸载前端。启动后先复制到 `%TEMP%\FlowTaskUninstall-<随机>`
+  再从临时目录运行，使安装目录中的原文件可以删除；退出后自行清理临时副本。确认页
+  展示版本、安装位置与安装类型并明确本机数据保留；卸载中展示真实阶段、当前动作、
+  已耗时与可测量比例；失败页展示真实退出码、日志位置与重试入口；静默模式不创建
+  窗口并原样返回 NSIS 卸载引擎的退出码。成功后核对程序文件、安装目录、快捷方式与
+  卸载登记均已清理，失败可重试。
 - `InstallerTilt.cs`：主内容框景深倾斜计算，总旋转量不超过 5°。
 - `Ui.cs`：纯代码 WPF 样式、资源和矢量图标；不依赖 XAML 构建任务或第三方包。
-- `build-installer.ps1`：调用 electron-builder 将内层安装器输出到隔离目录，
-  用系统自带 .NET Framework 4.8 `csc.exe` 编译 x64 外壳，校验 PE 版本与内嵌
-  资源摘要，写入最终安装包并清理内层产物。
+- `nsis/installer.nsi`、`nsis/installSection.nsh`、`nsis/flowtask-update.nsh`、
+  `nsis/uninstaller-engine.nsi`、`nsis/flowtask-progress.nsh`、`nsis/include/`：项目自有、
+  基于 electron-builder 26.18.0 模板锁定的 NSIS 脚本，不修改 `node_modules`。
+  更新仅接受原目录、原安装类型的升级或同版本修复，拒绝静默降级；先校验安装登记、
+  磁盘空间与目录权限，再停止应用与占用可执行文件的 MCP 桥并写入操作标记；将新版本
+  一次解压到同卷暂存目录，校验文件清单、关键文件摘要与 PE 版本，然后用同卷目录
+  重命名切换（旧目录保留为备份），更新卸载登记/快捷方式，再做切换后校验。任一步
+  失败都恢复旧目录与卸载登记；成功后保留备份直到新版本首次正常启动。NSIS 安装器、
+  WPF 卸载引擎共用同一 Windows 互斥体与 `%LOCALAPPDATA%\FlowTaskInstaller\state`
+  操作标记，避免并发安装/更新/卸载；`update.pending` 由新版本首次启动时校验私有
+  备份路径后清理。
+- `build-installer.ps1`：先编译 WPF 卸载前端，再编译 NSIS 卸载引擎；调用
+  electron-builder 将内层安装器输出到隔离目录，用系统自带 .NET Framework 4.8
+  `csc.exe` 编译 x64 安装外壳，校验 PE 版本与内嵌资源摘要，写入最终安装包并清理
+  内层产物。`artifactBuildStarted` 钩子 `apps/desktop/scripts/after-pack-update-manifest.cjs`
+  在归档前、可执行文件写入 asar integrity/fuses/签名之后生成
+  `resources/update-manifest.txt`（版本、文件数、字节数与关键文件 SHA-256）。
 
 内嵌资源名固定为 `FlowTask.InnerInstaller.exe` 与
 `FlowTask.InnerInstaller.sha256`。外壳只启动校验通过的嵌入副本；渲染层不参与
 保存路径、安装目录或参数选择。
 
+## 更新交接
+
+桌面端 2.7.3 起点击“退出并安装”后启动安装器，传入 `/update`、预期版本、
+一次性 `/flowtaskready=<令牌>` 与 `/flowtaskpid=<应用 PID>`。内层 NSIS 在完成
+现有安装校验、磁盘/权限检查、卸载登记快照并写入 `update.active` 后，才把就绪
+标记写入 `%LOCALAPPDATA%\FlowTaskInstaller\handoff\<令牌>.ready`，随后等待应用
+进程退出（最长 60 秒，之后继续走原有进程停止保护）。应用只在看到就绪文件后
+退出；UAC 取消、安装器未能启动或就绪前失败时应用保持运行并显示真实原因。
+
+2.7.2 客户端启动安装器后立即退出，无法由新版本回补；它不带参数启动 2.7.3 安装器
+时，外壳会自行识别已有安装、展示更新界面并传递 `/update` 给内层，用户确认后
+同样走覆盖式更新，不再调用旧卸载器。
+
 ## 构建
 
 ```powershell
-# 完整构建（先编译桌面应用，再生成最终安装包）
+# 完整构建（先编译桌面应用，再生成最终安装包并做隔离打包冒烟）
 npm run package:win
 
 # 只生成安装器；未冻结版本时可写入隔离目录，避免覆盖已发布版本的本地副本
@@ -40,18 +90,30 @@ powershell -NoProfile -ExecutionPolicy Bypass -File `
 更新为该目录的 `win-unpacked`。`-OutputDirectory` 仅用于预览/验收，不改变发布
 工作流使用的默认路径。`-KeepIntermediates` 可在排障时保留临时编译目录。
 
-退出码约定：
+## 退出码约定
 
-- `0`：内层 NSIS 成功。
-- 内层 NSIS 的真实非零退出码：原样返回。
+- `0`：操作成功（更新/安装以 NSIS 内层退出码为准，卸载还额外要求清理核验通过）。
+- 内层 NSIS 的真实非零退出码原样返回：
+  - `5`：现有安装目录/类型/卸载登记校验失败；或更新交接参数无效。
+  - `6`：更新校验或切换失败，已自动恢复旧版本与登记；卸载文件移除/核验失败。
+  - `7`：更新回滚未能恢复旧版本，需重新运行安装程序恢复。
+  - `8`：新版本解压失败，旧版本保持不变。
+  - `9`：阻止静默降级（安装包版本低于已安装版本）。
+  - `10`：磁盘空间不足，未停止应用或修改程序文件。
+  - `11`：更新安装包版本与预期版本不一致。
+  - `12`：安装目录权限不足或目录不可写。
+  - `13`：检测到另一个安装/更新/卸载正在进行中。
+  - `1223`：取消 Windows 管理员授权。
 - `1`：外壳未预期错误。
 - `2`：内嵌安装器缺失/摘要格式错误/SHA-256 不匹配，未执行内层安装器。
 - `3`：内层安装器无法启动。
+- `4`：更新参数/版本校验失败，未启动内层安装器。
 
 ## 验证
 
 ```powershell
-# 参数转发、内嵌哈希、失败清理、退出码、倾斜边界与完整 C# 5 编译回归
+# 参数转发、交接令牌校验、进度通道解析与退化、内嵌哈希、失败清理、退出码、
+# 倾斜边界、完整 WPF 安装外壳与卸载前端 C# 5 WARN AS ERROR 编译回归
 powershell -NoProfile -ExecutionPolicy Bypass -File `
   apps/desktop/installer-shell/tests/run-tests.ps1
 
@@ -65,5 +127,5 @@ node scripts/acceptance-v266/installer-smoke.mjs <安装包绝对路径>
 ```
 
 测试脚本在 Windows 下由 `npm test` 中的 `scripts/__tests__/installer-shell.test.ts`
-自动执行。真实安装冒烟在隔离临时目录安装，不覆盖 `D:\flowtask\flowtask-desktop`
-等真实安装目录；仍会短暂接管当前用户的安装登记，因此不要与正在进行的真实安装并发运行。
+自动执行。真实安装冒烟应在隔离安装目录进行，不要与正在进行的真实安装并发运行；
+2.7.3 的覆盖更新、卸载前端与长等待验收记录见 `docs/v2.7.3-acceptance.md`。

@@ -93,6 +93,8 @@ namespace FlowTaskInstaller
         (Join-Path $shellDir 'InstallerArguments.cs'),
         (Join-Path $shellDir 'InstallerTilt.cs'),
         (Join-Path $shellDir 'InstallerLog.cs'),
+        (Join-Path $shellDir 'ProgressChannel.cs'),
+        (Join-Path $shellDir 'ProgressText.cs'),
         (Join-Path $shellDir 'InstallerEngine.cs'),
         (Join-Path $shellDir 'Ui.cs'),
         (Join-Path $shellDir 'MainWindow.cs'),

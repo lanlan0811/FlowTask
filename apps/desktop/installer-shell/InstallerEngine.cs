@@ -21,11 +21,50 @@ namespace FlowTaskInstaller
     {
         public InstallStage Stage { get; private set; }
         public string Message { get; private set; }
+        public string PhaseId { get; private set; }
+        public string ActionId { get; private set; }
+        public long? Done { get; private set; }
+        public long? Total { get; private set; }
+        public DateTime Timestamp { get; private set; }
 
         public InstallerProgress(InstallStage stage, string message)
         {
             Stage = stage;
             Message = message;
+            PhaseId = PhaseForStage(stage);
+            ActionId = string.Empty;
+            Timestamp = DateTime.UtcNow;
+        }
+
+        public InstallerProgress(
+            InstallStage stage,
+            string phaseId,
+            string actionId,
+            string message,
+            long? done,
+            long? total,
+            DateTime timestamp
+        )
+        {
+            Stage = stage;
+            PhaseId = phaseId;
+            ActionId = actionId;
+            Message = message;
+            Done = done;
+            Total = total;
+            Timestamp = timestamp;
+        }
+
+        private static string PhaseForStage(InstallStage stage)
+        {
+            switch (stage)
+            {
+                case InstallStage.PreparingTemp: return "prepare";
+                case InstallStage.Verifying: return "verify";
+                case InstallStage.Installing: return "verify";
+                case InstallStage.Cleaning: return "finish";
+                default: return "prepare";
+            }
         }
     }
 
@@ -38,6 +77,7 @@ namespace FlowTaskInstaller
         public string InstallLocation { get; set; }
         public bool CleanupComplete { get; set; }
         public InstallStage LastStage { get; set; }
+        public bool Cancelled { get; set; }
     }
 
     internal sealed class InstallerShellException : Exception
@@ -58,6 +98,11 @@ namespace FlowTaskInstaller
         private const int MaxCleanupAttempts = 20;
 
         private readonly InstallerLog _log;
+        private readonly object _processGate = new object();
+        private Process _innerProcess;
+        private bool _cancelRequested;
+        private bool _changeStarted;
+        private bool _cancelled;
 
         public InstallerEngine(InstallerLog log)
         {
@@ -69,9 +114,21 @@ namespace FlowTaskInstaller
             InstallerOutcome outcome = new InstallerOutcome();
             string tempRoot = null;
             bool installingStarted = false;
+            ProgressChannel channel = null;
+            lock (_processGate)
+            {
+                _innerProcess = null;
+                _cancelRequested = false;
+                _changeStarted = false;
+                _cancelled = false;
+            }
             try
             {
                 if (request == null) throw new ArgumentNullException("request");
+                if (!string.IsNullOrEmpty(request.ValidationError))
+                {
+                    throw new InstallerShellException(4, request.ValidationError);
+                }
                 Report(progress, InstallStage.PreparingTemp, "正在准备临时目录…");
                 tempRoot = CreateTempDirectory();
                 string innerPath = Path.Combine(tempRoot, "FlowTaskSetupEngine.exe");
@@ -95,6 +152,20 @@ namespace FlowTaskInstaller
                 _log.Info("Embedded installer SHA-256 verified: " + actualHash);
 
                 string innerArguments = InstallerArguments.BuildInnerArguments(request);
+                string session = Guid.NewGuid().ToString("N");
+                channel = new ProgressChannel(session, ProgressChannel.GetDefaultDirectory());
+                if (channel.Start())
+                {
+                    innerArguments = AddInnerArgument(
+                        innerArguments,
+                        "/flowtaskprogress=" + session
+                    );
+                }
+                else
+                {
+                    _log.Warn("Progress channel unavailable; continuing with process liveness feedback.");
+                    channel = null;
+                }
                 _log.Info(
                     "Launching embedded NSIS engine. Silent=" +
                     (request.Silent ? "yes" : "no") +
@@ -103,9 +174,39 @@ namespace FlowTaskInstaller
                     ", innerSilent=" +
                     (innerArguments.IndexOf("/S", StringComparison.OrdinalIgnoreCase) >= 0 ? "yes" : "no")
                 );
-                Report(progress, InstallStage.Installing, "正在运行 FlowTask 安装引擎…");
+                if (IsCancellationRequested())
+                {
+                    outcome.Cancelled = true;
+                    outcome.Success = false;
+                    outcome.ExitCode = 1223;
+                    outcome.ErrorMessage = "操作已取消，尚未修改程序文件。";
+                    return FinalizeOutcome(outcome, tempRoot, progress, installingStarted, channel);
+                }
+                Report(
+                    progress,
+                    InstallStage.Installing,
+                    "verify",
+                    "start-inner-engine",
+                    "正在启动安装引擎（如弹出 UAC，请确认授权）…",
+                    null,
+                    null
+                );
                 installingStarted = true;
-                int innerExitCode = RunEmbeddedInstaller(innerPath, innerArguments, tempRoot);
+                int innerExitCode = RunEmbeddedInstaller(
+                    innerPath,
+                    innerArguments,
+                    tempRoot,
+                    channel,
+                    progress
+                );
+                if (IsCancelled())
+                {
+                    outcome.Cancelled = true;
+                    outcome.Success = false;
+                    outcome.ExitCode = 1223;
+                    outcome.ErrorMessage = "操作已取消，尚未修改程序文件。";
+                    return FinalizeOutcome(outcome, tempRoot, progress, installingStarted, channel);
+                }
                 outcome.ExitCode = innerExitCode;
                 _log.Info(
                     "Embedded NSIS engine exited with code " +
@@ -115,8 +216,8 @@ namespace FlowTaskInstaller
                 if (innerExitCode != 0)
                 {
                     outcome.Success = false;
-                    outcome.ErrorMessage = "内层安装引擎返回非零退出码，安装未完成。";
-                    return FinalizeOutcome(outcome, tempRoot, progress, installingStarted);
+                    outcome.ErrorMessage = DescribeExitCode(innerExitCode);
+                    return FinalizeOutcome(outcome, tempRoot, progress, installingStarted, channel);
                 }
 
                 outcome.Success = true;
@@ -135,7 +236,7 @@ namespace FlowTaskInstaller
                 {
                     outcome.InstallLocation = installLocation;
                 }
-                return FinalizeOutcome(outcome, tempRoot, progress, installingStarted);
+                return FinalizeOutcome(outcome, tempRoot, progress, installingStarted, channel);
             }
             catch (InstallerShellException error)
             {
@@ -143,7 +244,7 @@ namespace FlowTaskInstaller
                 outcome.ExitCode = error.ExitCode;
                 outcome.ErrorMessage = error.Message;
                 _log.Error("Installer failed: " + error.Message);
-                return FinalizeOutcome(outcome, tempRoot, progress, installingStarted);
+                return FinalizeOutcome(outcome, tempRoot, progress, installingStarted, channel);
             }
             catch (Exception error)
             {
@@ -151,7 +252,7 @@ namespace FlowTaskInstaller
                 outcome.ExitCode = UnexpectedExitCode;
                 outcome.ErrorMessage = "安装准备失败：" + error.Message;
                 _log.Error("Unexpected installer failure: " + error);
-                return FinalizeOutcome(outcome, tempRoot, progress, installingStarted);
+                return FinalizeOutcome(outcome, tempRoot, progress, installingStarted, channel);
             }
         }
 
@@ -159,12 +260,26 @@ namespace FlowTaskInstaller
             InstallerOutcome outcome,
             string tempRoot,
             Action<InstallerProgress> progress,
-            bool installingStarted
+            bool installingStarted,
+            ProgressChannel channel
         )
         {
+            if (channel != null)
+            {
+                try { channel.Dispose(); }
+                catch { }
+            }
             if (!string.IsNullOrEmpty(tempRoot) && Directory.Exists(tempRoot))
             {
-                Report(progress, InstallStage.Cleaning, "正在清理临时文件…");
+                Report(
+                    progress,
+                    InstallStage.Cleaning,
+                    "finish",
+                    "cleanup-temp",
+                    "正在清理临时文件…",
+                    null,
+                    null
+                );
                 outcome.CleanupComplete = DeleteDirectory(tempRoot);
                 if (!outcome.CleanupComplete)
                 {
@@ -194,6 +309,147 @@ namespace FlowTaskInstaller
             if (progress != null)
             {
                 progress(new InstallerProgress(stage, message));
+            }
+        }
+
+        private void Report(
+            Action<InstallerProgress> progress,
+            InstallStage stage,
+            string phaseId,
+            string actionId,
+            string message,
+            long? done,
+            long? total
+        )
+        {
+            _log.Info("Stage " + stage + " (" + phaseId + "/" + actionId + "): " + message);
+            if (progress != null)
+            {
+                progress(
+                    new InstallerProgress(
+                        stage,
+                        phaseId,
+                        actionId,
+                        message,
+                        done,
+                        total,
+                        DateTime.UtcNow
+                    )
+                );
+            }
+        }
+
+        public void RequestCancel()
+        {
+            lock (_processGate)
+            {
+                if (_changeStarted) return;
+                _cancelRequested = true;
+                if (_innerProcess != null && !_innerProcess.HasExited)
+                {
+                    try
+                    {
+                        _innerProcess.Kill();
+                        _cancelled = true;
+                        _log.Info("Cancellation requested before program-file mutation; inner engine killed.");
+                    }
+                    catch (Exception error)
+                    {
+                        _log.Warn("Cancellation could not stop the inner engine: " + error.Message);
+                    }
+                }
+            }
+        }
+
+        private bool IsCancellationRequested()
+        {
+            lock (_processGate)
+            {
+                return _cancelRequested;
+            }
+        }
+
+        private bool IsCancelled()
+        {
+            lock (_processGate)
+            {
+                return _cancelled;
+            }
+        }
+
+        private static string AddInnerArgument(string arguments, string argument)
+        {
+            string raw = (arguments ?? string.Empty).Trim();
+            int dPathIndex = InstallerArguments.FindDPathParameterStart(raw);
+            if (dPathIndex >= 0)
+            {
+                return (raw.Substring(0, dPathIndex) + argument + " " + raw.Substring(dPathIndex)).TrimEnd();
+            }
+            return raw.Length == 0 ? argument : raw + " " + argument;
+        }
+
+        private static string DescribeExitCode(int exitCode)
+        {
+            switch (exitCode)
+            {
+                case 1223:
+                    return "已取消 Windows 管理员授权，程序文件未修改。";
+                case 5:
+                    return "现有安装目录、安装类型或卸载登记校验失败，程序文件未修改。";
+                case 6:
+                    return "新版本校验或目录切换失败，已自动恢复旧版本与登记。";
+                case 7:
+                    return "更新回滚未能恢复旧版本，请重新运行安装程序进行恢复。";
+                case 8:
+                    return "新版本解压失败，旧版本保持不变。";
+                case 9:
+                    return "已阻止静默降级：安装包版本低于当前已安装版本。";
+                case 10:
+                    return "磁盘空间不足，未停止应用或修改程序文件。";
+                case 11:
+                    return "更新安装包版本与预期版本不一致，已阻止运行，程序文件未修改。";
+                case 12:
+                    return "安装目录权限不足或目录不可写，未停止应用或修改程序文件。";
+                case 13:
+                    return "检测到另一个安装、更新或卸载正在进行中，已阻止本次操作，程序文件未修改。";
+                default:
+                    return "内层安装引擎返回非零退出码，安装未完成。";
+            }
+        }
+
+        private void HandleChannelEvent(ProgressEvent progressEvent, Action<InstallerProgress> progress)
+        {
+            if (progressEvent == null) return;
+            if (ProgressText.StartsMutation(progressEvent.PhaseId))
+            {
+                lock (_processGate)
+                {
+                    _changeStarted = true;
+                }
+            }
+            string message = ProgressText.ActionLabel(progressEvent.PhaseId, progressEvent.ActionId);
+            _log.Info(
+                "Inner progress " +
+                progressEvent.PhaseId +
+                "/" +
+                progressEvent.ActionId +
+                (progressEvent.Done.HasValue && progressEvent.Total.HasValue
+                    ? " (" + progressEvent.Done.Value.ToString(CultureInfo.InvariantCulture) + "/" + progressEvent.Total.Value.ToString(CultureInfo.InvariantCulture) + ")"
+                    : string.Empty)
+            );
+            if (progress != null)
+            {
+                progress(
+                    new InstallerProgress(
+                        InstallStage.Installing,
+                        progressEvent.PhaseId,
+                        progressEvent.ActionId,
+                        message,
+                        progressEvent.Done,
+                        progressEvent.Total,
+                        progressEvent.Timestamp
+                    )
+                );
             }
         }
 
@@ -301,7 +557,13 @@ namespace FlowTaskInstaller
             }
         }
 
-        private int RunEmbeddedInstaller(string executablePath, string arguments, string workingDirectory)
+        private int RunEmbeddedInstaller(
+            string executablePath,
+            string arguments,
+            string workingDirectory,
+            ProgressChannel channel,
+            Action<InstallerProgress> progress
+        )
         {
             ProcessStartInfo startInfo = new ProcessStartInfo();
             startInfo.FileName = executablePath;
@@ -309,20 +571,79 @@ namespace FlowTaskInstaller
             startInfo.WorkingDirectory = workingDirectory;
             startInfo.UseShellExecute = false;
             startInfo.CreateNoWindow = true;
+            Process process = null;
             try
             {
-                using (Process process = Process.Start(startInfo))
+                process = Process.Start(startInfo);
+                if (process == null)
                 {
-                    if (process == null)
+                    throw new InstallerShellException(
+                        LaunchFailureExitCode,
+                        "无法启动内层安装器。"
+                    );
+                }
+                lock (_processGate)
+                {
+                    _innerProcess = process;
+                    if (_cancelRequested && !_changeStarted)
                     {
-                        throw new InstallerShellException(
-                            LaunchFailureExitCode,
-                            "无法启动内层安装器。"
+                        try
+                        {
+                            process.Kill();
+                            _cancelled = true;
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+                while (!process.HasExited)
+                {
+                    if (channel != null)
+                    {
+                        channel.Poll(
+                            delegate(ProgressEvent value) { HandleChannelEvent(value, progress); }
                         );
                     }
-                    process.WaitForExit();
-                    return process.ExitCode;
+                    bool shouldKill = false;
+                    lock (_processGate)
+                    {
+                        shouldKill = _cancelRequested && !_changeStarted;
+                    }
+                    if (shouldKill)
+                    {
+                        try
+                        {
+                            if (!process.HasExited) process.Kill();
+                            lock (_processGate) { _cancelled = true; }
+                        }
+                        catch
+                        {
+                        }
+                        break;
+                    }
+                    Thread.Sleep(100);
                 }
+                try { process.WaitForExit(5000); }
+                catch { }
+                if (channel != null)
+                {
+                    channel.Poll(
+                        delegate(ProgressEvent value) { HandleChannelEvent(value, progress); }
+                    );
+                    if (channel.Degraded)
+                    {
+                        _log.Warn("Progress channel degraded; continuing with process liveness feedback.");
+                    }
+                    if (channel.SawMalformed)
+                    {
+                        _log.Warn("Progress channel contained malformed events; they were ignored.");
+                    }
+                }
+                int exitCode = 0;
+                try { exitCode = process.ExitCode; }
+                catch { }
+                return exitCode;
             }
             catch (InstallerShellException)
             {
@@ -343,6 +664,18 @@ namespace FlowTaskInstaller
                     LaunchFailureExitCode,
                     "运行内层安装器失败：" + error.Message
                 );
+            }
+            finally
+            {
+                lock (_processGate)
+                {
+                    if (ReferenceEquals(_innerProcess, process)) _innerProcess = null;
+                }
+                if (process != null)
+                {
+                    try { process.Dispose(); }
+                    catch { }
+                }
             }
         }
 

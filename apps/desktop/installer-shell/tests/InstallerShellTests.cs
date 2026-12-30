@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace FlowTaskInstaller
 {
@@ -94,9 +95,16 @@ namespace FlowTaskInstaller
                     {
                         string[] lines = File.ReadAllText(fakeLogPath).Split(new string[] { "\n" }, StringSplitOptions.None);
                         string expectedArguments = "--updated /S /allusers /D=" + dPath;
+                        string forwarded = InstallerArguments.ExtractRawArguments(lines[0]);
+                        Match sessionMatch = Regex.Match(forwarded, " /flowtaskprogress=([0-9a-f]{32})(?= |$)");
+                        Check(sessionMatch.Success, "embedded engine receives a validated progress session");
+                        if (sessionMatch.Success)
+                        {
+                            forwarded = forwarded.Remove(sessionMatch.Index, sessionMatch.Length).TrimEnd();
+                        }
                         Equal(
                             expectedArguments,
-                            InstallerArguments.ExtractRawArguments(lines[0]),
+                            forwarded,
                             "arguments forwarded exactly with mode before trailing /D="
                         );
                         Check(
@@ -223,6 +231,99 @@ namespace FlowTaskInstaller
             );
             InstallerTilt.Compute(double.NaN, double.PositiveInfinity, out rotateX, out rotateY);
             Check(rotateX == 0 && rotateY == 0, "non-finite pointer input resets tilt to level");
+
+            Check(InstallerArguments.IsValidToken(new string('a', 32)), "handoff token accepts 32 hex characters");
+            Check(!InstallerArguments.IsValidToken(new string('a', 31)), "handoff token rejects wrong length");
+            Check(!InstallerArguments.IsValidToken(new string('g', 32)), "handoff token rejects non-hex characters");
+            Check(!InstallerArguments.IsValidToken("../" + new string('a', 29)), "handoff token rejects traversal text");
+            Check(UninstallArguments.Quote("C:\\A B") == "\"C:\\A B\"", "uninstall arguments quote paths with spaces");
+
+            Check(
+                ProgressText.StartsMutation("stop") &&
+                    ProgressText.StartsMutation("stage") &&
+                    ProgressText.StartsMutation("switch") &&
+                    ProgressText.StartsMutation("remove"),
+                "mutation phases disable cancellation"
+            );
+            Check(
+                !ProgressText.StartsMutation("prepare") &&
+                    !ProgressText.StartsMutation("verify") &&
+                    !ProgressText.StartsMutation("finish"),
+                "preparation and verification phases remain cancellable"
+            );
+            Check(
+                ProgressText.IsKnownPhase(OperationKind.Update, "wait_exit") &&
+                    ProgressText.IsKnownPhase(OperationKind.Update, "stage") &&
+                    ProgressText.IsKnownPhase(OperationKind.Install, "extract") &&
+                    ProgressText.IsKnownPhase(OperationKind.Uninstall, "remove"),
+                "operation-specific progress phases are defined"
+            );
+            Check(
+                ProgressText.ActionLabel("verify", "wait-for-app-exit").Contains("退出") &&
+                    ProgressText.ActionLabel("stage", "extract-to-staging").Contains("暂存"),
+                "progress action labels describe the current system step"
+            );
+
+            string progressDir = Path.Combine(Path.GetTempPath(), "flowtask-progress-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(progressDir);
+            try
+            {
+                string session = new string('a', 32);
+                using (ProgressChannel channel = new ProgressChannel(session, progressDir))
+                {
+                    Check(channel.Start(), "progress channel starts for a valid session");
+                    File.AppendAllText(
+                        channel.FilePath,
+                        "FT1|" + session + "|stage|extract-to-staging|3|10|0\r\n",
+                        new System.Text.UTF8Encoding(false)
+                    );
+                    List<ProgressEvent> events = new List<ProgressEvent>();
+                    int count = channel.Poll(delegate(ProgressEvent value) { events.Add(value); });
+                    Check(count == 1 && events.Count == 1, "progress channel emits a complete event");
+                    Check(
+                        events.Count == 1 &&
+                            events[0].PhaseId == "stage" &&
+                            events[0].ActionId == "extract-to-staging" &&
+                            events[0].Done == 3 &&
+                            events[0].Total == 10,
+                        "progress channel preserves phase, action and measured counts"
+                    );
+                    Check(channel.Poll(null) == 0, "progress channel does not re-emit consumed events");
+                    File.AppendAllText(
+                        channel.FilePath,
+                        "FT1|" + session + "|verify|bad action|1|2|0\r\n" +
+                            "FT1|" + new string('b', 32) + "|stage|wrong-session|1|2|0\r\n" +
+                            "FT1|" + session + "|finish|complete|||0\r\n",
+                        new System.Text.UTF8Encoding(false)
+                    );
+                    int second = channel.Poll(null);
+                    Check(second == 1, "progress channel ignores malformed and foreign-session events");
+                    Check(channel.SawMalformed, "progress channel reports malformed lines");
+                }
+                string blockedDirectory = Path.Combine(progressDir, "not-a-directory");
+                File.WriteAllText(blockedDirectory, "x");
+                using (ProgressChannel unavailable = new ProgressChannel(new string('c', 32), blockedDirectory))
+                {
+                    Check(!unavailable.Start(), "progress channel degrades when its directory cannot be created");
+                    Check(unavailable.Degraded, "degraded progress channel is flagged without throwing");
+                    Check(unavailable.Poll(null) == 0, "degraded progress channel keeps the operation running");
+                }
+                bool rejected = false;
+                try
+                {
+                    new ProgressChannel("../not-a-session", progressDir);
+                }
+                catch (ArgumentException)
+                {
+                    rejected = true;
+                }
+                Check(rejected, "progress channel rejects unsafe session identifiers");
+            }
+            finally
+            {
+                try { Directory.Delete(progressDir, true); }
+                catch { }
+            }
 
             return _failures;
         }

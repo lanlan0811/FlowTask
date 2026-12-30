@@ -30,7 +30,8 @@ namespace FlowTaskInstaller
 
         private sealed class StepVisual
         {
-            public InstallStage Stage;
+            public string PhaseId;
+            public int Index;
             public Grid Marker;
             public TextBlock Label;
             public TextBlock State;
@@ -99,10 +100,27 @@ namespace FlowTaskInstaller
         private Button _defaultButton;
 
         private TextBlock _progressMessage;
+        private TextBlock _elapsedText;
+        private TextBlock _progressCountText;
+        private TextBlock _waitHintText;
+        private TextBlock _waitDetailText;
+        private StackPanel _waitActions;
+        private Button _cancelButton;
+        private Button _viewLogButton;
+        private Button _copyDiagButton;
         private Border _progressTrack;
         private Border _progressBar;
         private TranslateTransform _progressBarTransform;
         private readonly List<StepVisual> _progressSteps = new List<StepVisual>();
+        private readonly HashSet<string> _reachedPhases = new HashSet<string>(StringComparer.Ordinal);
+        private readonly DispatcherTimer _elapsedTimer;
+        private DateTime _operationStartedAt;
+        private DateTime _lastProgressAt;
+        private string _currentPhaseId = "prepare";
+        private bool _changeStarted;
+        private bool _cancelRequested;
+        private bool _closeAfterCancel;
+        private bool _awaitingElevation;
 
         private CheckBox _completeLaunchCheck;
         private TextBlock _completeNotice;
@@ -111,6 +129,42 @@ namespace FlowTaskInstaller
         public int FinalExitCode
         {
             get { return _finalExitCode; }
+        }
+
+        private bool IsUpdateOperation
+        {
+            get
+            {
+                return _request != null ? _request.UpdateIntent : _arguments.IsUpdate;
+            }
+        }
+
+        private bool IsRepairOperation
+        {
+            get
+            {
+                return _request != null
+                    ? (_request.UpdateIntent && string.Equals(_request.ExistingVersion, BuildInfo.Version, StringComparison.OrdinalIgnoreCase))
+                    : _arguments.IsRepair;
+            }
+        }
+
+        private OperationKind CurrentOperationKind
+        {
+            get
+            {
+                if (!IsUpdateOperation) return OperationKind.Install;
+                return IsRepairOperation ? OperationKind.Repair : OperationKind.Update;
+            }
+        }
+
+        private string OperationNoun
+        {
+            get
+            {
+                if (!IsUpdateOperation) return "安装";
+                return IsRepairOperation ? "修复" : "更新";
+            }
         }
 
         public MainWindow(InstallerArguments arguments, InstallerLog log)
@@ -123,6 +177,9 @@ namespace FlowTaskInstaller
             _motionEnabled = SystemParameters.ClientAreaAnimation && !_highContrast;
             _windowShadowEffect = Ui.Shadow(38, 12, 0.28);
             _plateShadowEffect = Ui.Shadow(26, 8, 0.18);
+            _elapsedTimer = new DispatcherTimer(DispatcherPriority.Background);
+            _elapsedTimer.Interval = TimeSpan.FromSeconds(1);
+            _elapsedTimer.Tick += OnElapsedTick;
 
             Title = "简程 FlowTask 安装程序";
             Width = 940;
@@ -645,34 +702,39 @@ namespace FlowTaskInstaller
             else view = BuildFailedView();
 
             _stageCard.Child = view;
-            _closeButton.IsEnabled = _state != ShellState.Installing;
+            _closeButton.IsEnabled = _state != ShellState.Installing || !_changeStarted;
             AnimateStageView(view);
         }
 
         private void UpdateHeader()
         {
-            bool existing = _arguments.ExistingMode.HasValue;
+            bool update = IsUpdateOperation;
+            string noun = OperationNoun;
             if (_state == ShellState.Preparing)
             {
-                _mainTitle.Text = existing ? "升级简程 FlowTask" : "安装简程 FlowTask";
-                _mainSubtitle.Text = existing
-                    ? "检测到已有 FlowTask 安装。升级会沿用现有安装类型与位置，本地任务、设置和插件保持不变。"
+                _mainTitle.Text = update ? noun + "简程 FlowTask" : "安装简程 FlowTask";
+                _mainSubtitle.Text = update
+                    ? "检测到同一目录、同一安装类型的已有 FlowTask。将先校验并暂存完整新版本，再切换程序目录；本地任务、设置、插件和本机数据保持不变。"
                     : "把 FlowTask 安装到这台电脑。安装过程保留本地数据，不会上传任何任务或设置。";
             }
             else if (_state == ShellState.Installing)
             {
-                _mainTitle.Text = "正在安装 FlowTask";
-                _mainSubtitle.Text = "窗口会在内层安装引擎返回真实退出码后切换状态。安装期间不能关闭窗口，避免留下半安装状态。";
+                _mainTitle.Text = "正在" + noun + " FlowTask";
+                _mainSubtitle.Text = update
+                    ? "正在校验、暂存并切换程序目录。进入变更阶段后不能关闭窗口；如果失败会自动恢复旧版本与登记。"
+                    : "窗口会在内层安装引擎返回真实退出码后切换状态。进入变更阶段后不能关闭窗口，避免留下半安装状态。";
             }
             else if (_state == ShellState.Complete)
             {
-                _mainTitle.Text = existing ? "升级已完成" : "安装已完成";
-                _mainSubtitle.Text = "简程 FlowTask 已可以使用。你可以选择立即启动；本地任务、设置和插件保持不变。";
+                _mainTitle.Text = noun + "已完成";
+                _mainSubtitle.Text = update
+                    ? "新版本已通过切换后核对并可以使用。上一版本备份会在新版本首次正常启动后清理；本地任务、设置与插件保持不变。"
+                    : "简程 FlowTask 已可以使用。你可以选择立即启动；本地任务、设置与插件保持不变。";
             }
             else
             {
-                _mainTitle.Text = "安装没有完成";
-                _mainSubtitle.Text = "内层安装引擎返回了真实退出码。请查看日志与错误信息，修复后可以重试。";
+                _mainTitle.Text = noun + "没有完成";
+                _mainSubtitle.Text = "内层安装引擎返回了真实退出码。请查看日志与错误信息；修复原因后可以重试。";
             }
         }
 
@@ -683,25 +745,25 @@ namespace FlowTaskInstaller
             string strongKey;
             if (_state == ShellState.Preparing)
             {
-                label = _arguments.ExistingMode.HasValue ? "准备升级" : "准备就绪";
+                label = IsUpdateOperation ? "准备" + OperationNoun : "准备就绪";
                 softKey = Ui.KeyAccentSoft;
                 strongKey = Ui.KeyAccent;
             }
             else if (_state == ShellState.Installing)
             {
-                label = "正在安装";
+                label = "正在" + OperationNoun;
                 softKey = Ui.KeyWarningSoft;
                 strongKey = Ui.KeyWarning;
             }
             else if (_state == ShellState.Complete)
             {
-                label = "安装完成";
+                label = OperationNoun + "完成";
                 softKey = Ui.KeySuccessSoft;
                 strongKey = Ui.KeySuccess;
             }
             else
             {
-                label = "安装失败";
+                label = OperationNoun + "失败";
                 softKey = Ui.KeyDangerSoft;
                 strongKey = Ui.KeyDanger;
             }
@@ -730,7 +792,23 @@ namespace FlowTaskInstaller
         private FrameworkElement BuildPrepareView()
         {
             StackPanel root = new StackPanel();
-            if (_arguments.ExplicitMode.HasValue)
+            if (IsUpdateOperation)
+            {
+                string fromVersion = string.IsNullOrEmpty(_arguments.ExistingVersion)
+                    ? "未知版本"
+                    : "v" + _arguments.ExistingVersion;
+                string title = IsRepairOperation
+                    ? "修复简程 FlowTask " + fromVersion
+                    : "从 " + fromVersion + " 更新到 v" + BuildInfo.Version;
+                string description =
+                    "安装位置：" +
+                    (_arguments.ExistingLocation ?? "未知") +
+                    "\n安装类型：" +
+                    (_arguments.ExistingMode.HasValue ? ModeLabel(_arguments.ExistingMode.Value) : "未知") +
+                    "\n只替换程序文件与卸载登记；任务、设置、插件和本机数据保持不变。";
+                root.Children.Add(BuildModeCard(title, description));
+            }
+            else if (_arguments.ExplicitMode.HasValue)
             {
                 root.Children.Add(
                     BuildModeCard(
@@ -778,7 +856,16 @@ namespace FlowTaskInstaller
             note.SetResourceReference(Border.BorderBrushProperty, Ui.KeyOptionBorder);
             StackPanel noteCopy = new StackPanel();
             string noteText;
-            if (_arguments.ExplicitMode.HasValue)
+            if (IsUpdateOperation)
+            {
+                noteText =
+                    "更新只适用于原目录、原安装类型，不会调用旧卸载器。开始后可能因解压、磁盘写入、安全软件扫描或等待系统授权而较慢，请保持窗口开启。";
+                if (_arguments.ExistingMode == InstallMode.AllUsers || _arguments.ExplicitMode == InstallMode.AllUsers)
+                {
+                    noteText += " 此安装类型会请求 Windows 管理员授权（UAC）；取消授权不会修改程序文件。";
+                }
+            }
+            else if (_arguments.ExplicitMode.HasValue)
             {
                 noteText = _arguments.ExistingMode.HasValue
                     ? "已有安装将被升级，本地任务、设置与插件保持不变。安装类型由启动参数指定，本窗口不会修改它。"
@@ -793,7 +880,7 @@ namespace FlowTaskInstaller
             }
             else
             {
-                noteText = "未检测到已有安装。新安装默认仅为你安装，也可以选择为这台电脑上的所有用户安装。";
+                noteText = "未检测到已有安装。新安装默认仅为你安装，也可以选择为这台电脑上的所有用户安装；选择所有用户时会请求 Windows 管理员授权（UAC）。";
             }
             noteCopy.Children.Add(Ui.Text(noteText, 11.5, Ui.KeyMuted, FontWeights.Normal, true, 18.5));
             note.Child = noteCopy;
@@ -817,7 +904,9 @@ namespace FlowTaskInstaller
             Grid.SetColumn(cancel, 0);
             actions.Children.Add(cancel);
 
-            string primaryLabel = _arguments.ExistingMode.HasValue ? "升级 FlowTask" : "安装 FlowTask";
+            string primaryLabel = IsUpdateOperation
+                ? (IsRepairOperation ? "修复 FlowTask" : "更新 FlowTask")
+                : "安装 FlowTask";
             Button install = Ui.CreateButton(primaryLabel, Ui.IconDownload, true, false, "install-button", _motionEnabled);
             install.Click += OnInstallClick;
             install.HorizontalAlignment = HorizontalAlignment.Right;
@@ -904,11 +993,16 @@ namespace FlowTaskInstaller
             AutomationProperties.SetAutomationId(_progressMessage, "install-phase");
             root.Children.Add(_progressMessage);
 
+            _elapsedText = Ui.Text("已耗时 00:00", 11.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            _elapsedText.Margin = new Thickness(0, 5, 0, 0);
+            AutomationProperties.SetAutomationId(_elapsedText, "elapsed-time");
+            root.Children.Add(_elapsedText);
+
             _progressTrack = new Border();
             _progressTrack.Height = 8;
             _progressTrack.CornerRadius = new CornerRadius(5);
             _progressTrack.ClipToBounds = true;
-            _progressTrack.Margin = new Thickness(0, 14, 0, 0);
+            _progressTrack.Margin = new Thickness(0, 12, 0, 0);
             _progressTrack.SetResourceReference(Border.BackgroundProperty, Ui.KeyTrack);
             _progressBar = new Border();
             _progressBar.Height = 8;
@@ -925,33 +1019,78 @@ namespace FlowTaskInstaller
             };
             root.Children.Add(_progressTrack);
 
+            _progressCountText = Ui.Text(string.Empty, 11.5, Ui.KeyMuted, FontWeights.Normal, false, 0);
+            _progressCountText.Margin = new Thickness(0, 7, 0, 0);
+            _progressCountText.Visibility = Visibility.Collapsed;
+            root.Children.Add(_progressCountText);
+
             StackPanel steps = new StackPanel();
-            steps.Margin = new Thickness(0, 20, 0, 0);
-            AddProgressStep(steps, InstallStage.PreparingTemp, "准备临时目录");
-            AddProgressStep(steps, InstallStage.Verifying, "校验内层安装器");
-            AddProgressStep(steps, InstallStage.Installing, "运行内层 NSIS 安装引擎");
-            AddProgressStep(steps, InstallStage.Cleaning, "清理临时文件");
+            steps.Margin = new Thickness(0, 14, 0, 0);
+            string[] phases = ProgressText.PhasesFor(CurrentOperationKind);
+            for (int index = 0; index < phases.Length; index++)
+            {
+                AddProgressStep(steps, phases[index], index, ProgressText.PhaseLabel(phases[index]));
+            }
             root.Children.Add(steps);
 
+            _waitHintText = Ui.Text(string.Empty, 12, Ui.KeyText, FontWeights.SemiBold, true, 18);
+            _waitHintText.Margin = new Thickness(0, 10, 0, 0);
+            _waitHintText.Visibility = Visibility.Collapsed;
+            AutomationProperties.SetAutomationId(_waitHintText, "wait-hint");
+            root.Children.Add(_waitHintText);
+
+            _waitDetailText = Ui.Text(string.Empty, 11.5, Ui.KeyMuted, FontWeights.Normal, true, 18);
+            _waitDetailText.Margin = new Thickness(0, 4, 0, 0);
+            _waitDetailText.Visibility = Visibility.Collapsed;
+            root.Children.Add(_waitDetailText);
+
+            _waitActions = new StackPanel();
+            _waitActions.Orientation = Orientation.Horizontal;
+            _waitActions.Margin = new Thickness(0, 8, 0, 0);
+            _waitActions.Visibility = Visibility.Collapsed;
+            _viewLogButton = Ui.CreateButton("查看最近日志", Ui.IconFolder, false, false, "view-log-button", _motionEnabled);
+            _viewLogButton.Height = 32;
+            _viewLogButton.FontSize = 11.5;
+            _viewLogButton.Margin = new Thickness(0, 0, 8, 0);
+            _viewLogButton.Click += delegate { OpenLogFile(); };
+            _waitActions.Children.Add(_viewLogButton);
+            _copyDiagButton = Ui.CreateButton("复制诊断信息", null, false, false, "copy-diagnostics-button", _motionEnabled);
+            _copyDiagButton.Height = 32;
+            _copyDiagButton.FontSize = 11.5;
+            _copyDiagButton.Click += delegate { CopyDiagnostics(); };
+            _waitActions.Children.Add(_copyDiagButton);
+            root.Children.Add(_waitActions);
+
+            _cancelButton = Ui.CreateButton("取消", null, false, false, "cancel-running-button", _motionEnabled);
+            _cancelButton.Height = 32;
+            _cancelButton.FontSize = 11.5;
+            _cancelButton.HorizontalAlignment = HorizontalAlignment.Left;
+            _cancelButton.Margin = new Thickness(0, 8, 0, 0);
+            _cancelButton.Click += OnCancelClick;
+            _cancelButton.IsEnabled = !_changeStarted && !_cancelRequested;
+            _cancelButton.Visibility = _changeStarted ? Visibility.Collapsed : Visibility.Visible;
+            root.Children.Add(_cancelButton);
+
             TextBlock note = Ui.Text(
-                "进度条为不确定进度，不显示虚假百分比。安装中的窗口不可关闭或取消；完成后会显示真实退出码或可选的启动入口。",
+                "只有引擎提供可测量的完成量与总量时才显示比例，否则只显示真实阶段、当前动作与已耗时。进入停止占用或文件变更阶段后不能关闭或取消；完成后不会自动关闭。",
                 11.5,
                 Ui.KeyMuted,
                 FontWeights.Normal,
                 true,
                 18.5
             );
-            note.Margin = new Thickness(0, 14, 0, 0);
+            note.Margin = new Thickness(0, 10, 0, 0);
             root.Children.Add(note);
 
-            UpdateProgressSteps(InstallStage.PreparingTemp);
+            UpdateProgressSteps(_currentPhaseId);
+            UpdateElapsedText();
             return root;
         }
 
-        private void AddProgressStep(StackPanel host, InstallStage stage, string label)
+        private void AddProgressStep(StackPanel host, string phaseId, int index, string label)
         {
             Grid row = new Grid();
-            row.Margin = new Thickness(0, 0, 0, 11);
+            row.Margin = new Thickness(0, 0, 0, 8);
             ColumnDefinition markerColumn = new ColumnDefinition();
             markerColumn.Width = new GridLength(28);
             ColumnDefinition labelColumn = new ColumnDefinition();
@@ -979,7 +1118,8 @@ namespace FlowTaskInstaller
             row.Children.Add(stateBlock);
 
             StepVisual visual = new StepVisual();
-            visual.Stage = stage;
+            visual.PhaseId = phaseId;
+            visual.Index = index;
             visual.Marker = marker;
             visual.Label = labelBlock;
             visual.State = stateBlock;
@@ -987,20 +1127,52 @@ namespace FlowTaskInstaller
             host.Children.Add(row);
         }
 
-        private void UpdateProgressSteps(InstallStage activeStage)
+        private void UpdateProgressSteps(string activePhaseId)
         {
+            int activeIndex = 0;
+            string[] phases = ProgressText.PhasesFor(CurrentOperationKind);
+            for (int index = 0; index < phases.Length; index++)
+            {
+                if (string.Equals(phases[index], activePhaseId, StringComparison.Ordinal))
+                {
+                    activeIndex = index;
+                    break;
+                }
+            }
             for (int index = 0; index < _progressSteps.Count; index++)
             {
                 StepVisual step = _progressSteps[index];
-                int compare = ((int)step.Stage).CompareTo((int)activeStage);
+                int compare = step.Index.CompareTo(activeIndex);
                 step.Marker.Children.Clear();
                 if (compare < 0)
                 {
-                    step.Marker.Children.Add(Ui.Icon(Ui.IconCheck, 14, Ui.KeySuccess, 2.3, false));
-                    step.Label.FontWeight = FontWeights.Normal;
-                    step.Label.SetResourceReference(TextBlock.ForegroundProperty, Ui.KeyMuted);
-                    step.State.Text = "已完成";
-                    step.State.SetResourceReference(TextBlock.ForegroundProperty, Ui.KeySuccess);
+                    if (_reachedPhases.Contains(step.PhaseId))
+                    {
+                        step.Marker.Children.Add(Ui.Icon(Ui.IconCheck, 14, Ui.KeySuccess, 2.3, false));
+                        step.Label.FontWeight = FontWeights.Normal;
+                        step.Label.SetResourceReference(TextBlock.ForegroundProperty, Ui.KeyMuted);
+                        step.State.Text = "已完成";
+                        step.State.SetResourceReference(TextBlock.ForegroundProperty, Ui.KeySuccess);
+                    }
+                    else
+                    {
+                        // The engine never reported this phase (for example an old
+                        // inner engine without the progress protocol).  Do not
+                        // claim progress that did not happen.
+                        Ellipse skipped = new Ellipse();
+                        skipped.Width = 14;
+                        skipped.Height = 14;
+                        skipped.StrokeThickness = 1.4;
+                        skipped.HorizontalAlignment = HorizontalAlignment.Center;
+                        skipped.VerticalAlignment = VerticalAlignment.Center;
+                        skipped.Opacity = 0.5;
+                        skipped.SetResourceReference(Shape.StrokeProperty, Ui.KeyMuted);
+                        step.Marker.Children.Add(skipped);
+                        step.Label.FontWeight = FontWeights.Normal;
+                        step.Label.SetResourceReference(TextBlock.ForegroundProperty, Ui.KeyMuted);
+                        step.State.Text = "未执行";
+                        step.State.SetResourceReference(TextBlock.ForegroundProperty, Ui.KeyMuted);
+                    }
                 }
                 else if (compare == 0)
                 {
@@ -1047,11 +1219,62 @@ namespace FlowTaskInstaller
         {
             if (_state != ShellState.Installing || progress == null) return;
             _lastStageMessage = progress.Message;
+            _lastProgressAt = DateTime.UtcNow;
+            if (!string.IsNullOrEmpty(progress.PhaseId))
+            {
+                _currentPhaseId = progress.PhaseId;
+                _reachedPhases.Add(progress.PhaseId);
+            }
+            if (ProgressText.StartsMutation(progress.PhaseId))
+            {
+                _changeStarted = true;
+            }
+            if (
+                IsUpdateOperation &&
+                progress.ActionId == "start-inner-engine"
+            )
+            {
+                // The update transaction starts writing its operation marker and
+                // registry snapshot as soon as the inner engine is launched, so
+                // cancellation is no longer safe from this point on.
+                _changeStarted = true;
+            }
+            if (
+                progress.ActionId != "prepare-temp" &&
+                progress.ActionId != "validate-inner" &&
+                progress.ActionId != "start-inner-engine" &&
+                progress.ActionId != "cleanup-temp"
+            )
+            {
+                _awaitingElevation = false;
+            }
             if (_progressMessage != null)
             {
                 _progressMessage.Text = progress.Message;
-                UpdateProgressSteps(progress.Stage);
+                UpdateProgressSteps(_currentPhaseId);
             }
+            if (_progressCountText != null)
+            {
+                if (progress.Done.HasValue && progress.Total.HasValue && progress.Total.Value > 0)
+                {
+                    int percent = (int)Math.Floor((double)progress.Done.Value * 100.0 / progress.Total.Value);
+                    _progressCountText.Text =
+                        "已处理 " +
+                        progress.Done.Value.ToString(CultureInfo.InvariantCulture) +
+                        " / " +
+                        progress.Total.Value.ToString(CultureInfo.InvariantCulture) +
+                        "（" +
+                        percent.ToString(CultureInfo.InvariantCulture) +
+                        "%）";
+                    _progressCountText.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    _progressCountText.Visibility = Visibility.Collapsed;
+                }
+            }
+            UpdateElapsedText();
+            UpdateWaitFeedback();
         }
 
         private FrameworkElement BuildCompleteView()
@@ -1077,7 +1300,16 @@ namespace FlowTaskInstaller
             summary.Children.Add(badge);
 
             StackPanel copy = new StackPanel();
-            copy.Children.Add(Ui.Text("FlowTask v" + BuildInfo.Version + " 已可以使用", 14, Ui.KeyText, FontWeights.SemiBold, false, 0));
+            copy.Children.Add(
+                Ui.Text(
+                    "FlowTask v" + BuildInfo.Version + (IsUpdateOperation ? " 已更新并可以使用" : " 已可以使用"),
+                    14,
+                    Ui.KeyText,
+                    FontWeights.SemiBold,
+                    false,
+                    0
+                )
+            );
             string location = _outcome != null && !string.IsNullOrEmpty(_outcome.InstallLocation)
                 ? _outcome.InstallLocation
                 : "开始菜单与桌面快捷方式已创建。";
@@ -1152,11 +1384,11 @@ namespace FlowTaskInstaller
             summary.Children.Add(badge);
 
             StackPanel copy = new StackPanel();
-            copy.Children.Add(Ui.Text("安装未完成", 15, Ui.KeyText, FontWeights.SemiBold, false, 0));
+            copy.Children.Add(Ui.Text(OperationNoun + "未完成", 15, Ui.KeyText, FontWeights.SemiBold, false, 0));
             TextBlock error = Ui.Text(
                 _outcome != null && !string.IsNullOrEmpty(_outcome.ErrorMessage)
                     ? _outcome.ErrorMessage
-                    : "安装程序遇到了未知错误。",
+                    : OperationNoun + "程序遇到了未知错误。",
                 12.5,
                 Ui.KeyMuted,
                 FontWeights.Normal,
@@ -1244,7 +1476,7 @@ namespace FlowTaskInstaller
             close.Click += delegate { Close(); };
             Grid.SetColumn(close, 0);
             actions.Children.Add(close);
-            Button retry = Ui.CreateButton("重试安装", Ui.IconRefresh, true, false, "retry-button", _motionEnabled);
+            Button retry = Ui.CreateButton("重试" + OperationNoun, Ui.IconRefresh, true, false, "retry-button", _motionEnabled);
             retry.Click += OnRetryClick;
             retry.HorizontalAlignment = HorizontalAlignment.Right;
             Grid.SetColumn(retry, 2);
@@ -1313,10 +1545,24 @@ namespace FlowTaskInstaller
                 : _selectedMode;
             _request = _arguments.CreateRequest(_selectedMode);
             _lastStageMessage = "正在准备临时目录…";
+            _operationStartedAt = DateTime.UtcNow;
+            _lastProgressAt = _operationStartedAt;
+            _changeStarted = false;
+            _cancelRequested = false;
+            _closeAfterCancel = false;
+            _currentPhaseId = "prepare";
+            _reachedPhases.Clear();
+            _reachedPhases.Add("prepare");
+            _awaitingElevation =
+                _request.RequestedMode == InstallMode.AllUsers ||
+                _arguments.ExistingMode == InstallMode.AllUsers;
             _state = ShellState.Installing;
+            _elapsedTimer.Start();
             RenderState();
             _log.Info(
-                "User started interactive install. Selected mode=" +
+                "User started interactive " +
+                OperationNoun +
+                ". Selected mode=" +
                 _selectedMode +
                 ", existingMode=" +
                 (_arguments.ExistingMode.HasValue ? _arguments.ExistingMode.Value.ToString() : "none")
@@ -1341,11 +1587,25 @@ namespace FlowTaskInstaller
                 outcome = new InstallerOutcome();
                 outcome.Success = false;
                 outcome.ExitCode = 1;
-                outcome.ErrorMessage = "安装过程发生未预期错误：" + error.Message;
+                outcome.ErrorMessage = OperationNoun + "过程发生未预期错误：" + error.Message;
                 outcome.LogPath = _log.FilePath;
             }
 
             _outcome = outcome;
+            _elapsedTimer.Stop();
+            if (outcome.Cancelled)
+            {
+                _finalExitCode = 0;
+                _lastStageMessage = "操作已取消，尚未修改程序文件。";
+                _state = ShellState.Preparing;
+                if (_closeAfterCancel)
+                {
+                    Close();
+                    return;
+                }
+                RenderState();
+                return;
+            }
             if (outcome.Success)
             {
                 _finalExitCode = 0;
@@ -1412,6 +1672,136 @@ namespace FlowTaskInstaller
             }
         }
 
+        private void OpenLogFile()
+        {
+            string logPath = _outcome != null && !string.IsNullOrEmpty(_outcome.LogPath) ? _outcome.LogPath : _log.FilePath;
+            if (string.IsNullOrEmpty(logPath) || !File.Exists(logPath))
+            {
+                OpenLogFolder();
+                return;
+            }
+            try
+            {
+                ProcessStartInfo startInfo = new ProcessStartInfo();
+                startInfo.FileName = logPath;
+                startInfo.UseShellExecute = true;
+                Process.Start(startInfo);
+            }
+            catch (Exception error)
+            {
+                _log.Warn("Could not open log file: " + error.Message);
+                OpenLogFolder();
+            }
+        }
+
+        private void CopyDiagnostics()
+        {
+            try
+            {
+                TimeSpan elapsed = DateTime.UtcNow - _operationStartedAt;
+                string diagnostics =
+                    "FlowTask " + OperationNoun + " 诊断信息" + Environment.NewLine +
+                    "版本：" + BuildInfo.Version + Environment.NewLine +
+                    "阶段：" + ProgressText.PhaseLabel(_currentPhaseId) + Environment.NewLine +
+                    "当前动作：" + (_lastStageMessage ?? string.Empty) + Environment.NewLine +
+                    "已耗时：" + FormatElapsed(elapsed) + Environment.NewLine +
+                    "退出码：" + (_outcome != null ? _outcome.ExitCode.ToString(CultureInfo.InvariantCulture) : "尚未结束") + Environment.NewLine +
+                    "日志：" + (_outcome != null && !string.IsNullOrEmpty(_outcome.LogPath) ? _outcome.LogPath : _log.FilePath);
+                Clipboard.SetText(diagnostics);
+                if (_waitDetailText != null)
+                {
+                    _waitDetailText.Text = "诊断信息已复制到剪贴板。";
+                    _waitDetailText.Visibility = Visibility.Visible;
+                }
+            }
+            catch (Exception error)
+            {
+                _log.Warn("Could not copy diagnostics: " + error.Message);
+            }
+        }
+
+        private void OnCancelClick(object sender, RoutedEventArgs eventArgs)
+        {
+            if (_state != ShellState.Installing || _changeStarted || _cancelRequested) return;
+            _cancelRequested = true;
+            _engine.RequestCancel();
+            _lastStageMessage = "正在取消，尚未修改程序文件…";
+            if (_progressMessage != null) _progressMessage.Text = _lastStageMessage;
+            _log.Info("User requested cancellation before the mutation boundary.");
+            UpdateWaitFeedback();
+        }
+
+        private void OnElapsedTick(object sender, EventArgs eventArgs)
+        {
+            UpdateElapsedText();
+            UpdateWaitFeedback();
+        }
+
+        private void UpdateElapsedText()
+        {
+            if (_elapsedText == null) return;
+            TimeSpan elapsed = DateTime.UtcNow - _operationStartedAt;
+            if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+            _elapsedText.Text = "已耗时 " + FormatElapsed(elapsed);
+        }
+
+        private static string FormatElapsed(TimeSpan elapsed)
+        {
+            if (elapsed.TotalHours >= 1)
+            {
+                return ((int)elapsed.TotalHours).ToString("00", CultureInfo.InvariantCulture) +
+                    ":" + elapsed.Minutes.ToString("00", CultureInfo.InvariantCulture) +
+                    ":" + elapsed.Seconds.ToString("00", CultureInfo.InvariantCulture);
+            }
+            return elapsed.Minutes.ToString("00", CultureInfo.InvariantCulture) +
+                ":" + elapsed.Seconds.ToString("00", CultureInfo.InvariantCulture);
+        }
+
+        private void UpdateWaitFeedback()
+        {
+            if (_state != ShellState.Installing) return;
+            if (_cancelButton != null)
+            {
+                _cancelButton.Visibility = _changeStarted ? Visibility.Collapsed : Visibility.Visible;
+                _cancelButton.IsEnabled = !_changeStarted && !_cancelRequested;
+            }
+            double idleSeconds = Math.Max(0.0, (DateTime.UtcNow - _lastProgressAt).TotalSeconds);
+            if (_waitHintText != null)
+            {
+                if (_awaitingElevation && !_changeStarted)
+                {
+                    _waitHintText.Text = "正在等待系统授权（如已弹出 UAC，请确认）。";
+                    _waitHintText.Visibility = Visibility.Visible;
+                }
+                else if (idleSeconds >= 8.0)
+                {
+                    _waitHintText.Text = "安装引擎仍在运行，正在等待当前系统步骤完成。";
+                    _waitHintText.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    _waitHintText.Visibility = Visibility.Collapsed;
+                }
+            }
+            if (_waitDetailText != null)
+            {
+                if (idleSeconds >= 25.0)
+                {
+                    _waitDetailText.Text =
+                        "请检查 UAC 授权、关闭占用应用、磁盘空间或安全软件；程序不会自动判定失败，也不会强杀进程。";
+                    _waitDetailText.Visibility = Visibility.Visible;
+                }
+                else if (idleSeconds < 8.0)
+                {
+                    _waitDetailText.Visibility = Visibility.Collapsed;
+                }
+            }
+            if (_waitActions != null)
+            {
+                _waitActions.Visibility = idleSeconds >= 8.0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
         private static string FormatExitCode(int code)
         {
             uint unsigned = unchecked((uint)code);
@@ -1425,6 +1815,14 @@ namespace FlowTaskInstaller
 
         private void OnCloseClick(object sender, RoutedEventArgs eventArgs)
         {
+            if (_state == ShellState.Installing)
+            {
+                if (_changeStarted) return;
+                _closeAfterCancel = true;
+                _cancelRequested = true;
+                _engine.RequestCancel();
+                return;
+            }
             Close();
         }
 
@@ -1448,10 +1846,18 @@ namespace FlowTaskInstaller
 
         private void OnWindowPreviewKeyDown(object sender, KeyEventArgs eventArgs)
         {
-            if (eventArgs.Key == Key.Escape && _state != ShellState.Installing)
+            if (eventArgs.Key != Key.Escape) return;
+            if (_state != ShellState.Installing)
             {
                 eventArgs.Handled = true;
                 Close();
+            }
+            else if (!_changeStarted)
+            {
+                eventArgs.Handled = true;
+                _closeAfterCancel = true;
+                _cancelRequested = true;
+                _engine.RequestCancel();
             }
         }
 
@@ -1460,6 +1866,12 @@ namespace FlowTaskInstaller
             if (_state == ShellState.Installing)
             {
                 eventArgs.Cancel = true;
+                if (!_changeStarted)
+                {
+                    _closeAfterCancel = true;
+                    _cancelRequested = true;
+                    _engine.RequestCancel();
+                }
                 return;
             }
             _log.Info("Installer window closing. FinalExitCode=" + _finalExitCode.ToString(CultureInfo.InvariantCulture));
@@ -1473,6 +1885,8 @@ namespace FlowTaskInstaller
                 _tiltTimer.Stop();
                 _tiltTimer.Tick -= OnTiltTick;
             }
+            _elapsedTimer.Stop();
+            _elapsedTimer.Tick -= OnElapsedTick;
             if (_progressBarTransform != null)
             {
                 _progressBarTransform.BeginAnimation(TranslateTransform.XProperty, null);
@@ -1503,6 +1917,13 @@ namespace FlowTaskInstaller
             if (_state == ShellState.Preparing && _defaultButton != null)
             {
                 FocusWhenReady(_defaultButton);
+            }
+            if (_state == ShellState.Preparing && _arguments.AutoStartUpdate)
+            {
+                Dispatcher.BeginInvoke(
+                    new Action(delegate { StartInstall(); }),
+                    DispatcherPriority.ApplicationIdle
+                );
             }
         }
 

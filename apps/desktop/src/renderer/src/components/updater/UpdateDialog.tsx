@@ -120,13 +120,14 @@ export function UpdateDialog() {
           >
             <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
             <span>
-              安装包已通过 SHA-256 校验（来源：{SOURCE_LABELS[downloadSource]}）。点击“退出并安装”后应用会退出并打开安装向导，
-              由你完成安装步骤。
+              安装包已通过 SHA-256 校验（来源：{SOURCE_LABELS[downloadSource]}）。点击“退出并安装”后，
+              应用会先启动安装程序完成校验与权限准备，安装程序确认就绪后应用才退出；若取消 Windows
+              管理员授权或安装程序未能启动，应用会保持运行。更新只替换程序文件，不会删除任务、设置与插件。
             </span>
           </div>
         )}
 
-        {phase === 'error' && state.error && (
+        {state.error && (
           <div
             className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger-bg/60 p-3 text-xs leading-relaxed text-danger"
             role="alert"
@@ -138,8 +139,17 @@ export function UpdateDialog() {
         )}
 
         {installing && (
-          <div className="text-xs text-muted-foreground" data-testid="update-installing">
-            正在启动安装向导…
+          <div
+            className="grid gap-1 rounded-lg border border-border bg-muted/20 p-3 text-xs leading-relaxed text-muted-foreground"
+            data-testid="update-installing"
+            role="status"
+          >
+            <span className="font-medium text-foreground">正在等待安装程序就绪…</span>
+            <span>
+              安装程序正在校验现有安装并准备权限。如出现 Windows 管理员授权请确认；就绪后应用会自动退出并继续更新。
+              等待系统授权、解压或切换程序文件可能较慢，请保持安装窗口开启；取消授权或安装失败时 FlowTask
+              会保持运行。
+            </span>
           </div>
         )}
 
@@ -174,13 +184,33 @@ export function UpdateDialog() {
               {busy === 'download' ? '正在重试…' : '重试下载'}
             </Button>
           )}
+          {phase === 'downloaded' && state.error && (
+            <>
+              <Button
+                variant="ghost"
+                onClick={dismiss}
+                disabled={busy !== null}
+                data-testid="update-later-button"
+              >
+                稍后安装
+              </Button>
+              <Button
+                onClick={() => void startInstall()}
+                disabled={busy !== null}
+                data-testid="update-install-button"
+              >
+                <RotateCw />
+                {busy === 'install' ? '正在重新启动安装程序…' : '重试安装'}
+              </Button>
+            </>
+          )}
           {downloading && (
             <Button disabled data-testid="update-downloading-button">
               <Download />
               正在下载…
             </Button>
           )}
-          {downloaded && (
+          {downloaded && !state.error && (
             <>
               <Button
                 variant="ghost"
@@ -202,7 +232,7 @@ export function UpdateDialog() {
           )}
           {installing && (
             <Button disabled data-testid="update-installing-button">
-              正在启动安装向导…
+              正在等待安装程序…
             </Button>
           )}
         </DialogFooter>

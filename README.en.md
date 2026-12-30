@@ -32,7 +32,7 @@ FlowTask is a local-first task orchestration hub for Windows desktops. It connec
 
 FlowTask does not bundle a model and does not depend on the cloud: business data is stored in local SQLite, and every write from external AI passes through the same domain rules, audit trail, and invocation logs. Key decisions such as finalization, manual review, and delivery policy are left to you in the desktop UI.
 
-> **v2.7.2 mobile access UI refresh**: redesigns the “Settings → Mobile Access” status panel, QR pairing area, pending-approval and device cards, permission editor, and destructive-action hierarchy across light, dark, liquid-glass, and minimum desktop window sizes. The mobile protocol and security boundaries are unchanged, and Android Mobile 1.0.0 remains compatible (desktop 2.7.0 or newer required). See the [desktop release notes](release/release-2.7.2.md), [mobile release notes](release/release-app-1.0.0.md) and [mobile release record](docs/mobile/m6-1.0.0-release.md).
+> **v2.7.3 installer and uninstaller refresh**: the Windows uninstall entry now uses the same branded WPF experience as the installer; upgrades and repairs in the same directory and install type replace program files in place without invoking the old uninstaller; long install, update, and uninstall steps show real stages, current actions, and elapsed time with explicit UAC and long-wait guidance. Tasks, settings, plugins, and local data are preserved, REST/MCP/database/updater IPC contracts are unchanged, and Android Mobile 1.0.0 remains compatible. See the [release notes](release/release-2.7.3.md).
 
 ## How it works
 

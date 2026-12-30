@@ -25,6 +25,11 @@ namespace FlowTaskInstaller
 
         public static InstallerLog Create()
         {
+            return Create("install");
+        }
+
+        public static InstallerLog Create(string prefix)
+        {
             try
             {
                 string baseDir = Environment.GetEnvironmentVariable("LOCALAPPDATA");
@@ -38,9 +43,10 @@ namespace FlowTaskInstaller
                 }
                 string dir = Path.Combine(baseDir, "FlowTaskInstaller", "logs");
                 Directory.CreateDirectory(dir);
+                if (string.IsNullOrWhiteSpace(prefix)) prefix = "install";
                 string fileName = string.Format(
                     System.Globalization.CultureInfo.InvariantCulture,
-                    "install-{0:yyyyMMdd-HHmmss}-{1}.log",
+                    prefix + "-{0:yyyyMMdd-HHmmss}-{1}.log",
                     DateTime.Now,
                     Process.GetCurrentProcess().Id
                 );

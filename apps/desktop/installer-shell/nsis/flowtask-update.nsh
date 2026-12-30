@@ -1,0 +1,967 @@
+; FlowTask in-place update transaction.
+;
+; This branch is only entered when the outer shell has verified that the
+; existing installation has the same location and install type as the target.
+; It never invokes the old NSIS uninstaller.  The new payload is extracted
+; directly into a same-volume staging directory, validated, and switched by
+; two directory renames.  The old directory and registry keys are kept until
+; the new version has been verified; failures restore them before exiting.
+
+Var FlowTaskUpdateMode
+Var FlowTaskOriginalInstallDir
+Var FlowTaskStagingDir
+Var FlowTaskBackupDir
+Var FlowTaskRegistryBackupDir
+Var FlowTaskFileCount
+Var FlowTaskExpectedFileCount
+Var FlowTaskManifestVersion
+Var FlowTaskManifestExeHash
+Var FlowTaskManifestAsarHash
+Var FlowTaskManifestFrontendHash
+Var FlowTaskManifestBridgeHash
+Var FlowTaskExistingVersion
+Var FlowTaskParseRest
+Var FlowTaskParseField
+Var FlowTaskRegRoot
+Var FlowTaskUpdateStage
+Var FlowTaskFailureCode
+Var FlowTaskValidateCandidate
+Var FlowTaskValidateInstallDir
+Var FlowTaskValidatePrefix
+Var FlowTaskValidateResult
+Var FlowTaskValidateDir
+Var FlowTaskRecoverInstallDir
+Var FlowTaskRecoverStagingDir
+Var FlowTaskRecoverBackupDir
+Var FlowTaskRecoverRegistryDir
+Var FlowTaskReadyToken
+Var FlowTaskAppPid
+Var FlowTaskLogMessage
+Var FlowTaskValidateReason
+Var FlowTaskRenameSource
+Var FlowTaskRenameTarget
+Var FlowTaskRenameError
+Var FlowTaskRenameFailed
+
+Function FlowTaskAppendDiagnostic
+  ; Input: $FlowTaskLogMessage. Writes a single local diagnostic line; failures
+  ; here never affect the transaction or its exit code.
+  Push $R0
+  FileOpen $R0 "$FlowTaskStateDir\update-diagnostic.log" a
+  ${If} $R0 != ""
+    FileSeek $R0 0 END
+    FileWrite $R0 "$FlowTaskLogMessage$\r$\n"
+    FileClose $R0
+  ${EndIf}
+  Pop $R0
+FunctionEnd
+
+Function FlowTaskRenameWithRetry
+  ; Inputs: $FlowTaskRenameSource / $FlowTaskRenameTarget.
+  ; Outputs: $FlowTaskRenameFailed = 0/1 and $FlowTaskRenameError (Win32).
+  ; Same-volume directory renames normally complete instantly; transient
+  ; antivirus/indexer handles can still hold a freshly written file for a short
+  ; time, so retry a bounded number of times before declaring failure.
+  Push $R0
+  Push $R1
+  StrCpy $FlowTaskRenameFailed "1"
+  StrCpy $FlowTaskRenameError "0"
+  StrCpy $R0 0
+  ${Do}
+    ClearErrors
+    Rename "$FlowTaskRenameSource" "$FlowTaskRenameTarget"
+    IfErrors 0 FlowTaskRenameRetrySuccess
+    System::Call 'kernel32::GetLastError() i.R1'
+    StrCpy $FlowTaskRenameError $R1
+    IntOp $R0 $R0 + 1
+    ${If} $R0 >= 12
+      Goto FlowTaskRenameRetryDone
+    ${EndIf}
+    Sleep 250
+  ${Loop}
+  FlowTaskRenameRetrySuccess:
+    StrCpy $FlowTaskRenameFailed "0"
+  FlowTaskRenameRetryDone:
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
+!macro FlowTaskRegisterUninstaller
+  StrCpy $R0 "$INSTDIR\resources\FlowTaskUninstall.exe"
+  ${If} $installMode == "all"
+    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" UninstallString '"$R0" /allusers'
+    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" QuietUninstallString '"$R0" /allusers /S'
+  ${Else}
+    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" UninstallString '"$R0" /currentuser'
+    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" QuietUninstallString '"$R0" /currentuser /S'
+  ${EndIf}
+!macroend
+
+Function FlowTaskTakeField
+  Push $R0
+  Push $R1
+  Push $R2
+  StrCpy $R0 0
+  StrLen $R2 $FlowTaskParseRest
+  StrCpy $FlowTaskParseField ""
+  ${Do}
+    ${If} $R0 >= $R2
+      StrCpy $FlowTaskParseField $FlowTaskParseRest
+      StrCpy $FlowTaskParseRest ""
+      Goto FlowTaskTakeFieldDone
+    ${EndIf}
+    StrCpy $R1 $FlowTaskParseRest 1 $R0
+    ${If} $R1 == "|"
+      StrCpy $FlowTaskParseField $FlowTaskParseRest $R0
+      IntOp $R0 $R0 + 1
+      StrCpy $FlowTaskParseRest $FlowTaskParseRest "" $R0
+      Goto FlowTaskTakeFieldDone
+    ${EndIf}
+    IntOp $R0 $R0 + 1
+  ${Loop}
+  FlowTaskTakeFieldDone:
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
+Function FlowTaskCountFiles
+  Exch $R0
+  Push $R1
+  Push $R2
+  Push $R3
+  FindFirst $R1 $R2 "$R0\*.*"
+  ${Do}
+    ${If} $R2 == ""
+      ${Break}
+    ${EndIf}
+    ${If} $R2 == "."
+      Goto FlowTaskCountNext
+    ${EndIf}
+    ${If} $R2 == ".."
+      Goto FlowTaskCountNext
+    ${EndIf}
+    IfFileExists "$R0\$R2\*.*" 0 FlowTaskCountFile
+      Push "$R0\$R2"
+      Call FlowTaskCountFiles
+      Pop $R3
+      Goto FlowTaskCountNext
+    FlowTaskCountFile:
+      IntOp $FlowTaskFileCount $FlowTaskFileCount + 1
+    FlowTaskCountNext:
+    FindNext $R1 $R2
+  ${Loop}
+  FindClose $R1
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Exch $R0
+FunctionEnd
+
+Function FlowTaskIsHex32
+  ; Input: $FlowTaskValidateCandidate. Output: $FlowTaskValidateResult = 1 only
+  ; for exactly 32 hexadecimal characters.  Handoff tokens are used as file
+  ; names, so anything else must be rejected before touching the filesystem.
+  Push $R0
+  Push $R1
+  Push $R2
+  Push $R3
+  Push $R4
+  StrCpy $FlowTaskValidateResult "0"
+  StrLen $R0 $FlowTaskValidateCandidate
+  ${If} $R0 == 32
+    StrCpy $R0 "1"
+    StrCpy $R2 0
+    ${Do}
+      ${If} $R2 >= 32
+        ${Break}
+      ${EndIf}
+      StrCpy $R4 $FlowTaskValidateCandidate 1 $R2
+      ${If} $R4 == "0"
+      ${OrIf} $R4 == "1"
+      ${OrIf} $R4 == "2"
+      ${OrIf} $R4 == "3"
+      ${OrIf} $R4 == "4"
+      ${OrIf} $R4 == "5"
+      ${OrIf} $R4 == "6"
+      ${OrIf} $R4 == "7"
+      ${OrIf} $R4 == "8"
+      ${OrIf} $R4 == "9"
+      ${OrIf} $R4 == "a"
+      ${OrIf} $R4 == "b"
+      ${OrIf} $R4 == "c"
+      ${OrIf} $R4 == "d"
+      ${OrIf} $R4 == "e"
+      ${OrIf} $R4 == "f"
+      ${OrIf} $R4 == "A"
+      ${OrIf} $R4 == "B"
+      ${OrIf} $R4 == "C"
+      ${OrIf} $R4 == "D"
+      ${OrIf} $R4 == "E"
+      ${OrIf} $R4 == "F"
+      ${Else}
+        StrCpy $R0 "0"
+        ${Break}
+      ${EndIf}
+      IntOp $R2 $R2 + 1
+    ${Loop}
+    ${If} $R0 == "1"
+      StrCpy $FlowTaskValidateResult "1"
+    ${EndIf}
+  ${EndIf}
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
+Function FlowTaskIsDecimal
+  ; Input: $FlowTaskValidateCandidate. Output: $FlowTaskValidateResult = 1 only
+  ; for 1-9 decimal digits.
+  Push $R0
+  Push $R1
+  Push $R2
+  Push $R3
+  StrCpy $FlowTaskValidateResult "0"
+  StrLen $R0 $FlowTaskValidateCandidate
+  ${If} $R0 > 0
+  ${AndIf} $R0 <= 9
+    StrCpy $R1 "1"
+    StrCpy $R2 0
+    ${Do}
+      ${If} $R2 >= $R0
+        ${Break}
+      ${EndIf}
+      StrCpy $R3 $FlowTaskValidateCandidate 1 $R2
+      ${If} $R3 == "0"
+      ${OrIf} $R3 == "1"
+      ${OrIf} $R3 == "2"
+      ${OrIf} $R3 == "3"
+      ${OrIf} $R3 == "4"
+      ${OrIf} $R3 == "5"
+      ${OrIf} $R3 == "6"
+      ${OrIf} $R3 == "7"
+      ${OrIf} $R3 == "8"
+      ${OrIf} $R3 == "9"
+      ${Else}
+        StrCpy $R1 "0"
+        ${Break}
+      ${EndIf}
+      IntOp $R2 $R2 + 1
+    ${Loop}
+    ${If} $R1 == "1"
+      StrCpy $FlowTaskValidateResult "1"
+    ${EndIf}
+  ${EndIf}
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
+Function FlowTaskValidateSiblingPath
+  ; Inputs: $FlowTaskValidateCandidate, $FlowTaskValidateInstallDir,
+  ;         $FlowTaskValidatePrefix.
+  ; Output: $FlowTaskValidateResult = 1 only when candidate is a direct sibling
+  ; of the install directory with the required private leaf prefix and no "..".
+  Push $R0
+  Push $R1
+  Push $R2
+  Push $R3
+  Push $R4
+  StrCpy $FlowTaskValidateResult "0"
+  StrLen $R1 $FlowTaskValidateCandidate
+  StrCpy $R0 0
+  ${Do}
+    ${If} $R0 >= $R1
+      ${Break}
+    ${EndIf}
+    StrCpy $R2 $FlowTaskValidateCandidate 2 $R0
+    ${If} $R2 == ".."
+      Goto FlowTaskValidateSiblingDone
+    ${EndIf}
+    IntOp $R0 $R0 + 1
+  ${Loop}
+  ${GetParent} "$FlowTaskValidateInstallDir" $R0
+  ${GetParent} "$FlowTaskValidateCandidate" $R1
+  ${If} $R0 != $R1
+    Goto FlowTaskValidateSiblingDone
+  ${EndIf}
+  StrLen $R2 $R0
+  IntOp $R2 $R2 + 1
+  StrLen $R3 $FlowTaskValidatePrefix
+  StrCpy $R1 $FlowTaskValidateCandidate $R3 $R2
+  ${If} $R1 == $FlowTaskValidatePrefix
+    StrCpy $FlowTaskValidateResult "1"
+  ${EndIf}
+  FlowTaskValidateSiblingDone:
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
+Function FlowTaskRemoveUpdateMarker
+  Delete "$FlowTaskStateDir\update.active"
+FunctionEnd
+
+Function FlowTaskWriteActiveMarker
+  FileOpen $R0 "$FlowTaskStateDir\update.active" w
+  ${If} $R0 != ""
+    FileWrite $R0 "FTUPDATE1$\r$\n"
+    FileWrite $R0 "$FlowTaskOriginalInstallDir$\r$\n"
+    FileWrite $R0 "$FlowTaskStagingDir$\r$\n"
+    FileWrite $R0 "$FlowTaskBackupDir$\r$\n"
+    FileWrite $R0 "$FlowTaskRegistryBackupDir$\r$\n"
+    FileWrite $R0 "${VERSION}$\r$\n"
+    FileClose $R0
+  ${EndIf}
+FunctionEnd
+
+Function FlowTaskWritePendingMarker
+  FileOpen $R0 "$FlowTaskStateDir\update.pending" w
+  ${If} $R0 != ""
+    FileWrite $R0 "FTPENDING1$\r$\n"
+    FileWrite $R0 "$FlowTaskOriginalInstallDir$\r$\n"
+    FileWrite $R0 "$FlowTaskBackupDir$\r$\n"
+    FileWrite $R0 "${VERSION}$\r$\n"
+    FileClose $R0
+  ${EndIf}
+FunctionEnd
+
+Function FlowTaskRestoreRegistry
+  ; $FlowTaskRegistryBackupDir and $FlowTaskRegRoot must be set.
+  Push $R0
+  nsExec::Exec 'reg.exe delete "$FlowTaskRegRoot\Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" /f /reg:64'
+  Pop $R0
+  nsExec::Exec 'reg.exe import "$FlowTaskRegistryBackupDir\uninstall.reg" /reg:64'
+  Pop $R0
+  nsExec::Exec 'reg.exe delete "$FlowTaskRegRoot\Software\${APP_GUID}" /f /reg:64'
+  Pop $R0
+  nsExec::Exec 'reg.exe import "$FlowTaskRegistryBackupDir\install.reg" /reg:64'
+  Pop $R0
+  Pop $R0
+FunctionEnd
+
+Function FlowTaskRollbackPreSwitch
+  ; The old installation directory is still in place.  Remove staging, restore
+  ; the original registration and clear the in-progress marker.
+  SetOutPath $TEMP
+  RMDir /r "$FlowTaskStagingDir"
+  Call FlowTaskRestoreRegistry
+  RMDir /r "$FlowTaskRegistryBackupDir"
+  Call FlowTaskRemoveUpdateMarker
+  StrCpy $FlowTaskFailureCode "6"
+FunctionEnd
+
+Function FlowTaskRollbackPostSwitch
+  ; The new directory is live.  Move it aside, restore the backup, then restore
+  ; the original registration.  If restoring the backup fails the active
+  ; marker is intentionally retained for a later recovery attempt.
+  Push $R0
+  StrCpy $FlowTaskFailureCode "7"
+  SetOutPath $TEMP
+  RMDir /r "$FlowTaskStagingDir"
+  StrCpy $FlowTaskRenameSource "$FlowTaskOriginalInstallDir"
+  StrCpy $FlowTaskRenameTarget "$FlowTaskStagingDir"
+  Call FlowTaskRenameWithRetry
+  ${If} $FlowTaskRenameFailed != "0"
+    Goto FlowTaskRollbackPostSwitchTryDelete
+  ${EndIf}
+  Goto FlowTaskRollbackPostSwitchRestore
+  FlowTaskRollbackPostSwitchTryDelete:
+    RMDir /r "$FlowTaskOriginalInstallDir"
+  FlowTaskRollbackPostSwitchRestore:
+  StrCpy $FlowTaskRenameSource "$FlowTaskBackupDir"
+  StrCpy $FlowTaskRenameTarget "$FlowTaskOriginalInstallDir"
+  Call FlowTaskRenameWithRetry
+  ${If} $FlowTaskRenameFailed != "0"
+    Goto FlowTaskRollbackPostSwitchFailed
+  ${EndIf}
+  StrCpy $INSTDIR "$FlowTaskOriginalInstallDir"
+  StrCpy $appExe "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+  Call FlowTaskRestoreRegistry
+  RMDir /r "$FlowTaskStagingDir"
+  RMDir /r "$FlowTaskRegistryBackupDir"
+  Call FlowTaskRemoveUpdateMarker
+  StrCpy $FlowTaskFailureCode "6"
+  Goto FlowTaskRollbackPostSwitchDone
+  FlowTaskRollbackPostSwitchFailed:
+    StrCpy $FlowTaskLogMessage "post-switch-rollback-failed error=$FlowTaskRenameError"
+    Call FlowTaskAppendDiagnostic
+    DetailPrint "FlowTask: update rollback could not restore the backup directory."
+    StrCpy $FlowTaskFailureCode "7"
+  FlowTaskRollbackPostSwitchDone:
+  Pop $R0
+FunctionEnd
+
+Function FlowTaskRecoverPreviousUpdate
+  ; Recover from a process kill/power loss before a new operation.  All paths
+  ; read from markers are validated as direct siblings with private prefixes
+  ; before any delete/rename.  Invalid markers are removed without touching
+  ; arbitrary directories.
+  Push $R0
+  Push $R1
+  Push $R2
+  Push $R3
+  Push $R4
+  Push $R5
+  SetOutPath $TEMP
+
+  IfFileExists "$FlowTaskStateDir\update.pending" 0 FlowTaskRecoverNoPending
+    FileOpen $R0 "$FlowTaskStateDir\update.pending" r
+    ${If} $R0 != ""
+      FileRead $R0 $R5
+      FileRead $R0 $R1
+      FileRead $R0 $R2
+      FileRead $R0 $R3
+      FileClose $R0
+      ; Only clean a pending backup that belongs to the installation currently
+      ; being updated.  Marker files live in a user-writable directory and must
+      ; never be able to delete an unrelated private-prefixed directory.
+      ${If} $R1 == $FlowTaskOriginalInstallDir
+        StrCpy $FlowTaskValidateCandidate $R2
+        StrCpy $FlowTaskValidateInstallDir $R1
+        StrCpy $FlowTaskValidatePrefix "FlowTaskUpdateBackup-"
+        Call FlowTaskValidateSiblingPath
+        ${If} $FlowTaskValidateResult == "1"
+          RMDir /r "$FlowTaskValidateCandidate"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    Delete "$FlowTaskStateDir\update.pending"
+  FlowTaskRecoverNoPending:
+
+  IfFileExists "$FlowTaskStateDir\update.active" 0 FlowTaskRecoverDone
+    StrCpy $FlowTaskRecoverInstallDir ""
+    StrCpy $FlowTaskRecoverStagingDir ""
+    StrCpy $FlowTaskRecoverBackupDir ""
+    StrCpy $FlowTaskRecoverRegistryDir ""
+    FileOpen $R0 "$FlowTaskStateDir\update.active" r
+    ${If} $R0 != ""
+      FileRead $R0 $R5
+      FileRead $R0 $FlowTaskRecoverInstallDir
+      FileRead $R0 $FlowTaskRecoverStagingDir
+      FileRead $R0 $FlowTaskRecoverBackupDir
+      FileRead $R0 $FlowTaskRecoverRegistryDir
+      FileRead $R0 $R5
+      FileClose $R0
+    ${EndIf}
+    ${If} $FlowTaskRecoverInstallDir != $FlowTaskOriginalInstallDir
+      Goto FlowTaskRecoverInvalid
+    ${EndIf}
+    StrCpy $FlowTaskValidateCandidate $FlowTaskRecoverStagingDir
+    StrCpy $FlowTaskValidateInstallDir $FlowTaskRecoverInstallDir
+    StrCpy $FlowTaskValidatePrefix "FlowTaskUpdateStaging-"
+    Call FlowTaskValidateSiblingPath
+    ${If} $FlowTaskValidateResult != "1"
+      Goto FlowTaskRecoverInvalid
+    ${EndIf}
+    StrCpy $FlowTaskValidateCandidate $FlowTaskRecoverBackupDir
+    StrCpy $FlowTaskValidateInstallDir $FlowTaskRecoverInstallDir
+    StrCpy $FlowTaskValidatePrefix "FlowTaskUpdateBackup-"
+    Call FlowTaskValidateSiblingPath
+    ${If} $FlowTaskValidateResult != "1"
+      Goto FlowTaskRecoverInvalid
+    ${EndIf}
+
+    ; Restore the registry snapshot only when it is a private sibling directory
+    ; of the installation being recovered.
+    StrCpy $FlowTaskValidateCandidate $FlowTaskRecoverRegistryDir
+    StrCpy $FlowTaskValidateInstallDir $FlowTaskRecoverInstallDir
+    StrCpy $FlowTaskValidatePrefix "FlowTaskUpdateRegistry-"
+    Call FlowTaskValidateSiblingPath
+    ${If} $FlowTaskValidateResult != "1"
+      Goto FlowTaskRecoverInvalid
+    ${EndIf}
+    StrCpy $FlowTaskRegistryBackupDir $FlowTaskRecoverRegistryDir
+    ${If} $installMode == "all"
+      StrCpy $FlowTaskRegRoot "HKLM"
+    ${Else}
+      StrCpy $FlowTaskRegRoot "HKCU"
+    ${EndIf}
+    Call FlowTaskRestoreRegistry
+
+    ${If} ${FileExists} "$FlowTaskRecoverBackupDir\*.*"
+      RMDir /r "$FlowTaskRecoverStagingDir"
+      StrCpy $FlowTaskRenameSource "$FlowTaskRecoverInstallDir"
+      StrCpy $FlowTaskRenameTarget "$FlowTaskRecoverStagingDir"
+      Call FlowTaskRenameWithRetry
+      ${If} $FlowTaskRenameFailed != "0"
+        StrCpy $FlowTaskLogMessage "recovery-rename-live-failed error=$FlowTaskRenameError"
+        Call FlowTaskAppendDiagnostic
+        StrCpy $FlowTaskFailureCode "7"
+        Goto FlowTaskRecoverRollbackFailed
+      ${EndIf}
+    ${EndIf}
+    StrCpy $FlowTaskRenameSource "$FlowTaskRecoverBackupDir"
+    StrCpy $FlowTaskRenameTarget "$FlowTaskRecoverInstallDir"
+    Call FlowTaskRenameWithRetry
+    ${If} $FlowTaskRenameFailed != "0"
+      StrCpy $FlowTaskLogMessage "recovery-restore-backup-failed error=$FlowTaskRenameError"
+      Call FlowTaskAppendDiagnostic
+      StrCpy $FlowTaskFailureCode "7"
+      Goto FlowTaskRecoverRollbackFailed
+    ${EndIf}
+    RMDir /r "$FlowTaskRecoverStagingDir"
+    RMDir /r "$FlowTaskRecoverRegistryDir"
+    Delete "$FlowTaskStateDir\update.active"
+    Goto FlowTaskRecoverDone
+    FlowTaskRecoverInvalid:
+      ; Never delete an unvalidated path from a corrupt marker.
+      Delete "$FlowTaskStateDir\update.active"
+      Goto FlowTaskRecoverDone
+    FlowTaskRecoverRollbackFailed:
+      ; Keep update.active so the app stays blocked and the next installer run
+      ; can try the recovery again.
+  FlowTaskRecoverDone:
+  Pop $R5
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
+Function FlowTaskCleanupStaleSiblings
+  ; Inputs: $FlowTaskValidateInstallDir and $FlowTaskValidatePrefix.  Remove
+  ; only direct siblings of the installation directory whose leaf starts with
+  ; the installer's private prefix.  Never touches arbitrary directories.
+  Push $R0
+  Push $R1
+  Push $R2
+  Push $R3
+  ${GetParent} "$FlowTaskValidateInstallDir" $R0
+  FindFirst $R1 $R2 "$R0\$FlowTaskValidatePrefix*"
+  ${Do}
+    ${If} $R2 == ""
+      ${Break}
+    ${EndIf}
+    StrCpy $R3 "$R0\$R2"
+    ${If} ${FileExists} "$R3\*.*"
+      StrCpy $FlowTaskValidateCandidate $R3
+      Call FlowTaskValidateSiblingPath
+      ${If} $FlowTaskValidateResult == "1"
+        RMDir /r "$FlowTaskValidateCandidate"
+      ${EndIf}
+    ${EndIf}
+    FindNext $R1 $R2
+  ${Loop}
+  FindClose $R1
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
+Function FlowTaskUpdatePrepare
+  ; Called from customCheckAppRunning after the stock silent per-machine
+  ; elevation block.  At this point $INSTDIR and $installMode are authoritative.
+  Push $R0
+  Push $R1
+  Push $R2
+  Push $R3
+  Push $R4
+  Push $R5
+  SetOutPath $TEMP
+  StrCpy $FlowTaskUpdateMode "1"
+  StrCpy $FlowTaskFailureCode "5"
+  StrCpy $FlowTaskOriginalInstallDir "$INSTDIR"
+
+  ; --- explicit update intent, expected version and handoff token validation ---
+  ; These checks happen before any recovery, registry snapshot, marker or
+  ; program-file mutation, so a malformed request cannot write arbitrary files
+  ; or claim readiness for the wrong package.
+  StrCpy $FlowTaskReadyToken ""
+  StrCpy $FlowTaskAppPid "0"
+  ${GetParameters} $R0
+  ${GetOptions} $R0 "/expectedversion=" $R1
+  ${IfNot} ${Errors}
+    ${If} $R1 != "${VERSION}"
+      StrCpy $FlowTaskFailureCode "11"
+      Goto FlowTaskUpdatePrepareFail
+    ${EndIf}
+  ${EndIf}
+  ${GetOptions} $R0 "/flowtaskready=" $R1
+  ${IfNot} ${Errors}
+    StrCpy $FlowTaskValidateCandidate $R1
+    Call FlowTaskIsHex32
+    ${If} $FlowTaskValidateResult != "1"
+      StrCpy $FlowTaskFailureCode "5"
+      Goto FlowTaskUpdatePrepareFail
+    ${EndIf}
+    StrCpy $FlowTaskReadyToken $R1
+  ${EndIf}
+  ${GetOptions} $R0 "/flowtaskpid=" $R1
+  ${IfNot} ${Errors}
+    StrCpy $FlowTaskValidateCandidate $R1
+    Call FlowTaskIsDecimal
+    ${If} $FlowTaskValidateResult == "1"
+      IntOp $FlowTaskAppPid 0 + $R1
+    ${EndIf}
+  ${EndIf}
+  Call FlowTaskRecoverPreviousUpdate
+  ${If} $FlowTaskFailureCode == "7"
+    ; Recovery could not restore the previous version; keep the active marker
+    ; and stop before cleaning or modifying anything else.
+    SetErrorLevel 7
+    Quit
+  ${EndIf}
+  StrCpy $INSTDIR "$FlowTaskOriginalInstallDir"
+  ; Remove stale staging/backup/registry siblings left by a killed operation.
+  ; Recovery above already restored (or cleared) markers referencing them.
+  StrCpy $FlowTaskValidateInstallDir "$INSTDIR"
+  StrCpy $FlowTaskValidatePrefix "FlowTaskUpdateStaging-"
+  Call FlowTaskCleanupStaleSiblings
+  StrCpy $FlowTaskValidatePrefix "FlowTaskUpdateBackup-"
+  Call FlowTaskCleanupStaleSiblings
+  StrCpy $FlowTaskValidatePrefix "FlowTaskUpdateRegistry-"
+  Call FlowTaskCleanupStaleSiblings
+
+  ; Existing registration and install type must agree with the target.
+  ReadRegStr $R0 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" InstallLocation
+  ${If} $R0 == ""
+    StrCpy $FlowTaskFailureCode "5"
+    Goto FlowTaskUpdatePrepareFail
+  ${EndIf}
+  ${If} $R0 != $INSTDIR
+    StrCpy $FlowTaskFailureCode "5"
+    Goto FlowTaskUpdatePrepareFail
+  ${EndIf}
+  ReadRegStr $R0 SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" UninstallString
+  ${If} $R0 == ""
+    StrCpy $FlowTaskFailureCode "5"
+    Goto FlowTaskUpdatePrepareFail
+  ${EndIf}
+  ReadRegStr $FlowTaskExistingVersion SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" DisplayVersion
+  ${If} $FlowTaskExistingVersion == ""
+    StrCpy $FlowTaskFailureCode "5"
+    Goto FlowTaskUpdatePrepareFail
+  ${EndIf}
+  IfFileExists "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0 FlowTaskUpdateMissingApp
+  Goto FlowTaskUpdateVersionCheck
+  FlowTaskUpdateMissingApp:
+    StrCpy $FlowTaskFailureCode "5"
+    Goto FlowTaskUpdatePrepareFail
+  FlowTaskUpdateVersionCheck:
+  ${VersionCompare} "$FlowTaskExistingVersion" "${VERSION}" $R0
+  ${If} $R0 == 1
+    ; Existing version is newer: silent downgrade is never allowed.
+    StrCpy $FlowTaskFailureCode "9"
+    Goto FlowTaskUpdatePrepareFail
+  ${EndIf}
+
+  ; Disk space is checked before stopping the app or writing any file.
+  ${DriveSpace} "$INSTDIR" "/D=F /S=M" $R0
+  IfErrors FlowTaskUpdatePrepareFail
+  IntOp $R1 ${APP_64_UNPACKED_SIZE} / 1024
+  IntOp $R1 $R1 + 64
+  ${If} $R0 < $R1
+    StrCpy $FlowTaskFailureCode "10"
+    Goto FlowTaskUpdatePrepareFail
+  ${EndIf}
+
+  ; Parent directory must accept a rename/delete before we stop the app.
+  System::Call 'kernel32::GetCurrentProcessId() i.R0'
+  ${GetParent} "$INSTDIR" $R1
+  StrCpy $R2 "$R1\FlowTaskUpdateProbe-$R0"
+  ClearErrors
+  CreateDirectory "$R2"
+  IfErrors FlowTaskUpdatePermissionFail
+  RMDir "$R2"
+  StrCpy $FlowTaskStagingDir "$R1\FlowTaskUpdateStaging-$R0"
+  StrCpy $FlowTaskBackupDir "$R1\FlowTaskUpdateBackup-$R0"
+  StrCpy $FlowTaskRegistryBackupDir "$R1\FlowTaskUpdateRegistry-$R0"
+  RMDir /r "$FlowTaskStagingDir"
+  RMDir /r "$FlowTaskBackupDir"
+  RMDir /r "$FlowTaskRegistryBackupDir"
+  CreateDirectory "$FlowTaskRegistryBackupDir"
+  IfErrors FlowTaskUpdatePrepareFail
+  ${If} $installMode == "all"
+    StrCpy $FlowTaskRegRoot "HKLM"
+  ${Else}
+    StrCpy $FlowTaskRegRoot "HKCU"
+  ${EndIf}
+  nsExec::Exec 'reg.exe export "$FlowTaskRegRoot\Software\${APP_GUID}" "$FlowTaskRegistryBackupDir\install.reg" /y /reg:64'
+  Pop $R0
+  ${If} $R0 != 0
+    Goto FlowTaskUpdatePrepareFail
+  ${EndIf}
+  nsExec::Exec 'reg.exe export "$FlowTaskRegRoot\Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" "$FlowTaskRegistryBackupDir\uninstall.reg" /y /reg:64'
+  Pop $R0
+  ${If} $R0 != 0
+    Goto FlowTaskUpdatePrepareFail
+  ${EndIf}
+
+  Call FlowTaskWriteActiveMarker
+  ; Prevent the stock uninstallOldVersion branch from invoking the old
+  ; uninstaller.  The new registration is written after the switch.
+  WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" UninstallString ""
+  WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" QuietUninstallString ""
+  StrCpy $FlowTaskUpdateStage "prepared"
+  !insertmacro FlowTaskProgress "verify" "update-validated"
+
+  ; New 2.7.3+ updater handshake: the outer shell has generated this token and
+  ; passed the app PID.  Writing the ready file only after validation and
+  ; elevation lets the app quit without a UAC-cancel gap.
+  ${If} $FlowTaskReadyToken != ""
+    ReadEnvStr $R2 "LOCALAPPDATA"
+    ${If} $R2 == ""
+      StrCpy $R2 "$TEMP"
+    ${EndIf}
+    CreateDirectory "$R2\FlowTaskInstaller"
+    CreateDirectory "$R2\FlowTaskInstaller\handoff"
+    ClearErrors
+    FileOpen $R3 "$R2\FlowTaskInstaller\handoff\$FlowTaskReadyToken.ready" w
+    ${If} $R3 != ""
+      FileWrite $R3 "ready"
+      FileClose $R3
+    ${EndIf}
+  ${EndIf}
+  ${If} $FlowTaskAppPid > 0
+    !insertmacro FlowTaskProgress "wait_exit" "wait-for-app-exit"
+    ; Wait for the app whose process id the outer shell validated.  A missing
+    ; handle means the app already exited (or cannot be opened), in which case
+    ; the stock process-stop path below remains the safety net.
+    System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i $FlowTaskAppPid) p.R3'
+    ${If} $R3 != 0
+      System::Call 'kernel32::WaitForSingleObject(p $R3, i 60000) i.R4'
+      System::Call 'kernel32::CloseHandle(p $R3)'
+    ${EndIf}
+  ${EndIf}
+  Goto FlowTaskUpdatePrepareDone
+
+  FlowTaskUpdatePrepareFail:
+    ; Failure before any app-file mutation.  Remove only our own fresh staging
+    ; and registry backup directories, restore the registry snapshot when one
+    ; exists, and leave the old installation untouched.
+    ${If} $FlowTaskStagingDir != ""
+      RMDir /r "$FlowTaskStagingDir"
+    ${EndIf}
+    ${If} $FlowTaskRegistryBackupDir != ""
+      ${If} $FlowTaskRegRoot == ""
+        ${If} $installMode == "all"
+          StrCpy $FlowTaskRegRoot "HKLM"
+        ${Else}
+          StrCpy $FlowTaskRegRoot "HKCU"
+        ${EndIf}
+      ${EndIf}
+      IfFileExists "$FlowTaskRegistryBackupDir\uninstall.reg" 0 FlowTaskUpdatePrepareNoRegistry
+        Call FlowTaskRestoreRegistry
+      FlowTaskUpdatePrepareNoRegistry:
+      RMDir /r "$FlowTaskRegistryBackupDir"
+    ${EndIf}
+    Call FlowTaskRemoveUpdateMarker
+    SetErrorLevel $FlowTaskFailureCode
+    Quit
+  FlowTaskUpdatePermissionFail:
+    StrCpy $FlowTaskFailureCode "12"
+    Goto FlowTaskUpdatePrepareFail
+  FlowTaskUpdatePrepareDone:
+  Pop $R5
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
+Function FlowTaskValidateStaging
+  ; $R0 = 0 on success, 1 on validation failure.
+  Push $R1
+  Push $R2
+  Push $R3
+  Push $R4
+  Push $R5
+  StrCpy $R0 "1"
+  StrCpy $FlowTaskValidateReason "unknown"
+  StrCpy $FlowTaskParseRest ""
+  FileOpen $R1 "$FlowTaskValidateDir\resources\update-manifest.txt" r
+  ${If} $R1 == ""
+    StrCpy $FlowTaskValidateReason "manifest-missing"
+    Goto FlowTaskValidateStagingDone
+  ${EndIf}
+  FileRead $R1 $FlowTaskParseRest
+  FileClose $R1
+  Call FlowTaskTakeField
+  StrCpy $FlowTaskManifestVersion $FlowTaskParseField
+  Call FlowTaskTakeField
+  StrCpy $FlowTaskExpectedFileCount $FlowTaskParseField
+  Call FlowTaskTakeField
+  ; bytes field is intentionally read but not trusted as a substitute for the
+  ; file-count and key-file digest checks below.
+  StrCpy $R2 $FlowTaskParseField
+  Call FlowTaskTakeField
+  StrCpy $FlowTaskManifestExeHash $FlowTaskParseField
+  Call FlowTaskTakeField
+  StrCpy $FlowTaskManifestAsarHash $FlowTaskParseField
+  Call FlowTaskTakeField
+  StrCpy $FlowTaskManifestFrontendHash $FlowTaskParseField
+  Call FlowTaskTakeField
+  StrCpy $FlowTaskManifestBridgeHash $FlowTaskParseField
+  ${If} $FlowTaskManifestVersion != "${VERSION}"
+    StrCpy $FlowTaskValidateReason "manifest-version"
+    Goto FlowTaskValidateStagingDone
+  ${EndIf}
+  ${If} $FlowTaskExpectedFileCount == ""
+    StrCpy $FlowTaskValidateReason "manifest-file-count-empty"
+    Goto FlowTaskValidateStagingDone
+  ${EndIf}
+  ; The manifest counts the packed application payload, including itself.  The
+  ; payload additionally receives the uninstaller engine, the optional uninstall
+  ; icon written by NSIS, and electron-builder's elevate.exe injected into the
+  ; app archive (present only in per-machine/elevation-enabled packaging).
+  IntOp $FlowTaskExpectedFileCount $FlowTaskExpectedFileCount + 1
+  !ifdef UNINSTALLER_ICON
+    IntOp $FlowTaskExpectedFileCount $FlowTaskExpectedFileCount + 1
+  !endif
+  ${If} ${FileExists} "$FlowTaskValidateDir\resources\elevate.exe"
+    IntOp $FlowTaskExpectedFileCount $FlowTaskExpectedFileCount + 1
+  ${EndIf}
+  IfFileExists "$FlowTaskValidateDir\${APP_EXECUTABLE_FILENAME}" 0 FlowTaskValidateStagingDone
+  IfFileExists "$FlowTaskValidateDir\resources\app.asar" 0 FlowTaskValidateStagingDone
+  IfFileExists "$FlowTaskValidateDir\resources\FlowTaskUninstall.exe" 0 FlowTaskValidateStagingDone
+  IfFileExists "$FlowTaskValidateDir\resources\mcp-stdio\index.cjs" 0 FlowTaskValidateStagingDone
+  IfFileExists "$FlowTaskValidateDir\${UNINSTALL_FILENAME}" 0 FlowTaskValidateStagingDone
+  ${GetFileVersion} "$FlowTaskValidateDir\${APP_EXECUTABLE_FILENAME}" $R2
+  ${If} $R2 != "${FLOWTASK_FILE_VERSION}"
+    StrCpy $FlowTaskValidateReason "exe-version"
+    Goto FlowTaskValidateStagingDone
+  ${EndIf}
+  StrCpy $FlowTaskFileCount "0"
+  Push "$FlowTaskValidateDir"
+  Call FlowTaskCountFiles
+  Pop $R2
+  ${If} $FlowTaskFileCount != $FlowTaskExpectedFileCount
+    StrCpy $FlowTaskValidateReason "file-count actual=$FlowTaskFileCount expected=$FlowTaskExpectedFileCount"
+    Goto FlowTaskValidateStagingDone
+  ${EndIf}
+  ${StdUtils.HashFile} $R2 "SHA2-256" "$FlowTaskValidateDir\${APP_EXECUTABLE_FILENAME}"
+  ${If} $R2 != $FlowTaskManifestExeHash
+    StrCpy $FlowTaskValidateReason "exe-hash"
+    Goto FlowTaskValidateStagingDone
+  ${EndIf}
+  ${StdUtils.HashFile} $R2 "SHA2-256" "$FlowTaskValidateDir\resources\app.asar"
+  ${If} $R2 != $FlowTaskManifestAsarHash
+    StrCpy $FlowTaskValidateReason "asar-hash"
+    Goto FlowTaskValidateStagingDone
+  ${EndIf}
+  ${StdUtils.HashFile} $R2 "SHA2-256" "$FlowTaskValidateDir\resources\FlowTaskUninstall.exe"
+  ${If} $R2 != $FlowTaskManifestFrontendHash
+    StrCpy $FlowTaskValidateReason "uninstaller-hash"
+    Goto FlowTaskValidateStagingDone
+  ${EndIf}
+  ${StdUtils.HashFile} $R2 "SHA2-256" "$FlowTaskValidateDir\resources\mcp-stdio\index.cjs"
+  ${If} $R2 != $FlowTaskManifestBridgeHash
+    StrCpy $FlowTaskValidateReason "bridge-hash"
+    Goto FlowTaskValidateStagingDone
+  ${EndIf}
+  StrCpy $R0 "0"
+  StrCpy $FlowTaskValidateReason "ok"
+  FlowTaskValidateStagingDone:
+  Pop $R5
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R1
+FunctionEnd
+
+Function FlowTaskUpdateFinish
+  ; Called from customInstall after the stock extractor has populated
+  ; $INSTDIR (the staging directory) and stock registration/shortcuts ran.
+  Push $R0
+  Push $R1
+  Push $R2
+  SetOutPath $TEMP
+  StrCpy $FlowTaskFailureCode "6"
+  !insertmacro FlowTaskProgress "stage" "extract-complete"
+  StrCpy $FlowTaskValidateDir "$FlowTaskStagingDir"
+  Call FlowTaskValidateStaging
+  ${If} $R0 != 0
+    StrCpy $FlowTaskLogMessage "staging-validation-failed reason=$FlowTaskValidateReason"
+    Call FlowTaskAppendDiagnostic
+    DetailPrint "FlowTask: staged payload validation failed."
+    ; FlowTaskUpdateFinishFail performs the pre-switch rollback exactly once.
+    ; Calling it twice would restore registry keys after the snapshot was
+    ; already deleted and leave the install without an uninstall registration.
+    Goto FlowTaskUpdateFinishFail
+  ${EndIf}
+
+  !insertmacro FlowTaskProgress "switch" "rename-install-directory"
+  StrCpy $FlowTaskRenameSource "$FlowTaskOriginalInstallDir"
+  StrCpy $FlowTaskRenameTarget "$FlowTaskBackupDir"
+  Call FlowTaskRenameWithRetry
+  ${If} $FlowTaskRenameFailed != "0"
+    StrCpy $FlowTaskLogMessage "rename-old-to-backup-failed error=$FlowTaskRenameError"
+    Call FlowTaskAppendDiagnostic
+    Goto FlowTaskUpdateFinishFail
+  ${EndIf}
+  StrCpy $FlowTaskRenameSource "$FlowTaskStagingDir"
+  StrCpy $FlowTaskRenameTarget "$FlowTaskOriginalInstallDir"
+  Call FlowTaskRenameWithRetry
+  ${If} $FlowTaskRenameFailed != "0"
+    StrCpy $FlowTaskLogMessage "rename-staging-to-install-failed error=$FlowTaskRenameError"
+    Call FlowTaskAppendDiagnostic
+    Goto FlowTaskUpdateFinishRestoreRename
+  ${EndIf}
+  StrCpy $FlowTaskUpdateStage "switched"
+  StrCpy $INSTDIR "$FlowTaskOriginalInstallDir"
+  StrCpy $appExe "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+
+  !insertmacro registryAddInstallInfo
+  !insertmacro addStartMenuLink $keepShortcuts
+  !insertmacro addDesktopLink $keepShortcuts
+  !insertmacro FlowTaskRegisterUninstaller
+  !insertmacro FlowTaskProgress "register" "registry-and-shortcuts"
+
+  ; Post-switch verification: the live directory must still have the expected
+  ; version, key files and manifest before the backup is retained for cleanup.
+  StrCpy $FlowTaskValidateDir "$FlowTaskOriginalInstallDir"
+  Call FlowTaskValidateStaging
+  ${If} $R0 != 0
+    StrCpy $FlowTaskLogMessage "post-switch-validation-failed reason=$FlowTaskValidateReason"
+    Call FlowTaskAppendDiagnostic
+    Call FlowTaskRollbackPostSwitch
+    Goto FlowTaskUpdateFinishFail
+  ${EndIf}
+  Call FlowTaskWritePendingMarker
+  Call FlowTaskRemoveUpdateMarker
+  Delete "$FlowTaskStateDir\uninstall.active"
+  RMDir /r "$FlowTaskRegistryBackupDir"
+  !insertmacro FlowTaskProgress "finish" "complete"
+  StrCpy $FlowTaskFailureCode "0"
+  Goto FlowTaskUpdateFinishDone
+
+  FlowTaskUpdateFinishRestoreRename:
+    StrCpy $FlowTaskRenameSource "$FlowTaskBackupDir"
+    StrCpy $FlowTaskRenameTarget "$FlowTaskOriginalInstallDir"
+    Call FlowTaskRenameWithRetry
+    ${If} $FlowTaskRenameFailed != "0"
+      StrCpy $FlowTaskLogMessage "restore-old-after-failed-switch-failed error=$FlowTaskRenameError"
+      Call FlowTaskAppendDiagnostic
+      Goto FlowTaskUpdateFinishRestoreFailed
+    ${EndIf}
+    StrCpy $INSTDIR "$FlowTaskOriginalInstallDir"
+    StrCpy $appExe "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+  Goto FlowTaskUpdateFinishFail
+  FlowTaskUpdateFinishRestoreFailed:
+    StrCpy $FlowTaskFailureCode "7"
+    Goto FlowTaskUpdateFinishFail
+
+  FlowTaskUpdateFinishFail:
+    ; If the switch had already completed, FlowTaskRollbackPostSwitch has set
+    ; the restored directory.  Otherwise the old directory was never moved.
+    ; Failure code 7 means rollback itself failed: keep update.active so the
+    ; app refuses to start and the next installer run can recover the backup.
+    ${If} $FlowTaskFailureCode != "7"
+      ${If} $FlowTaskUpdateStage != "switched"
+        Call FlowTaskRollbackPreSwitch
+      ${EndIf}
+    ${EndIf}
+  FlowTaskUpdateFinishDone:
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd

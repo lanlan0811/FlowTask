@@ -70,6 +70,9 @@ try {
         (Join-Path $shellDir 'InstallerTilt.cs'),
         (Join-Path $shellDir 'InstallerLog.cs'),
         (Join-Path $shellDir 'InstallerEngine.cs'),
+        (Join-Path $shellDir 'UninstallArguments.cs'),
+        (Join-Path $shellDir 'ProgressChannel.cs'),
+        (Join-Path $shellDir 'ProgressText.cs'),
         (Join-Path $testsDir 'InstallerShellTests.cs')
     )
 
@@ -150,7 +153,19 @@ namespace FlowTaskInstaller
     Invoke-Harness $badHarness 'engine-badhash' 'engine-badhash' 0 $false
 
     Write-Host '[installer-tests] Compiling full WPF shell source for smoke verification...'
-    $shellSources = @(Get-ChildItem -LiteralPath $shellDir -Filter '*.cs' -File | ForEach-Object { $_.FullName })
+    $sharedSources = @(
+        (Join-Path $shellDir 'InstallerLog.cs'),
+        (Join-Path $shellDir 'Ui.cs'),
+        (Join-Path $shellDir 'ProgressChannel.cs'),
+        (Join-Path $shellDir 'ProgressText.cs')
+    )
+    $shellSources = $sharedSources + @(
+        (Join-Path $shellDir 'InstallerTilt.cs'),
+        (Join-Path $shellDir 'InstallerArguments.cs'),
+        (Join-Path $shellDir 'InstallerEngine.cs'),
+        (Join-Path $shellDir 'MainWindow.cs'),
+        (Join-Path $shellDir 'Program.cs')
+    )
     $smokeBuildInfo = @"
 namespace FlowTaskInstaller
 {
@@ -182,6 +197,7 @@ namespace FlowTaskInstaller
         '/nologo',
         '/target:winexe',
         '/platform:x64',
+        '/main:FlowTaskInstaller.Program',
         '/optimize+',
         '/debug-',
         '/codepage:65001',
@@ -198,6 +214,35 @@ namespace FlowTaskInstaller
     foreach ($source in $shellSources) { $smokeArgs += $source }
     $smokeArgs += $smokeBuildInfoPath
     Invoke-Csc $csc $smokeArgs 'Full WPF shell compile smoke'
+
+    Write-Host '[installer-tests] Compiling full WPF uninstaller front end...'
+    $uninstallerSources = $sharedSources + @(
+        (Join-Path $shellDir 'InstallerArguments.cs'),
+        (Join-Path $shellDir 'UninstallArguments.cs'),
+        (Join-Path $shellDir 'UninstallEngine.cs'),
+        (Join-Path $shellDir 'UninstallWindow.cs'),
+        (Join-Path $shellDir 'UninstallProgram.cs')
+    )
+    $uninstallerExe = Join-Path $workDir 'FlowTaskUninstallSmoke.exe'
+    $uninstallerArgs = @(
+        '/nologo',
+        '/target:winexe',
+        '/platform:x64',
+        '/main:FlowTaskInstaller.UninstallProgram',
+        '/optimize+',
+        '/debug-',
+        '/codepage:65001',
+        '/warn:4',
+        '/warnaserror+',
+        "/out:$uninstallerExe",
+        "/win32icon:$(Join-Path $desktopDir 'resources\icon.ico')",
+        "/win32manifest:$(Join-Path $shellDir 'app.manifest')"
+    )
+    foreach ($reference in $commonReferences) { $uninstallerArgs += "/reference:$reference" }
+    foreach ($reference in $wpfRefs) { $uninstallerArgs += "/reference:$reference" }
+    foreach ($source in $uninstallerSources) { $uninstallerArgs += $source }
+    $uninstallerArgs += $smokeBuildInfoPath
+    Invoke-Csc $csc $uninstallerArgs 'Full WPF uninstaller compile smoke'
 
     Write-Host '[installer-tests] All installer shell tests passed.'
 }
