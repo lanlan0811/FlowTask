@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Smartphone,
   TabletSmartphone,
+  Trash2,
   UserCheck,
   Wifi,
   WifiOff,
@@ -221,6 +222,7 @@ export function MobileAccessSettings() {
   const [busy, setBusy] = useState<string | null>(null)
   const [pendingDrafts, setPendingDrafts] = useState<Record<string, string[]>>({})
   const [revokeTarget, setRevokeTarget] = useState<MobileDeviceView | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<MobileDeviceView | null>(null)
   const [rotateOpen, setRotateOpen] = useState(false)
 
   const currentInterfaceKey =
@@ -746,7 +748,7 @@ export function MobileAccessSettings() {
               <MobileBlockHeader
                 icon={TabletSmartphone}
                 title="已配对设备"
-                description="每台设备独立授权；撤销立即生效并关闭现有连接，调整权限无需重新配对或重装手机应用。"
+                description="每台设备独立授权；撤销立即生效并关闭现有连接。已撤销或已过期的设备可删除本机记录，活动设备必须先撤销访问。"
                 aside={<CanvasBadge>{snapshot.devices.length} 台设备</CanvasBadge>}
               />
               {snapshot.devices.length === 0 ? (
@@ -889,9 +891,44 @@ export function MobileAccessSettings() {
                             >
                               撤销访问
                             </button>
+                            <button
+                              type="button"
+                              className="ts-btn ts-btn--danger ts-btn--sm"
+                              disabled={Boolean(busy) || device.status === 'active'}
+                              title={
+                                device.status === 'active'
+                                  ? '请先撤销访问，再删除设备记录'
+                                  : undefined
+                              }
+                              data-testid={`mobile-device-delete-${device.id}`}
+                              onClick={() => setDeleteTarget(device)}
+                            >
+                              <Trash2 className="ts-icon" aria-hidden="true" />
+                              删除记录
+                            </button>
+                          </div>
+                          {device.status === 'active' ? (
+                            <p className="ft-mobile-delete-note">
+                              需先撤销访问，才能删除设备记录
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <div className="ft-mobile-device-footer ft-mobile-device-footer--history">
+                          <div className="ft-btnrow ft-mobile-deviceactions">
+                            <button
+                              type="button"
+                              className="ts-btn ts-btn--danger ts-btn--sm"
+                              disabled={Boolean(busy)}
+                              data-testid={`mobile-device-delete-${device.id}`}
+                              onClick={() => setDeleteTarget(device)}
+                            >
+                              <Trash2 className="ts-icon" aria-hidden="true" />
+                              删除记录
+                            </button>
                           </div>
                         </div>
-                      ) : null}
+                      )}
                     </article>
                   ))}
                 </div>
@@ -924,6 +961,37 @@ export function MobileAccessSettings() {
         ) : null}
       </div>
 
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null)
+        }}
+        title="删除移动设备记录"
+        description={
+          deleteTarget ? (
+            <span>
+              删除 <strong>{deleteTarget.name}</strong>{' '}
+              的本机记录后，该设备将从列表中移除，旧凭证立即失效，原手机需要重新扫码配对。此操作不会远程擦除手机数据，也不会删除已有审计或日志。确认删除？
+            </span>
+          ) : null
+        }
+        confirmLabel={
+          deleteTarget && busy === `delete-${deleteTarget.id}` ? '删除中…' : '确认删除'
+        }
+        destructive
+        disabled={Boolean(busy)}
+        onConfirm={() => {
+          if (!deleteTarget) return
+          const target = deleteTarget
+          void mutate(
+            `delete-${target.id}`,
+            () => window.flowtask.mobile.deleteDeviceRecord({ deviceId: target.id }),
+            '设备记录已删除，原手机需重新扫码配对'
+          ).then((ok) => {
+            if (ok) setDeleteTarget(null)
+          })
+        }}
+      />
       <ConfirmDialog
         open={Boolean(revokeTarget)}
         onOpenChange={(open) => {

@@ -139,6 +139,7 @@ function installApi(initial: MobileAccessSnapshot) {
   const rejectRequest = vi.fn(async () => state.current)
   const updatePermissions = vi.fn(async () => state.current)
   const revokeDevice = vi.fn(async () => state.current)
+  const deleteDeviceRecord = vi.fn(async (_input: { deviceId: string }) => state.current)
   const disconnectDevice = vi.fn(async () => state.current)
   const rotateSecurityIdentity = vi.fn(async () => state.current)
   window.flowtask = {
@@ -151,6 +152,7 @@ function installApi(initial: MobileAccessSnapshot) {
       rejectRequest,
       updatePermissions,
       revokeDevice,
+      deleteDeviceRecord,
       disconnectDevice,
       rotateSecurityIdentity
     },
@@ -166,6 +168,7 @@ function installApi(initial: MobileAccessSnapshot) {
     rejectRequest,
     updatePermissions,
     revokeDevice,
+    deleteDeviceRecord,
     disconnectDevice,
     rotateSecurityIdentity
   }
@@ -476,6 +479,69 @@ describe('MobileAccessSettings 桌面移动端访问界面', () => {
     await user.click(confirm)
     await waitFor(() => expect(api.revokeDevice).toHaveBeenCalledWith({ deviceId: DEVICE_B_ID }))
     await waitFor(() => expect(screen.queryByTestId(`mobile-device-revoke-${DEVICE_B_ID}`)).toBeNull())
+  })
+
+  it('活动设备需先撤销，已撤销或过期记录可确认删除；取消失效、失败保留原记录', async () => {
+    const active = device({ id: DEVICE_ID, name: 'Vivo Y37', status: 'active' })
+    const expired = device({
+      id: DEVICE_B_ID,
+      name: '旧手机',
+      status: 'expired',
+      expiresAt: START
+    })
+    const revoked = device({
+      id: DEVICE_C_ID,
+      name: '备用手机',
+      status: 'revoked',
+      revokedAt: START
+    })
+    const api = installApi(runningSnapshot({ devices: [active, expired, revoked] }))
+    api.deleteDeviceRecord.mockImplementation(async ({ deviceId }) => {
+      api.state.current = {
+        ...api.state.current,
+        devices: api.state.current.devices.filter((item) => item.id !== deviceId)
+      }
+      return api.state.current
+    })
+    const user = userEvent.setup()
+    mount()
+    await screen.findByTestId(`mobile-device-delete-${DEVICE_ID}`)
+    expect(
+      (screen.getByTestId(`mobile-device-delete-${DEVICE_ID}`) as HTMLButtonElement).disabled
+    ).toBe(true)
+    expect(screen.getByText('需先撤销访问，才能删除设备记录')).toBeTruthy()
+    expect(
+      (screen.getByTestId(`mobile-device-delete-${DEVICE_B_ID}`) as HTMLButtonElement).disabled
+    ).toBe(false)
+    expect(
+      (screen.getByTestId(`mobile-device-delete-${DEVICE_C_ID}`) as HTMLButtonElement).disabled
+    ).toBe(false)
+
+    await user.click(screen.getByTestId(`mobile-device-delete-${DEVICE_C_ID}`))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog.textContent).toContain('备用手机')
+    expect(dialog.textContent).toContain('不会远程擦除手机数据')
+    expect(dialog.textContent).toContain('不会删除已有审计或日志')
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(api.deleteDeviceRecord).not.toHaveBeenCalled()
+    expect(screen.getByTestId(`mobile-device-${DEVICE_C_ID}`)).toBeTruthy()
+
+    await user.click(screen.getByTestId(`mobile-device-delete-${DEVICE_C_ID}`))
+    await user.click(await screen.findByRole('button', { name: '确认删除' }))
+    await waitFor(() =>
+      expect(api.deleteDeviceRecord).toHaveBeenCalledWith({ deviceId: DEVICE_C_ID })
+    )
+    await waitFor(() => expect(screen.queryByTestId(`mobile-device-${DEVICE_C_ID}`)).toBeNull())
+    expect(screen.getByTestId('mobile-status-summary').textContent).toContain('已配对设备2 台')
+
+    api.deleteDeviceRecord.mockRejectedValueOnce(new Error('设备安全状态异常，已拒绝继续操作'))
+    await user.click(screen.getByTestId(`mobile-device-delete-${DEVICE_B_ID}`))
+    await user.click(await screen.findByRole('button', { name: '确认删除' }))
+    const { toast } = await import('sonner')
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('设备安全状态异常，已拒绝继续操作')
+    )
+    await waitFor(() => expect(screen.getByTestId(`mobile-device-${DEVICE_B_ID}`)).toBeTruthy())
   })
 
   it('开启失败、状态读取失败给出安全反馈；重置安全身份需要确认并调用轮换接口', async () => {

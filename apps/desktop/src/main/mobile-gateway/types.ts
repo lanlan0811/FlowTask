@@ -20,6 +20,7 @@ export type MobileGatewayErrorCode =
   | 'DEVICE_STATE_INVALID'
   | 'DEVICE_NOT_FOUND'
   | 'DEVICE_REVOKED'
+  | 'DEVICE_ACTIVE'
   | 'INSUFFICIENT_PERMISSION'
 
 export class MobileGatewayError extends Error {

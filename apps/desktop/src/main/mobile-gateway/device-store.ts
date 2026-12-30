@@ -189,6 +189,27 @@ export class MobileDeviceStore {
   }
 
   /**
+   * 永久移除已撤销或已过期设备记录。仍可访问的设备必须先显式撤销，
+   * 避免删除绕过断连与审计；持久化失败恢复原记录并保持 fail closed。
+   */
+  removeDeviceRecord(deviceId: string, now: Date): MobileDevicePublicInfo {
+    const index = this.records.findIndex((item) => item.id === deviceId)
+    if (index < 0) throw new MobileGatewayError('DEVICE_NOT_FOUND', '移动设备不存在')
+    const record = this.records[index]!
+    if (statusOfRecord(record, now) === 'active') {
+      throw new MobileGatewayError('DEVICE_ACTIVE', '该设备仍可访问，请先撤销访问再删除记录')
+    }
+    const [removed] = this.records.splice(index, 1)
+    try {
+      this.persist()
+    } catch (error) {
+      this.records.splice(index, 0, removed!)
+      throw error
+    }
+    return publicInfo(removed!)
+  }
+
+  /**
    * 校验 Token 哈希、撤销状态与 90 天到期；绝不回退明文或接受过期/撤销设备。
    * 调用方应使用恒定时间路径，不在错误信息中回显 Token/哈希。
    */

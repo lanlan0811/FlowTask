@@ -435,6 +435,43 @@ describe('移动设备鉴权、权限即时生效、撤销与 WSS 关闭', () =>
     expect(harness.lines.join('\n')).not.toContain(TOKEN_A)
   })
 
+  it('删除记录仅限已撤销或已过期设备，关闭残留连接且不冒充设备写移动审计', async () => {
+    const harness = createHarness()
+    const authA = harness.access.authorizeRequest(bearer(TOKEN_A), 'tasks:read')
+    const authB = harness.access.authorizeRequest(bearer(TOKEN_B), 'issues:read')
+    const liveA = new FakeConnection()
+    const liveB = new FakeConnection()
+    harness.access.registerConnection(authA, liveA)
+    harness.access.registerConnection(authB, liveB)
+
+    await expect(harness.access.deleteDeviceRecord(DEVICE_A_ID)).rejects.toMatchObject({
+      code: 'DEVICE_ACTIVE'
+    })
+    expect(harness.store.getDevice(DEVICE_A_ID)).not.toBeNull()
+    expect(liveA.closed).toEqual([])
+
+    await harness.access.revokeDevice(DEVICE_B_ID)
+    expect(liveB.closed).toEqual([{ code: 4401, reason: 'device_revoked' }])
+    await harness.access.deleteDeviceRecord(DEVICE_B_ID)
+    expect(harness.store.getDevice(DEVICE_B_ID)).toBeNull()
+    expectSyncError(() => harness.access.authorizeRequest(bearer(TOKEN_B), 'device:read'), 'UNAUTHENTICATED')
+
+    harness.advance(90 * DAY_MS)
+    await harness.access.deleteDeviceRecord(DEVICE_A_ID)
+    expect(liveA.closed).toEqual([{ code: 4401, reason: 'device_removed' }])
+    expect(harness.store.listDevices()).toEqual([])
+    expect(harness.auditEvents).toEqual([])
+    const joined = harness.lines.join('\n')
+    expect(joined).toContain('gateway.device.deleted')
+    expect(joined).not.toContain(TOKEN_A)
+    expect(joined).not.toContain(TOKEN_B)
+    expect(joined).not.toContain('Bearer')
+
+    const reloaded = new MobileDeviceStore({ securityDir: harness.securityDir })
+    expect(reloaded.authenticateToken(TOKEN_A, harness.clock.current)).toBeNull()
+    expect(reloaded.authenticateToken(TOKEN_B, harness.clock.current)).toBeNull()
+  })
+
   it('撤销全部设备可供 CA 轮换调用：逐台持久化撤销、关闭全部 WSS 且不伪造移动审计', async () => {
     const harness = createHarness()
     const authA = harness.access.authorizeRequest(bearer(TOKEN_A), 'tasks:read')

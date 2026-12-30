@@ -260,11 +260,19 @@ describe('M1-05 移动访问桌面控制器', () => {
       { code: 'NOT_FOUND' }
     )
 
+    await expect(harness.controller.deleteDeviceRecord(claimed.deviceId)).rejects.toMatchObject({
+      code: 'STATE_CONFLICT'
+    })
     snapshot = await harness.controller.revokeDevice(claimed.deviceId)
     expect(snapshot.devices[0]).toMatchObject({ status: 'revoked', revokedAt: START })
     expect(() =>
       harness.internals.access.authorizeRequest(`Bearer ${claimed.token}`, 'device:read')
     ).toThrowError(expect.objectContaining({ code: 'DEVICE_REVOKED' }))
+    snapshot = await harness.controller.deleteDeviceRecord(claimed.deviceId)
+    expect(snapshot.devices).toEqual([])
+    expect(() =>
+      harness.internals.access.authorizeRequest(`Bearer ${claimed.token}`, 'device:read')
+    ).toThrowError(expect.objectContaining({ code: 'UNAUTHENTICATED' }))
     await expect(
       harness.controller.rejectRequest('f0000000-0000-4000-8000-000000000499')
     ).rejects.toMatchObject({ code: 'NOT_FOUND' })

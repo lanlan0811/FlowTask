@@ -3650,6 +3650,23 @@ html[data-liquid='on'] .ft-app :is(.ts-btn, .ts-icon-btn):not(.ft-appearance-isl
   border-top: var(--ts-border-hairline) solid var(--ts-color-border-subtle);
 }
 
+.ft-mobile-device-footer--history {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ft-mobile-device-footer--history .ft-mobile-deviceactions {
+  grid-column: 1;
+  justify-content: flex-start;
+}
+
+.ft-mobile-delete-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ts-color-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .ft-mobile-device-edit {
   grid-column: 1;
   min-width: 0;

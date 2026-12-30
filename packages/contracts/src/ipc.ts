@@ -335,6 +335,7 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'mobile.rejectRequest': MobileRequestIdInputSchema,
   'mobile.updatePermissions': MobileUpdatePermissionsInputSchema,
   'mobile.revokeDevice': MobileDeviceIdInputSchema,
+  'mobile.deleteDeviceRecord': MobileDeviceIdInputSchema,
   'mobile.disconnectDevice': MobileDeviceIdInputSchema,
   'mobile.rotateSecurityIdentity': MobileEmptyInputSchema,
   'skillDocs.get': SkillDocsInputSchema,
@@ -529,6 +530,7 @@ export interface FlowTaskApi {
     rejectRequest(input: MobileRequestIdInput): Promise<MobileAccessSnapshot>
     updatePermissions(input: MobileUpdatePermissionsInput): Promise<MobileAccessSnapshot>
     revokeDevice(input: MobileDeviceIdInput): Promise<MobileAccessSnapshot>
+    deleteDeviceRecord(input: MobileDeviceIdInput): Promise<MobileAccessSnapshot>
     disconnectDevice(input: MobileDeviceIdInput): Promise<MobileAccessSnapshot>
     rotateSecurityIdentity(input?: MobileEmptyInput): Promise<MobileAccessSnapshot>
   }
@@ -793,6 +795,7 @@ export const IPC_DOMAINS = {
     'rejectRequest',
     'updatePermissions',
     'revokeDevice',
+    'deleteDeviceRecord',
     'disconnectDevice',
     'rotateSecurityIdentity'
   ],

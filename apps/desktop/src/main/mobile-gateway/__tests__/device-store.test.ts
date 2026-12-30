@@ -290,4 +290,67 @@ describe('移动设备安全存储', () => {
     expect(store.verifyToken(token, new Date(CREATED_AT)).status).toBe('active')
     expect(fs.readdirSync(securityDir).filter((name) => name.endsWith('.tmp'))).toEqual([])
   })
+
+  it('只允许删除已撤销或已过期记录；活动设备拒绝，删除后旧 Token 永久失效', () => {
+    const securityDir = temporaryDir()
+    const store = new MobileDeviceStore({ securityDir })
+    const activeToken = createMobileDeviceToken()
+    const expiredToken = createMobileDeviceToken()
+    const revokedToken = createMobileDeviceToken()
+    const active = deviceRecord({ tokenHash: hashMobileDeviceToken(activeToken) })
+    const expired = deviceRecord({
+      tokenHash: hashMobileDeviceToken(expiredToken),
+      expiresAt: CREATED_AT
+    })
+    const revoked = deviceRecord({
+      tokenHash: hashMobileDeviceToken(revokedToken),
+      revokedAt: CREATED_AT
+    })
+    store.addDevice(active)
+    store.addDevice(expired)
+    store.addDevice(revoked)
+    const now = new Date(Date.parse(CREATED_AT) + 1_000)
+
+    expect(() => store.removeDeviceRecord(active.id, now)).toThrowError(
+      expect.objectContaining({ code: 'DEVICE_ACTIVE' })
+    )
+    expect(store.getDevice(active.id)).not.toBeNull()
+    expect(store.authenticateToken(activeToken, now)?.id).toBe(active.id)
+
+    expect(store.removeDeviceRecord(expired.id, now)).toMatchObject({ id: expired.id })
+    expect(store.removeDeviceRecord(revoked.id, now)).toMatchObject({ id: revoked.id })
+    expect(store.verifyToken(expiredToken, now).status).toBe('invalid')
+    expect(store.verifyToken(revokedToken, now).status).toBe('invalid')
+    expect(() => store.removeDeviceRecord(expired.id, now)).toThrowError(
+      expect.objectContaining({ code: 'DEVICE_NOT_FOUND' })
+    )
+
+    const reloaded = new MobileDeviceStore({ securityDir })
+    expect(reloaded.listDevices().map((item) => item.id)).toEqual([active.id])
+    expect(reloaded.authenticateToken(expiredToken, now)).toBeNull()
+    expect(reloaded.authenticateToken(revokedToken, now)).toBeNull()
+    const raw = fs.readFileSync(reloaded.filePath, 'utf8')
+    expect(raw).not.toContain(expiredToken)
+    expect(raw).not.toContain(revokedToken)
+  })
+
+  it('删除记录持久化失败时恢复原记录并保持 fail closed', () => {
+    const securityDir = temporaryDir()
+    const store = new MobileDeviceStore({ securityDir })
+    const token = createMobileDeviceToken()
+    const record = deviceRecord({
+      tokenHash: hashMobileDeviceToken(token),
+      revokedAt: CREATED_AT
+    })
+    store.addDevice(record)
+    fs.rmSync(store.filePath)
+    fs.mkdirSync(store.filePath)
+
+    expect(() => store.removeDeviceRecord(record.id, new Date(CREATED_AT))).toThrowError(
+      expect.objectContaining({ code: 'DEVICE_STATE_INVALID' })
+    )
+    expect(store.getDevice(record.id)?.revokedAt).toBe(CREATED_AT)
+    expect(store.verifyToken(token, new Date(CREATED_AT)).status).toBe('revoked')
+    expect(fs.readdirSync(securityDir).filter((name) => name.endsWith('.tmp'))).toEqual([])
+  })
 })

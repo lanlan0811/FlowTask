@@ -108,6 +108,7 @@ describe('桌面移动访问 IPC 契约', () => {
       'rejectRequest',
       'updatePermissions',
       'revokeDevice',
+      'deleteDeviceRecord',
       'disconnectDevice',
       'rotateSecurityIdentity'
     ])

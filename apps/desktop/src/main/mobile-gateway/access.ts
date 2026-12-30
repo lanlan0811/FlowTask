@@ -259,6 +259,36 @@ export class MobileDeviceAccessService {
     return this.revokeInternal(deviceId, false)
   }
 
+  /**
+   * 桌面端删除已撤销或已过期设备记录。先移除持久化凭证，再关闭任何残留 WSS；
+   * 删除后旧 Token 立即无效，且不会写入冒充设备发起的移动审计。
+   */
+  async deleteDeviceRecord(deviceId: string): Promise<MobileDevicePublicInfo> {
+    try {
+      const removed = this.store.removeDeviceRecord(deviceId, this.now())
+      const closed = this.closeWsForDevice(
+        deviceId,
+        MOBILE_WS_CLOSE_REVOKED_OR_EXPIRED,
+        'device_removed',
+        'ws.device_removed'
+      )
+      this.logger.log('gateway.device.deleted', {
+        action: 'device.delete',
+        result: closed > 0 ? 'deleted_and_closed_ws' : 'deleted',
+        deviceId
+      })
+      return removed
+    } catch (error) {
+      this.logger.log('gateway.device.deleted', {
+        action: 'device.delete',
+        result: 'failed',
+        errorCode: error instanceof MobileGatewayError ? error.code : 'DEVICE_STATE_INVALID',
+        deviceId
+      })
+      throw error
+    }
+  }
+
   /** 桌面端主动断开某设备当前 WSS，但不撤销其设备凭证；设备可重新认证连接。 */
   disconnectDevice(deviceId: string): number {
     if (!this.store.getDevice(deviceId)) {

@@ -392,6 +392,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'mobile.updatePermissions': async (input) =>
       mobileService().updatePermissions(input.deviceId, input.permissions),
     'mobile.revokeDevice': async (input) => mobileService().revokeDevice(input.deviceId),
+    'mobile.deleteDeviceRecord': async (input) =>
+      mobileService().deleteDeviceRecord(input.deviceId),
     'mobile.disconnectDevice': async (input) => mobileService().disconnectDevice(input.deviceId),
     'mobile.rotateSecurityIdentity': async () => mobileService().rotateSecurityIdentity(),
     'settings.mcpConfig': (input) => buildMcpConfig(mcpConfigOptions(input.transport)),

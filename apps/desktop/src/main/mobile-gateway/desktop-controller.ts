@@ -52,7 +52,8 @@ const GATEWAY_ERROR_TEXT: Partial<Record<string, string>> = {
   START_FAILED: '移动端访问启动失败，请检查所选网卡与端口后重试',
   ALREADY_RUNNING: '移动端访问已在运行，请先关闭',
   DEVICE_STATE_INVALID: '设备安全状态异常，已拒绝继续操作',
-  DEVICE_NOT_FOUND: '移动设备不存在'
+  DEVICE_NOT_FOUND: '移动设备不存在',
+  DEVICE_ACTIVE: '该设备仍可访问，请先撤销访问再删除记录'
 }
 
 const GATEWAY_ERROR_MAP: Partial<Record<MobileGatewayErrorCode, { code: ErrorCode; message: string }>> = {
@@ -63,6 +64,7 @@ const GATEWAY_ERROR_MAP: Partial<Record<MobileGatewayErrorCode, { code: ErrorCod
   PAIRING_ALREADY_DECIDED: { code: 'STATE_CONFLICT', message: '配对请求已经处理' },
   UNAUTHENTICATED: { code: 'UNAUTHORIZED', message: '身份校验失败' },
   DEVICE_REVOKED: { code: 'FORBIDDEN', message: '设备访问已撤销' },
+  DEVICE_ACTIVE: { code: 'STATE_CONFLICT', message: '该设备仍可访问，请先撤销访问再删除记录' },
   INSUFFICIENT_PERMISSION: { code: 'FORBIDDEN', message: '设备权限不足' },
   RATE_LIMITED: { code: 'RATE_LIMITED', message: '请求过于频繁，请稍后再试' },
   DEVICE_NOT_FOUND: { code: 'NOT_FOUND', message: '移动设备不存在' },
@@ -365,6 +367,17 @@ export class MobileDesktopController {
     return this.enqueue(async () => {
       try {
         await this.access.revokeDevice(deviceId)
+      } catch (error) {
+        throw toUiError(error)
+      }
+      return this.getSnapshot()
+    })
+  }
+
+  async deleteDeviceRecord(deviceId: string): Promise<MobileAccessSnapshot> {
+    return this.enqueue(async () => {
+      try {
+        await this.access.deleteDeviceRecord(deviceId)
       } catch (error) {
         throw toUiError(error)
       }
