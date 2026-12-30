@@ -252,6 +252,24 @@ describe('MobileAccessSettings 桌面移动端访问界面', () => {
     expect((screen.getByTestId('mobile-access-switch') as HTMLInputElement).checked).toBe(false)
   })
 
+  it('状态概览集中展示网关、地址、设备与待审批数量，并保留开关的可访问说明', async () => {
+    const initial = runningSnapshot({
+      devices: [device({ id: DEVICE_ID }), device({ id: DEVICE_B_ID, name: '备用手机' })],
+      pendingRequests: [pendingRequest()]
+    })
+    installApi(initial)
+    mount()
+    const summary = await screen.findByTestId('mobile-status-summary')
+    expect(summary.textContent).toContain('网关状态运行中')
+    expect(summary.textContent).toContain('当前地址192.168.1.20:47443')
+    expect(summary.textContent).toContain('已配对设备2 台')
+    expect(summary.textContent).toContain('待审批1 个')
+    const toggle = screen.getByRole('switch', { name: '启用移动端访问' })
+    expect(toggle.getAttribute('aria-describedby')).toBe('mobile-access-hint')
+    expect(screen.getByTestId('mobile-access-hint').textContent).toContain('正在仅监听')
+    expect(screen.getByRole('group', { name: '移动端访问状态概览' })).toBeTruthy()
+  })
+
   it('二维码过期后显示刷新提示，刷新会生成新二维码；无网卡时禁用开关', async () => {
     const expired = runningSnapshot({
       generatedAt: new Date(Date.parse(START) + 130_000).toISOString(),
@@ -424,6 +442,7 @@ describe('MobileAccessSettings 桌面移动端访问界面', () => {
     expect(screen.getAllByText('读取任务列表与详情').length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByTestId(`mobile-device-revoke-${DEVICE_C_ID}`)).toBeNull()
     expect(screen.queryByTestId(`mobile-device-edit-${DEVICE_C_ID}`)).toBeNull()
+    expect(screen.queryByTestId(`mobile-device-disconnect-${DEVICE_C_ID}`)).toBeNull()
     const disconnectButton = screen.getByTestId(`mobile-device-disconnect-${DEVICE_ID}`)
     expect((disconnectButton as HTMLButtonElement).disabled).toBe(false)
     expect((screen.getByTestId(`mobile-device-disconnect-${DEVICE_B_ID}`) as HTMLButtonElement).disabled).toBe(true)

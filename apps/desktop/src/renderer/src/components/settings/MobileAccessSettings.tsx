@@ -1,12 +1,28 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Check,
+  ChevronDown,
+  CircleAlert,
+  Clock3,
   Copy,
+  Inbox,
+  LockKeyhole,
+  Network,
+  QrCode,
+  Radio,
   RefreshCw,
+  ScanLine,
+  Settings2,
+  ShieldAlert,
   ShieldCheck,
   Smartphone,
+  TabletSmartphone,
+  UserCheck,
   Wifi,
-  WifiOff
+  WifiOff,
+  X,
+  type LucideIcon
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
@@ -17,6 +33,7 @@ import type {
 import { CanvasBadge, type CanvasTone } from '@/components/common/CanvasBadges'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { copyText, errorMessage, formatDateTime } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { SettingsPanelHeader } from './SettingsPanelHeader'
 
 const CATEGORY_LABEL: Record<MobileCapabilityView['category'], string> = {
@@ -50,6 +67,33 @@ function capabilityLabel(capabilities: MobileCapabilityView[], id: string): stri
   return capabilities.find((item) => item.id === id)?.label ?? id
 }
 
+function MobileBlockHeader({
+  icon: Icon,
+  title,
+  description,
+  aside
+}: {
+  icon: LucideIcon
+  title: string
+  description: string
+  aside?: ReactNode
+}) {
+  return (
+    <div className="ft-mobile-block-head">
+      <div className="ft-mobile-block-title">
+        <span className="ft-mobile-block-icon" aria-hidden="true">
+          <Icon className="ts-icon" />
+        </span>
+        <div>
+          <h4>{title}</h4>
+          <p className="ft-hint">{description}</p>
+        </div>
+      </div>
+      {aside ? <div className="ft-mobile-block-aside">{aside}</div> : null}
+    </div>
+  )
+}
+
 function CapabilityPicker({
   capabilities,
   selected,
@@ -73,15 +117,23 @@ function CapabilityPicker({
   return (
     <fieldset className="ft-mobile-perms" disabled={disabled}>
       <legend>{legend}</legend>
-      <p className="ft-hint">
-        固有能力自动授予且不可移除：{inherent.map((item) => item.label).join('、')}。业务能力默认全部关闭，只有勾选的才会授予。
-      </p>
+      <div className="ft-mobile-permintro">
+        <p className="ft-hint">
+          固有能力自动授予且不可移除：{inherent.map((item) => item.label).join('、')}。业务能力默认全部关闭，只有勾选的才会授予。
+        </p>
+        <span className="ft-mobile-permselected" aria-live="polite">
+          已选 {selected.length} 项
+        </span>
+      </div>
       {(['read', 'write', 'sensitive_read'] as const).map((category) => {
         const items = grantable.filter((item) => item.category === category)
         if (items.length === 0) return null
         return (
           <div className="ft-mobile-permgroup" key={category}>
-            <div className="ft-mobile-permcat">{CATEGORY_LABEL[category]}</div>
+            <div className="ft-mobile-permcat">
+              <span>{CATEGORY_LABEL[category]}</span>
+              <span className="ft-mobile-permcount">{items.length}</span>
+            </div>
             <div className="ft-mobile-permlist">
               {items.map((item) => (
                 <label className="ft-mobile-perm" key={item.id}>
@@ -92,8 +144,8 @@ function CapabilityPicker({
                     disabled={disabled}
                     data-testid={`${idPrefix}-${item.id}`}
                   />
-                  <span>
-                    {item.label}
+                  <span className="ft-mobile-permcopy">
+                    <span className="ft-mobile-permlabel">{item.label}</span>
                     <code className="ft-mobile-permid">{item.id}</code>
                   </span>
                 </label>
@@ -132,7 +184,7 @@ function DevicePermissionsEditor({
         idPrefix={`mobile-device-perm-${device.id}`}
         legend="调整该设备可用的业务能力"
       />
-      <div className="ft-btnrow">
+      <div className="ft-btnrow ft-mobile-editactions">
         <button
           type="button"
           className="ts-btn ts-btn--primary ts-btn--sm"
@@ -140,6 +192,7 @@ function DevicePermissionsEditor({
           onClick={() => onSave(selected)}
           data-testid={`mobile-device-permissions-save-${device.id}`}
         >
+          <Check className="ts-icon" aria-hidden="true" />
           {saving ? '保存中…' : '保存权限'}
         </button>
         <span className="ft-hint">保存后立即生效；现有实时连接会断开并要求手机重新认证刷新。</span>
@@ -262,8 +315,13 @@ export function MobileAccessSettings() {
     <CanvasBadge>默认关闭</CanvasBadge>
   )
 
+  const addressSummary =
+    running && snapshot?.gateway.address && snapshot.gateway.port !== null
+      ? `${snapshot.gateway.address}:${snapshot.gateway.port}`
+      : '—'
+
   return (
-    <section className="ft-card ft-settings-section" id="mobile-access">
+    <section className="ft-card ft-settings-section ft-mobile-settings" id="mobile-access">
       <SettingsPanelHeader
         icon={Smartphone}
         title="移动端访问"
@@ -271,10 +329,18 @@ export function MobileAccessSettings() {
         badge={headerBadge}
       />
       <div className="ft-cardbody ft-mobile-body">
-        {query.isLoading ? <p className="ft-hint">正在读取移动端访问状态…</p> : null}
+        {query.isLoading ? (
+          <div className="ft-mobile-loading" role="status">
+            <span className="ft-mobile-loading-spinner" aria-hidden="true" />
+            <span>正在读取移动端访问状态…</span>
+          </div>
+        ) : null}
         {query.isError ? (
           <div className="ft-mobile-error" role="alert" data-testid="mobile-status-error">
-            <span>读取移动端访问状态失败：{errorMessage(query.error)}</span>
+            <span className="ft-mobile-error-copy">
+              <CircleAlert className="ts-icon" aria-hidden="true" />
+              <span>读取移动端访问状态失败：{errorMessage(query.error)}</span>
+            </span>
             <button
               type="button"
               className="ts-btn ts-btn--secondary ts-btn--sm"
@@ -288,141 +354,234 @@ export function MobileAccessSettings() {
           <>
             {snapshot.gatewayError ? (
               <div className="ft-mobile-error" role="alert" data-testid="mobile-gateway-error">
-                {snapshot.gatewayError.message}
+                <span className="ft-mobile-error-copy">
+                  <CircleAlert className="ts-icon" aria-hidden="true" />
+                  <span>{snapshot.gatewayError.message}</span>
+                </span>
               </div>
             ) : null}
 
-            <div className="ft-mobile-block ft-mobile-connection">
-              <div className="ft-mobile-block-head">
-                <div>
-                  <h4>连接开关与网卡</h4>
-                  <p className="ft-hint">仅绑定所选的私有 IPv4 地址；不监听 0.0.0.0、回环、公网地址，也不启用 UPnP 或端口转发。</p>
+            <div
+              className="ft-mobile-hero ft-mobile-connection"
+              data-state={running ? 'running' : 'stopped'}
+            >
+              <div className="ft-mobile-hero-top">
+                <div className="ft-mobile-hero-copy">
+                  <span className="ft-mobile-hero-icon" aria-hidden="true">
+                    {running ? <Wifi className="ts-icon" /> : <WifiOff className="ts-icon" />}
+                  </span>
+                  <div>
+                    <span className="ft-mobile-overline">局域网直连</span>
+                    <h4>{running ? '移动端访问正在运行' : '移动端访问已关闭'}</h4>
+                    <p className="ft-hint" id="mobile-access-hint" data-testid="mobile-access-hint">
+                      {running
+                        ? `正在仅监听 ${snapshot.gateway.address}:${snapshot.gateway.port}；关闭开关会立即停止监听并关闭全部实时连接。`
+                        : snapshot.interfaces.length === 0
+                          ? '未发现可用的私有 IPv4 局域网网卡。请连接局域网后刷新本页。'
+                          : '默认关闭；开启后手机需扫描下方二维码并经你在桌面批准后才能配对。'}
+                    </p>
+                  </div>
                 </div>
-                <span className="ft-mobile-switch">
-                  <input
-                    className="ft-toggle"
-                    type="checkbox"
-                    role="switch"
-                    aria-label="启用移动端访问"
-                    aria-describedby="mobile-access-hint"
-                    data-testid="mobile-access-switch"
-                    checked={running}
-                    disabled={Boolean(busy) || query.isLoading || (!running && snapshot.interfaces.length === 0)}
-                    onChange={(event) => toggleAccess(event.target.checked)}
-                  />
+                <label className="ft-mobile-power">
+                  <span className="ft-mobile-power-copy">
+                    <strong>{running ? '已开启' : '已关闭'}</strong>
+                    <span>访问开关</span>
+                  </span>
+                  <span className="ft-mobile-switch">
+                    <input
+                      className="ft-toggle"
+                      type="checkbox"
+                      role="switch"
+                      aria-label="启用移动端访问"
+                      aria-describedby="mobile-access-hint"
+                      data-testid="mobile-access-switch"
+                      checked={running}
+                      disabled={Boolean(busy) || query.isLoading || (!running && snapshot.interfaces.length === 0)}
+                      onChange={(event) => toggleAccess(event.target.checked)}
+                    />
+                  </span>
+                </label>
+              </div>
+
+              <dl
+                className="ft-mobile-metrics"
+                data-testid="mobile-status-summary"
+                role="group"
+                aria-label="移动端访问状态概览"
+              >
+                <div className="ft-mobile-metric">
+                  <dt>网关状态</dt>
+                  <dd>
+                    <span
+                      className={cn('ft-dot', running ? 'ft-dot--green' : 'ft-dot--red')}
+                      aria-hidden="true"
+                    />
+                    {running ? '运行中' : '未开启'}
+                  </dd>
+                </div>
+                <div className="ft-mobile-metric">
+                  <dt>当前地址</dt>
+                  <dd className="ft-mono">{addressSummary}</dd>
+                </div>
+                <div className="ft-mobile-metric">
+                  <dt>已配对设备</dt>
+                  <dd>{snapshot.devices.length} 台</dd>
+                </div>
+                <div className="ft-mobile-metric">
+                  <dt>待审批</dt>
+                  <dd>{snapshot.pendingRequests.length} 个</dd>
+                </div>
+              </dl>
+
+              <div className="ft-mobile-network">
+                <div className="ft-mobile-network-head">
+                  <span className="ft-mobile-network-icon" aria-hidden="true">
+                    <Network className="ts-icon" />
+                  </span>
+                  <div>
+                    <strong>网络接口</strong>
+                    <span>仅显示可用的私有 IPv4 局域网网卡</span>
+                  </div>
+                </div>
+                <div className="ft-mobile-interface-row">
+                  <label className="ft-field ft-mobile-interface-field" htmlFor="mobile-interface-select">
+                    <span className="ft-label">局域网网卡</span>
+                    <select
+                      id="mobile-interface-select"
+                      className="ts-select"
+                      value={selectValue}
+                      disabled={running || Boolean(busy) || snapshot.interfaces.length === 0}
+                      onChange={(event) => setSelectedInterface(event.target.value)}
+                      data-testid="mobile-interface-select"
+                    >
+                      {snapshot.interfaces.length === 0 ? (
+                        <option value="">未发现私有 IPv4 网卡</option>
+                      ) : null}
+                      {running &&
+                      currentInterfaceKey &&
+                      !snapshot.interfaces.some(
+                        (item) => interfaceKey(item.name, item.address) === currentInterfaceKey
+                      ) ? (
+                        <option value={currentInterfaceKey}>
+                          {snapshot.gateway.interfaceName} · {snapshot.gateway.address}
+                        </option>
+                      ) : null}
+                      {snapshot.interfaces.map((item) => (
+                        <option key={interfaceKey(item.name, item.address)} value={interfaceKey(item.name, item.address)}>
+                          {item.name} · {item.address}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {!running ? (
+                    <button
+                      type="button"
+                      className="ts-btn ts-btn--secondary ts-btn--sm ft-mobile-rescan"
+                      onClick={() => void query.refetch()}
+                      disabled={Boolean(busy) || query.isFetching}
+                    >
+                      <RefreshCw className="ts-icon" />
+                      刷新网卡
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="ft-mobile-guardrails" aria-label="移动端访问安全约束">
+                <span>
+                  <ShieldCheck className="ts-icon" aria-hidden="true" />
+                  仅监听所选私有 IPv4
+                </span>
+                <span>
+                  <LockKeyhole className="ts-icon" aria-hidden="true" />
+                  不监听 0.0.0.0、回环或公网地址
+                </span>
+                <span>
+                  <Radio className="ts-icon" aria-hidden="true" />
+                  不启用 UPnP 或端口转发
                 </span>
               </div>
-              <div className="ft-mobile-interface-row">
-                <label className="ft-field" htmlFor="mobile-interface-select">
-                  <span className="ft-label">局域网网卡</span>
-                  <select
-                    id="mobile-interface-select"
-                    className="ts-select"
-                    value={selectValue}
-                    disabled={running || Boolean(busy) || snapshot.interfaces.length === 0}
-                    onChange={(event) => setSelectedInterface(event.target.value)}
-                    data-testid="mobile-interface-select"
-                  >
-                    {snapshot.interfaces.length === 0 ? (
-                      <option value="">未发现私有 IPv4 网卡</option>
-                    ) : null}
-                    {running &&
-                    currentInterfaceKey &&
-                    !snapshot.interfaces.some(
-                      (item) => interfaceKey(item.name, item.address) === currentInterfaceKey
-                    ) ? (
-                      <option value={currentInterfaceKey}>
-                        {snapshot.gateway.interfaceName} · {snapshot.gateway.address}
-                      </option>
-                    ) : null}
-                    {snapshot.interfaces.map((item) => (
-                      <option key={interfaceKey(item.name, item.address)} value={interfaceKey(item.name, item.address)}>
-                        {item.name} · {item.address}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {!running ? (
-                  <button
-                    type="button"
-                    className="ts-btn ts-btn--secondary ts-btn--sm ft-mobile-rescan"
-                    onClick={() => void query.refetch()}
-                    disabled={Boolean(busy) || query.isFetching}
-                  >
-                    <RefreshCw className="ts-icon" />
-                    刷新网卡
-                  </button>
-                ) : null}
-              </div>
-              <p className="ft-hint" id="mobile-access-hint" data-testid="mobile-access-hint">
-                {running
-                  ? `正在仅监听 ${snapshot.gateway.address}:${snapshot.gateway.port}；关闭开关会立即停止监听并关闭全部实时连接。`
-                  : snapshot.interfaces.length === 0
-                    ? '未发现可用的私有 IPv4 局域网网卡。请连接局域网后刷新本页。'
-                    : '默认关闭；开启后手机需扫描下方二维码并经你在桌面批准后才能配对。'}
-              </p>
             </div>
 
             {running ? (
               <div className="ft-mobile-block ft-mobile-pairing" data-testid="mobile-pairing-block">
-                <div className="ft-mobile-block-head">
-                  <div>
-                    <h4>扫描二维码配对</h4>
-                    <p className="ft-hint">在手机 FlowTask 中扫描此二维码并将请求提交到桌面审批；二维码只包含地址、端口、服务器 ID、一次性挑战与 CA 指纹，不含设备 Token。</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="ts-btn ts-btn--secondary ts-btn--sm"
-                    onClick={() =>
-                      void mutate(
-                        'refresh-challenge',
-                        () => window.flowtask.mobile.refreshChallenge({}),
-                        '已生成新的配对二维码'
-                      )
-                    }
-                    disabled={Boolean(busy)}
-                    data-testid="mobile-qr-refresh"
-                  >
-                    <RefreshCw className="ts-icon" />
-                    刷新二维码
-                  </button>
-                </div>
+                <MobileBlockHeader
+                  icon={QrCode}
+                  title="扫描二维码配对"
+                  description="在手机 FlowTask 中扫描此二维码并将请求提交到桌面审批；二维码只包含地址、端口、服务器 ID、一次性挑战与 CA 指纹，不含设备 Token。"
+                  aside={
+                    <button
+                      type="button"
+                      className="ts-btn ts-btn--secondary ts-btn--sm"
+                      onClick={() =>
+                        void mutate(
+                          'refresh-challenge',
+                          () => window.flowtask.mobile.refreshChallenge({}),
+                          '已生成新的配对二维码'
+                        )
+                      }
+                      disabled={Boolean(busy)}
+                      data-testid="mobile-qr-refresh"
+                    >
+                      <RefreshCw className="ts-icon" />
+                      刷新二维码
+                    </button>
+                  }
+                />
                 {challenge ? (
                   <div className="ft-mobile-qrlayout">
-                    <div className="ft-mobile-qrbox">
-                      {expired ? (
-                        <div className="ft-mobile-qrexpired" data-testid="mobile-qr-expired">
-                          <WifiOff className="ts-icon" aria-hidden="true" />
-                          <strong>二维码已过期</strong>
-                          <span>请点击“刷新二维码”生成新的一次性挑战。</span>
-                        </div>
-                      ) : (
-                        <img
-                          className="ft-mobile-qrimg"
-                          src={qrSrc}
-                          alt="移动端配对二维码"
-                          data-testid="mobile-qr-image"
-                        />
-                      )}
+                    <div className="ft-mobile-qrpanel">
+                      <div
+                        className={cn(
+                          'ft-mobile-qrbox',
+                          expired && 'ft-mobile-qrbox--expired'
+                        )}
+                      >
+                        {expired ? (
+                          <div className="ft-mobile-qrexpired" data-testid="mobile-qr-expired">
+                            <WifiOff className="ts-icon" aria-hidden="true" />
+                            <strong>二维码已过期</strong>
+                            <span>请点击“刷新二维码”生成新的一次性挑战。</span>
+                          </div>
+                        ) : (
+                          <img
+                            className="ft-mobile-qrimg"
+                            src={qrSrc}
+                            alt="移动端配对二维码"
+                            data-testid="mobile-qr-image"
+                          />
+                        )}
+                      </div>
+                      <div
+                        className={cn(
+                          'ft-mobile-qrcaption',
+                          expired && 'ft-mobile-qrcaption--expired'
+                        )}
+                      >
+                        <ScanLine className="ts-icon" aria-hidden="true" />
+                        <span>{expired ? '二维码已失效，请刷新' : '使用手机 FlowTask 扫码'}</span>
+                      </div>
                     </div>
                     <div className="ft-mobile-qrinfo">
-                      <div className="ft-kvrows ft-mobile-kv">
-                        <div className="ft-kvrow">
+                      <div className="ft-mobile-qrsummary">
+                        <div className="ft-mobile-qrfact">
                           <span>监听地址</span>
                           <strong className="ft-mono">
                             https://{challenge.host}:{challenge.port}
                           </strong>
                         </div>
-                        <div className="ft-kvrow">
+                        <div className="ft-mobile-qrfact">
                           <span>有效期</span>
-                          <strong>
+                          <strong className="ft-mobile-qrexpiry">
                             <CanvasBadge tone={expired ? 'warning' : 'success'}>
                               {expired ? '已过期' : `剩余 ${countdown}`}
                             </CanvasBadge>{' '}
                             <span className="ft-small ft-muted">至 {formatDateTime(challenge.expiresAt)}</span>
                           </strong>
                         </div>
-                        <div className="ft-kvrow">
+                      </div>
+                      <div className="ft-mobile-qrsecurity">
+                        <div className="ft-mobile-qrsecurityrow">
                           <span>CA 指纹</span>
                           <strong className="ft-mobile-fingerprint">
                             <code className="ft-mono">{challenge.caFingerprint}</code>
@@ -441,7 +600,7 @@ export function MobileAccessSettings() {
                             </button>
                           </strong>
                         </div>
-                        <div className="ft-kvrow">
+                        <div className="ft-mobile-qrsecurityrow">
                           <span>服务器 ID</span>
                           <strong className="ft-mono ft-small">{challenge.serverId}</strong>
                         </div>
@@ -454,24 +613,46 @@ export function MobileAccessSettings() {
                     </div>
                   </div>
                 ) : (
-                  <p className="ft-hint">尚未生成二维码，请点击“刷新二维码”。</p>
+                  <div className="ft-mobile-empty">
+                    <span className="ft-mobile-empty-icon" aria-hidden="true">
+                      <QrCode className="ts-icon" />
+                    </span>
+                    <div>
+                      <strong>尚未生成二维码</strong>
+                      <p className="ft-hint">请点击“刷新二维码”生成一次性配对挑战。</p>
+                    </div>
+                  </div>
                 )}
               </div>
             ) : null}
 
             {running ? (
-              <div className="ft-mobile-block ft-mobile-requests">
-                <div className="ft-mobile-block-head">
-                  <div>
-                    <h4>等待审批的配对请求</h4>
-                    <p className="ft-hint">只有你在这里明确批准后，手机才能领取一次设备 Token；拒绝或过期不会签发凭证。</p>
-                  </div>
-                  <CanvasBadge tone={(snapshot.pendingRequests.length ?? 0) > 0 ? 'warning' : 'neutral'}>
-                    {snapshot.pendingRequests.length} 个待审批
-                  </CanvasBadge>
-                </div>
+              <div
+                className="ft-mobile-block ft-mobile-requests"
+                data-pending={snapshot.pendingRequests.length > 0 ? 'true' : 'false'}
+              >
+                <MobileBlockHeader
+                  icon={UserCheck}
+                  title="等待审批的配对请求"
+                  description="只有你在这里明确批准后，手机才能领取一次设备 Token；拒绝或过期不会签发凭证。"
+                  aside={
+                    <CanvasBadge tone={snapshot.pendingRequests.length > 0 ? 'warning' : 'neutral'}>
+                      {snapshot.pendingRequests.length} 个待审批
+                    </CanvasBadge>
+                  }
+                />
                 {snapshot.pendingRequests.length === 0 ? (
-                  <p className="ft-hint" data-testid="mobile-pending-empty">目前没有等待审批的配对请求。</p>
+                  <div className="ft-mobile-empty ft-mobile-empty--compact">
+                    <span className="ft-mobile-empty-icon" aria-hidden="true">
+                      <Inbox className="ts-icon" />
+                    </span>
+                    <div>
+                      <strong>暂无待审批请求</strong>
+                      <p className="ft-hint" data-testid="mobile-pending-empty">
+                        目前没有等待审批的配对请求。
+                      </p>
+                    </div>
+                  </div>
                 ) : (
                   <div className="ft-mobile-requestlist">
                     {snapshot.pendingRequests.map((request) => {
@@ -483,16 +664,25 @@ export function MobileAccessSettings() {
                           data-testid="mobile-pending-request"
                         >
                           <div className="ft-mobile-device-head">
-                            <div>
-                              <strong>{request.device.name}</strong>
-                              <div className="ft-mobile-meta">
-                                Android · 应用版本 {request.device.appVersion}
+                            <div className="ft-mobile-device-identity">
+                              <span className="ft-mobile-device-avatar" aria-hidden="true">
+                                <Smartphone className="ts-icon" />
+                              </span>
+                              <div>
+                                <strong>{request.device.name}</strong>
+                                <div className="ft-mobile-meta">
+                                  Android · 应用版本 {request.device.appVersion}
+                                </div>
                               </div>
                             </div>
                             <CanvasBadge tone="warning">等待桌面批准</CanvasBadge>
                           </div>
-                          <div className="ft-mobile-meta">
-                            请求时间 {formatDateTime(request.requestedAt)} · 有效至 {formatDateTime(request.expiresAt)}
+                          <div className="ft-mobile-meta ft-mobile-request-time">
+                            <Clock3 className="ts-icon" aria-hidden="true" />
+                            <span>
+                              请求时间 {formatDateTime(request.requestedAt)} · 有效至{' '}
+                              {formatDateTime(request.expiresAt)}
+                            </span>
                           </div>
                           <CapabilityPicker
                             capabilities={snapshot.capabilities}
@@ -502,7 +692,7 @@ export function MobileAccessSettings() {
                             idPrefix={`mobile-approve-${request.requestId}`}
                             legend="选择授予该设备的能力"
                           />
-                          <div className="ft-btnrow">
+                          <div className="ft-btnrow ft-mobile-request-actions">
                             <button
                               type="button"
                               className="ts-btn ts-btn--primary ts-btn--sm"
@@ -522,6 +712,7 @@ export function MobileAccessSettings() {
                                 })
                               }}
                             >
+                              <Check className="ts-icon" aria-hidden="true" />
                               批准
                             </button>
                             <button
@@ -539,6 +730,7 @@ export function MobileAccessSettings() {
                                 })
                               }}
                             >
+                              <X className="ts-icon" aria-hidden="true" />
                               拒绝
                             </button>
                           </div>
@@ -551,28 +743,43 @@ export function MobileAccessSettings() {
             ) : null}
 
             <div className="ft-mobile-block ft-mobile-devices">
-              <div className="ft-mobile-block-head">
-                <div>
-                  <h4>已配对设备</h4>
-                  <p className="ft-hint">每台设备独立授权；撤销立即生效并关闭现有连接，调整权限无需重新配对或重装手机应用。</p>
-                </div>
-                <CanvasBadge>{snapshot.devices.length} 台设备</CanvasBadge>
-              </div>
+              <MobileBlockHeader
+                icon={TabletSmartphone}
+                title="已配对设备"
+                description="每台设备独立授权；撤销立即生效并关闭现有连接，调整权限无需重新配对或重装手机应用。"
+                aside={<CanvasBadge>{snapshot.devices.length} 台设备</CanvasBadge>}
+              />
               {snapshot.devices.length === 0 ? (
-                <p className="ft-hint" data-testid="mobile-devices-empty">还没有已配对设备。启用移动端访问并完成一次扫码审批后，设备会出现在这里。</p>
+                <div className="ft-mobile-empty ft-mobile-empty--compact">
+                  <span className="ft-mobile-empty-icon" aria-hidden="true">
+                    <TabletSmartphone className="ts-icon" />
+                  </span>
+                  <div>
+                    <strong>还没有已配对设备</strong>
+                    <p className="ft-hint" data-testid="mobile-devices-empty">
+                      还没有已配对设备。启用移动端访问并完成一次扫码审批后，设备会出现在这里。
+                    </p>
+                  </div>
+                </div>
               ) : (
                 <div className="ft-mobile-devicelist">
                   {snapshot.devices.map((device) => (
                     <article
                       className="ft-mobile-device"
                       key={device.id}
+                      data-status={device.status}
                       data-testid={`mobile-device-${device.id}`}
                     >
                       <div className="ft-mobile-device-head">
-                        <div>
-                          <strong>{device.name}</strong>
-                          <div className="ft-mobile-meta">
-                            Android · 应用版本 {device.appVersion}
+                        <div className="ft-mobile-device-identity">
+                          <span className="ft-mobile-device-avatar" aria-hidden="true">
+                            <Smartphone className="ts-icon" />
+                          </span>
+                          <div>
+                            <strong>{device.name}</strong>
+                            <div className="ft-mobile-meta">
+                              Android · 应用版本 {device.appVersion}
+                            </div>
                           </div>
                         </div>
                         <CanvasBadge tone={DEVICE_STATUS_TONE[device.status]}>
@@ -599,21 +806,42 @@ export function MobileAccessSettings() {
                           <dd>{device.connections > 0 ? `${device.connections} 个通道` : '无实时连接'}</dd>
                         </div>
                       </dl>
-                      <div className="ft-mobile-permchips" aria-label="已授予权限">
-                        {device.permissions.map((permission) => (
-                          <span className="ft-mobile-chip" key={permission}>
-                            {capabilityLabel(snapshot.capabilities, permission)}
-                          </span>
-                        ))}
+                      <div className="ft-mobile-permsection">
+                        <div className="ft-mobile-permsection-head">
+                          <span>已授予权限</span>
+                          <span className="ft-mobile-permcount">{device.permissions.length} 项</span>
+                        </div>
+                        <div className="ft-mobile-permchips" aria-label="已授予权限">
+                          {device.permissions.map((permission) => {
+                            const capability = snapshot.capabilities.find((item) => item.id === permission)
+                            return (
+                              <span
+                                className={cn(
+                                  'ft-mobile-chip',
+                                  capability && !capability.grantable && 'ft-mobile-chip--inherent'
+                                )}
+                                key={permission}
+                                title={permission}
+                              >
+                                {capabilityLabel(snapshot.capabilities, permission)}
+                              </span>
+                            )
+                          })}
+                        </div>
                       </div>
-                      <div className="ft-btnrow ft-mobile-deviceactions">
-                        {device.status !== 'revoked' ? (
+                      {device.status !== 'revoked' ? (
+                        <div className="ft-mobile-device-footer">
                           <details className="ft-mobile-device-edit">
                             <summary
                               className="ts-btn ts-btn--secondary ts-btn--sm"
                               data-testid={`mobile-device-edit-${device.id}`}
                             >
+                              <Settings2 className="ts-icon" aria-hidden="true" />
                               调整权限
+                              <ChevronDown
+                                className="ts-icon ft-mobile-summary-chevron"
+                                aria-hidden="true"
+                              />
                             </summary>
                             <DevicePermissionsEditor
                               key={`${device.id}:${device.permissions.join(',')}`}
@@ -634,36 +862,36 @@ export function MobileAccessSettings() {
                               }}
                             />
                           </details>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="ts-btn ts-btn--secondary ts-btn--sm"
-                          disabled={Boolean(busy) || device.status !== 'active' || device.connections === 0}
-                          title={device.connections === 0 ? '当前没有可断开的实时连接' : undefined}
-                          data-testid={`mobile-device-disconnect-${device.id}`}
-                          onClick={() => {
-                            void mutate(
-                              `disconnect-${device.id}`,
-                              () => window.flowtask.mobile.disconnectDevice({ deviceId: device.id }),
-                              '已断开该设备的实时连接'
-                            )
-                          }}
-                        >
-                          <Wifi className="ts-icon" />
-                          断开连接
-                        </button>
-                        {device.status !== 'revoked' ? (
-                          <button
-                            type="button"
-                            className="ts-btn ts-btn--danger ts-btn--sm"
-                            disabled={Boolean(busy)}
-                            data-testid={`mobile-device-revoke-${device.id}`}
-                            onClick={() => setRevokeTarget(device)}
-                          >
-                            撤销访问
-                          </button>
-                        ) : null}
-                      </div>
+                          <div className="ft-btnrow ft-mobile-deviceactions">
+                            <button
+                              type="button"
+                              className="ts-btn ts-btn--secondary ts-btn--sm"
+                              disabled={Boolean(busy) || device.status !== 'active' || device.connections === 0}
+                              title={device.connections === 0 ? '当前没有可断开的实时连接' : undefined}
+                              data-testid={`mobile-device-disconnect-${device.id}`}
+                              onClick={() => {
+                                void mutate(
+                                  `disconnect-${device.id}`,
+                                  () => window.flowtask.mobile.disconnectDevice({ deviceId: device.id }),
+                                  '已断开该设备的实时连接'
+                                )
+                              }}
+                            >
+                              <Wifi className="ts-icon" />
+                              断开连接
+                            </button>
+                            <button
+                              type="button"
+                              className="ts-btn ts-btn--danger ts-btn--sm"
+                              disabled={Boolean(busy)}
+                              data-testid={`mobile-device-revoke-${device.id}`}
+                              onClick={() => setRevokeTarget(device)}
+                            >
+                              撤销访问
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
                     </article>
                   ))}
                 </div>
@@ -671,24 +899,26 @@ export function MobileAccessSettings() {
             </div>
 
             <div className="ft-mobile-block ft-mobile-identity">
-              <div className="ft-mobile-block-head">
-                <div>
-                  <h4>连接安全身份</h4>
-                  <p className="ft-hint">
-                    重置安全身份会轮换本地 CA 与服务器 ID，并撤销全部已配对设备；所有手机都必须重新扫码配对。此操作不可恢复。
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="ts-btn ts-btn--danger ts-btn--sm"
-                  disabled={Boolean(busy)}
-                  onClick={() => setRotateOpen(true)}
-                  data-testid="mobile-rotate-identity"
-                >
-                  <ShieldCheck className="ts-icon" />
-                  重置安全身份
-                </button>
-              </div>
+              <MobileBlockHeader
+                icon={ShieldAlert}
+                title="连接安全身份"
+                description="重置安全身份会轮换本地 CA 与服务器 ID，并撤销全部已配对设备；所有手机都必须重新扫码配对。此操作不可恢复。"
+                aside={
+                  <>
+                    <CanvasBadge tone="danger">不可恢复</CanvasBadge>
+                    <button
+                      type="button"
+                      className="ts-btn ts-btn--danger ts-btn--sm"
+                      disabled={Boolean(busy)}
+                      onClick={() => setRotateOpen(true)}
+                      data-testid="mobile-rotate-identity"
+                    >
+                      <ShieldCheck className="ts-icon" />
+                      重置安全身份
+                    </button>
+                  </>
+                }
+              />
             </div>
           </>
         ) : null}

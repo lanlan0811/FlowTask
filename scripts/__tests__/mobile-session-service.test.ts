@@ -109,6 +109,7 @@ describe('M1-07 重连认证与会话元数据刷新', () => {
 	it('桌面端兼容版本比较正确处理预发布版与非法输入', () => {
 		expect(isDesktopVersionSupported('2.7.0')).toBe(true)
 		expect(isDesktopVersionSupported('2.7.1')).toBe(true)
+		expect(isDesktopVersionSupported('2.7.2')).toBe(true)
 		expect(isDesktopVersionSupported('2.8.0-rc.1')).toBe(true)
 		expect(isDesktopVersionSupported('3.0.0')).toBe(true)
 		expect(isDesktopVersionSupported('2.7.0-rc.1')).toBe(false)
