@@ -57,8 +57,9 @@ Idea
 ### Appearance and wallpaper
 
 - Settings → Appearance switches between system, light, and dark themes and six built-in palettes. Glass works in both themes, can be disabled, and offers 0–32px blur (default 16px).
-- In light mode you can pick a bundled wallpaper from `wallpaper/` or import a local image. Imports keep only a normalized copy and never modify the original. PNG, JPEG, WebP, AVIF, GIF, BMP, ICO, TIFF, HEIC, and SVG are accepted; animated images show their static first frame and video is not supported. Damaged, oversized, or unsafe SVG files are rejected.
+- In light mode you can pick a bundled wallpaper from `wallpaper/` or import a local file without modifying the original. PNG, JPEG, WebP, AVIF, GIF, BMP, ICO, TIFF, HEIC, SVG, and MP4 videos up to 50 MiB are accepted. MP4 files are not transcoded: after container checks and real decoding they are stored unchanged, limited to 120 seconds, a 3840-pixel longest edge, and 60 fps. Videos play silently and loop; hidden windows, low memory, or reduced-motion preferences fall back to the cover. Damaged, oversized, encrypted, externally referenced, or unsupported files are rejected.
 - Wallpapers apply only in light mode and the selection is preserved when switching to dark. The shared brainstorming canvas keeps its paper/charcoal surfaces and existing geometry. Preferences live only in the local `config.json`; see [Desktop appearance](docs/appearance.md).
+- Settings → Mobile access can revoke a device and permanently delete local records for revoked or expired devices. Active devices must be revoked first. Deleting a record does not remotely wipe the phone or remove existing audit logs.
 
 ### Two-tier acceptance and human boundaries
 

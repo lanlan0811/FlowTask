@@ -115,10 +115,11 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 ### 桌面外观与壁纸测试
 
 - 主进程：`apps/desktop/src/main/__tests__/wallpaper-codec.test.ts` 用真实字节验证 PNG/JPEG/WebP/AVIF/GIF/BMP/ICO/TIFF/HEIC/SVG 规范化、首帧、EXIF 方向、透明、元数据清除和拒绝矩阵；`wallpaper-service.test.ts` 验证内置/导入、ID 哈希去重、删除、缓存与元数据恢复、缺失回退、并发、容量和路径约束；`wallpaper-worker-client.test.ts` 验证隔离解码超时终止。
-- 渲染层：`apps/desktop/src/renderer/src/appearance/tokens.test.ts` 校验 6 套配色的浅/深令牌、最坏合成玻璃底对比度（正文/链接 ≥4.5:1、焦点环 ≥3:1）。`e2e/appearance-*.spec.ts` 使用真实 Electron 覆盖默认外观、系统主题实时切换与深色不请求壁纸、滑杆拖动仅预览/松手一次落盘、写入失败回滚、导入/取消/视频拒绝/重复/删除回退、空库与缺失选择、重启持久化、全页面截图、共享工作台实色孤岛及极端黑/白壁纸对比度。
+- 渲染层：`apps/desktop/src/renderer/src/appearance/tokens.test.ts` 校验 6 套配色的浅/深令牌、最坏合成玻璃底对比度（正文/链接 ≥4.5:1、焦点环 ≥3:1）。`e2e/journey-appearance.spec.ts` 使用真实 Electron 覆盖默认外观、主题与配色、毛玻璃、壁纸切换、GIF 与 MP4 视频播放、减少动态效果回退、重启持久化和删除回退。
 - 外观偏好字段（`theme` 已有，新增 `colorPalette`、`glassEnabled`、`glassBlurPx`、`wallpaper`）只写 `config.json`；旧配置由 Zod 默认值补齐，不新增数据库迁移，也不新增 REST/MCP 入口。规范化壁纸与元数据存于 `<dataDir>/appearance/`。
 - 仅未打包态可用 `FLOWTASK_WALLPAPER_TEST_DIR` 指向空的测试内置壁纸目录（用于空库 E2E），不会进入安装版行为。打包态验证必须以隔离 `FLOWTASK_DATA_DIR` / user data 启动 `win-unpacked`，不能使用真实用户数据。
 - 外观改动随 v2.5.5 发布：版本号已同步至根、各 workspace、锁文件与 DSH 插件 host；发布说明为 `release/release-2.5.5.md`。推送到 main 后由 CI 成功触发 Release workflow，构建 Windows 安装包与 `.sha256` 文件，创建 GitHub Release 并同步 GitCode；正式结果以最终版本提交的 CI/Release workflow 为准。
+- v2.7.6 视频壁纸补充：`mp4-inspector.test.ts` 验证真实 H.264 样本与无视频轨、加密、外部引用、超时长/尺寸/帧率拒绝；`wallpaper-video.test.ts` 验证 50 MiB 边界、去重、原子清理、封面/缩略图、删除标记、重启与回退；`wallpaper-range.test.ts` 验证单段、开放尾段、后缀、越界与多段拒绝；`VideoWallpaper.test.tsx` 验证静音循环、无控件、播放事件、低内存/减少动态效果/隐藏时卸载。真实 Electron 旅程补充实际导入、解码播放、206 Range、重启保持、删除回退和已撤销设备记录删除。打包态用 `scripts/acceptance-v276/packaged-video.mjs` 对 `win-unpacked` 做同样验证，证据写入 `.dsh/evidence/v2.7.6/`。
 
 ### v2.6.6 MCP、资源与安装器测试
 

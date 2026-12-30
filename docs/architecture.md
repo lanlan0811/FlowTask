@@ -51,7 +51,7 @@ Electron main：窗口 / 托盘 / 通知 / 外观文件服务；领域事件 ─
 - `server.json`：运行时实际端口，stdio 桥读取它；
 - `logs/backend-runtime.log`：后台生命周期诊断日志（阶段、代编号、PID、退出码、超时与强制结束，超出上限轮转，仅保留最近 3 份）；
 - `artifacts/`：附件副本；
-- `appearance/`：规范化后的 WebP 壁纸、缩略图以及导入项的元数据（不保存原图路径，不包含原始文件）；可重新生成的缓存与导入项分开存放；
+- `appearance/`：规范化后的 WebP 壁纸、缩略图以及导入项的元数据（不保存原图路径）；图片不保留原文件，MP4 在通过容器与真实解码校验后保留原始字节、独立封面和缩略图。可重新生成的缓存、导入项与一次性导入临时区分离存放；
 - `backups/`：数据库备份。
 - `updates/`：自动更新下载的安装包与 `.part` 残留；启动与安装前会清理旧版本或未完成的文件。
 
@@ -126,7 +126,7 @@ Electron main：窗口 / 托盘 / 通知 / 外观文件服务；领域事件 ─
 - 预加载只暴露白名单 IPC 方法，并接收领域事件与更新状态事件；
 - 主进程校验 IPC 方法、参数 schema 与来源窗口；
 - `skillDocs.get` / `skillDocs.downloadZip` 是只读文档域，两个入口只接受空对象；主进程从打包资源读取内置 Skill 并沿用 frontmatter/归属标记校验，按需生成只含 `flowtask/SKILL.md` 的确定性 ZIP（UTF-8 文件名、固定顺序与 DOS 时间、标准 CRC32、stored），下载只经系统保存对话框写入用户选择位置，渲染层不能传路径、文件名或内容。
-- 壁纸只经 `appearance.*` 桌面 IPC 管理：原生文件选择、Worker 隔离解码、`dataDir/appearance` 原子落盘、`flowtask-wallpaper` 只读协议（白名单 ID/variant、仅 WebP、nosniff/CSP/不可变缓存）；渲染层不接触文件系统路径；主进程不接收视频或主动 SVG 内容。该协议和壁纸资产不暴露给本地 REST/MCP；
+- 壁纸只经 `appearance.*` 桌面 IPC 管理：原生文件选择、图片 Worker 隔离解码、MP4 有界容器预检与隐藏沙箱窗口真实解码、`dataDir/appearance` 原子落盘、`flowtask-wallpaper` 只读协议（白名单 ID/variant、仅 WebP/GIF/MP4、nosniff/CSP/不可变缓存；视频支持单段 Range 流式读取）；渲染层不接触文件系统路径，不主动接收 SVG 内容。MP4 必须自包含、未加密、符合资源护栏；导入探针只拿到一次性不透明受控地址。该协议和壁纸资产不暴露给本地 REST/MCP；
 - 严格 CSP 由构建插件注入 HTML（生产环境 `script-src 'self'`；开发环境为 Vite HMR 放宽）；
 - 禁止任意导航与 webview 附加，外链只打开 http/https；
 - 拒绝所有 renderer 权限请求；
