@@ -149,4 +149,68 @@ describe('AppearanceProvider 可见性与外观派生状态', () => {
     expect(screen.getByTestId('wallpaper-probe').textContent).toContain(':24')
     await waitFor(() => expect(catalog).toHaveBeenCalled())
   })
+
+  it('视频壁纸先显示封面，再挂载静音视频层且保留受控视频地址', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined)
+    const wallpaper = {
+      id: 'i_0123456789abcdef0123456789abcdef',
+      source: 'imported' as const,
+      name: '导入壁纸',
+      format: 'mp4' as const,
+      width: 320,
+      height: 180,
+      sizeBytes: 9618,
+      durationMs: 1000,
+      imageUrl:
+        'flowtask-wallpaper://asset/i_0123456789abcdef0123456789abcdef?variant=video',
+      posterUrl:
+        'flowtask-wallpaper://asset/i_0123456789abcdef0123456789abcdef?variant=poster',
+      thumbnailUrl:
+        'flowtask-wallpaper://asset/i_0123456789abcdef0123456789abcdef?variant=thumb'
+    }
+    window.flowtask = {
+      settings: {
+        get: vi.fn().mockResolvedValue({
+          preferences: { ...DEFAULT_PREFERENCES, theme: 'light' }
+        })
+      },
+      appearance: {
+        catalog: vi.fn().mockResolvedValue({
+          items: [wallpaper],
+          defaultId: null,
+          effective: {
+            requested: { source: 'imported', id: wallpaper.id },
+            kind: 'available',
+            wallpaper,
+            fallbackReason: null
+          }
+        })
+      },
+      memory: { status: vi.fn().mockResolvedValue({ lowMemoryTier: false }) },
+      events: { onWindowVisibility: vi.fn(() => () => undefined) }
+    } as unknown as typeof window.flowtask
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AppearanceProvider>
+          <WallpaperProbe />
+        </AppearanceProvider>
+      </QueryClientProvider>
+    )
+    const poster = await screen.findByTestId('appearance-wallpaper-image')
+    expect((poster as HTMLImageElement).src).toContain('variant=poster')
+    fireEvent.load(poster)
+    await waitFor(() =>
+      expect(screen.getByTestId('appearance-wallpaper-video')).toBeTruthy()
+    )
+    const video = screen.getByTestId('appearance-wallpaper-video') as HTMLVideoElement
+    expect(video.src).toContain('variant=video')
+    expect(video.muted).toBe(true)
+    expect(video.loop).toBe(true)
+    expect(screen.getByTestId('wallpaper-probe').textContent).toContain('active')
+  })
 })

@@ -9,6 +9,11 @@ export const GLASS_BLUR_MIN = 0
 export const GLASS_BLUR_MAX = 32
 export const GLASS_BLUR_DEFAULT = 16
 
+export const WALLPAPER_VIDEO_MAX_BYTES = 50 * 1024 * 1024
+export const WALLPAPER_VIDEO_MAX_DURATION_MS = 120_000
+export const WALLPAPER_VIDEO_MAX_EDGE = 3840
+export const WALLPAPER_VIDEO_MAX_FPS = 60
+
 /** Wallpaper IDs are opaque, filesystem-safe tokens. They are never file paths. */
 export const WallpaperIdSchema = z
   .string()
@@ -87,7 +92,8 @@ export const WALLPAPER_FORMATS = [
   'ico',
   'tiff',
   'heic',
-  'svg'
+  'svg',
+  'mp4'
 ] as const
 export const WallpaperFormatSchema = z.enum(WALLPAPER_FORMATS)
 export type WallpaperFormat = z.infer<typeof WallpaperFormatSchema>
@@ -111,6 +117,8 @@ export const WallpaperItemSchema = z
     animated: z.boolean().optional(),
     /** Static fallback used in dark/hidden/reduced-motion contexts. */
     posterUrl: z.string().min(1).max(2048).optional(),
+    /** Present for MP4 video wallpapers. */
+    durationMs: z.number().int().positive().optional(),
     importedAt: ISODateTimeSchema.optional()
   })
   .strict()

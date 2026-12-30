@@ -59,6 +59,14 @@ function gifStatusLabel(state: WallpaperAnimationState | null): string {
   }
 }
 
+function videoDurationLabel(durationMs: number | undefined): string {
+  const totalSeconds = Math.max(1, Math.round((durationMs ?? 0) / 1000))
+  if (totalSeconds < 60) return `${totalSeconds} 秒`
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return seconds === 0 ? `${minutes} 分钟` : `${minutes} 分 ${seconds} 秒`
+}
+
 function WallpaperPreview({ item }: { item: WallpaperItem }) {
   const [failed, setFailed] = useState(false)
   return (
@@ -198,9 +206,9 @@ export function AppearanceSettings({
       }
       await refreshAppearance()
       if (result.imported && beforeIds.has(result.imported.id)) {
-        toast.success('相同图片已存在，已切换使用')
+        toast.success('相同壁纸已存在，已切换使用')
       } else {
-        toast.success('图片已导入并应用')
+        toast.success('壁纸已导入并应用')
       }
     } catch (error) {
       toast.error(errorMessage(error))
@@ -377,7 +385,8 @@ export function AppearanceSettings({
               壁纸
             </span>
             <span className="ft-hint">
-              壁纸仅在浅色主题显示；支持静态图片与 GIF 动画，不支持视频。导入不会修改原图。
+              壁纸仅在浅色主题显示；支持图片、GIF 与 50 MiB 以内的 MP4
+              视频。视频无声循环，最长 120 秒、最长边 3840 像素、最高 60 fps；导入不会修改原文件。
             </span>
           </div>
           {hasLegacyStaticGif ? (
@@ -391,6 +400,11 @@ export function AppearanceSettings({
               {resolvedTheme === 'light'
                 ? gifStatusLabel(wallpaperAnimationState)
                 : '深色主题下显示静态海报'}
+            </p>
+          ) : null}
+          {selectedWallpaper?.format === 'mp4' ? (
+            <p className="ft-hint" role="status" data-testid="wallpaper-video-hint">
+              视频仅在浅色主题、窗口可见且未开启减少动态效果时播放；隐藏、低内存或系统减少动态效果时显示静态封面。
             </p>
           ) : null}
           {resolvedTheme === 'dark' && (
@@ -437,7 +451,7 @@ export function AppearanceSettings({
             <>
               {isEmptyLibrary && (
                 <p className="ft-appearance-state" data-testid="wallpaper-empty">
-                  壁纸库还是空的。可以导入本机图片作为浅色主题壁纸。
+                  壁纸库还是空的。可以导入本机图片或 MP4 视频作为浅色主题壁纸。
                 </p>
               )}
               <div
@@ -493,16 +507,25 @@ export function AppearanceSettings({
                           value={item.id}
                           checked={selected}
                           disabled={controlsDisabled}
-                          aria-label={`第 ${ordinal} 张壁纸（${sourceLabel(item)}${item.animated ? '，GIF 动画' : ''}）`}
+                          aria-label={`第 ${ordinal} 张壁纸（${sourceLabel(item)}${item.animated ? '，GIF 动画' : item.format === 'mp4' ? '，MP4 视频' : ''}）`}
                           onChange={() =>
                             void saveWallpaper(
                               wallpaperSelectionFor(item),
-                              item.animated ? '已切换为 GIF 动态壁纸' : '壁纸已切换'
+                              item.animated
+                                ? '已切换为 GIF 动态壁纸'
+                                : item.format === 'mp4'
+                                  ? '已切换为 MP4 视频壁纸'
+                                  : '壁纸已切换'
                             )
                           }
                           data-testid={`wallpaper-option-${item.id}`}
                         />
                         <WallpaperPreview item={item} />
+                        {item.format === 'mp4' ? (
+                          <span className="ft-wallpaper-media-badge">
+                            MP4 · {videoDurationLabel(item.durationMs)}
+                          </span>
+                        ) : null}
                         {selected && (
                           <Check className="ts-icon ft-choice-check" aria-hidden="true" />
                         )}
@@ -606,7 +629,7 @@ export function AppearanceSettings({
               data-testid="wallpaper-import-button"
             >
               <ImagePlus className="ts-icon" />
-              {importBusy ? '正在导入…' : '导入图片'}
+              {importBusy ? '正在导入…' : '导入壁纸'}
             </button>
             <button
               type="button"
@@ -686,7 +709,7 @@ export function AppearanceSettings({
           if (!open && !deleteBusy) setDeleteTarget(null)
         }}
         title="删除导入的壁纸"
-        description="将从 FlowTask 的数据目录中删除这张导入壁纸。原始图片不会被删除；如果正在使用，会改用回退壁纸。"
+        description="将从 FlowTask 的数据目录中删除这张导入壁纸。原始文件不会被删除；如果正在使用，会改用回退壁纸。"
         confirmLabel={deleteBusy ? '删除中…' : '确认删除'}
         destructive
         disabled={deleteBusy}

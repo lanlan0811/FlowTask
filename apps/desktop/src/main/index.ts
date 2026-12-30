@@ -52,6 +52,7 @@ import {
   type UpdaterFetch
 } from './updater-core'
 import { normalizeWallpaperInWorker } from './appearance/wallpaper-worker-client'
+import { createVideoWallpaperProbe } from './appearance/video-wallpaper-probe'
 import {
   installWallpaperProtocolHandler,
   registerWallpaperScheme
@@ -166,7 +167,8 @@ function createWallpaperService(desktopCore: FlowTaskCore): WallpaperService {
       : resolveBuiltinWallpaperDir(app.getAppPath(), process.resourcesPath, app.isPackaged),
     dataDir: desktopCore.dataDir,
     normalize: (input) =>
-      normalizeWallpaperInWorker(input, { workerPath: resolveWallpaperWorkerPath() })
+      normalizeWallpaperInWorker(input, { workerPath: resolveWallpaperWorkerPath() }),
+    probeVideo: createVideoWallpaperProbe()
   })
 }
 

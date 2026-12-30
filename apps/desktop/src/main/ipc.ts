@@ -282,11 +282,11 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'appearance.importWallpaper': async () => {
       const window = getWindow()
       const options: OpenDialogOptions = {
-        title: '选择壁纸图片',
+        title: '选择壁纸图片或 MP4 视频',
         properties: ['openFile'],
         filters: [
           {
-            name: '图片文件',
+            name: '图片或 MP4 视频',
             extensions: [
               'png',
               'jpg',
@@ -300,7 +300,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
               'tiff',
               'heic',
               'heif',
-              'svg'
+              'svg',
+              'mp4'
             ]
           },
           { name: '所有文件', extensions: ['*'] }

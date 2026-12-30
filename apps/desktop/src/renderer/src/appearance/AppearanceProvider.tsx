@@ -19,6 +19,7 @@ import {
 import { useSettings } from '@/hooks/useSettings'
 import { getAppearanceTokens, resolveThemePreference, type ResolvedTheme } from './tokens'
 import { AnimatedWallpaper, type WallpaperAnimationState } from './AnimatedWallpaper'
+import { VideoWallpaper } from './VideoWallpaper'
 
 export type WallpaperDisplayStatus =
   | 'active'
@@ -124,7 +125,12 @@ export function AppearanceProvider({
   const wallpaper =
     resolvedTheme === 'light' ? (catalog?.effective.wallpaper ?? null) : null
   const wallpaperUrl = wallpaper?.imageUrl ?? null
-  const posterUrl = wallpaper ? (wallpaper.animated ? (wallpaper.posterUrl ?? null) : wallpaper.imageUrl) : null
+  const isVideoWallpaper = wallpaper?.format === 'mp4'
+  const posterUrl = wallpaper
+    ? wallpaper.animated || isVideoWallpaper
+      ? (wallpaper.posterUrl ?? null)
+      : wallpaper.imageUrl
+    : null
   const wallpaperStatus: WallpaperDisplayStatus = (() => {
     if (resolvedTheme !== 'light') return 'inactive'
     if (catalogQuery.isError && !catalog) return 'unavailable'
@@ -244,6 +250,9 @@ export function AppearanceProvider({
               maxDecodeEdge={lowMemoryTier ? 1024 : undefined}
               onStateChange={setWallpaperAnimationState}
             />
+          ) : null}
+          {isVideoWallpaper && loadedUrl === posterUrl ? (
+            <VideoWallpaper url={wallpaper.imageUrl} lowMemoryTier={lowMemoryTier} />
           ) : null}
           {preferences.wallpaperFit === 'contain' ? (
             <div

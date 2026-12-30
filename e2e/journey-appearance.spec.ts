@@ -3,6 +3,10 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { launchApp } from './app-context'
 
+const VIDEO_FIXTURE = path.resolve(
+  'apps/desktop/src/main/__tests__/fixtures/appearance/sample.mp4'
+)
+
 function readPreferences(dataDir: string): Record<string, unknown> {
   const config = JSON.parse(fs.readFileSync(path.join(dataDir, 'config.json'), 'utf8')) as {
     preferences: Record<string, unknown>
@@ -225,6 +229,59 @@ test('journey 3：液态外观、壁纸与模糊偏好的真实渲染和重启�
       })
       expect(noBlur.cardImage).toContain('linear-gradient')
       expect(noBlur.blurred).toEqual([])
+    })
+
+    await test.step('导入真实 MP4，验证解码播放、分段传输与封面回退条件', async () => {
+      const page = second!.page
+      await second!.app.evaluate(({ dialog }, filePath) => {
+        const target = dialog as unknown as {
+          showOpenDialog: () => Promise<{ canceled: boolean; filePaths: string[] }>
+        }
+        target.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] })
+      }, VIDEO_FIXTURE)
+      await page.getByTestId('wallpaper-import-button').click()
+      const option = page.getByRole('radio', { name: /MP4 视频/ })
+      await expect(option).toBeChecked({ timeout: 60_000 })
+      await expect(page.getByTestId('wallpaper-video-hint')).toContainText('减少动态效果')
+      const video = page.getByTestId('appearance-wallpaper-video')
+      await expect(video).toHaveAttribute('data-playing', 'true', { timeout: 30_000 })
+      const media = await video.evaluate((element) => {
+        const media = element as HTMLVideoElement
+        return {
+          muted: media.muted,
+          loop: media.loop,
+          controls: media.controls,
+          paused: media.paused
+        }
+      })
+      expect(media).toEqual({ muted: true, loop: true, controls: false, paused: false })
+      await expect
+        .poll(() => video.evaluate((element) => (element as HTMLVideoElement).currentTime), {
+          timeout: 15_000
+        })
+        .toBeGreaterThan(0.05)
+      const range = await page.evaluate(async () => {
+        const catalog = await window.flowtask.appearance.catalog({})
+        const url = catalog.effective.wallpaper?.imageUrl
+        if (!url) return null
+        const response = await fetch(url, { headers: { Range: 'bytes=0-99' } })
+        return {
+          status: response.status,
+          contentRange: response.headers.get('content-range'),
+          length: (await response.arrayBuffer()).byteLength
+        }
+      })
+      expect(range).toMatchObject({ status: 206, length: 100 })
+      expect(range?.contentRange).toMatch(/^bytes 0-99\/\d+$/)
+
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await expect(video).toHaveCount(0)
+      await expect(page.getByTestId('appearance-wallpaper-image')).toHaveAttribute(
+        'src',
+        /variant=poster/
+      )
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await expect(video).toHaveAttribute('data-playing', 'true', { timeout: 30_000 })
       expect(second.consoleErrors).toEqual([])
     })
 
@@ -245,6 +302,26 @@ test('journey 3：液态外观、壁纸与模糊偏好的真实渲染和重启�
       }))
       expect(material.cardImage).toContain('linear-gradient')
       expect(material.bloom).toBe('ft-liquid-bloom-a')
+      const video = page.getByTestId('appearance-wallpaper-video')
+      await expect(video).toHaveAttribute('data-playing', 'true', { timeout: 45_000 })
+      await expect
+        .poll(() => video.evaluate((element) => (element as HTMLVideoElement).currentTime), {
+          timeout: 15_000
+        })
+        .toBeGreaterThan(0.05)
+      await page.getByTestId('nav-settings').click()
+      await page.locator('#appearance').scrollIntoViewIfNeeded()
+      const option = page.getByRole('radio', { name: /MP4 视频/ })
+      await expect(option).toBeChecked()
+      const wallpaperId = await option.getAttribute('value')
+      expect(wallpaperId).toBeTruthy()
+      await page.getByTestId(`wallpaper-delete-${wallpaperId}`).click()
+      await page.getByRole('button', { name: '确认删除' }).click()
+      await expect(option).toHaveCount(0)
+      await expect(video).toHaveCount(0)
+      await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'active', {
+        timeout: 30_000
+      })
       expect(third.consoleErrors).toEqual([])
     })
   } finally {

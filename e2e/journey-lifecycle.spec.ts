@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { launchApp, type AppContext } from './app-context'
@@ -83,7 +84,34 @@ test('journey 5：后台恢复、默认关闭的开机自启动与静默托盘�
     os.tmpdir(),
     `flowtask-e2e-autostart-${process.pid}-${Date.now()}.json`
   )
-  const autoEnv = { FLOWTASK_AUTOSTART_TEST_FILE: autostartFile }
+  const mobileSecurityDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'flowtask-e2e-mobile-security-')
+  )
+  const revokedDeviceId = 'a0000000-0000-4000-8000-000000000476'
+  fs.writeFileSync(
+    path.join(mobileSecurityDir, 'devices.json'),
+    JSON.stringify({
+      version: 1,
+      devices: [
+        {
+          id: revokedDeviceId,
+          name: '已撤销测试手机',
+          platform: 'android',
+          appVersion: '1.0.0',
+          permissions: ['device:read', 'device:revoke-self'],
+          tokenHash: createHash('sha256').update('e2e-revoked-token').digest('hex'),
+          createdAt: '2026-12-28T00:00:00.000Z',
+          expiresAt: '2027-03-28T00:00:00.000Z',
+          revokedAt: '2026-12-29T00:00:00.000Z',
+          lastSeenAt: null
+        }
+      ]
+    })
+  )
+  const autoEnv = {
+    FLOWTASK_AUTOSTART_TEST_FILE: autostartFile,
+    FLOWTASK_MOBILE_SECURITY_DIR: mobileSecurityDir
+  }
   let first: AppContext | null = null
   let second: AppContext | null = null
   let third: AppContext | null = null
@@ -134,6 +162,25 @@ test('journey 5：后台恢复、默认关闭的开机自启动与静默托盘�
       expect(mobileStatus.gateway.running).toBe(false)
       expect(mobileStatus.challenge).toBeNull()
       expect(mobileStatus.pendingRequests).toEqual([])
+
+      await expect(page.getByTestId(`mobile-device-${revokedDeviceId}`)).toBeVisible()
+      await page.getByTestId(`mobile-device-delete-${revokedDeviceId}`).click()
+      const dialog = await page.getByRole('alertdialog').textContent()
+      expect(dialog).toContain('已撤销测试手机')
+      expect(dialog).toContain('不会远程擦除手机数据')
+      await page.getByRole('button', { name: '确认删除' }).click()
+      await expect(page.getByTestId(`mobile-device-${revokedDeviceId}`)).toHaveCount(0)
+      await expect(page.getByTestId('mobile-devices-empty')).toBeVisible()
+      await expect
+        .poll(
+          () =>
+            (
+              JSON.parse(
+                fs.readFileSync(path.join(mobileSecurityDir, 'devices.json'), 'utf8')
+              ) as { devices: Array<{ id: string }> }
+            ).devices
+        )
+        .toEqual([])
     })
     await first.close()
     first = null
@@ -201,6 +248,7 @@ test('journey 5：后台恢复、默认关闭的开机自启动与静默托盘�
     if (!third && dataDir) fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     if (!third && userDataDir) fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     fs.rmSync(autostartFile, { force: true })
+    fs.rmSync(mobileSecurityDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   }
 
   const root = process.cwd()

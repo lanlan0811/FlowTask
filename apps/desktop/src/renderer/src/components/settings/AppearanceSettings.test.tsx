@@ -128,6 +128,44 @@ describe('AppearanceSettings 外观交互的下层回归', () => {
     expect((toggle as HTMLInputElement).checked).toBe(true)
   })
 
+  it('视频壁纸卡片显示时长和播放条件，导入入口与空库文案不再排除视频', () => {
+    const video = {
+      id: 'i_0123456789abcdef0123456789abcdef',
+      source: 'imported' as const,
+      name: '导入壁纸',
+      format: 'mp4' as const,
+      width: 320,
+      height: 180,
+      sizeBytes: 9618,
+      durationMs: 3000,
+      imageUrl:
+        'flowtask-wallpaper://asset/i_0123456789abcdef0123456789abcdef?variant=video',
+      posterUrl:
+        'flowtask-wallpaper://asset/i_0123456789abcdef0123456789abcdef?variant=poster',
+      thumbnailUrl:
+        'flowtask-wallpaper://asset/i_0123456789abcdef0123456789abcdef?variant=thumb'
+    }
+    const catalog: AppearanceCatalog = {
+      ...emptyCatalog,
+      items: [video],
+      defaultId: null,
+      effective: {
+        requested: { source: 'imported', id: video.id },
+        kind: 'available',
+        wallpaper: video,
+        fallbackReason: null
+      }
+    }
+    mount(preferences(), catalog)
+
+    expect(screen.getByRole('radio', { name: /MP4 视频/ })).toBeTruthy()
+    expect(screen.getByText('MP4 · 3 秒')).toBeTruthy()
+    expect(screen.getByTestId('wallpaper-video-hint').textContent).toContain('减少动态效果')
+    expect(screen.getByTestId('wallpaper-import-button').textContent).toContain('导入壁纸')
+    expect(screen.getByText(/50 MiB/).textContent).toContain('视频无声循环')
+    expect(screen.queryByTestId('wallpaper-empty')).toBeNull()
+  })
+
   it('拖动模糊滑杆只预览，松开后仅提交一次最终值', async () => {
     const { setPreview, clearPreview, updatePreferences } = mount(preferences())
     const slider = screen.getByRole('slider', { name: '模糊度' })

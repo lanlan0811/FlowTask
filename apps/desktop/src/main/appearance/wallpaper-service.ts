@@ -1,14 +1,19 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs/promises'
+import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import { ResizeFit, Transformer } from '@napi-rs/image'
-import type {
-  AppearanceCatalog,
-  WallpaperFallbackReason,
-  WallpaperFormat,
-  WallpaperItem,
-  WallpaperResolution,
-  WallpaperSelection
+import {
+  WALLPAPER_VIDEO_MAX_BYTES,
+  WALLPAPER_VIDEO_MAX_DURATION_MS,
+  WALLPAPER_VIDEO_MAX_EDGE,
+  WALLPAPER_FORMATS,
+  type AppearanceCatalog,
+  type WallpaperFallbackReason,
+  type WallpaperFormat,
+  type WallpaperItem,
+  type WallpaperResolution,
+  type WallpaperSelection
 } from '@flowtask/contracts'
 import { FlowTaskError } from '@flowtask/core'
 import {
@@ -20,15 +25,19 @@ import {
   type NormalizedWallpaper,
   type WallpaperCodecReason
 } from './wallpaper-codec'
+import { Mp4InspectionError, inspectMp4File } from './mp4-inspector'
+import type { VideoWallpaperProbe } from './video-wallpaper-probe'
 
 export const WALLPAPER_PROTOCOL = 'flowtask-wallpaper'
 export const MAX_CATALOG_ITEMS = 500
-export type WallpaperVariant = 'full' | 'thumb' | 'animation'
+export type WallpaperVariant = 'full' | 'thumb' | 'animation' | 'video' | 'poster'
+const PROBE_TICKET_TTL_MS = 60_000
 
 export interface WallpaperServiceOptions {
   builtinDir: string
   dataDir: string
   normalize: (input: Uint8Array) => Promise<NormalizedWallpaper>
+  probeVideo?: VideoWallpaperProbe
   now?: () => Date
 }
 
@@ -51,9 +60,12 @@ interface ImportedMeta {
   animated?: boolean
   frameCount?: number
   durationMs?: number
+  frameRate?: number
+  codec?: string
 }
 
 const LOCAL_ID_PATTERN = /^[bi]_[0-9a-f]{32}$/
+const IMPORTED_FORMATS = new Set<string>(WALLPAPER_FORMATS)
 
 function compareNames(a: string, b: string): number {
   return a.localeCompare(b, 'zh-CN', { numeric: true, sensitivity: 'base' })
@@ -179,10 +191,14 @@ export class WallpaperService {
   private readonly cacheDir: string
   private readonly thumbsDir: string
   private readonly importedDir: string
+  private readonly temporaryDir: string
   private readonly normalize: (input: Uint8Array) => Promise<NormalizedWallpaper>
+  private readonly probeVideo: VideoWallpaperProbe
   private readonly now: () => Date
+  private readonly probeTickets = new Map<string, { filePath: string; expiresAt: number }>()
   private queue: Promise<void> = Promise.resolve()
   private publishedItems: WallpaperItem[] | null = null
+  private temporarySweep: Promise<void> | null = null
 
   constructor(options: WallpaperServiceOptions) {
     this.builtinDir = options.builtinDir
@@ -190,7 +206,13 @@ export class WallpaperService {
     this.cacheDir = path.join(this.appearanceDir, 'cache')
     this.thumbsDir = path.join(this.appearanceDir, 'thumbs')
     this.importedDir = path.join(this.appearanceDir, 'imported')
+    this.temporaryDir = path.join(this.appearanceDir, 'tmp')
     this.normalize = options.normalize
+    this.probeVideo =
+      options.probeVideo ??
+      (async () => {
+        throw new Error('video probe unavailable')
+      })
     this.now = options.now ?? (() => new Date())
   }
 
@@ -221,6 +243,18 @@ export class WallpaperService {
 
   private importedMetaPath(id: string): string {
     return path.join(this.importedDir, `${id}.json`)
+  }
+
+  private importedVideoPath(id: string): string {
+    return path.join(this.importedDir, `${id}.mp4`)
+  }
+
+  private importedPosterPath(id: string): string {
+    return path.join(this.importedDir, `${id}.poster.webp`)
+  }
+
+  private deletedMarkerPath(id: string): string {
+    return path.join(this.importedDir, `${id}.deleted`)
   }
 
   private async writeAtomic(filePath: string, data: string | Uint8Array): Promise<void> {
@@ -267,6 +301,105 @@ export class WallpaperService {
     } catch {
       return false
     }
+  }
+
+  private async isValidVideoFile(filePath: string): Promise<boolean> {
+    try {
+      const stat = await fs.stat(filePath)
+      if (!stat.isFile() || stat.size <= 0 || stat.size > WALLPAPER_VIDEO_MAX_BYTES) {
+        return false
+      }
+      const file = await fs.open(filePath, 'r')
+      try {
+        const header = Buffer.alloc(64)
+        const { bytesRead } = await file.read(header, 0, header.length, 0)
+        return bytesRead > 0 && isVideoContent(header.subarray(0, bytesRead))
+      } finally {
+        await file.close()
+      }
+    } catch {
+      return false
+    }
+  }
+
+  private cleanupTemporaryFilesOnce(): Promise<void> {
+    if (!this.temporarySweep) {
+      this.temporarySweep = (async () => {
+        let entries
+        try {
+          entries = await fs.readdir(this.temporaryDir, { withFileTypes: true })
+        } catch {
+          return
+        }
+        for (const entry of entries) {
+          if (!entry.isFile()) continue
+          await fs.rm(path.join(this.temporaryDir, entry.name), { force: true }).catch(
+            () => undefined
+          )
+        }
+      })()
+    }
+    return this.temporarySweep
+  }
+
+  private async cleanupDeleted(): Promise<void> {
+    let entries
+    try {
+      entries = await fs.readdir(this.importedDir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.deleted')) continue
+      const id = entry.name.slice(0, -'.deleted'.length)
+      if (!id.startsWith('i_') || !LOCAL_ID_PATTERN.test(id)) continue
+      try {
+        await this.removeImportedFiles(id, false)
+        await fs.rm(this.deletedMarkerPath(id), { force: true })
+      } catch {
+        // A media stream may still hold the file. Keep the hidden marker and
+        // retry on a later catalog scan or the next application start.
+      }
+    }
+  }
+
+  private async removeImportedFiles(id: string, includeMarker = true): Promise<void> {
+    await fs.rm(this.importedPath(id), { force: true })
+    await fs.rm(this.importedVideoPath(id), { force: true })
+    await fs.rm(this.importedPosterPath(id), { force: true })
+    await fs.rm(this.thumbnailPath(id), { force: true })
+    await fs.rm(this.importedAnimationPath(id), { force: true })
+    await fs.rm(this.importedMetaPath(id), { force: true })
+    if (includeMarker) await fs.rm(this.deletedMarkerPath(id), { force: true })
+  }
+
+  private pruneProbeTickets(): void {
+    const now = this.now().getTime()
+    for (const [ticket, entry] of this.probeTickets) {
+      if (now >= entry.expiresAt) this.probeTickets.delete(ticket)
+    }
+  }
+
+  private createProbeUrl(filePath: string): { url: string; ticket: string } {
+    this.pruneProbeTickets()
+    const ticket = randomBytes(24).toString('base64url')
+    this.probeTickets.set(ticket, {
+      filePath,
+      expiresAt: this.now().getTime() + PROBE_TICKET_TTL_MS
+    })
+    const url = new URL(`${WALLPAPER_PROTOCOL}://probe/${ticket}`)
+    url.searchParams.set('variant', 'probe')
+    return { url: url.toString(), ticket }
+  }
+
+  private releaseProbeTicket(ticket: string): void {
+    this.probeTickets.delete(ticket)
+  }
+
+  getProbePath(ticket: string): string | null {
+    this.pruneProbeTickets()
+    const entry = this.probeTickets.get(ticket)
+    return entry ? entry.filePath : null
   }
 
   private async isValidCachedBuiltin(id: string, sourceHash: string): Promise<
@@ -318,6 +451,7 @@ export class WallpaperService {
 
   private importedItem(record: ImportedMeta): WallpaperItem {
     const animated = record.animated === true && record.format === 'gif'
+    const video = record.format === 'mp4'
     return {
       id: record.id,
       source: 'imported',
@@ -326,10 +460,16 @@ export class WallpaperService {
       width: record.width,
       height: record.height,
       sizeBytes: record.sizeBytes,
-      imageUrl: wallpaperAssetUrl(record.id, animated ? 'animation' : 'full'),
+      imageUrl: wallpaperAssetUrl(
+        record.id,
+        video ? 'video' : animated ? 'animation' : 'full'
+      ),
       ...(animated
         ? { animated: true, posterUrl: wallpaperAssetUrl(record.id, 'full') }
-        : {}),
+        : video
+          ? { posterUrl: wallpaperAssetUrl(record.id, 'poster') }
+          : {}),
+      ...(video && record.durationMs ? { durationMs: record.durationMs } : {}),
       thumbnailUrl: wallpaperAssetUrl(record.id, 'thumb'),
       importedAt: record.importedAt
     }
@@ -409,6 +549,7 @@ export class WallpaperService {
         typeof meta.height !== 'number' ||
         typeof meta.sizeBytes !== 'number' ||
         typeof meta.importedAt !== 'string' ||
+        !IMPORTED_FORMATS.has(meta.format) ||
         !Number.isFinite(meta.width) ||
         !Number.isFinite(meta.height) ||
         meta.width <= 0 ||
@@ -417,6 +558,19 @@ export class WallpaperService {
         return null
       }
       if (meta.animated !== undefined && typeof meta.animated !== 'boolean') return null
+      if (meta.format === 'mp4') {
+        if (
+          typeof meta.durationMs !== 'number' ||
+          !Number.isFinite(meta.durationMs) ||
+          meta.durationMs <= 0 ||
+          meta.durationMs > WALLPAPER_VIDEO_MAX_DURATION_MS ||
+          meta.sizeBytes <= 0 ||
+          meta.sizeBytes > WALLPAPER_VIDEO_MAX_BYTES ||
+          Math.max(meta.width, meta.height) > WALLPAPER_VIDEO_MAX_EDGE
+        ) {
+          return null
+        }
+      }
       return meta as ImportedMeta
     } catch {
       return null
@@ -445,20 +599,39 @@ export class WallpaperService {
   }
 
   private async scanImported(): Promise<WallpaperItem[]> {
+    await this.cleanupTemporaryFilesOnce()
+    await this.cleanupDeleted()
     let entries
     try {
       entries = await fs.readdir(this.importedDir, { withFileTypes: true })
     } catch {
       return []
     }
-    const ids = entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.webp'))
-      .map((entry) => entry.name.slice(0, -5))
-      .filter((id) => id.startsWith('i_') && LOCAL_ID_PATTERN.test(id))
+    const deletedIds = new Set(
+      entries
+        .filter((entry) => entry.isFile() && entry.name.endsWith('.deleted'))
+        .map((entry) => entry.name.slice(0, -'.deleted'.length))
+    )
+    const ids = new Set<string>()
+    for (const entry of entries) {
+      if (!entry.isFile()) continue
+      const id = entry.name.endsWith('.webp')
+        ? entry.name.slice(0, -'.webp'.length)
+        : entry.name.endsWith('.mp4')
+          ? entry.name.slice(0, -'.mp4'.length)
+          : null
+      if (
+        id &&
+        id.startsWith('i_') &&
+        LOCAL_ID_PATTERN.test(id) &&
+        !deletedIds.has(id)
+      ) {
+        ids.add(id)
+      }
+    }
     const items: WallpaperItem[] = []
     for (const id of ids) {
       const filePath = this.importedPath(id)
-      if (!(await this.isValidWebpFile(filePath))) continue
       let meta: ImportedMeta | null = null
       try {
         meta = this.parseImportedMeta(
@@ -468,6 +641,17 @@ export class WallpaperService {
       } catch {
         // Metadata sidecar is recoverable from the canonical WebP below.
       }
+      if (meta?.format === 'mp4') {
+        if (
+          (await this.isValidVideoFile(this.importedVideoPath(id))) &&
+          (await this.isValidWebpFile(this.importedPosterPath(id))) &&
+          (await this.isValidWebpFile(this.thumbnailPath(id)))
+        ) {
+          items.push(this.importedItem(meta))
+        }
+        continue
+      }
+      if (!(await this.isValidWebpFile(filePath))) continue
       if (!meta) {
         meta = await this.recoverImportedMeta(id, filePath)
         if (!meta) continue
@@ -524,17 +708,40 @@ export class WallpaperService {
       try {
         stat = await fs.stat(filePath)
       } catch {
-        throw new FlowTaskError('VALIDATION_FAILED', '无法读取所选图片文件', {
+        throw new FlowTaskError('VALIDATION_FAILED', '无法读取所选壁纸文件', {
           reason: 'file-unreadable'
         })
       }
       if (!stat.isFile()) {
-        throw new FlowTaskError('VALIDATION_FAILED', '请选择一个图片文件', {
+        throw new FlowTaskError('VALIDATION_FAILED', '请选择一个壁纸文件', {
           reason: 'not-a-file'
         })
       }
       if (stat.size === 0) {
-        throw new FlowTaskError('VALIDATION_FAILED', '图片文件为空', { reason: 'empty-file' })
+        throw new FlowTaskError('VALIDATION_FAILED', '壁纸文件为空', { reason: 'empty-file' })
+      }
+      let head: Buffer
+      try {
+        const handle = await fs.open(filePath, 'r')
+        try {
+          head = Buffer.alloc(64)
+          const { bytesRead } = await handle.read(head, 0, head.length, 0)
+          head = head.subarray(0, bytesRead)
+        } finally {
+          await handle.close()
+        }
+      } catch {
+        throw new FlowTaskError('VALIDATION_FAILED', '无法读取所选壁纸文件', {
+          reason: 'file-unreadable'
+        })
+      }
+      if (isVideoContent(head)) {
+        if (stat.size > WALLPAPER_VIDEO_MAX_BYTES) {
+          throw new FlowTaskError('BODY_TOO_LARGE', 'MP4 视频超过 50 MiB 上限', {
+            reason: 'video-too-large'
+          })
+        }
+        return this.importVideoFromPath(filePath)
       }
       if (stat.size > MAX_WALLPAPER_BYTES) {
         throw new FlowTaskError('BODY_TOO_LARGE', '图片文件超过 64 MiB 上限', {
@@ -550,9 +757,7 @@ export class WallpaperService {
         })
       }
       if (isVideoContent(bytes)) {
-        throw new FlowTaskError('VALIDATION_FAILED', '不支持视频格式，请选择图片文件', {
-          reason: 'video-unsupported'
-        })
+        return this.importVideoFromPath(filePath)
       }
       const id = `i_${hashBytes(bytes).slice(0, 32)}`
       const existing = await this.scanImported()
@@ -625,6 +830,161 @@ export class WallpaperService {
     })
   }
 
+  private async importVideoFromPath(filePath: string): Promise<WallpaperItem> {
+    await this.cleanupTemporaryFilesOnce()
+    await this.cleanupDeleted()
+    await fs.mkdir(this.temporaryDir, { recursive: true, mode: 0o700 })
+    const temporaryPath = path.join(
+      this.temporaryDir,
+      `video-${randomBytes(12).toString('hex')}.mp4`
+    )
+    const hash = createHash('sha256')
+    let totalBytes = 0
+    try {
+      const source = await fs.open(filePath, 'r')
+      let target: FileHandle | null = null
+      try {
+        const stat = await source.stat()
+        if (!stat.isFile()) {
+          throw new FlowTaskError('VALIDATION_FAILED', '请选择一个 MP4 视频文件', {
+            reason: 'not-a-file'
+          })
+        }
+        target = await fs.open(temporaryPath, 'w', 0o600)
+        const buffer = Buffer.allocUnsafe(1024 * 1024)
+        while (true) {
+          const { bytesRead } = await source.read(buffer, 0, buffer.length, null)
+          if (bytesRead === 0) break
+          totalBytes += bytesRead
+          if (totalBytes > WALLPAPER_VIDEO_MAX_BYTES) {
+            throw new FlowTaskError('BODY_TOO_LARGE', 'MP4 视频超过 50 MiB 上限', {
+              reason: 'video-too-large'
+            })
+          }
+          const chunk = buffer.subarray(0, bytesRead)
+          hash.update(chunk)
+          await target.write(chunk)
+        }
+      } finally {
+        await target?.close().catch(() => undefined)
+        await source.close()
+      }
+    } catch (error) {
+      await fs.rm(temporaryPath, { force: true }).catch(() => undefined)
+      if (error instanceof FlowTaskError) throw error
+      throw new FlowTaskError('VALIDATION_FAILED', '无法读取所选 MP4 视频文件', {
+        reason: 'file-unreadable'
+      })
+    }
+    if (totalBytes === 0) {
+      await fs.rm(temporaryPath, { force: true }).catch(() => undefined)
+      throw new FlowTaskError('VALIDATION_FAILED', '视频文件为空', { reason: 'empty-file' })
+    }
+
+    const id = `i_${hash.digest('hex').slice(0, 32)}`
+    try {
+      const existing = await this.scanImported()
+      const existingItem = existing.find((item) => item.id === id)
+      if (
+        existingItem?.format === 'mp4' &&
+        (await this.isValidVideoFile(this.importedVideoPath(id))) &&
+        (await this.isValidWebpFile(this.importedPosterPath(id))) &&
+        (await this.isValidWebpFile(this.thumbnailPath(id)))
+      ) {
+        return existingItem
+      }
+      try {
+        await fs.access(this.deletedMarkerPath(id))
+        throw new FlowTaskError(
+          'STATE_CONFLICT',
+          '同一视频正在清理旧文件，请稍后重试',
+          { reason: 'video-cleanup-pending' }
+        )
+      } catch (error) {
+        if (error instanceof FlowTaskError) throw error
+      }
+      const currentCount = (await this.scanBuiltin()).length + existing.length
+      if (currentCount >= MAX_CATALOG_ITEMS) {
+        throw new FlowTaskError(
+          'STATE_CONFLICT',
+          '壁纸数量已达上限，请先删除不再使用的导入壁纸',
+          { reason: 'catalog-full' }
+        )
+      }
+
+      let inspection
+      try {
+        inspection = await inspectMp4File(temporaryPath)
+      } catch (error) {
+        if (error instanceof Mp4InspectionError) {
+          throw new FlowTaskError('VALIDATION_FAILED', error.message, {
+            reason: error.reason
+          })
+        }
+        throw new FlowTaskError('VALIDATION_FAILED', 'MP4 视频无法解析', {
+          reason: 'invalid-mp4'
+        })
+      }
+
+      const ticket = this.createProbeUrl(temporaryPath)
+      let probeOutput
+      try {
+        probeOutput = await this.probeVideo(ticket.url)
+      } catch {
+        throw new FlowTaskError(
+          'VALIDATION_FAILED',
+          '该 MP4 视频无法在 FlowTask 中解码播放，请转换为常见 MP4 编码后重试',
+          { reason: 'video-unplayable' }
+        )
+      } finally {
+        this.releaseProbeTicket(ticket.ticket)
+      }
+      if (
+        !Number.isInteger(probeOutput.width) ||
+        !Number.isInteger(probeOutput.height) ||
+        probeOutput.width <= 0 ||
+        probeOutput.height <= 0 ||
+        Math.max(probeOutput.width, probeOutput.height) > WALLPAPER_VIDEO_MAX_EDGE ||
+        !hasWebpSignature(probeOutput.poster) ||
+        !hasWebpSignature(probeOutput.thumbnail)
+      ) {
+        throw new FlowTaskError('INTERNAL_ERROR', '视频封面生成结果无效', {
+          reason: 'invalid-video-poster'
+        })
+      }
+
+      const record: ImportedMeta = {
+        id,
+        name: sanitizeWallpaperName(filePath),
+        format: 'mp4',
+        width: probeOutput.width,
+        height: probeOutput.height,
+        sizeBytes: totalBytes,
+        importedAt: this.now().toISOString(),
+        durationMs: inspection.durationMs,
+        frameRate: inspection.frameRate,
+        codec: inspection.codec
+      }
+      try {
+        await this.writeAtomic(this.importedPosterPath(id), probeOutput.poster)
+        await this.writeAtomic(this.thumbnailPath(id), probeOutput.thumbnail)
+        await fs.rm(this.importedVideoPath(id), { force: true })
+        await fs.rename(temporaryPath, this.importedVideoPath(id))
+        await this.writeAtomic(this.importedMetaPath(id), JSON.stringify(record))
+      } catch {
+        await this.removeImportedFiles(id).catch(() => undefined)
+        throw new FlowTaskError(
+          'INTERNAL_ERROR',
+          '保存导入的视频壁纸失败，请检查数据目录权限'
+        )
+      }
+      this.publishedItems = null
+      return this.importedItem(record)
+    } finally {
+      await fs.rm(temporaryPath, { force: true }).catch(() => undefined)
+    }
+  }
+
   deleteImported(id: string): Promise<void> {
     return this.enqueue(async () => {
       if (!LOCAL_ID_PATTERN.test(id) || !id.startsWith('i_')) {
@@ -633,15 +993,24 @@ export class WallpaperService {
         }
         throw new FlowTaskError('NOT_FOUND', '壁纸不存在')
       }
-      const exists = await this.isValidWebpFile(this.importedPath(id))
+      const exists =
+        (await this.isValidWebpFile(this.importedPath(id))) ||
+        (await this.isValidVideoFile(this.importedVideoPath(id)))
       if (!exists) throw new FlowTaskError('NOT_FOUND', '导入的壁纸不存在')
       try {
-        await fs.rm(this.importedPath(id), { force: true })
-        await fs.rm(this.thumbnailPath(id), { force: true })
-        await fs.rm(this.importedAnimationPath(id), { force: true })
-        await fs.rm(this.importedMetaPath(id), { force: true })
+        await this.writeAtomic(
+          this.deletedMarkerPath(id),
+          JSON.stringify({ deletedAt: this.now().toISOString() })
+        )
       } catch {
-        throw new FlowTaskError('INTERNAL_ERROR', '删除导入壁纸失败，请稍后重试')
+        throw new FlowTaskError('INTERNAL_ERROR', '标记待删除壁纸失败，请稍后重试')
+      }
+      try {
+        await this.removeImportedFiles(id, false)
+        await fs.rm(this.deletedMarkerPath(id), { force: true })
+      } catch {
+        // Keep the marker: the catalog hides the item immediately while a
+        // Windows media handle is still open. A later scan/start removes it.
       }
       this.publishedItems = null
     })
@@ -652,9 +1021,10 @@ export class WallpaperService {
    * format are mapped to normalized WebP files. No request string becomes a path.
    */
   async getAssetPath(id: string, variant: WallpaperVariant): Promise<string | null> {
+    const variants: WallpaperVariant[] = ['full', 'thumb', 'animation', 'video', 'poster']
     if (
       !LOCAL_ID_PATTERN.test(id) ||
-      (variant !== 'full' && variant !== 'thumb' && variant !== 'animation')
+      !variants.includes(variant)
     ) {
       return null
     }
@@ -663,6 +1033,21 @@ export class WallpaperService {
     }
     const item = this.publishedItems?.find((candidate) => candidate.id === id)
     if (!item) return null
+    if (variant === 'video') {
+      if (item.format !== 'mp4' || item.source !== 'imported') return null
+      const videoFile = this.importedVideoPath(id)
+      return (await this.isValidVideoFile(videoFile)) ? videoFile : null
+    }
+    if (variant === 'poster') {
+      if (item.format !== 'mp4') return null
+      const posterFile = this.importedPosterPath(id)
+      return (await this.isValidWebpFile(posterFile)) ? posterFile : null
+    }
+    if (item.format === 'mp4') {
+      if (variant !== 'thumb') return null
+      const thumbnail = this.thumbnailPath(id)
+      return (await this.isValidWebpFile(thumbnail)) ? thumbnail : null
+    }
     if (variant === 'animation') {
       if (!item.animated) return null
       const animationFile = this.importedAnimationPath(id)

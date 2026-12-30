@@ -8,6 +8,8 @@ import {
   AppearanceEmptyInputSchema,
   DeleteWallpaperInputSchema,
   GLASS_BLUR_MAX,
+  WALLPAPER_VIDEO_MAX_BYTES,
+  WallpaperItemSchema,
   WallpaperSelectionSchema
 } from './appearance'
 
@@ -83,5 +85,29 @@ describe('桌面外观偏好契约', () => {
       UpdatePreferencesInputSchema.safeParse({ glassEnabled: false, unexpected: true }).success
     ).toBe(false)
     expect(UpdatePreferencesInputSchema.safeParse({}).success).toBe(false)
+  })
+
+  it('视频壁纸保持受控地址与时长元数据，50 MiB 上限为固定契约', () => {
+    expect(WALLPAPER_VIDEO_MAX_BYTES).toBe(52_428_800)
+    const video = WallpaperItemSchema.parse({
+      id: 'i_0123456789abcdef0123456789abcdef',
+      source: 'imported',
+      name: '导入壁纸',
+      format: 'mp4',
+      width: 1920,
+      height: 1080,
+      sizeBytes: 1024,
+      durationMs: 3000,
+      imageUrl:
+        'flowtask-wallpaper://asset/i_0123456789abcdef0123456789abcdef?variant=video',
+      posterUrl:
+        'flowtask-wallpaper://asset/i_0123456789abcdef0123456789abcdef?variant=poster',
+      thumbnailUrl:
+        'flowtask-wallpaper://asset/i_0123456789abcdef0123456789abcdef?variant=thumb'
+    })
+    expect(video.format).toBe('mp4')
+    expect(video.durationMs).toBe(3000)
+    expect(WallpaperItemSchema.safeParse({ ...video, durationMs: 0 }).success).toBe(false)
+    expect(WallpaperItemSchema.safeParse({ ...video, durationMs: 1.5 }).success).toBe(false)
   })
 })
