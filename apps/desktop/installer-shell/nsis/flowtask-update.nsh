@@ -8,6 +8,7 @@
 ; the new version has been verified; failures restore them before exiting.
 
 !include "${FLOWTASK_NSIS_DIR}\flowtask-safety.nsh"
+!include "${FLOWTASK_NSIS_DIR}\flowtask-dir-presence.nsh"
 
 Var FlowTaskUpdateMode
 Var FlowTaskOriginalInstallDir
@@ -46,7 +47,6 @@ Var FlowTaskOldDirectoryPresent
 Var FlowTaskBackupCreated
 Var FlowTaskRegistrySnapshotTaken
 Var FlowTaskUpdateMarkerWritten
-Var FlowTaskInitialInstallDirPresent
 
 Function FlowTaskAppendDiagnostic
   ; Input: $FlowTaskLogMessage. Writes a single local diagnostic line; failures

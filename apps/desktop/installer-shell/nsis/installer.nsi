@@ -63,11 +63,10 @@ Var /GLOBAL keepShortcuts
 Function .onInit
   Call setInstallSectionSpaceRequired
 
-  ; Record whether the target directory existed before the stock template
-  ; creates $INSTDIR.  A missing directory must take the no-backup repair path.
-  StrCpy $FlowTaskValidateCandidate "$INSTDIR"
-  Call FlowTaskDirectoryExists
-  StrCpy $FlowTaskInitialInstallDirPresent $FlowTaskValidateResult
+  ; Record whether the default target directory existed before the stock
+  ; template creates $INSTDIR.  initMultiUser can later resolve a registered
+  ; custom location; that different path is refreshed below before use.
+  Call FlowTaskRecordInitialInstallDirPresence
   SetOutPath $INSTDIR
   ${LogSet} on
 
@@ -94,6 +93,7 @@ Function .onInit
     !endif
 
     !insertmacro initMultiUser
+    Call FlowTaskRefreshInitialInstallDirPresence
 
     !ifmacrodef customInit
       !insertmacro customInit
