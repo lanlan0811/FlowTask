@@ -1393,16 +1393,16 @@ function appLockEnsureOverlay(activity: Activity): void {
 
   const title = new TextView(activity)
   title.setTextColor(Color.parseColor('#F4F7FC'))
-  title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24.0 as Float)
+  title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24.0.toFloat())
   title.setGravity(Gravity.CENTER)
   title.setPadding(0, 0, 0, appLockDp(activity, 12))
   content.addView(title)
 
   const message = new TextView(activity)
   message.setTextColor(Color.parseColor('#A8B3C5'))
-  message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.0 as Float)
+  message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.0.toFloat())
   message.setGravity(Gravity.CENTER)
-  message.setLineSpacing(0.0 as Float, 1.25 as Float)
+  message.setLineSpacing(0.0.toFloat(), 1.25.toFloat())
   message.setPadding(0, 0, 0, appLockDp(activity, 20))
   content.addView(message)
 
@@ -2029,7 +2029,10 @@ function notificationPost(context: Context, count: Int, silent: boolean): boolea
     )
     const text = 'FlowTask 有 ' + count.toString() + ' 项待处理事项，点击查看'
     const builder = new Notification.Builder(context, NOTIFICATION_CHANNEL_ID)
-    builder.setSmallIcon(context.getApplicationInfo().icon)
+    // 自适应启动图标不能用作通知小图标，使用平台内置的单色小图标资源。
+    const smallIcon = context.getResources().getIdentifier('ic_dialog_info', 'drawable', 'android')
+    if (smallIcon <= 0) return false
+    builder.setSmallIcon(smallIcon)
     builder.setContentTitle('FlowTask')
     builder.setContentText(text)
     builder.setVisibility(Notification.VISIBILITY_PRIVATE)

@@ -2,12 +2,12 @@
 ## Android · uni-app x · Operational Glass 2.0
 
 - 文档版本：1.4
-- 状态：Android 1.2.0 开发冻结（2026-12-31）；开发完成后执行 M12-07 两台实体设备真机验收，开发阶段未执行项不写成通过
+- 状态：Android 1.2.1 真机修复冻结（2027-01-01）；真机仅覆盖当前连接的 Android 14 单设备（用户确认），Android 12 与第二台设备未执行，不写成通过
 - 产品：FlowTask Mobile
 - 目标平台：仅 Android，最低 Android 12（API 31）
 - 客户端工程：`apps/mobile`（uni-app x，蒸汽/Vapor 模式）
 - 核心玻璃方案：uni-app x 原生渲染组件 + `backdrop-filter` 磨砂基线；1.2.0 沿用克制的 Operational Glass 2.0（实色内容表面为主、玻璃仅用于导航/摘要/浮层）；Android 13+ AGSL 折射增强仍保持安全降级
-- 更新日期：2026-12-31
+- 更新日期：2027-01-01
 
 > 1.0.0 范围以 `.dsh/plans/mobile-android-1.0.0.md` 及 [api.md](api.md)、[m0-core-mapping.md](m0-core-mapping.md) 为准。实现状态：`apps/mobile` 已具备 M1 原生安全插件与连接/配对页、M3 的五 Tab/Glass 组件/加密只读缓存/首页/任务/问题与证据页、M4 的运行/动态/Gate/审计/设置/诊断与 WSS 客户端，以及 `ci-app.yml`/`release-app.yml` 发布门禁。按用户 2026-12-30 决定跳过真机测试；AGSL 真实折射因缺少真机性能门槛证据而保持安全降级、不启用。未实现/延后/不支持项与未验证项见发布说明与验收记录。
 

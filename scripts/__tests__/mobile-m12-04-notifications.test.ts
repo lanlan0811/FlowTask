@@ -141,6 +141,15 @@ describe('M12-04 原生 JobScheduler 与安全边界', () => {
 		expect(pluginManifest).toContain('android:name="uts.sdk.modules.flowtaskNative.FlowTaskRouteActivity"')
 	})
 
+	it('通知小图标使用平台单色资源，不复用自适应启动图标', () => {
+		expect(nativeSource).not.toContain('setSmallIcon(context.getApplicationInfo().icon)')
+		for (const required of [
+			"const smallIcon = context.getResources().getIdentifier('ic_dialog_info', 'drawable', 'android')",
+			'if (smallIcon <= 0) return false',
+			'builder.setSmallIcon(smallIcon)'
+		]) expect(nativeSource, required).toContain(required)
+	})
+
 	it('401/403/撤销/权限不足取消通知与任务；临时失败保留原通知且不写成功状态', () => {
 		for (const required of [
 			"code == 'UNAUTHENTICATED' || code == 'DEVICE_REVOKED' || code == 'INSUFFICIENT_PERMISSION'",

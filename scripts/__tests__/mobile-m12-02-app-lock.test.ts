@@ -154,6 +154,15 @@ describe('M12-02 应用锁原生静态安全不变量', () => {
 		expect(rootManifest).toContain('android.permission.USE_BIOMETRIC')
 	})
 
+	it('原生遮罩浮点参数显式转换，不使用运行期会抛 ClassCastException 的 as Float', () => {
+		expect(nativeSource).not.toMatch(/\bas Float\b/)
+		for (const required of [
+			'title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24.0.toFloat())',
+			'message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.0.toFloat())',
+			'message.setLineSpacing(0.0.toFloat(), 1.25.toFloat())'
+		]) expect(nativeSource, required).toContain(required)
+	})
+
 	it('通知代理 Activity 非导出、只记录首页路由并消费一次，不携带业务标题或 ID', () => {
 		for (const required of [
 			'export class FlowTaskRouteActivity extends Activity',

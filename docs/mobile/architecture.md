@@ -1,9 +1,9 @@
-# FlowTask Mobile — 架构设计（Android 1.2.0）
+# FlowTask Mobile — 架构设计（Android 1.2.1）
 
-> 状态：**1.2.0 开发冻结（2026-12-31）**。1.2.0 新增应用锁、离线只读缓存 v2、系统本地通知、自动更新，并修复保险库与连接写入门禁；版本 `1.2.0`（`versionCode=1020099`，标签 `mobile-v1.2.0`），桌面端最低要求仍为 `2.7.0`。不修改 `/mobile/v1`、WSS、Core、Gateway 或桌面端。
-> 验收边界：开发阶段完成自动化、契约、静态安全、依赖审计、HBuilderX 真实编译与同一 `main` 提交 CI；按用户要求，至少两台实体设备（Android 12 与 Android 13+）的真机矩阵统一留到 M12-07，开发完成前不提前执行，未执行项不得写成通过。
-> 目标：Android 12（API 31）及以上正式签名 APK 1.2.0；手机通过局域网 HTTPS/WSS 连接桌面托管的 Mobile Gateway，完成授权范围内任务管理、只读运行监控、只读离线缓存与受控更新。
-> 配套契约：[API 契约](api.md)、[安全基线](security.md)、[UI/UX 设计](FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)、[M0 Core 映射](m0-core-mapping.md)、[1.2.0 发布说明](../../release/release-app-1.2.0.md)。1.2.0 执行以 `.dsh/plans/mobile-android-1.2.0.md` 为准；1.0.0/1.1.0 历史阶段记录保持不变。
+> 状态：**1.2.1 真机修复冻结（2027-01-01）**。1.2.0 新增应用锁、离线只读缓存 v2、系统本地通知、自动更新，并修复保险库与连接写入门禁；1.2.1 修复真机发现的应用锁原生遮罩浮点转换崩溃与通知小图标问题。版本 `1.2.1`（`versionCode=1020199`，标签 `mobile-v1.2.1`），桌面端最低要求仍为 `2.7.0`。不修改 `/mobile/v1`、WSS、Core、Gateway 或桌面端。
+> 验收边界：1.2.1 完成自动化、契约、静态安全、依赖审计、HBuilderX 真实编译与同一 `main` 提交 CI。按用户 2027-01-01 明确决定，真机仅覆盖当前连接的 Android 14 实体设备（vivo V2357A，API 34）；Android 12/API 31 与第二台设备未执行，不写成通过；未覆盖项见 [1.2.1 真机验收与发布记录](m12-07-real-device-acceptance.md)。
+> 目标：Android 12（API 31）及以上正式签名 APK 1.2.1；手机通过局域网 HTTPS/WSS 连接桌面托管的 Mobile Gateway，完成授权范围内任务管理、只读运行监控、只读离线缓存与受控更新。
+> 配套契约：[API 契约](api.md)、[安全基线](security.md)、[UI/UX 设计](FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)、[M0 Core 映射](m0-core-mapping.md)、[1.2.1 发布说明](../../release/release-app-1.2.1.md)。1.2.0 功能以 `.dsh/plans/mobile-android-1.2.0.md` 为准；1.0.0/1.1.0 历史阶段记录保持不变。
 
 ### 1.2.0 增量
 
