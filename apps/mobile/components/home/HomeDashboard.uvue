@@ -115,7 +115,7 @@
 </template>
 
 <script setup lang="ts">
-	import { computed, ref } from 'vue'
+	import { computed, ref, watch } from 'vue'
 	import AppStateView from '../state/AppStateView.uvue'
 	import OfflineCacheNotice from '../state/OfflineCacheNotice.uvue'
 	import StateBanner from '../state/StateBanner.uvue'
@@ -132,6 +132,7 @@
 	import { loadHomeDashboard, readSavedSessionSummary } from '../../services/native-runtime'
 	import type { SessionSummary } from '../../services/models'
 	import { navigateToMobileTab } from '../../state/mobile-navigation'
+	import { mobileForegroundState } from '../../state/mobile-foreground'
 	import type { BadgeTone } from '../../theme/tokens'
 
 	type StatRow = { label: string; value: number }
@@ -292,6 +293,9 @@
 			return
 		}
 		void handleRetry()
+	})
+	watch(() => mobileForegroundState.revision, () => {
+		if (props.preview === null) void handleRetry()
 	})
 </script>
 

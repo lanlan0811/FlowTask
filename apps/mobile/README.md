@@ -1,6 +1,6 @@
 # FlowTask Mobile（Android）
 
-基于 **uni-app x（蒸汽/Vapor 模式）** 的 FlowTask Android 客户端工程。1.1.0 在 1.0.0 的 P0 + P1 能力之上完成全量 UI/UX 精修：Operational Glass 2.0 设计令牌、8 个共享 UI 组件、中文展示层、任务选择器与步骤式任务编辑、运行/治理分段、时间线动态、设置精简与安全详情分组，并替换为 FlowTask 品牌应用图标。业务/API/Gateway/Core/权限/Keystore/缓存/离线边界保持不变；正式包 `versionName=1.1.0`、`versionCode=1010099`、最低 Android 12（API 31），要求桌面端不低于 `2.7.0`。
+基于 **uni-app x（蒸汽/Vapor 模式）** 的 FlowTask Android 客户端工程。1.2.0 在 1.1.0 基线上新增应用锁、离线只读缓存 v2、系统本地通知与自动更新，并修复保险库容量/原子写入/记录级清理和连接写入门禁；不修改 `/mobile/v1`、WSS、Core、Gateway 或桌面端。正式包 `versionName=1.2.0`、`versionCode=1020099`、最低 Android 12（API 31），要求桌面端不低于 `2.7.0`。
 
 ## 平台基线
 
@@ -60,6 +60,8 @@ apps/mobile/
 - [UI/UX 设计规范](../../docs/mobile/FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)
 - [安全设计](../../docs/mobile/security.md)
 - [API 契约](../../docs/mobile/api.md)
+- [1.2.0 发布说明](../../release/release-app-1.2.0.md)
+- [1.2.0 开发与自动化验收记录](../../docs/mobile/m12-06-development-acceptance.md)
 - [1.1.0 发布说明](../../release/release-app-1.1.0.md)
 - [1.1.0 发布记录与真机未验证边界](../../docs/mobile/m11-1.1.0-release.md)
 - [1.0.0 发布记录与真机未验证边界](../../docs/mobile/m6-1.0.0-release.md)

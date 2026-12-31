@@ -1,9 +1,20 @@
-# FlowTask Mobile — 安全基线（Android 1.1.0）
+# FlowTask Mobile — 安全基线（Android 1.2.0）
 
-> 状态：**1.1.0 安全基线沿用 1.0.0 并进入发布（2026-12-31）**。1.1.0 仅精修 UI/UX 与应用图标，不修改固定 CA、Keystore、权限、Gateway、Core、缓存/离线、备份排除或发布签名边界。基线桌面版本 `2.7.0`；移动端 1.1.0 要求桌面端不低于 `2.7.0`，版本 `1.1.0`（`versionCode=1010099`，标签 `mobile-v1.1.0`）。
+> 状态：**1.2.0 开发冻结（2026-12-31）**。1.2.0 新增应用锁、离线只读缓存 v2、系统本地通知、自动更新，并修复保险库与连接写入门禁；固定 CA、Gateway、Core、桌面端与 `/mobile/v1` 协议不变。基线桌面版本 `2.7.0`；移动端 1.2.0 要求桌面端不低于 `2.7.0`，版本 `1.2.0`（`versionCode=1020099`，标签 `mobile-v1.2.0`）。
 > 适用：Android 12（API 31）及以上，`cn.flowtask.mobile`；uni-app x Steam/Vapor + UTS 原生边界。
-> 实现状态：M1 移动网关/设备凭证/原生安全插件、M2 Gateway REST/WSS 与 Core mobile 门面、M3/M4 Android 业务与实时页面、M5 回归、M6 1.0.0 发布与 M11 1.1.0 UI/UX 精修均已落地。按用户 2026-12-30 与 2026-12-31 决定跳过真机测试，API31/33+ 实体设备矩阵、低性能/省电、低于 API31 拒装、TalkBack/字体缩放全量、真机性能/热量/功耗、覆盖升级后凭证/图标表现等未验证项不写成通过；自动化与静态安全回归结果见发布说明及验收记录。接口细节见 [api.md](api.md)，Core 映射历史快照见 [m0-core-mapping.md](m0-core-mapping.md)。
+> 实现状态：M1 移动网关/设备凭证/原生安全插件、M2 Gateway REST/WSS 与 Core mobile 门面、M3/M4 Android 业务与实时页面、M5 回归、M6 1.0.0 发布、M11 1.1.0 UI/UX 精修与 M12 1.2.0 开发冻结均已落地。按用户要求，至少两台实体设备（Android 12 与 Android 13+）的真机矩阵留到 M12-07；开发阶段未执行项不写成通过；自动化与静态安全回归结果见开发验收记录与发布说明。接口细节见 [api.md](api.md)，Core 映射历史快照见 [m0-core-mapping.md](m0-core-mapping.md)。
 > 威胁模型：同一局域网不自动可信。桌面端默认不开放移动访问；每台设备独立认证、授权与撤销；桌面端始终是人工审批、验收与数据所有权主体。
+
+### 1.2.0 安全增量
+
+- **应用锁**：系统强生物识别或设备锁屏凭据，不实现自定义 PIN；无安全锁屏禁止启用，锁屏凭据被移除后阻塞；启用即 `FLAG_SECURE` 阻止截屏、录屏和最近任务预览；加锁先显示不透明原生遮罩，取消/失败/锁定保持锁定，返回键只退出应用；离线仍可使用系统凭据解锁。
+- **保险库**：统一 1 MiB UTF-8 上限；临时文件写入、`FileOutputStream.getFD().sync()` 刷盘后 `Os.rename` 原子替换；进程内 `ReentrantLock` 保护读/写/删/清；带状态读取区分 `ok/missing/corrupted/key_unavailable/io_error`；仅会话或应用锁安全记录损坏整库 fail closed，普通偏好/缓存/通知状态损坏只删除对应记录，普通 I/O 失败不清凭证。
+- **连接写入门禁**：统一状态 `ready/offline/unauthenticated/refreshing`；只有认证并刷新成功后的 `ready` 允许任务、问题、证据写入；离线、刷新中、未认证一律拒绝，写操作不使用缓存修订号。
+- **离线缓存**：只读、单一加密 `mobile.cache.v2` 记录、schemaVersion 2、1 MiB、会话指纹（serverId/deviceId/CA 指纹）隔离、最早同步淘汰、共享 DTO 校验、按权限清理；只允许临时网络、宿主不可用、服务端失败与限流回退；认证、权限、撤销、TLS、版本、校验与 `NOT_FOUND` 不回退；不缓存证据、Git、运行、Gate、审计；不做离线写入。
+- **系统通知**：默认关闭；`JobScheduler` 周期任务（≥15 分钟、持久化、任意网络），不使用 WorkManager/FCM/前台服务/精确闹钟/唤醒锁；后台只读会话、设置与 dashboard 的 `attentionCount/generatedAt`；固定通用文案与私有锁屏可见性，不显示任务/问题标题、主机、设备 ID 或严重度；401/403/撤销/权限不足取消任务与通知，临时失败保留原通知且不写成功状态。
+- **自动更新**：只访问 GitHub/GitCode 官方 Release API 与资产域名/仓库路径；公共客户端仅系统 CA、HTTPS、TLS1.2+、最多 3 次手动重定向并逐跳复核，不携带设备 Token、设备 ID、Cookie 或业务数据；与本地固定 CA 客户端完全隔离。APK 下载上限 150 MiB，流式 SHA-256，安装前再次校验哈希、包名、`versionName`、更高 `versionCode`、`minSdk`、非 debuggable、单签名者及固定发布证书 SHA-256；仅 `PackageInstaller` 用户确认安装，不静默安装、不自动下载、不降级或回滚。
+- **权限**：新增 `POST_NOTIFICATIONS`、`USE_BIOMETRIC`、`REQUEST_INSTALL_PACKAGES`、`RECEIVE_BOOT_COMPLETED`；不新增存储、媒体、录音、电话、前台服务、精确闹钟或唤醒锁权限；不新增第三方 Gradle 依赖。
+- **通知限制**：系统会批处理任务，Doze、省电模式、厂商后台限制或强行停止可能导致延迟或暂停；不承诺准点或实时，不暗示已实现后台实时推送。
 
 ## 1. 安全目标
 

@@ -32,6 +32,31 @@
 			@action="toggleMotion"
 		/>
 
+		<SectionHeader title="应用锁" />
+		<SettingRow
+			title="应用锁"
+			:value="appLockStatusText"
+			description="启用后使用系统生物识别或设备锁屏凭据解锁，并禁止截屏、录屏和最近任务预览。"
+			:action-label="appLockActionLabel"
+			:disabled="appLockBusy"
+			@action="toggleAppLock"
+		/>
+		<SettingRow
+			title="锁定超时"
+			:value="appLockTimeoutText"
+			description="可选立即、1 分钟或 5 分钟；修改超时需处于已解锁状态。"
+			action-label="切换"
+			:disabled="appLockBusy"
+			@action="cycleAppLockTimeout"
+		/>
+		<SettingRow
+			title="立即锁定"
+			description="立即显示原生遮罩并进入系统认证；取消或失败仍保持锁定。"
+			action-label="锁定"
+			:disabled="appLockBusy || !appLockState.enabled"
+			@action="handleLockNow"
+		/>
+
 		<SectionHeader title="通知" />
 		<SettingRow
 			title="待处理事项通知"
@@ -133,7 +158,7 @@
 </template>
 
 <script setup lang="ts">
-	import { computed, onMounted, onUnmounted, ref } from 'vue'
+	import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 	import GlassBadge from '../glass/GlassBadge.uvue'
 	import SolidSurface from '../glass/SolidSurface.uvue'
 	import SectionHeader from '../ui/SectionHeader.uvue'
@@ -143,11 +168,16 @@
 	import {
 		checkForAppUpdate,
 		clearOfflineCache,
+		disableSavedAppLock,
 		downloadUpdatePlan,
+		enableSavedAppLock,
 		installDownloadedUpdate,
+		lockAppNow,
 		openInstallPermissionSettings,
 		openSystemNotificationSettings,
 		readOfflineCacheStats,
+		readAppLockCapability,
+		readAppLockState,
 		readNotificationStatus,
 		readPendingUpdatePlan,
 		readSavedSessionSummary,
@@ -157,8 +187,15 @@
 		setNotificationsEnabled,
 		setUpdateAutoCheck,
 		setUpdateSourcePreference,
-		syncNotificationsNow
+		syncNotificationsNow,
+		updateAppLockTimeout
 	} from '../../services/native-runtime'
+	import {
+		appLockReasonText,
+		appLockTimeoutLabel,
+		type AppLockCapabilityReport,
+		type AppLockState
+	} from '../../services/app-lock-service'
 	import {
 		notificationPermissionSummary,
 		notificationReasonText,
@@ -172,11 +209,15 @@
 		type VerifiedUpdateCandidate
 	} from '../../services/update-service'
 	import { setReduceMotion, uiPreferences } from '../../state/ui-preferences'
+	import { mobileForegroundState } from '../../state/mobile-foreground'
 	import type { SessionSummary } from '../../services/models'
 	import type { BadgeTone } from '../../theme/tokens'
 
 	const summary = ref<SessionSummary | null>(readSavedSessionSummary())
 	const cacheStats = ref(readOfflineCacheStats())
+	const appLockCapability = ref<AppLockCapabilityReport>(readAppLockCapability())
+	const appLockState = ref<AppLockState>(readAppLockState())
+	const appLockBusy = ref(false)
 	const notificationStatus = ref<NotificationStatusSnapshot>(readNotificationStatus())
 	const notificationBusy = ref(false)
 	const notificationSyncing = ref(false)
@@ -201,6 +242,16 @@
 	const connectionTone = computed<BadgeTone>(() => connected.value ? 'success' : 'warning')
 	const motionStatusText = computed(() => '当前状态：' + (uiPreferences.reduceMotion ? '已开启' : '已关闭'))
 	const motionActionLabel = computed(() => uiPreferences.reduceMotion ? '关闭减少动效' : '开启减少动效')
+	const appLockStatusText = computed(() => {
+		const state = appLockState.value
+		if (state.enabled) {
+			return '已开启 · ' + appLockTimeoutLabel(state.timeoutSeconds) + (state.locked ? ' · 已锁定' : ' · 已解锁')
+		}
+		if (!appLockCapability.value.available) return '已关闭 · ' + appLockReasonText(appLockCapability.value.reason)
+		return '已关闭'
+	})
+	const appLockActionLabel = computed(() => appLockState.value.enabled ? '停用' : '启用')
+	const appLockTimeoutText = computed(() => appLockTimeoutLabel(appLockState.value.timeoutSeconds))
 	const cacheStatusText = computed(() => {
 		if (cacheStats.value.entries === 0) return '暂无缓存'
 		return '占用 ' + formatBytes(cacheStats.value.bytes) + ' · 最后同步 ' + formatLocalDateTime(cacheStats.value.lastSyncAt)
@@ -309,6 +360,51 @@
 		if (!openSystemNotificationSettings()) {
 			uni.showToast({ title: '无法打开系统通知设置', position: 'bottom' })
 		}
+	}
+	function refreshAppLockStatus(): void {
+		appLockCapability.value = readAppLockCapability()
+		appLockState.value = readAppLockState()
+	}
+	async function toggleAppLock(): Promise<void> {
+		if (appLockBusy.value) return
+		appLockBusy.value = true
+		const disabling = appLockState.value.enabled
+		const result = disabling
+			? await disableSavedAppLock()
+			: await enableSavedAppLock(appLockState.value.timeoutSeconds)
+		appLockBusy.value = false
+		refreshAppLockStatus()
+		if (!result.ok) {
+			uni.showModal({
+				title: '应用锁设置未更改',
+				content: appLockReasonText(result.status),
+				showCancel: false,
+				confirmText: '知道了'
+			})
+			return
+		}
+		uni.showToast({ title: disabling ? '应用锁已停用' : '应用锁已启用', position: 'bottom' })
+	}
+	function cycleAppLockTimeout(): void {
+		if (appLockBusy.value) return
+		if (appLockState.value.locked) {
+			uni.showToast({ title: '请先解锁后再修改超时', position: 'bottom' })
+			return
+		}
+		const current = appLockState.value.timeoutSeconds
+		const next = current === 0 ? 60 : (current === 60 ? 300 : 0)
+		if (!updateAppLockTimeout(next)) {
+			uni.showToast({ title: '超时修改失败', position: 'bottom' })
+			refreshAppLockStatus()
+			return
+		}
+		refreshAppLockStatus()
+		uni.showToast({ title: '锁定超时：' + appLockTimeoutLabel(next), position: 'bottom' })
+	}
+	function handleLockNow(): void {
+		if (!appLockState.value.enabled) return
+		lockAppNow()
+		refreshAppLockStatus()
 	}
 	function refreshUpdatePreferences(): void {
 		updatePreferences.value = readUpdatePreferences()
@@ -463,6 +559,7 @@
 	onMounted(() => {
 		summary.value = readSavedSessionSummary()
 		refreshCacheStats()
+		refreshAppLockStatus()
 		refreshNotificationStatus()
 		refreshUpdatePreferences()
 		refreshUpdateInstallStatus()
@@ -475,6 +572,16 @@
 	})
 	onUnmounted(() => {
 		stopUpdateProgressPolling()
+	})
+	watch(() => mobileForegroundState.revision, () => {
+		summary.value = readSavedSessionSummary()
+		refreshCacheStats()
+		refreshAppLockStatus()
+		refreshNotificationStatus()
+		refreshUpdatePreferences()
+		refreshUpdateInstallStatus()
+		const pending = readPendingUpdatePlan()
+		if (pending !== null) applyUpdatePlan(pending)
 	})
 </script>
 

@@ -1,9 +1,18 @@
-# FlowTask Mobile — 架构设计（Android 1.1.0）
+# FlowTask Mobile — 架构设计（Android 1.2.0）
 
-> 状态：**1.1.0 已实现并进入发布（2026-12-31）**。1.1.0 是移动端 UI/UX 与图标精修版本，业务能力、API 契约、WSS 协议、Gateway、Core、权限、Keystore、缓存与离线边界沿用 1.0.0 基线；版本 `1.1.0`（`versionCode=1010099`，标签 `mobile-v1.1.0`），桌面端最低要求仍为 `2.7.0`。
-> 验收边界：按用户 2026-12-31 决定，手机不在身边且模拟器无法测试，跳过真机/模拟器测试直接发布；自动化、契约、静态架构、安全回归、依赖审计、HBuilderX 真实编译、APK 身份/签名/图标资源与下载复验作为发布门禁。真机视觉、系统返回键、键盘、字体放大、TalkBack、覆盖升级与图标遮罩缓存刷新等未执行项在发布说明与发布记录中明确标为未验证，不写成通过。
-> 目标：Android 12（API 31）及以上正式签名 APK 1.1.0；手机通过局域网 HTTPS/WSS 连接桌面托管的 Mobile Gateway，完成授权范围内任务管理、只读运行监控和前台实时刷新。桌面端继续是唯一数据源与规则执行者。
-> 配套契约：[API 契约](api.md)、[安全基线](security.md)、[UI/UX 设计](FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)、[M0 Core 映射](m0-core-mapping.md)、[1.1.0 发布说明](../../release/release-app-1.1.0.md)。1.1.0 UI/UX 执行以 `.dsh/plans/mobile-android-1.1.0-ui-ux.md` 与用户 2026-12-31 决定为准；1.0.0 历史阶段记录保持不变。
+> 状态：**1.2.0 开发冻结（2026-12-31）**。1.2.0 新增应用锁、离线只读缓存 v2、系统本地通知、自动更新，并修复保险库与连接写入门禁；版本 `1.2.0`（`versionCode=1020099`，标签 `mobile-v1.2.0`），桌面端最低要求仍为 `2.7.0`。不修改 `/mobile/v1`、WSS、Core、Gateway 或桌面端。
+> 验收边界：开发阶段完成自动化、契约、静态安全、依赖审计、HBuilderX 真实编译与同一 `main` 提交 CI；按用户要求，至少两台实体设备（Android 12 与 Android 13+）的真机矩阵统一留到 M12-07，开发完成前不提前执行，未执行项不得写成通过。
+> 目标：Android 12（API 31）及以上正式签名 APK 1.2.0；手机通过局域网 HTTPS/WSS 连接桌面托管的 Mobile Gateway，完成授权范围内任务管理、只读运行监控、只读离线缓存与受控更新。
+> 配套契约：[API 契约](api.md)、[安全基线](security.md)、[UI/UX 设计](FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)、[M0 Core 映射](m0-core-mapping.md)、[1.2.0 发布说明](../../release/release-app-1.2.0.md)。1.2.0 执行以 `.dsh/plans/mobile-android-1.2.0.md` 为准；1.0.0/1.1.0 历史阶段记录保持不变。
+
+### 1.2.0 增量
+
+- **应用锁**：`flowtask-native` 注册 Activity 生命周期，冷启动/进程重建/后台超时进入不透明原生遮罩；使用平台 `BiometricPrompt` 允许强生物识别或设备锁屏凭据；无安全锁屏禁止启用，凭据移除后阻塞；启用即 `FLAG_SECURE`；通知路由经非导出代理 Activity 只记录首页布尔值。
+- **离线只读缓存 v2**：`mobile-offline-cache.ts` 以 `mobile.cache.v2` 单记录保存首页、任务列表/树/详情、问题列表/详情、动态首屏；schemaVersion 2、1 MiB UTF-8、会话指纹、最早同步淘汰、v1 首页迁移、共享 DTO 校验、按权限清理与严格回退白名单；不缓存证据、Git、运行、Gate、审计。
+- **系统本地通知**：`FlowTaskNotificationJobService` 使用 `JobScheduler` 周期任务，后台最小读取 `/mobile/v1/dashboard` 的 `attentionCount/generatedAt`；通知固定通用文案、私有锁屏可见性、显式首页 PendingIntent；`FlowTaskBootReceiver`/`FlowTaskAppUpdateReceiver` 负责重调度。
+- **自动更新**：`update-service.ts` 负责稳定版本、资产/摘要/校验文件、双源选择与哈希一致性；原生公共客户端使用系统 CA 与官方域名/仓库路径白名单，最多 3 次逐跳复核重定向；流式下载并计算 SHA-256；安装前校验 APK 身份/版本/单签名者/固定证书，通过 `PackageInstaller` 用户确认安装。
+- **保险库与闸门**：原生保险库统一 1 MiB、临时文件刷盘 + 原子移动、进程内可重入锁、带状态读取/按记录删除；缓存/偏好/通知状态按记录清理，安全记录才整库 fail closed；任务、问题、证据写入统一检查连接闸门。
+- **回前台**：Tabs 页在解锁后验证会话、协调通知/更新、消费通知路由并触发可见页刷新；离线缓存命中统一显示“离线缓存，可能已过期 · 最后同步…”。
 
 ### 1.1.0 UI/UX 增量
 

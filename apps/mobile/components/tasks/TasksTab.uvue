@@ -156,7 +156,7 @@
 </template>
 
 <script setup lang="ts">
-	import { computed, onMounted, reactive, ref } from 'vue'
+	import { computed, onMounted, reactive, ref, watch } from 'vue'
 	import AppStateView from '../state/AppStateView.uvue'
 	import OfflineCacheNotice from '../state/OfflineCacheNotice.uvue'
 	import StateBanner from '../state/StateBanner.uvue'
@@ -187,6 +187,7 @@
 		readSavedSessionSummary, reportTaskProgressData, updateTaskData
 	} from '../../services/native-runtime'
 	import type { SegmentOption } from '../../theme/components'
+	import { mobileForegroundState } from '../../state/mobile-foreground'
 
 	type Row = { task: MobileTaskSummary; depth: number; hasChildren: boolean; indentStyle: string; guideStyle: string }
 	const statusOptions = [
@@ -492,6 +493,10 @@
 		createVisible.value = false
 	}
 	onMounted(() => { void load() })
+	watch(() => mobileForegroundState.revision, () => {
+		void load()
+		if (detailVisible.value && detail.value !== null) void reloadDetail()
+	})
 </script>
 
 <style>

@@ -72,7 +72,7 @@
 </template>
 
 <script setup lang="ts">
-	import { computed, onMounted, ref } from 'vue'
+	import { computed, onMounted, ref, watch } from 'vue'
 	import AppStateView from '../state/AppStateView.uvue'
 	import OfflineCacheNotice from '../state/OfflineCacheNotice.uvue'
 	import StateBanner from '../state/StateBanner.uvue'
@@ -87,6 +87,7 @@
 	import type { MobileActivityItem } from '../../contracts/mobile-contracts'
 	import { countNewActivity, mergeActivityPages } from '../../services/activity-service'
 	import { loadActivityData } from '../../services/native-runtime'
+	import { mobileForegroundState } from '../../state/mobile-foreground'
 
 	const viewState = ref<MobileViewState>('loading')
 	const failureTitle = ref(''); const failureMessage = ref('')
@@ -130,6 +131,7 @@
 	function toggleTech(id: string): void { techOpenId.value = techOpenId.value === id ? '' : id }
 	function toggleDetailTech(): void { detailTechOpen.value = !detailTechOpen.value }
 	onMounted(() => { void reload() })
+	watch(() => mobileForegroundState.revision, () => { void reload() })
 </script>
 
 <style>

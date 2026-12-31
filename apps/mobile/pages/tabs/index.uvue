@@ -76,8 +76,10 @@
 		autoCheckUpdatesOnForeground,
 		consumeNotificationRoute,
 		coordinateNotificationJob,
-		ensureAppUnlocked
+		ensureAppUnlocked,
+		verifySavedSession
 	} from '../../services/native-runtime'
+	import { requestMobileForegroundRefresh } from '../../state/mobile-foreground'
 	import {
 		mobileNavigation,
 		navigateToMobileTab,
@@ -156,6 +158,11 @@
 	async function consumeRouteAfterUnlock(): Promise<void> {
 		const unlocked = await ensureAppUnlocked()
 		if (!unlocked.ok) return
+		const verified = await verifySavedSession()
+		if (verified.status === 'unpaired') {
+			uni.reLaunch({ url: '/pages/connect/index' })
+			return
+		}
 		coordinateNotificationJob()
 		if (consumeNotificationRoute()) navigateToMobileTab('home')
 		void autoCheckUpdatesOnForeground().then((result) => {
@@ -166,6 +173,7 @@
 				})
 			}
 		})
+		requestMobileForegroundRefresh()
 	}
 
 	onLoad(() => {

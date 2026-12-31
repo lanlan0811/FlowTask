@@ -31,14 +31,15 @@ const backupRules = read('apps/mobile/nativeResources/android/res/xml/backup_rul
 const extractionRules = read('apps/mobile/nativeResources/android/res/xml/data_extraction_rules.xml')
 const networkConfig = read('apps/mobile/nativeResources/android/res/xml/network_security_config.xml')
 const nativeConfig = readJson('apps/mobile/uni_modules/flowtask-native/utssdk/app-android/config.json')
+const pluginManifest = read('apps/mobile/uni_modules/flowtask-native/utssdk/app-android/AndroidManifest.xml')
 const releaseWorkflow = read('.github/workflows/release-app.yml')
 
 if (!/^\d+\.\d+\.\d+$/.test(release.versionName ?? '')) fail('正式版本号格式无效')
 if (release.tag !== `mobile-v${release.versionName}`) fail('正式 Release 标签必须为 mobile-v<版本>')
 if (release.assetName !== `FlowTask-Mobile-${release.versionName}.apk`) fail('APK 资产名不符合约定')
 if (release.checksumName !== `${release.assetName}.sha256`) fail('校验文件资产名不符合约定')
-if (!Number.isSafeInteger(release.versionCode) || release.versionCode < 1000099) {
-  fail('正式 versionCode 必须为不低于 1000099 的单调整数')
+if (release.versionCode !== 1020099) {
+  fail('Android 1.2.0 正式 versionCode 必须为 1020099')
 }
 if (release.minSdkVersion !== 31) fail('正式 minSdkVersion 必须为 31（Android 12）')
 if (!/^[0-9a-f]{64}$/.test(release.signingCertificateSha256 ?? '')) {
@@ -177,6 +178,51 @@ for (const domain of ['root', 'file', 'database', 'sharedpref', 'external']) {
 }
 if (!networkConfig.includes('cleartextTrafficPermitted="false"')) {
   fail('network_security_config.xml 必须禁止明文流量')
+}
+for (const permission of [
+  'android.permission.INTERNET',
+  'android.permission.ACCESS_NETWORK_STATE',
+  'android.permission.CAMERA',
+  'android.permission.USE_BIOMETRIC',
+  'android.permission.POST_NOTIFICATIONS',
+  'android.permission.RECEIVE_BOOT_COMPLETED',
+  'android.permission.REQUEST_INSTALL_PACKAGES'
+]) {
+  if (!androidManifest.includes(permission)) fail(`AndroidManifest.xml 缺少 1.2.0 必需权限：${permission}`)
+}
+for (const permission of [
+  'FOREGROUND_SERVICE',
+  'SCHEDULE_EXACT_ALARM',
+  'WAKE_LOCK',
+  'RECORD_AUDIO',
+  'READ_PHONE_STATE',
+  'READ_MEDIA_IMAGES',
+  'READ_MEDIA_VIDEO'
+]) {
+  if (androidManifest.includes(`android.permission.${permission}`)) {
+    fail(`AndroidManifest.xml 不得新增禁止权限：${permission}`)
+  }
+}
+for (const component of [
+  'uts.sdk.modules.flowtaskNative.FlowTaskRouteActivity',
+  'uts.sdk.modules.flowtaskNative.FlowTaskNotificationJobService',
+  'uts.sdk.modules.flowtaskNative.FlowTaskBootReceiver',
+  'uts.sdk.modules.flowtaskNative.FlowTaskAppUpdateReceiver',
+  'uts.sdk.modules.flowtaskNative.FlowTaskInstallResultReceiver'
+]) {
+  if (!pluginManifest.includes(component)) fail(`flowtask-native AndroidManifest.xml 缺少组件：${component}`)
+}
+if (!pluginManifest.includes('android:permission="android.permission.BIND_JOB_SERVICE"')) {
+  fail('flowtask-native JobService 必须要求 BIND_JOB_SERVICE 权限')
+}
+if ((pluginManifest.match(/android:exported="false"/g) ?? []).length < 4) {
+  fail('flowtask-native 原生组件必须非导出或仅显式 PendingIntent 使用')
+}
+if (!releaseWorkflow.includes('合并清单缺少必需权限') ||
+    !releaseWorkflow.includes('合并清单缺少原生组件') ||
+    !releaseWorkflow.includes('android.permission.USE_BIOMETRIC') ||
+    !releaseWorkflow.includes('FlowTaskNotificationJobService')) {
+  fail('release-app.yml 缺少合并清单权限集合或原生组件检查')
 }
 
 if (failures.length > 0) {

@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 正式移动端标签（mobile-v1.1.0）
+        description: 正式移动端标签（mobile-v1.2.0）
         required: true
-        default: mobile-v1.1.0
+        default: mobile-v1.2.0
         type: string
       source_commit:
         description: 已通过 CI 与 Mobile CI 的 main 提交 SHA
@@ -187,11 +187,50 @@ jobs:
           $certSha = ($cert.Groups[1].Value -replace ':', '').ToLowerInvariant()
           if ($certSha -ne $config.signingCertificateSha256) { throw "APK 签名证书指纹不符：$certSha" }
           if ($signature -match 'Signer #2') { throw 'APK 存在多个签名者，拒绝发布' }
+          $manifestTree = (& $env:AAPT2 dump xmltree $apkPath --file AndroidManifest.xml 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "aapt2 dump xmltree 失败：$manifestTree" }
+          foreach ($permission in @(
+            'android.permission.INTERNET',
+            'android.permission.ACCESS_NETWORK_STATE',
+            'android.permission.CAMERA',
+            'android.permission.USE_BIOMETRIC',
+            'android.permission.POST_NOTIFICATIONS',
+            'android.permission.RECEIVE_BOOT_COMPLETED',
+            'android.permission.REQUEST_INSTALL_PACKAGES'
+          )) {
+            if ($manifestTree -notmatch [regex]::Escape($permission)) {
+              throw "合并清单缺少必需权限：$permission"
+            }
+          }
+          foreach ($forbiddenPermission in @(
+            'android.permission.FOREGROUND_SERVICE',
+            'android.permission.SCHEDULE_EXACT_ALARM',
+            'android.permission.WAKE_LOCK',
+            'android.permission.RECORD_AUDIO',
+            'android.permission.READ_PHONE_STATE',
+            'android.permission.READ_MEDIA_IMAGES',
+            'android.permission.READ_MEDIA_VIDEO'
+          )) {
+            if ($manifestTree -match [regex]::Escape($forbiddenPermission)) {
+              throw "合并清单包含禁止权限：$forbiddenPermission"
+            }
+          }
+          foreach ($component in @(
+            'uts.sdk.modules.flowtaskNative.FlowTaskRouteActivity',
+            'uts.sdk.modules.flowtaskNative.FlowTaskNotificationJobService',
+            'uts.sdk.modules.flowtaskNative.FlowTaskBootReceiver',
+            'uts.sdk.modules.flowtaskNative.FlowTaskAppUpdateReceiver',
+            'uts.sdk.modules.flowtaskNative.FlowTaskInstallResultReceiver'
+          )) {
+            if ($manifestTree -notmatch [regex]::Escape($component)) {
+              throw "合并清单缺少原生组件：$component"
+            }
+          }
           Write-Host "APK verified: $($config.packageName) $($config.versionName) ($($config.versionCode)), minSdk=$($config.minSdkVersion), sha256=$actualHash, cert=$certSha"
           "release_id=$($release.id)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
   publish:
-    name: Publish GitHub mobile-v1.1.0 Release
+    name: Publish GitHub mobile-v1.2.0 Release
     needs: verify
     runs-on: windows-latest
     environment:
@@ -216,7 +255,7 @@ jobs:
           Write-Host "Published GitHub Release: $($release.html_url)"
 
   gitcode:
-    name: Publish GitCode mobile-v1.1.0 Release
+    name: Publish GitCode mobile-v1.2.0 Release
     needs: publish
     runs-on: windows-latest
     timeout-minutes: 30
@@ -236,5 +275,5 @@ jobs:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           GITCODE_REPO: lan0811/flowtask
           TARGET_SHA: ${{ inputs.source_commit }}
-          VERSION: '1.1.0'
+          VERSION: '1.2.0'
         run: node scripts/publish-gitcode-mobile-release.mjs

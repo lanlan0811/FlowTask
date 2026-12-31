@@ -192,7 +192,7 @@
 </template>
 
 <script setup lang="ts">
-	import { computed, onMounted, ref } from 'vue'
+	import { computed, onMounted, ref, watch } from 'vue'
 	import AppStateView from '../state/AppStateView.uvue'
 	import OfflineCacheNotice from '../state/OfflineCacheNotice.uvue'
 	import StateBanner from '../state/StateBanner.uvue'
@@ -223,6 +223,7 @@
 		loadIssueDetailData, loadIssueListData, loadTaskDetailData, readSavedSessionSummary
 	} from '../../services/native-runtime'
 	import type { SegmentOption } from '../../theme/components'
+	import { mobileForegroundState } from '../../state/mobile-foreground'
 
 	const severityOptions = [
 		{ value: '' as MobileIssueSeverity | '', label: '全部严重度' },
@@ -439,6 +440,10 @@
 		}
 	}
 	onMounted(() => { void load() })
+	watch(() => mobileForegroundState.revision, () => {
+		void load()
+		if (detailVisible.value && detail.value !== null) void openIssue(detail.value.id)
+	})
 </script>
 
 <style>
