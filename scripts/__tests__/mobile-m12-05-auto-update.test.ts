@@ -303,6 +303,13 @@ describe('M12-05 原生更新客户端与安装安全不变量', () => {
 			'UpdateDownloadProgress'
 		]) expect(nativeInterface).toContain(`export type ${exported}`)
 	})
+
+	it('PackageInstaller 结果 PendingIntent 使用 MUTABLE 以接收系统回填的安装状态', () => {
+		expect(updateNative).toContain('PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE')
+		expect(updateNative).not.toContain('PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE')
+		expect(updateNative).toContain('PendingIntent.getBroadcast(')
+		expect(updateNative).toContain("intent.action != UPDATE_INSTALL_RESULT_ACTION")
+	})
 })
 
 describe('M12-05 设置页软件更新体验', () => {
@@ -338,5 +345,21 @@ describe('M12-05 设置页软件更新体验', () => {
 		expect(settingsTab).toContain('installDownloadedUpdate(plan, candidate)')
 		expect(settingsTab).toContain('openInstallPermissionSettings()')
 		expect(settingsTab).toContain('white-space: pre-wrap')
+	})
+
+	it('下载校验后回到前台或同版本刷新时保留已校验候选，不清空安装入口', () => {
+		for (const token of [
+			'const previousPlan = updatePlan.value',
+			'const previousCandidate = downloadedCandidate.value',
+			'const keepDownloaded = plan !== null && previousPlan !== null && previousCandidate !== null',
+			'plan.version === previousPlan.version && previousCandidate.version === plan.version',
+			'if (!keepDownloaded) {',
+			'downloadedCandidate.value = result.candidate'
+		]) expect(settingsTab, token).toContain(token)
+		const applyBlock = settingsTab.slice(
+			settingsTab.indexOf('function applyUpdatePlan'),
+			settingsTab.indexOf('function stopUpdateProgressPolling')
+		)
+		expect(applyBlock).not.toMatch(/updatePlan\.value = plan\s+downloadedCandidate\.value = null/)
 	})
 })

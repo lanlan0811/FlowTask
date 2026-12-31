@@ -413,10 +413,16 @@
 		updateInstallStatus.value = readUpdateInstallStatus()
 	}
 	function applyUpdatePlan(plan: UpdatePlan | null): void {
+		const previousPlan = updatePlan.value
+		const previousCandidate = downloadedCandidate.value
+		const keepDownloaded = plan !== null && previousPlan !== null && previousCandidate !== null &&
+			plan.version === previousPlan.version && previousCandidate.version === plan.version
 		updatePlan.value = plan
-		downloadedCandidate.value = null
-		updateMessage.value = ''
-		updateProgress.value = { version: '', downloaded: 0, total: 0, active: false }
+		if (!keepDownloaded) {
+			downloadedCandidate.value = null
+			updateMessage.value = ''
+			updateProgress.value = { version: '', downloaded: 0, total: 0, active: false }
+		}
 		refreshUpdateInstallStatus()
 	}
 	function stopUpdateProgressPolling(): void {

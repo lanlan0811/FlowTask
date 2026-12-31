@@ -2777,7 +2777,9 @@ function executeUpdateInstall(versionName: string, expectedSha256: string, expec
       context,
       sessionId,
       resultIntent,
-      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+      // PackageInstaller 需要向结果广播回填 EXTRA_STATUS 与 EXTRA_INTENT；
+      // Android 12+ 必须显式使用 MUTABLE，否则 extras 会被剥离、系统确认页无法打开。
+      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE
     )
     session.commit(pending.getIntentSender())
     session = null
