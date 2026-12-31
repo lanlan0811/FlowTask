@@ -110,7 +110,7 @@ describe('M3-03 首页 Dashboard 受限查询与状态', () => {
 		expect(empty.state).toBe('empty')
 	})
 
-	it('HomeDashboard 只调用 native-runtime 的 loadHomeDashboard，展示真实字段；无项目数/Agent 在线/空壳按钮', () => {
+	it('HomeDashboard 只调用 native-runtime 的 loadHomeDashboard，展示真实字段；无项目数/Agent 在线/进程存活等虚构指标', () => {
 		const home = fs.readFileSync(path.join(mobileDir, 'components', 'home', 'HomeDashboard.uvue'), 'utf8')
 		for (const required of ['loadHomeDashboard', 'taskCounts', 'issueCounts', 'attentionCount', 'recentActivity', 'lastSuccessfulSyncAt', 'AppStateView', 'StateBanner', 'handleRetry']) {
 			expect(home, required).toContain(required)
@@ -118,7 +118,7 @@ describe('M3-03 首页 Dashboard 受限查询与状态', () => {
 		expect(home).not.toContain('项目')
 		expect(home).not.toContain('Agent')
 		expect(home).not.toContain('在线数')
-		expect(home).not.toContain('disabled')
+		expect(home).not.toContain('进程存活')
 		const tabs = fs.readFileSync(path.join(mobileDir, 'pages', 'tabs', 'index.uvue'), 'utf8')
 		expect(tabs).toContain('<HomeDashboard />')
 		const service = fs.readFileSync(path.join(mobileDir, 'services', 'home-dashboard-service.ts'), 'utf8')

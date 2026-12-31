@@ -1,13 +1,23 @@
 <template>
 	<view class="home-dashboard">
-		<view class="home-top">
-			<text class="home-eyebrow">当前主机</text>
-			<text class="home-host">{{ hostName }}</text>
-			<view class="home-connection-row">
-				<GlassBadge :label="connectionLabel" :tone="connectionTone" />
-				<text class="home-last-sync">最后同步 {{ lastSyncText }}</text>
+		<GlassSurface variant="accent" class="home-summary">
+			<view class="home-summary-row">
+				<view class="home-summary-copy">
+					<text class="home-summary-label">当前主机</text>
+					<text class="home-summary-host">{{ hostName }}</text>
+					<view class="home-summary-status">
+						<GlassBadge :label="connectionLabel" :tone="connectionTone" />
+						<text class="home-summary-sync">最后同步 {{ lastSyncText }}</text>
+					</view>
+				</view>
+				<GlassIconButton
+					icon="/static/icons/refresh.svg"
+					label="刷新"
+					:disabled="refreshing"
+					@click="handleRetry"
+				/>
 			</view>
-		</view>
+		</GlassSurface>
 
 		<AppStateView
 			v-if="showStateOnly"
@@ -19,67 +29,92 @@
 		/>
 
 		<view v-else-if="dashboard !== null" class="home-content">
-			<StateBanner v-if="state === 'empty'" kind="empty" message="暂无任务，桌面端还没有可展示的记录。" />
+			<StateBanner
+				v-if="state === 'empty'"
+				kind="empty"
+				message="暂无任务，桌面端还没有可展示的记录。"
+				action-label="刷新"
+				@action="handleRetry"
+			/>
 			<StateBanner
 				v-if="state === 'stale'"
 				kind="stale"
-				:message="'数据可能已过期：当前显示上次成功同步的只读缓存。'"
+				message="数据可能已过期：当前显示上次成功同步的只读缓存。"
 				action-label="重新验证并刷新"
 				@action="handleRetry"
 			/>
 			<StateBanner
 				v-if="state === 'partial_failure'"
 				kind="partial_failure"
-				:message="'部分模块加载失败：' + failedSections.join('、')"
+				:message="'部分模块加载失败：' + failedSectionText"
 				action-label="重试失败模块"
 				@action="handleRetry"
 			/>
 
-			<text class="home-section-title">任务统计</text>
-			<GlassCard class="home-stats-card">
-				<view class="home-stats-grid">
-					<view v-for="stat in taskStats" :key="stat.label" class="home-stat">
-						<text class="home-stat-value">{{ stat.value }}</text>
-						<text class="home-stat-label">{{ stat.label }}</text>
-					</view>
-				</view>
-			</GlassCard>
-
-			<text class="home-section-title">问题概览</text>
-			<GlassCard class="home-stats-card">
-				<view class="home-stats-grid home-issue-grid">
-					<view v-for="stat in issueStats" :key="stat.label" class="home-stat">
-						<text class="home-stat-value">{{ stat.value }}</text>
-						<text class="home-stat-label">{{ stat.label }}</text>
-					</view>
-				</view>
-			</GlassCard>
-
-			<view class="home-section-head">
-				<text class="home-section-title">待处理事项</text>
-				<text class="home-count">{{ dashboard.attentionCount }} 项</text>
-			</view>
-			<GlassCard v-if="attentionItems.length === 0" class="home-empty-card">
-				<text class="home-empty-text">暂无待处理事项。</text>
-			</GlassCard>
-			<GlassCard v-for="item in attentionItems" :key="item.kind + ':' + item.id" class="home-item-card">
-				<view class="home-item-title-row">
+			<SectionHeader
+				title="需要关注"
+				:meta="attentionMeta"
+				action-label="查看全部"
+				@action="openTasks"
+			/>
+			<SolidSurface v-if="attentionItems.length === 0" class="home-empty">
+				<text class="home-empty-text">{{ attentionEmptyText }}</text>
+			</SolidSurface>
+			<SolidSurface
+				v-for="(item, index) in attentionItems"
+				:key="item.kind + ':' + item.id"
+				class="home-item"
+				:class="index > 0 ? 'home-item--spaced' : ''"
+			>
+				<view class="home-attention-head">
 					<text class="home-item-title">{{ item.title }}</text>
-					<GlassBadge :label="attentionReasonLabel(item.reason)" tone="warning" />
+					<GlassBadge :label="attentionReasonLabel(item.reason)" :tone="attentionReasonTone(item.reason)" />
 				</view>
 				<text class="home-item-meta">{{ item.kind === 'issue' ? '问题' : '任务' }} · {{ formatLocalTime(item.updatedAt) }}</text>
-			</GlassCard>
+			</SolidSurface>
 
-			<text class="home-section-title">最近动态</text>
-			<GlassCard v-if="recentActivity.length === 0" class="home-empty-card">
-				<text class="home-empty-text">暂无最近动态。</text>
-			</GlassCard>
-			<GlassCard v-for="activity in recentActivity" :key="activity.id" class="home-item-card">
+			<SectionHeader title="任务统计" action-label="查看全部" @action="openTasks" />
+			<SolidSurface class="home-stats-surface">
+				<view class="home-stats-grid">
+					<view v-for="stat in taskStats" :key="stat.label" class="home-stat-cell">
+						<text class="home-stat-value">{{ stat.value }}</text>
+						<text class="home-stat-label">{{ stat.label }}</text>
+					</view>
+				</view>
+			</SolidSurface>
+
+			<SectionHeader title="问题概览" action-label="查看全部" @action="openIssues" />
+			<SolidSurface class="home-stats-surface">
+				<view class="home-stats-grid">
+					<view v-for="stat in issueStats" :key="stat.label" class="home-stat-cell">
+						<text class="home-stat-value">{{ stat.value }}</text>
+						<text class="home-stat-label">{{ stat.label }}</text>
+					</view>
+				</view>
+			</SolidSurface>
+
+			<SectionHeader
+				title="最近动态"
+				:meta="recentActivityMeta"
+				action-label="查看全部"
+				@action="openActivity"
+			/>
+			<SolidSurface v-if="recentActivity.length === 0" class="home-empty">
+				<text class="home-empty-text">{{ activityEmptyText }}</text>
+			</SolidSurface>
+			<SolidSurface
+				v-for="(activity, index) in recentActivity"
+				:key="activity.id"
+				class="home-item"
+				:class="index > 0 ? 'home-item--spaced' : ''"
+			>
+				<view class="home-activity-head">
+					<GlassBadge :label="activityCategoryLabel(activity.category)" :tone="activityCategoryTone(activity.category)" />
+					<text class="home-item-time">{{ formatLocalTime(activity.occurredAt) }}</text>
+				</view>
 				<text class="home-activity-summary">{{ activity.summary }}</text>
-				<text class="home-item-meta">{{ activityCategoryLabel(activity.category) }} · {{ formatLocalTime(activity.occurredAt) }}</text>
-			</GlassCard>
+			</SolidSurface>
 
-			<GlassButton label="刷新首页" variant="secondary" block @click="handleRetry" />
 			<text class="home-footnote">数据来自桌面端 Core 受限查询服务 · 生成于 {{ formatLocalDateTime(dashboard.generatedAt) }}</text>
 		</view>
 	</view>
@@ -89,15 +124,20 @@
 	import { computed, ref } from 'vue'
 	import AppStateView from '../state/AppStateView.uvue'
 	import StateBanner from '../state/StateBanner.uvue'
+	import SectionHeader from '../ui/SectionHeader.uvue'
 	import GlassBadge from '../glass/GlassBadge.uvue'
-	import GlassButton from '../glass/GlassButton.uvue'
-	import GlassCard from '../glass/GlassCard.uvue'
+	import GlassIconButton from '../glass/GlassIconButton.uvue'
+	import GlassSurface from '../glass/GlassSurface.uvue'
+	import SolidSurface from '../glass/SolidSurface.uvue'
 	import { formatLocalDateTime, formatLocalTime } from '../../services/format'
+	import { presentActivityCategory } from '../../services/mobile-presenters'
 	import { presentMobileFailure } from '../../services/mobile-view-state'
 	import type { MobileViewState } from '../../services/mobile-view-state'
 	import type { HomeDashboardData } from '../../services/home-dashboard-service'
 	import { loadHomeDashboard, readSavedSessionSummary } from '../../services/native-runtime'
 	import type { SessionSummary } from '../../services/models'
+	import { navigateToMobileTab } from '../../state/mobile-navigation'
+	import type { BadgeTone } from '../../theme/tokens'
 
 	type StatRow = { label: string; value: number }
 	type Props = { preview?: HomeDashboardData | null }
@@ -133,6 +173,7 @@
 			: (summary.value !== null ? summary.value.lastSyncAt : '')
 		return formatLocalDateTime(value)
 	})
+	const refreshing = computed(() => state.value === 'loading')
 	const showStateOnly = computed(() =>
 		state.value === 'error' || state.value === 'offline' || state.value === 'permission_denied' || dashboard.value === null
 	)
@@ -159,22 +200,55 @@
 	})
 	const attentionItems = computed(() => dashboard.value === null ? [] : dashboard.value.attention.slice(0, 20))
 	const recentActivity = computed(() => dashboard.value === null ? [] : dashboard.value.recentActivity.slice(0, 5))
+	const attentionMeta = computed(() => dashboard.value === null ? '' : '共 ' + dashboard.value.attentionCount.toString() + ' 项')
+	const recentActivityMeta = computed(() => '显示 ' + recentActivity.value.length.toString() + ' 条')
+	const attentionFailed = computed(() => failedSections.value.includes('待处理事项'))
+	const activityFailed = computed(() => failedSections.value.includes('最近动态'))
+	const failedSectionText = computed(() => failedSections.value.map((name) => failedSectionLabel(name)).join('、'))
+	const attentionEmptyText = computed(() => {
+		if (attentionFailed.value) return '需要关注列表暂未加载，可重试失败模块。'
+		if (dashboard.value !== null && dashboard.value.attentionCount > 0) return '需要关注列表暂未返回，请刷新重试。'
+		return '暂无需要关注的事项。'
+	})
+	const activityEmptyText = computed(() => activityFailed.value ? '最近动态暂未加载，可重试失败模块。' : '暂无最近动态。')
 
 	function attentionReasonLabel(reason: string): string {
 		if (reason === 'issue_open') return '待处理问题'
 		if (reason === 'issue_in_progress') return '处理中问题'
 		if (reason === 'unmet_dependency') return '依赖未完成'
 		if (reason === 'manual_review_pending') return '待人工复核'
-		return reason
+		return '需要处理'
+	}
+
+	function attentionReasonTone(reason: string): BadgeTone {
+		if (reason === 'unmet_dependency') return 'info'
+		if (reason === 'issue_open' || reason === 'issue_in_progress' || reason === 'manual_review_pending') return 'warning'
+		return 'neutral'
 	}
 
 	function activityCategoryLabel(category: string): string {
-		if (category === 'task') return '任务'
-		if (category === 'issue') return '问题'
-		if (category === 'evidence') return '证据'
-		if (category === 'cognitive_session') return '认知会话'
-		if (category === 'delivery_gate') return 'Delivery Gate'
-		return category
+		return presentActivityCategory(category).label
+	}
+
+	function activityCategoryTone(category: string): BadgeTone {
+		return presentActivityCategory(category).tone
+	}
+
+	function failedSectionLabel(name: string): string {
+		if (name === '待处理事项') return '需要关注'
+		return name
+	}
+
+	function openTasks(): void {
+		navigateToMobileTab('tasks')
+	}
+
+	function openIssues(): void {
+		navigateToMobileTab('tasks', 'issues')
+	}
+
+	function openActivity(): void {
+		navigateToMobileTab('activity')
 	}
 
 	async function handleRetry(): Promise<void> {
@@ -227,26 +301,26 @@
 
 <style>
 	.home-dashboard { flex-direction: column; }
-	.home-top { margin-bottom: 12px; }
-	.home-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 1.2px; line-height: 16px; color: #7C9CFF; }
-	.home-host { font-size: 24px; font-weight: 700; line-height: 32px; color: #F4F7FC; }
-	.home-connection-row { flex-direction: row; align-items: center; margin-top: 5px; }
-	.home-last-sync { margin-left: 8px; font-size: 12px; line-height: 18px; color: #A8B3C5; }
+	.home-summary { padding: 16px; }
+	.home-summary-row { flex-direction: row; align-items: flex-start; justify-content: space-between; }
+	.home-summary-copy { flex: 1; flex-direction: column; padding-right: 12px; }
+	.home-summary-label { font-size: 12px; line-height: 18px; color: #C7D5EA; }
+	.home-summary-host { margin-top: 2px; font-size: 18px; font-weight: 700; line-height: 26px; color: #F4F7FC; }
+	.home-summary-status { flex-direction: row; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+	.home-summary-sync { margin-left: 8px; font-size: 12px; line-height: 18px; color: #C7D5EA; }
 	.home-content { flex-direction: column; }
-	.home-section-title { margin-top: 16px; margin-bottom: 8px; font-size: 17px; font-weight: 700; line-height: 24px; color: #F4F7FC; }
-	.home-section-head { flex-direction: row; align-items: center; justify-content: space-between; }
-	.home-count { font-size: 12px; color: #A8B3C5; }
-	.home-stats-card { padding: 14px; }
+	.home-empty-text { font-size: 15px; line-height: 23px; color: #A8B3C5; }
+	.home-item--spaced { margin-top: 12px; }
+	.home-attention-head { flex-direction: row; align-items: flex-start; justify-content: space-between; }
+	.home-item-title { flex: 1; padding-right: 10px; font-size: 15px; font-weight: 600; line-height: 23px; color: #F4F7FC; }
+	.home-item-meta { margin-top: 6px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.home-stats-surface { padding: 8px 6px; }
 	.home-stats-grid { flex-direction: row; flex-wrap: wrap; }
-	.home-stat { width: 33.333%; padding: 8px 4px; }
-	.home-stat-value { font-size: 24px; font-weight: 700; line-height: 30px; color: #F4F7FC; }
-	.home-stat-label { font-size: 12px; line-height: 18px; color: #A8B3C5; }
-	.home-empty-card { padding: 14px; margin-bottom: 10px; }
-	.home-empty-text { font-size: 13px; color: #A8B3C5; }
-	.home-item-card { padding: 12px 14px; margin-bottom: 8px; }
-	.home-item-title-row { flex-direction: row; align-items: flex-start; justify-content: space-between; }
-	.home-item-title { flex: 1; padding-right: 8px; font-size: 15px; font-weight: 600; line-height: 22px; color: #F4F7FC; }
-	.home-item-meta { margin-top: 3px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
-	.home-activity-summary { font-size: 14px; line-height: 21px; color: #F4F7FC; }
-	.home-footnote { margin-top: 8px; margin-bottom: 8px; font-size: 12px; line-height: 18px; color: #7D8AA2; text-align: center; }
+	.home-stat-cell { width: 33.333%; box-sizing: border-box; padding: 8px 8px; flex-direction: column; }
+	.home-stat-value { font-size: 20px; font-weight: 700; line-height: 26px; color: #F4F7FC; }
+	.home-stat-label { margin-top: 2px; font-size: 12px; line-height: 18px; color: #A8B3C5; }
+	.home-activity-head { flex-direction: row; align-items: center; justify-content: space-between; }
+	.home-item-time { font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.home-activity-summary { margin-top: 8px; font-size: 15px; line-height: 23px; color: #F4F7FC; }
+	.home-footnote { margin-top: 12px; margin-bottom: 8px; font-size: 12px; line-height: 18px; color: #7D8AA2; text-align: center; }
 </style>
