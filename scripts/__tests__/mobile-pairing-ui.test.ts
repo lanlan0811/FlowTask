@@ -62,30 +62,42 @@ function buttonContents(source: string): string[] {
 	return contents
 }
 
+function selfClosingTags(source: string, name: string): string[] {
+	const tags: string[] = []
+	let cursor = 0
+	while (cursor < source.length) {
+		const start = source.indexOf('<' + name, cursor)
+		if (start < 0) break
+		const end = source.indexOf('/>', start)
+		if (end < 0) break
+		tags.push(source.slice(start, end + 2))
+		cursor = end + 2
+	}
+	return tags
+}
+
 describe('M1-07 正式配对与连接安全 UI（静态安全约束）', () => {
 	it('正式入口为首次连接页和连接与安全页，诊断页不进入正式导航', () => {
-		expect(pagesConfig.pages.map((page) => page.path)).toEqual([
-			'pages/connect/index',
-			'pages/settings/index',
-			'pages/index/index',
-			'pages/tabs/index',
-			'pages/glass-playground/index'
-		])
+		const paths = pagesConfig.pages.map((page) => page.path)
+		expect(paths.slice(0, 2)).toEqual(['pages/connect/index', 'pages/settings/index'])
+		expect(paths).toContain('pages/index/index')
+		expect(paths).toContain('pages/tabs/index')
 		expect(pagesConfig.pages[0].style.navigationBarTitleText).toBe('连接桌面端')
 		expect(pagesConfig.pages[1].style.navigationBarTitleText).toBe('连接与安全')
-		expect(pagesConfig.pages[2].style.navigationBarTitleText).toBe('原生安全边界诊断')
-		expect(pagesConfig.pages[3].style.navigationBarTitleText).toBe('FlowTask')
-		expect(pagesConfig.pages[4].style.navigationBarTitleText).toBe('Glass Playground')
+		expect(pagesConfig.pages.find((page) => page.path === 'pages/index/index')?.style.navigationBarTitleText).toBe('原生安全边界诊断')
+		expect(pagesConfig.pages.find((page) => page.path === 'pages/tabs/index')?.style.navigationBarTitleText).toBe('FlowTask')
 		expect(connectPage).not.toContain('pages/index/index')
 		expect(settingsPage).not.toContain('pages/index/index')
+		expect(connectPage).not.toContain('glass-playground')
 	})
 
-	it('配对页可执行状态齐全，扫码取消在 onShow 收敛，成功入口进入连接与安全页', () => {
+	it('配对页可执行状态齐全，扫码取消在 onShow 收敛，成功后主操作进入主界面、次操作查看连接与安全', () => {
 		for (const label of [
 			'扫描桌面端二维码',
 			'等待桌面端批准',
 			'验证认证连接',
-			'查看连接与安全信息',
+			'进入 FlowTask',
+			'查看连接与安全',
 			'取消等待',
 			'重新验证连接',
 			'重新扫码'
@@ -94,11 +106,18 @@ describe('M1-07 正式配对与连接安全 UI（静态安全约束）', () => {
 		}
 		expect(connectPage).toContain('cancelPendingPairingScan()')
 		expect(connectPage).toContain('verifySavedSession()')
+		expect(connectPage).toContain("uni.reLaunch({ url: '/pages/tabs/index' })")
 		expect(connectPage).toContain("uni.reLaunch({ url: '/pages/settings/index' })")
 		expect(connectPage).toContain('sessionSaved')
 		expect(connectPage).toContain('handleCancelWaiting')
 		expect(connectPage).toContain('重新验证连接')
 		expect(connectPage).toContain('清除本机凭证并重新扫码')
+		const primaryIndex = connectPage.indexOf('label="进入 FlowTask"')
+		const secondaryIndex = connectPage.indexOf('label="查看连接与安全"')
+		expect(primaryIndex).toBeGreaterThan(-1)
+		expect(secondaryIndex).toBeGreaterThan(primaryIndex)
+		expect(connectPage.slice(primaryIndex, secondaryIndex)).toContain('variant="primary"')
+		expect(connectPage.slice(primaryIndex, secondaryIndex)).toContain('@click="openTabs"')
 	})
 
 	it('连接与安全页展示主机、设备、权限、最后同步，并提供重连、重新配对、清除和撤销', () => {
@@ -110,6 +129,8 @@ describe('M1-07 正式配对与连接安全 UI（静态安全约束）', () => {
 			'CA 指纹',
 			'当前设备',
 			'已授予权限',
+			'连接操作',
+			'技术详情',
 			'重新验证连接',
 			'重新扫码配对',
 			'断开并清除本机凭证',
@@ -164,17 +185,30 @@ describe('M1-07 正式配对与连接安全 UI（静态安全约束）', () => {
 		expect(httpClient).toContain('caFingerprint: connection.caFingerprint')
 	})
 
-	it('button 在 Vapor 中只使用纯文本内容，避免嵌套元素被忽略导致交互缺失', () => {
+	it('Vapor 按钮约束：原生 button 只含纯文本，连接与安全页使用 GlassButton label 且不嵌套子元素', () => {
 		for (const [name, source] of [
 			['connect', connectPage],
 			['settings', settingsPage],
 			['diagnostic', diagnosticPage]
 		] as const) {
 			const contents = buttonContents(source)
-			expect(contents.length, name).toBeGreaterThan(0)
 			for (const content of contents) {
 				expect(content, name).not.toContain('<')
 				expect(content, name).not.toContain('>')
+			}
+		}
+		expect(buttonContents(connectPage)).toHaveLength(0)
+		expect(buttonContents(settingsPage)).toHaveLength(0)
+		expect(buttonContents(diagnosticPage).length).toBeGreaterThan(0)
+		for (const [name, source] of [
+			['connect', connectPage],
+			['settings', settingsPage]
+		] as const) {
+			const tags = selfClosingTags(source, 'GlassButton')
+			expect(tags.length, name).toBeGreaterThan(0)
+			for (const tag of tags) {
+				expect(tag, name).toContain('label=')
+				expect(tag.endsWith('/>'), name).toBe(true)
 			}
 		}
 	})

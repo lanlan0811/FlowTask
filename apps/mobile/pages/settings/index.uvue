@@ -4,32 +4,26 @@
 		<view class="halo halo-bottom"></view>
 		<scroll-view class="scroll" direction="vertical">
 			<view class="content">
-				<view class="brand-row">
-					<view class="brand-badge">
-						<image class="brand" src="/static/logo.svg" mode="aspectFit"></image>
-					</view>
-					<view class="brand-copy">
-						<text class="eyebrow">FLOWTASK MOBILE</text>
-						<text class="brand-caption">连接与安全</text>
-					</view>
-				</view>
-				<text class="title">当前主机与设备</text>
-				<text class="subtitle">{{ pageSubtitle }}</text>
+				<AppPageHeader title="连接与安全" :subtitle="pageSubtitle" />
 
-				<view v-if="state === 'checking'" class="card status-card">
-					<view class="state-icon-wrap state-icon-neutral">
-						<image class="state-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
-					</view>
-					<text class="state-title">正在验证连接</text>
-					<text class="body-text">正在重新认证设备凭证，并读取桌面端身份、权限与设备有效期。验证成功前不会执行写操作。</text>
+				<view v-if="state === 'checking'" class="section">
+					<SolidSurface class="status-card">
+						<view class="state-icon-wrap state-icon-neutral">
+							<image class="state-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
+						</view>
+						<text class="state-title">正在验证连接</text>
+						<text class="body-text">正在重新认证设备凭证，并读取桌面端身份、权限与设备有效期。验证成功前不会执行写操作。</text>
+					</SolidSurface>
 				</view>
 
-				<view v-else-if="state === 'revoking'" class="card status-card">
-					<view class="state-icon-wrap state-icon-warning">
-						<image class="state-icon" src="/static/icons/alert.svg" mode="aspectFit"></image>
-					</view>
-					<text class="state-title">正在撤销当前设备</text>
-					<text class="body-text">正在请求桌面端撤销并清理本机凭证。在收到确认前，不会把本次操作报告为已撤销。</text>
+				<view v-else-if="state === 'revoking'" class="section">
+					<SolidSurface class="status-card">
+						<view class="state-icon-wrap state-icon-warning">
+							<image class="state-icon" src="/static/icons/alert.svg" mode="aspectFit"></image>
+						</view>
+						<text class="state-title">正在撤销当前设备</text>
+						<text class="body-text">正在请求桌面端撤销并清理本机凭证。在收到确认前，不会把本次操作报告为已撤销。</text>
+					</SolidSurface>
 				</view>
 
 				<view v-else-if="state === 'unpaired'" class="section">
@@ -40,32 +34,44 @@
 							<text class="inline-warning-text">{{ failureMessage }}</text>
 						</view>
 					</view>
-					<view class="card status-card">
+					<SolidSurface class="status-card">
 						<view class="state-icon-wrap state-icon-neutral">
 							<image class="state-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
 						</view>
 						<text class="state-title">尚未配对设备</text>
 						<text class="body-text">本机没有可用的设备凭证。请在桌面端“设置 → 移动端访问”开启局域网访问，然后扫描本地生成的二维码。</text>
-						<button class="primary-button" @click="openConnect">去连接桌面端</button>
-					</view>
+						<GlassButton label="去连接桌面端" variant="primary" block class="action-gap" @click="openConnect" />
+					</SolidSurface>
 				</view>
 
 				<view v-else-if="state === 'result'" class="section">
-					<view class="card result-card">
+					<SolidSurface class="result-card">
 						<view :class="resultIconWrapClass">
 							<image class="result-icon" :src="resultIcon" mode="aspectFit"></image>
 						</view>
 						<text class="result-title">{{ resultTitle }}</text>
 						<text class="body-text">{{ resultMessage }}</text>
 						<text class="result-helper">{{ resultHelper }}</text>
-						<view v-if="resultCodeLabel.length > 0" class="request-box">
-							<text class="request-label">诊断信息</text>
-							<text class="mono-value">{{ resultCodeLabel }}</text>
-							<text v-if="resultRequestId.length > 0" class="mono-value">{{ resultRequestId }}</text>
+						<view v-if="resultCodeLabel.length > 0 || resultRequestId.length > 0" class="diagnostics-block">
+							<view class="fold-head" @click="toggleResultDiagnostics">
+								<text class="fold-title fold-title-small">技术详情</text>
+								<text class="fold-meta">{{ resultDiagnosticsExpanded ? '收起' : '展开' }}</text>
+								<image class="fold-chevron" :src="resultDiagnosticsExpanded ? '/static/icons/chevron-down.svg' : '/static/icons/chevron-right.svg'" mode="aspectFit"></image>
+							</view>
+							<view v-if="resultDiagnosticsExpanded" class="info-list diagnostics-list">
+								<view v-if="resultCodeLabel.length > 0" class="info-row">
+									<text class="info-label">错误码</text>
+									<text class="info-value info-value-mono">{{ resultCodeLabel }}</text>
+								</view>
+								<view v-if="resultRequestId.length > 0" class="info-row info-row-divider">
+									<text class="info-label">请求编号</text>
+									<text class="info-value info-value-mono">{{ resultRequestId }}</text>
+								</view>
+							</view>
 						</view>
-						<button v-if="resultKind === 'clear_failed'" class="primary-button" @click="handleRetryClear">{{ resultPrimaryLabel }}</button>
-						<button v-else class="primary-button" @click="openConnect">重新扫码配对</button>
-					</view>
+						<GlassButton v-if="resultKind === 'clear_failed'" label="重试清除本机凭证" variant="primary" block class="action-gap" @click="handleRetryClear" />
+						<GlassButton v-else label="重新扫码配对" variant="primary" block class="action-gap" @click="openConnect" />
+					</SolidSurface>
 					<text class="footnote">连接与安全信息仅来自桌面端移动服务与本机 Keystore 保险库。</text>
 				</view>
 
@@ -78,54 +84,32 @@
 						</view>
 					</view>
 
-					<view class="card connection-card">
+					<SectionHeader title="当前主机与设备" />
+					<GlassSurface variant="regular" class="status-card">
 						<view class="status-top">
-							<view :class="statusPillClass">
-								<image class="status-pill-icon" :src="statusPillIcon" mode="aspectFit"></image>
-								<text :class="statusPillTextClass">{{ statusPillLabel }}</text>
-							</view>
+							<GlassBadge :label="statusPillLabel" :tone="statusPillTone" />
 							<text class="last-sync">{{ lastSyncText }}</text>
 						</view>
 						<text class="host-name">{{ hostServerName }}</text>
 						<text class="host-address">{{ hostAddressText }}</text>
-						<view class="info-list">
-							<view class="info-row">
-								<text class="info-label">桌面版本</text>
-								<text class="info-value">{{ desktopVersionText }}</text>
-							</view>
-							<view class="info-row info-row-divider">
-								<text class="info-label">接口版本</text>
-								<text class="info-value">{{ apiVersionText }}</text>
-							</view>
-							<view class="info-row info-row-divider">
-								<text class="info-label">服务器 ID</text>
-								<text class="info-value info-value-mono">{{ serverIdText }}</text>
-							</view>
-							<view class="info-row info-row-divider">
-								<text class="info-label">CA 指纹</text>
-								<text class="info-value info-value-mono">{{ fingerprintText }}</text>
-							</view>
-						</view>
-						<button :class="state === 'offline' ? 'primary-button' : 'secondary-button'" :disabled="state === 'checking' || state === 'revoking'" @click="handleVerify">重新验证连接</button>
+						<GlassButton
+							label="重新验证连接"
+							:variant="state === 'offline' ? 'primary' : 'secondary'"
+							block
+							class="action-gap"
+							:disabled="state === 'checking' || state === 'revoking'"
+							@click="handleVerify"
+						/>
 						<text class="card-footnote">重新验证会重新检查固定 CA、设备凭证、服务器身份、权限与有效期，并刷新最后同步时间。</text>
-						<button v-if="state === 'connected'" class="primary-button" @click="openTabs">进入 FlowTask 主界面</button>
-					</view>
+						<GlassButton v-if="state === 'connected'" label="进入 FlowTask 主界面" variant="primary" block class="action-gap" @click="openTabs" />
+					</GlassSurface>
 
-					<view class="card">
-						<view class="section-head">
-							<view class="section-icon-wrap">
-								<image class="section-icon" src="/static/icons/device.svg" mode="aspectFit"></image>
-							</view>
-							<text class="section-title">当前设备</text>
-						</view>
+					<SectionHeader title="当前设备" />
+					<SolidSurface class="info-card">
 						<view class="info-list section-info-list">
 							<view class="info-row">
 								<text class="info-label">设备名称</text>
 								<text class="info-value">{{ deviceNameText }}</text>
-							</view>
-							<view class="info-row info-row-divider">
-								<text class="info-label">设备 ID</text>
-								<text class="info-value info-value-mono">{{ deviceIdText }}</text>
 							</view>
 							<view class="info-row info-row-divider">
 								<text class="info-label">平台</text>
@@ -144,52 +128,105 @@
 							</view>
 						</view>
 						<text class="card-footnote">设备凭证有效期 90 天，没有刷新凭证或自动续期；到期后需要重新配对。</text>
-					</view>
+					</SolidSurface>
 
-					<view class="card">
-						<view class="section-head">
-							<view class="section-icon-wrap">
-								<image class="section-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
-							</view>
-							<text class="section-title">已授予权限</text>
-							<text class="section-meta">{{ permissionCountText }}</text>
-						</view>
+					<SectionHeader title="已授予权限" :meta="permissionCountText" />
+					<SolidSurface class="info-card">
 						<text class="section-description">权限按设备授权，范围是整个工作区。以下能力即时生效，未列出的能力均未授予。</text>
-						<view class="permission-list">
-							<view v-for="(permission, index) in permissionItems" :key="permission.id" :class="index === 0 ? 'permission-row' : 'permission-row permission-divider'">
-								<view class="permission-icon-wrap">
-									<image class="permission-icon" src="/static/icons/check.svg" mode="aspectFit"></image>
-								</view>
-								<view class="permission-copy">
-									<view class="permission-title-line">
-										<text class="permission-label">{{ permission.label }}</text>
-										<text :class="permission.badgeClass">{{ permission.categoryLabel }}</text>
+						<view class="permission-groups">
+							<view v-for="group in permissionGroups" :key="group.id" class="permission-group">
+								<view class="permission-group-head" @click="togglePermissionGroup(group.id)">
+									<view class="permission-group-copy">
+										<text class="permission-group-title">{{ group.label }}</text>
+										<text class="permission-group-meta">{{ group.count }} 项 · {{ group.description }}</text>
 									</view>
-									<text class="permission-description">{{ permission.description }}</text>
+									<image class="permission-group-chevron" :src="isPermissionGroupExpanded(group.id) ? '/static/icons/chevron-down.svg' : '/static/icons/chevron-right.svg'" mode="aspectFit"></image>
+								</view>
+								<view v-if="isPermissionGroupExpanded(group.id)" class="permission-list">
+									<view v-for="(permission, index) in group.items" :key="permission.id" :class="index === 0 ? 'permission-row' : 'permission-row permission-divider'">
+										<view class="permission-icon-wrap">
+											<image class="permission-icon" src="/static/icons/check.svg" mode="aspectFit"></image>
+										</view>
+										<view class="permission-copy">
+											<view class="permission-title-line">
+												<text class="permission-label">{{ permission.label }}</text>
+												<text :class="permission.badgeClass">{{ permission.categoryLabel }}</text>
+											</view>
+											<text class="permission-description">{{ permission.description }}</text>
+										</view>
+									</view>
 								</view>
 							</view>
 						</view>
 						<text class="card-footnote">调整权限或管理其他已配对设备，请前往 Windows 桌面端“设置 → 移动端访问”。</text>
-					</view>
+					</SolidSurface>
 
-					<view class="card">
-						<view class="section-head">
-							<view class="section-icon-wrap">
-								<image class="section-icon" src="/static/icons/key.svg" mode="aspectFit"></image>
-							</view>
-							<text class="section-title">本机连接操作</text>
-						</view>
+					<SectionHeader title="连接操作" />
+					<SolidSurface class="info-card">
 						<text class="section-description">清除凭证与撤销授权不同：前者只影响本机，后者会让桌面端立即停止这台设备的访问。</text>
-						<button class="secondary-button action-button-first" :disabled="state === 'checking' || state === 'revoking'" @click="handleRepair">重新扫码配对</button>
+						<GlassButton
+							label="重新扫码配对"
+							variant="secondary"
+							block
+							class="action-gap"
+							:disabled="state === 'checking' || state === 'revoking'"
+							@click="handleRepair"
+						/>
 						<text class="card-footnote">将先在本次操作确认后清除本机凭证；桌面端原有设备记录需另行撤销。</text>
-						<button class="danger-outline-button" :disabled="state === 'checking' || state === 'revoking'" @click="handleDisconnect">断开并清除本机凭证</button>
+						<GlassButton
+							label="断开并清除本机凭证"
+							variant="danger"
+							block
+							class="action-gap"
+							:disabled="state === 'checking' || state === 'revoking'"
+							@click="handleDisconnect"
+						/>
 						<text class="card-footnote">仅清除本机凭证与缓存，不会撤销桌面端设备记录；离线时也可以执行。</text>
 						<view class="divider"></view>
 						<text class="danger-title">撤销当前设备</text>
 						<text v-if="state === 'offline'" class="card-footnote danger-footnote">当前离线，重新验证连接后才能向桌面端发起撤销。你仍可先断开并清除本机凭证。</text>
 						<text v-else class="card-footnote danger-footnote">桌面端确认后，本机凭证与缓存立即清除；其他已配对设备不受影响。</text>
-						<button class="danger-solid-button" :disabled="state !== 'connected' || state === 'revoking'" @click="handleRevoke">撤销当前设备</button>
-					</view>
+						<GlassButton
+							label="撤销当前设备"
+							variant="danger"
+							block
+							class="action-gap"
+							:disabled="state !== 'connected' || state === 'revoking'"
+							@click="handleRevoke"
+						/>
+					</SolidSurface>
+
+					<SolidSurface class="detail-card">
+						<view class="fold-head" @click="toggleDetails">
+							<image class="fold-icon" src="/static/icons/info.svg" mode="aspectFit"></image>
+							<text class="fold-title">技术详情</text>
+							<text class="fold-meta">{{ detailsExpanded ? '收起' : '展开' }}</text>
+							<image class="fold-chevron" :src="detailsExpanded ? '/static/icons/chevron-down.svg' : '/static/icons/chevron-right.svg'" mode="aspectFit"></image>
+						</view>
+						<view v-if="detailsExpanded" class="info-list detail-list">
+							<view class="info-row">
+								<text class="info-label">桌面版本</text>
+								<text class="info-value">{{ desktopVersionText }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">接口版本</text>
+								<text class="info-value">{{ apiVersionText }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">服务器 ID</text>
+								<text class="info-value info-value-mono">{{ serverIdText }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">CA 指纹</text>
+								<text class="info-value info-value-mono">{{ fingerprintText }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">设备 ID</text>
+								<text class="info-value info-value-mono">{{ deviceIdText }}</text>
+							</view>
+						</view>
+						<text class="card-footnote">技术详情仅用于排障，不包含私钥、口令或业务载荷。</text>
+					</SolidSurface>
 
 					<text class="footnote">FlowTask Mobile {{ appVersion }} · 仅 Android · 固定 CA 与 Keystore 安全边界</text>
 				</view>
@@ -200,9 +237,15 @@
 
 <script setup lang="ts">
 	import { computed, ref } from 'vue'
+	import AppPageHeader from '../../components/ui/AppPageHeader.uvue'
+	import SectionHeader from '../../components/ui/SectionHeader.uvue'
+	import GlassBadge from '../../components/glass/GlassBadge.uvue'
+	import GlassButton from '../../components/glass/GlassButton.uvue'
+	import GlassSurface from '../../components/glass/GlassSurface.uvue'
+	import SolidSurface from '../../components/glass/SolidSurface.uvue'
 	import { MOBILE_APP_VERSION } from '../../config/mobile'
 	import { getMobileCapabilityInfo } from '../../services/capabilities'
-	import { describeFailure } from '../../services/mobile-errors'
+	import { describeFailure, withFailureMessage } from '../../services/mobile-errors'
 	import type { MobileFailure } from '../../services/mobile-errors'
 	import {
 		formatExpiryRemaining,
@@ -215,11 +258,12 @@
 		verifySavedSession
 	} from '../../services/native-runtime'
 	import type { RevocationOutcome } from '../../services/session-service'
-	import { withFailureMessage } from '../../services/mobile-errors'
+	import type { BadgeTone } from '../../theme/tokens'
 
 	type PageState = 'checking' | 'connected' | 'offline' | 'unpaired' | 'revoking' | 'result'
 	type ResultKind = 'revoked' | 'revoke_unconfirmed' | 'disconnected' | 'clear_failed'
 	type RetryContext = 'disconnect' | 'repair' | 'revoke'
+	type PermissionCategoryId = 'read' | 'write' | 'sensitive_read' | 'inherent'
 
 	interface PermissionItem {
 		id: string
@@ -229,12 +273,37 @@
 		badgeClass: string
 	}
 
+	interface PermissionGroup {
+		id: PermissionCategoryId
+		label: string
+		description: string
+		count: number
+		items: PermissionItem[]
+	}
+
+	const PERMISSION_GROUP_ORDER: PermissionCategoryId[] = ['read', 'write', 'sensitive_read', 'inherent']
+	const PERMISSION_GROUP_LABELS: Record<PermissionCategoryId, string> = {
+		read: '读取',
+		write: '写入',
+		sensitive_read: '敏感读取',
+		inherent: '设备固有'
+	}
+	const PERMISSION_GROUP_DESCRIPTIONS: Record<PermissionCategoryId, string> = {
+		read: '查看任务、问题、动态与首页摘要等只读数据。',
+		write: '创建任务、更新进度，并提交问题与文本/链接证据。',
+		sensitive_read: '读取证据、运行与认知会话、交付门禁和审计摘要。',
+		inherent: '设备固有权限，始终生效且不可单独授予。'
+	}
+
 	const appVersion = MOBILE_APP_VERSION
 	const state = ref<PageState>('checking')
 	const summary = ref<SessionSummary | null>(null)
 	const failure = ref<MobileFailure | null>(null)
 	const resultKind = ref<ResultKind>('disconnected')
 	const resultFailure = ref<MobileFailure | null>(null)
+	const expandedPermissionGroups = ref<string[]>([])
+	const detailsExpanded = ref(false)
+	const resultDiagnosticsExpanded = ref(false)
 	let operationSerial = 0
 	let firstShow = true
 	let retryContext: RetryContext = 'disconnect'
@@ -307,20 +376,8 @@
 		return state.value === 'connected' ? '已连接' : '未连接'
 	})
 
-	const statusPillClass = computed(() => {
-		return state.value === 'connected'
-			? 'status-pill status-pill-connected'
-			: 'status-pill status-pill-offline'
-	})
-
-	const statusPillIcon = computed(() => {
-		return state.value === 'connected' ? '/static/icons/check.svg' : '/static/icons/clock.svg'
-	})
-
-	const statusPillTextClass = computed(() => {
-		return state.value === 'connected'
-			? 'status-pill-text status-pill-text-connected'
-			: 'status-pill-text status-pill-text-offline'
+	const statusPillTone = computed<BadgeTone>(() => {
+		return state.value === 'connected' ? 'success' : 'warning'
 	})
 
 	const permissionCountText = computed(() => {
@@ -328,25 +385,39 @@
 		return summary.value.permissions.length.toString() + ' 项'
 	})
 
-	const permissionItems = computed(() => {
-		const items: PermissionItem[] = []
-		if (summary.value === null) return items
-		for (let index = 0; index < summary.value.permissions.length; index++) {
-			const info = getMobileCapabilityInfo(summary.value.permissions[index])
-			if (info === null) continue
-			let badgeClass = 'permission-badge permission-badge-inherent'
-			if (info.category === 'read') badgeClass = 'permission-badge permission-badge-read'
-			if (info.category === 'write') badgeClass = 'permission-badge permission-badge-write'
-			if (info.category === 'sensitive_read') badgeClass = 'permission-badge permission-badge-sensitive'
-			items.push({
-				id: info.id,
-				label: info.label,
-				description: info.description,
-				categoryLabel: info.categoryLabel,
-				badgeClass
+	const permissionGroups = computed<PermissionGroup[]>(() => {
+		const groups: PermissionGroup[] = []
+		const current = summary.value
+		if (current === null) return groups
+		for (let groupIndex = 0; groupIndex < PERMISSION_GROUP_ORDER.length; groupIndex++) {
+			const category = PERMISSION_GROUP_ORDER[groupIndex]
+			const items: PermissionItem[] = []
+			for (let index = 0; index < current.permissions.length; index++) {
+				const info = getMobileCapabilityInfo(current.permissions[index])
+				if (info === null) continue
+				if (info.category !== category) continue
+				let badgeClass = 'permission-badge permission-badge-inherent'
+				if (info.category === 'read') badgeClass = 'permission-badge permission-badge-read'
+				if (info.category === 'write') badgeClass = 'permission-badge permission-badge-write'
+				if (info.category === 'sensitive_read') badgeClass = 'permission-badge permission-badge-sensitive'
+				items.push({
+					id: info.id,
+					label: info.label,
+					description: info.description,
+					categoryLabel: info.categoryLabel,
+					badgeClass
+				})
+			}
+			if (items.length === 0) continue
+			groups.push({
+				id: category,
+				label: PERMISSION_GROUP_LABELS[category],
+				description: PERMISSION_GROUP_DESCRIPTIONS[category],
+				count: items.length,
+				items
 			})
 		}
-		return items
+		return groups
 	})
 
 	const failureTitle = computed(() => {
@@ -390,17 +461,13 @@
 		return '连接验证、设备权限与安全操作都以桌面端真实结果为准。'
 	})
 
-	const resultPrimaryLabel = computed(() => {
-		return resultKind.value === 'clear_failed' ? '重试清除本机凭证' : '重新扫码配对'
-	})
-
 	const resultCodeLabel = computed(() => {
-		return resultFailure.value === null ? '' : '错误码 ' + resultFailure.value.code
+		return resultFailure.value === null ? '' : resultFailure.value.code
 	})
 
 	const resultRequestId = computed(() => {
 		if (resultFailure.value === null || resultFailure.value.requestId.length === 0) return ''
-		return '请求编号 ' + resultFailure.value.requestId
+		return resultFailure.value.requestId
 	})
 
 	const resultIcon = computed(() => {
@@ -415,9 +482,37 @@
 			: 'result-icon-wrap result-icon-warning'
 	})
 
+	function isPermissionGroupExpanded(groupId: string): boolean {
+		return expandedPermissionGroups.value.indexOf(groupId) >= 0
+	}
+
+	function togglePermissionGroup(groupId: string): void {
+		const current = expandedPermissionGroups.value
+		const next: string[] = []
+		let found = false
+		for (let index = 0; index < current.length; index++) {
+			if (current[index] === groupId) {
+				found = true
+				continue
+			}
+			next.push(current[index])
+		}
+		if (!found) next.push(groupId)
+		expandedPermissionGroups.value = next
+	}
+
+	function toggleDetails(): void {
+		detailsExpanded.value = !detailsExpanded.value
+	}
+
+	function toggleResultDiagnostics(): void {
+		resultDiagnosticsExpanded.value = !resultDiagnosticsExpanded.value
+	}
+
 	function clearResultContext(): void {
 		resultFailure.value = null
 		lastRevocation = null
+		resultDiagnosticsExpanded.value = false
 	}
 
 	function setResult(kind: ResultKind, resultError: MobileFailure | null): void {
@@ -425,6 +520,7 @@
 		resultFailure.value = resultError
 		failure.value = resultError
 		summary.value = null
+		resultDiagnosticsExpanded.value = false
 		state.value = 'result'
 	}
 
@@ -631,53 +727,9 @@
 
 	.content {
 		width: 100%;
-		padding: 22px 20px 42px 20px;
+		padding: 20px 16px 40px 16px;
 		flex-direction: column;
 		align-items: stretch;
-	}
-
-	.brand-row {
-		flex-direction: row;
-		align-items: center;
-		width: 100%;
-	}
-
-	.brand-badge {
-		width: 54px;
-		height: 54px;
-		border-radius: 18px;
-		background-color: #121A27;
-		border-width: 1px;
-		border-style: solid;
-		border-color: rgba(220, 232, 255, 0.16);
-		align-items: center;
-		justify-content: center;
-		margin-right: 12px;
-	}
-
-	.brand {
-		width: 36px;
-		height: 36px;
-	}
-
-	.brand-copy {
-		flex: 1;
-		flex-direction: column;
-	}
-
-	.eyebrow {
-		font-size: 12px;
-		font-weight: 700;
-		letter-spacing: 1.8px;
-		color: #7C9CFF;
-		line-height: 18px;
-	}
-
-	.brand-caption {
-		margin-top: 2px;
-		font-size: 13px;
-		color: #A8B3C5;
-		line-height: 20px;
 	}
 
 	.section {
@@ -686,46 +738,39 @@
 		align-items: stretch;
 	}
 
-	.title {
-		margin-top: 26px;
-		font-size: 28px;
-		font-weight: 700;
-		line-height: 36px;
-		color: #F4F7FC;
-	}
-
-	.subtitle {
-		margin-top: 10px;
-		margin-bottom: 20px;
-		font-size: 14px;
-		line-height: 22px;
-		color: #A8B3C5;
-	}
-
-	.card {
-		width: 100%;
-		background-color: #121A27;
-		border-width: 1px;
-		border-style: solid;
-		border-color: rgba(220, 232, 255, 0.14);
-		border-radius: 22px;
-		padding: 18px;
-		margin-bottom: 14px;
-		flex-direction: column;
-	}
-
 	.status-card,
+	.result-card,
+	.info-card,
+	.detail-card {
+		width: 100%;
+		margin-bottom: 12px;
+	}
+
+	.status-card {
+		padding: 16px;
+	}
+
 	.result-card {
-		padding: 22px;
+		padding: 18px;
+	}
+
+	.info-card {
+		padding: 16px;
+	}
+
+	.detail-card {
+		margin-top: 12px;
+		padding-top: 4px;
+		padding-bottom: 4px;
 	}
 
 	.state-icon-wrap {
-		width: 54px;
-		height: 54px;
-		border-radius: 18px;
+		width: 48px;
+		height: 48px;
+		border-radius: 16px;
 		align-items: center;
 		justify-content: center;
-		margin-bottom: 16px;
+		margin-bottom: 14px;
 		border-width: 1px;
 		border-style: solid;
 	}
@@ -741,22 +786,22 @@
 	}
 
 	.state-icon {
-		width: 30px;
-		height: 30px;
+		width: 28px;
+		height: 28px;
 	}
 
 	.state-title {
-		font-size: 21px;
+		font-size: 18px;
 		font-weight: 700;
-		line-height: 29px;
+		line-height: 26px;
 		color: #F4F7FC;
 	}
 
 	.body-text {
 		width: 100%;
 		margin-top: 10px;
-		font-size: 14px;
-		line-height: 22px;
+		font-size: 15px;
+		line-height: 23px;
 		color: #A8B3C5;
 	}
 
@@ -764,8 +809,8 @@
 		width: 100%;
 		flex-direction: row;
 		align-items: flex-start;
-		padding: 13px;
-		margin-bottom: 14px;
+		padding: 12px;
+		margin-bottom: 12px;
 		background-color: #2B2418;
 		border-width: 1px;
 		border-style: solid;
@@ -799,94 +844,8 @@
 		color: #E6C896;
 	}
 
-	.primary-button {
-		width: 100%;
-		min-height: 52px;
-		margin-top: 18px;
-		margin-left: 0;
-		margin-right: 0;
-		margin-bottom: 0;
-		padding: 14px 16px;
-		border-width: 0;
-		border-radius: 14px;
-		background-color: #7C9CFF;
-		align-items: center;
-		justify-content: center;
-		font-size: 15px;
-		font-weight: 700;
-		line-height: 22px;
-		color: #0B0F17;
-		text-align: center;
-	}
-
-	.secondary-button {
-		width: 100%;
-		min-height: 50px;
-		margin-top: 12px;
-		margin-left: 0;
-		margin-right: 0;
-		margin-bottom: 0;
-		padding: 12px 16px;
-		border-width: 1px;
-		border-style: solid;
-		border-color: #30425F;
-		border-radius: 14px;
-		background-color: #172233;
-		align-items: center;
-		justify-content: center;
-		font-size: 14px;
-		font-weight: 600;
-		line-height: 20px;
-		color: #F4F7FC;
-		text-align: center;
-	}
-
-	.action-button-first {
+	.action-gap {
 		margin-top: 16px;
-	}
-
-	.danger-outline-button {
-		width: 100%;
-		min-height: 50px;
-		margin-top: 16px;
-		margin-left: 0;
-		margin-right: 0;
-		margin-bottom: 0;
-		padding: 12px 16px;
-		border-width: 1px;
-		border-style: solid;
-		border-color: #6D3541;
-		border-radius: 14px;
-		background-color: transparent;
-		align-items: center;
-		justify-content: center;
-		font-size: 14px;
-		font-weight: 600;
-		line-height: 20px;
-		color: #FFD6D9;
-		text-align: center;
-	}
-
-	.danger-solid-button {
-		width: 100%;
-		min-height: 50px;
-		margin-top: 12px;
-		margin-left: 0;
-		margin-right: 0;
-		margin-bottom: 0;
-		padding: 12px 16px;
-		border-width: 1px;
-		border-style: solid;
-		border-color: #8A3B49;
-		border-radius: 14px;
-		background-color: #4A2029;
-		align-items: center;
-		justify-content: center;
-		font-size: 14px;
-		font-weight: 600;
-		line-height: 20px;
-		color: #FFD6D9;
-		text-align: center;
 	}
 
 	.status-top {
@@ -896,59 +855,20 @@
 		width: 100%;
 	}
 
-	.status-pill {
-		flex-direction: row;
-		align-items: center;
-		padding: 6px 10px;
-		border-radius: 999px;
-		border-width: 1px;
-		border-style: solid;
-	}
-
-	.status-pill-connected {
-		background-color: #112D26;
-		border-color: #1F6B53;
-	}
-
-	.status-pill-offline {
-		background-color: #2B2418;
-		border-color: #594627;
-	}
-
-	.status-pill-icon {
-		width: 16px;
-		height: 16px;
-		margin-right: 6px;
-	}
-
-	.status-pill-text {
-		font-size: 12px;
-		font-weight: 700;
-		line-height: 18px;
-	}
-
-	.status-pill-text-connected {
-		color: #9BEFD4;
-	}
-
-	.status-pill-text-offline {
-		color: #F3D39D;
-	}
-
 	.last-sync {
 		flex: 1;
 		margin-left: 10px;
-		font-size: 11px;
-		line-height: 17px;
-		color: #8793A8;
+		font-size: 12px;
+		line-height: 18px;
+		color: #7D8AA2;
 		text-align: right;
 	}
 
 	.host-name {
-		margin-top: 18px;
-		font-size: 23px;
+		margin-top: 16px;
+		font-size: 20px;
 		font-weight: 700;
-		line-height: 31px;
+		line-height: 28px;
 		color: #F4F7FC;
 		word-break: break-all;
 	}
@@ -964,16 +884,16 @@
 	.info-list {
 		width: 100%;
 		background-color: #0D1420;
-		border-radius: 14px;
+		border-radius: 12px;
 		padding-top: 2px;
 		padding-bottom: 2px;
 		padding-left: 12px;
 		padding-right: 12px;
-		margin-top: 16px;
+		margin-top: 14px;
 	}
 
 	.section-info-list {
-		margin-top: 12px;
+		margin-top: 0;
 	}
 
 	.info-row {
@@ -998,8 +918,8 @@
 
 	.info-value {
 		flex: 1;
-		font-size: 14px;
-		line-height: 21px;
+		font-size: 15px;
+		line-height: 23px;
 		font-weight: 500;
 		color: #F4F7FC;
 		word-break: break-all;
@@ -1036,55 +956,59 @@
 		color: #8793A8;
 	}
 
-	.section-head {
+	.section-description {
+		font-size: 15px;
+		line-height: 23px;
+		color: #A8B3C5;
+	}
+
+	.permission-groups {
+		width: 100%;
+		margin-top: 8px;
+	}
+
+	.permission-group {
+		width: 100%;
+		border-top-width: 1px;
+		border-top-style: solid;
+		border-top-color: rgba(220, 232, 255, 0.08);
+	}
+
+	.permission-group-head {
 		flex-direction: row;
 		align-items: center;
-		width: 100%;
+		min-height: 48px;
+		padding-top: 10px;
+		padding-bottom: 10px;
 	}
 
-	.section-icon-wrap {
-		width: 36px;
-		height: 36px;
-		border-radius: 12px;
-		background-color: #0D1420;
-		border-width: 1px;
-		border-style: solid;
-		border-color: rgba(220, 232, 255, 0.1);
-		align-items: center;
-		justify-content: center;
-		margin-right: 10px;
-	}
-
-	.section-icon {
-		width: 21px;
-		height: 21px;
-	}
-
-	.section-title {
+	.permission-group-copy {
 		flex: 1;
-		font-size: 18px;
-		font-weight: 700;
-		line-height: 25px;
+		flex-direction: column;
+		padding-right: 10px;
+	}
+
+	.permission-group-title {
+		font-size: 15px;
+		font-weight: 600;
+		line-height: 23px;
 		color: #F4F7FC;
 	}
 
-	.section-meta {
+	.permission-group-meta {
+		margin-top: 2px;
 		font-size: 12px;
-		font-weight: 600;
 		line-height: 18px;
-		color: #7C9CFF;
+		color: #8793A8;
 	}
 
-	.section-description {
-		margin-top: 12px;
-		font-size: 13px;
-		line-height: 20px;
-		color: #A8B3C5;
+	.permission-group-chevron {
+		width: 18px;
+		height: 18px;
 	}
 
 	.permission-list {
 		width: 100%;
-		margin-top: 8px;
 	}
 
 	.permission-row {
@@ -1129,9 +1053,9 @@
 
 	.permission-label {
 		flex: 1;
-		font-size: 14px;
+		font-size: 15px;
 		font-weight: 600;
-		line-height: 21px;
+		line-height: 23px;
 		color: #F4F7FC;
 	}
 
@@ -1188,7 +1112,7 @@
 	.danger-title {
 		font-size: 15px;
 		font-weight: 700;
-		line-height: 22px;
+		line-height: 23px;
 		color: #FFD6D9;
 	}
 
@@ -1197,13 +1121,68 @@
 		color: #B9A4AA;
 	}
 
+	.fold-head {
+		flex-direction: row;
+		align-items: center;
+		min-height: 48px;
+		width: 100%;
+	}
+
+	.fold-icon {
+		width: 20px;
+		height: 20px;
+		margin-right: 10px;
+	}
+
+	.fold-title {
+		flex: 1;
+		font-size: 18px;
+		font-weight: 700;
+		line-height: 26px;
+		color: #F4F7FC;
+	}
+
+	.fold-title-small {
+		font-size: 15px;
+		line-height: 23px;
+	}
+
+	.fold-meta {
+		margin-right: 6px;
+		font-size: 12px;
+		line-height: 18px;
+		color: #7D8AA2;
+	}
+
+	.fold-chevron {
+		width: 18px;
+		height: 18px;
+	}
+
+	.detail-list {
+		margin-top: 4px;
+		margin-bottom: 10px;
+	}
+
+	.diagnostics-block {
+		width: 100%;
+		margin-top: 10px;
+		border-top-width: 1px;
+		border-top-style: solid;
+		border-top-color: rgba(220, 232, 255, 0.1);
+	}
+
+	.diagnostics-list {
+		margin-top: 4px;
+	}
+
 	.result-icon-wrap {
-		width: 58px;
-		height: 58px;
-		border-radius: 20px;
+		width: 54px;
+		height: 54px;
+		border-radius: 18px;
 		align-items: center;
 		justify-content: center;
-		margin-bottom: 16px;
+		margin-bottom: 14px;
 		border-width: 1px;
 		border-style: solid;
 	}
@@ -1219,14 +1198,14 @@
 	}
 
 	.result-icon {
-		width: 32px;
-		height: 32px;
+		width: 30px;
+		height: 30px;
 	}
 
 	.result-title {
-		font-size: 22px;
+		font-size: 20px;
 		font-weight: 700;
-		line-height: 30px;
+		line-height: 28px;
 		color: #F4F7FC;
 	}
 
@@ -1235,30 +1214,6 @@
 		font-size: 12px;
 		line-height: 19px;
 		color: #8793A8;
-	}
-
-	.request-box {
-		width: 100%;
-		margin-top: 14px;
-		padding: 10px 12px;
-		background-color: #0D1420;
-		border-radius: 12px;
-		flex-direction: column;
-	}
-
-	.request-label {
-		font-size: 11px;
-		line-height: 17px;
-		color: #8793A8;
-	}
-
-	.mono-value {
-		margin-top: 4px;
-		font-family: monospace;
-		font-size: 12px;
-		line-height: 18px;
-		color: #C7D5EA;
-		word-break: break-all;
 	}
 
 	.footnote {

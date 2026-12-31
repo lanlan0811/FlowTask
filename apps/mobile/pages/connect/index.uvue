@@ -14,68 +14,73 @@
 					</view>
 				</view>
 
+				<AppPageHeader :title="pageTitle" :subtitle="pageSubtitle" />
+
 				<view v-if="stage === 'welcome'" class="section">
-					<text class="title">连接你的 FlowTask 主机</text>
-					<text class="subtitle">扫描 Windows 桌面端本地生成的二维码。手机只接受私有局域网地址、固定 CA 与一次性挑战，不会信任任意局域网证书。</text>
 					<view v-if="notice.length > 0" class="notice-banner">
 						<image class="notice-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
 						<text class="notice-text">{{ notice }}</text>
 					</view>
-					<view class="card start-card">
-						<text class="card-kicker">开始配对</text>
-						<text class="input-label">此设备的名称</text>
-						<view class="input-shell">
-							<image class="input-icon" src="/static/icons/device.svg" mode="aspectFit"></image>
-							<input
-								class="device-input"
-								v-model="deviceName"
-								:maxlength="80"
-								placeholder="例如：我的 Android 手机"
-								placeholder-style="color:#7C879B"
-							/>
-						</view>
-						<text class="field-hint">桌面端审批时会显示该名称，方便你核对来源。</text>
-						<button class="primary-button" :disabled="busy" @click="handleScan">扫描桌面端二维码</button>
+
+					<SectionHeader title="开始配对" />
+					<SolidSurface class="start-card">
+						<FormField
+							v-model="deviceName"
+							label="此设备的名称"
+							required
+							:maxlength="80"
+							placeholder="例如：我的 Android 手机"
+							hint="桌面端审批时会显示该名称，方便你核对来源。"
+						/>
+						<GlassButton label="扫描桌面端二维码" variant="primary" block :disabled="busy" @click="handleScan" />
 						<text class="card-footnote">仅通过相机扫码与本地解码，不读取相册，不上传图片。</text>
-					</view>
-					<button v-if="boundarySelfTestConfig.enabled" class="primary-button" @click="openGlassPlaygroundDev">M3-01 开发验收入口（Glass Playground）</button>
-					<view class="card facts-card">
-						<view class="fact-row">
-							<view class="icon-box">
-								<image class="fact-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
+					</SolidSurface>
+
+					<SolidSurface class="security-card">
+						<view class="fold-head" @click="toggleSecurity">
+							<image class="fold-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
+							<text class="fold-title">连接如何受保护</text>
+							<text class="fold-meta">{{ securityExpanded ? '收起' : '展开' }}</text>
+							<image class="fold-chevron" :src="securityExpanded ? '/static/icons/chevron-down.svg' : '/static/icons/chevron-right.svg'" mode="aspectFit"></image>
+						</view>
+						<view v-if="securityExpanded" class="security-body">
+							<view class="fact-row fact-first">
+								<view class="icon-box">
+									<image class="fact-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
+								</view>
+								<view class="fact-copy">
+									<text class="fact-title">固定证书身份</text>
+									<text class="fact-description">每次 HTTPS 都校验证书链、有效期、IP SAN 与二维码中的 CA 指纹，不降级明文。</text>
+								</view>
 							</view>
-							<view class="fact-copy">
-								<text class="fact-title">固定证书身份</text>
-								<text class="fact-description">每次 HTTPS 都校验证书链、有效期、IP SAN 与二维码中的 CA 指纹，不降级明文。</text>
+							<view class="fact-row fact-divider">
+								<view class="icon-box">
+									<image class="fact-icon" src="/static/icons/server.svg" mode="aspectFit"></image>
+								</view>
+								<view class="fact-copy">
+									<text class="fact-title">仅私有局域网</text>
+									<text class="fact-description">只连接桌面端选定的私有 IPv4 地址与 HTTPS 端口，不扫描公网、不使用明文回退。</text>
+								</view>
+							</view>
+							<view class="fact-row fact-divider">
+								<view class="icon-box">
+									<image class="fact-icon" src="/static/icons/key.svg" mode="aspectFit"></image>
+								</view>
+								<view class="fact-copy">
+									<text class="fact-title">凭证只进 Keystore</text>
+									<text class="fact-description">设备凭证使用 Android Keystore 不可导出密钥加密保存，不进入系统备份或普通存储。</text>
+								</view>
 							</view>
 						</view>
-						<view class="fact-row fact-divider">
-							<view class="icon-box">
-								<image class="fact-icon" src="/static/icons/server.svg" mode="aspectFit"></image>
-							</view>
-							<view class="fact-copy">
-								<text class="fact-title">仅私有局域网</text>
-								<text class="fact-description">只连接桌面端选定的私有 IPv4 地址与 HTTPS 端口，不扫描公网、不使用明文回退。</text>
-							</view>
-						</view>
-						<view class="fact-row fact-divider">
-							<view class="icon-box">
-								<image class="fact-icon" src="/static/icons/key.svg" mode="aspectFit"></image>
-							</view>
-							<view class="fact-copy">
-								<text class="fact-title">凭证只进 Keystore</text>
-								<text class="fact-description">设备凭证使用 Android Keystore 不可导出密钥加密保存，不进入系统备份或普通存储。</text>
-							</view>
-						</view>
-					</view>
+					</SolidSurface>
+
 					<text class="footnote">Android 12 及以上 · 需要与 Windows 主机处于同一私有网络</text>
 				</view>
 
 				<view v-else-if="isProcessStage" class="section">
-					<text class="title">{{ processTitle }}</text>
-					<text class="subtitle">{{ processSubtitle }}</text>
-					<view class="card process-card">
-						<view v-if="showSteps" class="steps-box">
+					<view v-if="showSteps" class="section-block">
+						<SectionHeader title="配对进度" />
+						<SolidSurface class="steps-card">
 							<view v-for="(step, index) in stepItems" :key="index" class="step-row">
 								<view :class="step.markerClass">
 									<image v-if="step.done" class="step-check" src="/static/icons/check.svg" mode="aspectFit"></image>
@@ -83,65 +88,68 @@
 								</view>
 								<text :class="step.labelClass">{{ step.label }}</text>
 							</view>
-						</view>
+						</SolidSurface>
+					</view>
 
-						<view v-if="stage === 'waiting_approval'" class="waiting-panel">
-							<view class="status-line">
-								<image class="status-line-icon" src="/static/icons/clock.svg" mode="aspectFit"></image>
-								<text class="status-line-title">等待桌面端审批</text>
-							</view>
-							<text class="body-text">请在 Windows 桌面端打开 FlowTask，进入“设置 → 移动端访问”，核对待配对设备并选择权限后批准。</text>
-							<view class="info-list">
-								<view class="info-row">
-									<text class="info-label">设备</text>
-									<text class="info-value">{{ deviceName }}</text>
-								</view>
-								<view class="info-row info-row-divider">
-									<text class="info-label">目标主机</text>
-									<text class="info-value">{{ targetText }}</text>
-								</view>
-								<view class="info-row info-row-divider">
-									<text class="info-label">有效期至</text>
-									<text class="info-value">{{ expiryTime }}</text>
-								</view>
-							</view>
-							<view v-if="notice.length > 0" class="inline-warning">
-								<image class="inline-warning-icon" src="/static/icons/clock.svg" mode="aspectFit"></image>
-								<text class="inline-warning-text">{{ notice }}</text>
-							</view>
-							<text class="helper-text">批准后会自动领取一次凭证并验证连接，无需在手机上再次点击。若未批准，请求只会等待至过期。</text>
-							<button class="secondary-button" :disabled="busy" @click="handleCancelWaiting">取消等待</button>
+					<SolidSurface v-if="stage === 'waiting_approval'" class="process-card">
+						<view class="status-line">
+							<image class="status-line-icon" src="/static/icons/clock.svg" mode="aspectFit"></image>
+							<text class="status-line-title">等待桌面端审批</text>
 						</view>
-
-						<view v-else-if="stage === 'success'" class="success-panel">
-							<view class="success-icon-wrap">
-								<image class="success-icon" src="/static/icons/check.svg" mode="aspectFit"></image>
+						<text class="body-text">请在 Windows 桌面端打开 FlowTask，进入“设置 → 移动端访问”，核对待配对设备并选择权限后批准。</text>
+						<view class="info-list">
+							<view class="info-row">
+								<text class="info-label">设备</text>
+								<text class="info-value">{{ deviceName }}</text>
 							</view>
-							<text class="success-title">已安全连接</text>
-							<text class="body-text">凭证已用 Android Keystore 加密保存，桌面端服务器身份与认证连接检查均已通过。</text>
-							<view class="info-list">
-								<view class="info-row">
-									<text class="info-label">主机</text>
-									<text class="info-value">{{ successServerName }}</text>
-								</view>
-								<view class="info-row info-row-divider">
-									<text class="info-label">地址</text>
-									<text class="info-value">{{ successHostText }}</text>
-								</view>
-								<view class="info-row info-row-divider">
-									<text class="info-label">当前设备</text>
-									<text class="info-value">{{ successDeviceName }}</text>
-								</view>
-								<view class="info-row info-row-divider">
-									<text class="info-label">凭证到期</text>
-									<text class="info-value">{{ successExpiryText }}</text>
-								</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">目标主机</text>
+								<text class="info-value">{{ targetText }}</text>
 							</view>
-							<button class="primary-button" @click="openSettings">查看连接与安全信息</button>
-							<text class="card-footnote">你可以在连接与安全页查看权限、到期时间，或断开并清除本机凭证。</text>
+							<view class="info-row info-row-divider">
+								<text class="info-label">有效期至</text>
+								<text class="info-value">{{ expiryTime }}</text>
+							</view>
 						</view>
+						<view v-if="notice.length > 0" class="inline-warning">
+							<image class="inline-warning-icon" src="/static/icons/clock.svg" mode="aspectFit"></image>
+							<text class="inline-warning-text">{{ notice }}</text>
+						</view>
+						<text class="helper-text">批准后会自动领取一次凭证并验证连接，无需在手机上再次点击。若未批准，请求只会等待至过期。</text>
+						<GlassButton label="取消等待" variant="secondary" block class="action-gap" :disabled="busy" @click="handleCancelWaiting" />
+					</SolidSurface>
 
-						<view v-else class="status-panel">
+					<GlassSurface v-else-if="stage === 'success'" variant="regular" class="process-card success-card">
+						<view class="success-icon-wrap">
+							<image class="success-icon" src="/static/icons/check.svg" mode="aspectFit"></image>
+						</view>
+						<text class="success-title">已安全连接</text>
+						<text class="body-text">凭证已用 Android Keystore 加密保存，桌面端服务器身份与认证连接检查均已通过。</text>
+						<view class="info-list">
+							<view class="info-row">
+								<text class="info-label">主机</text>
+								<text class="info-value">{{ successServerName }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">地址</text>
+								<text class="info-value">{{ successHostText }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">当前设备</text>
+								<text class="info-value">{{ successDeviceName }}</text>
+							</view>
+							<view class="info-row info-row-divider">
+								<text class="info-label">凭证到期</text>
+								<text class="info-value">{{ successExpiryText }}</text>
+							</view>
+						</view>
+						<GlassButton label="进入 FlowTask" variant="primary" block class="action-gap" @click="openTabs" />
+						<GlassButton label="查看连接与安全" variant="secondary" block class="action-gap-small" @click="openSettings" />
+						<text class="card-footnote">你可以在连接与安全页查看权限、到期时间，或断开并清除本机凭证。</text>
+					</GlassSurface>
+
+					<SolidSurface v-else class="process-card">
+						<view class="status-panel">
 							<view class="status-icon-wrap">
 								<image v-if="stage === 'scanning'" class="status-icon" src="/static/icons/scan.svg" mode="aspectFit"></image>
 								<image v-else-if="stage === 'saving'" class="status-icon" src="/static/icons/key.svg" mode="aspectFit"></image>
@@ -151,21 +159,19 @@
 							<text v-if="stage === 'scanning'" class="helper-text">扫码页关闭后会自动返回此页面，不会挂起等待。</text>
 							<text v-else class="helper-text">请保持 FlowTask 在前台并连接同一私有 Wi-Fi。</text>
 						</view>
-					</view>
+					</SolidSurface>
+
 					<text class="footnote">连接建立前不会进入已连接状态，也不会执行任何业务写入。</text>
 				</view>
 
 				<view v-else-if="stage === 'error'" class="section">
-					<text class="title">{{ errorTitle }}</text>
-					<text class="subtitle">本次操作未进入已连接状态。请按下面的说明处理后继续。</text>
-					<view class="card error-card">
+					<SolidSurface tone="danger" class="error-card">
 						<view class="error-head">
 							<view class="error-icon-wrap">
 								<image class="error-icon" src="/static/icons/alert.svg" mode="aspectFit"></image>
 							</view>
 							<view class="error-head-copy">
 								<text class="error-card-title">操作未完成</text>
-								<text class="error-code">{{ errorCodeLabel }}</text>
 							</view>
 						</view>
 						<text class="body-text">{{ errorMessage }}</text>
@@ -183,15 +189,29 @@
 							<image class="notice-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
 							<text class="notice-text">凭证已在本机加密保存，补做连接验证后即可进入连接与安全页。</text>
 						</view>
-						<view v-if="errorRequestId.length > 0" class="request-box">
-							<text class="request-label">诊断请求编号</text>
-							<text class="mono-value">{{ errorRequestId }}</text>
+						<view v-if="errorCodeLabel.length > 0 || errorRequestId.length > 0" class="diagnostics-block">
+							<view class="fold-head error-fold-head" @click="toggleDiagnostics">
+								<text class="fold-title fold-title-small">技术详情</text>
+								<text class="fold-meta">{{ diagnosticsExpanded ? '收起' : '展开' }}</text>
+								<image class="fold-chevron" :src="diagnosticsExpanded ? '/static/icons/chevron-down.svg' : '/static/icons/chevron-right.svg'" mode="aspectFit"></image>
+							</view>
+							<view v-if="diagnosticsExpanded" class="info-list diagnostics-list">
+								<view v-if="errorCodeLabel.length > 0" class="info-row">
+									<text class="info-label">错误码</text>
+									<text class="info-value info-value-mono">{{ errorCodeLabel }}</text>
+								</view>
+								<view v-if="errorRequestId.length > 0" class="info-row info-row-divider">
+									<text class="info-label">请求编号</text>
+									<text class="info-value info-value-mono">{{ errorRequestId }}</text>
+								</view>
+							</view>
 						</view>
-						<button class="primary-button" :disabled="busy" @click="handleErrorPrimary">{{ errorPrimaryLabel }}</button>
-						<button v-if="errorSecondaryLabel.length > 0" class="secondary-button" :disabled="busy" @click="handleErrorSecondary">{{ errorSecondaryLabel }}</button>
-					</view>
-					<view class="card facts-card">
-						<view class="fact-row">
+						<GlassButton :label="errorPrimaryLabel" variant="primary" block class="action-gap" :disabled="busy" @click="handleErrorPrimary" />
+						<GlassButton v-if="errorSecondaryLabel.length > 0" :label="errorSecondaryLabel" variant="secondary" block class="action-gap-small" :disabled="busy" @click="handleErrorSecondary" />
+					</SolidSurface>
+
+					<SolidSurface class="facts-card">
+						<view class="fact-row fact-first">
 							<view class="icon-box">
 								<image class="fact-icon" src="/static/icons/shield.svg" mode="aspectFit"></image>
 							</view>
@@ -209,7 +229,7 @@
 								<text class="fact-description">请让桌面端重新生成二维码后扫码；过期的二维码、旧挑战和已领取请求都不能复用。</text>
 							</view>
 						</view>
-					</view>
+					</SolidSurface>
 				</view>
 			</view>
 		</scroll-view>
@@ -218,10 +238,15 @@
 
 <script setup lang="ts">
 	import { computed, ref } from 'vue'
+	import AppPageHeader from '../../components/ui/AppPageHeader.uvue'
+	import FormField from '../../components/ui/FormField.uvue'
+	import SectionHeader from '../../components/ui/SectionHeader.uvue'
+	import GlassButton from '../../components/glass/GlassButton.uvue'
+	import GlassSurface from '../../components/glass/GlassSurface.uvue'
+	import SolidSurface from '../../components/glass/SolidSurface.uvue'
 	import { describeFailure } from '../../services/mobile-errors'
 	import type { MobileFailure } from '../../services/mobile-errors'
 	import { formatLocalDateTime, formatLocalTime } from '../../services/format'
-	import { boundarySelfTestConfig } from '../index/boundary-selftest-config'
 	import type { SessionSummary } from '../../services/models'
 	import type { PairingProgress } from '../../services/pairing-flow'
 	import {
@@ -235,10 +260,6 @@
 	} from '../../services/native-runtime'
 	import type { SessionViewState } from '../../services/session-service'
 	import { normalizeDeviceName } from '../../services/validation'
-
-	function openGlassPlaygroundDev(): void {
-		uni.navigateTo({ url: '/pages/glass-playground/index' })
-	}
 
 	type Stage =
 		| 'booting'
@@ -283,6 +304,8 @@
 	const summary = ref<SessionSummary | null>(null)
 	const target = ref<PairingTargetView | null>(null)
 	const expiresAt = ref('')
+	const securityExpanded = ref(false)
+	const diagnosticsExpanded = ref(false)
 	let bootChecked = false
 	let operationSerial = 0
 
@@ -406,7 +429,7 @@
 	})
 
 	const errorCodeLabel = computed(() => {
-		return failure.value === null ? '' : '错误码 ' + failure.value.code
+		return failure.value === null ? '' : failure.value.code
 	})
 
 	const errorRequestId = computed(() => {
@@ -446,6 +469,26 @@
 		return ''
 	})
 
+	const pageTitle = computed(() => {
+		if (stage.value === 'welcome') return '连接你的 FlowTask 主机'
+		if (stage.value === 'error') return errorTitle.value
+		return processTitle.value
+	})
+
+	const pageSubtitle = computed(() => {
+		if (stage.value === 'welcome') return '扫描 Windows 桌面端本地生成的二维码。手机只接受私有局域网地址、固定 CA 与一次性挑战，不会信任任意局域网证书。'
+		if (stage.value === 'error') return '本次操作未进入已连接状态。请按下面的说明处理后继续。'
+		return processSubtitle.value
+	})
+
+	function toggleSecurity(): void {
+		securityExpanded.value = !securityExpanded.value
+	}
+
+	function toggleDiagnostics(): void {
+		diagnosticsExpanded.value = !diagnosticsExpanded.value
+	}
+
 	function resetToWelcome(): void {
 		operationSerial += 1
 		cancelPendingPairing()
@@ -456,6 +499,7 @@
 		summary.value = null
 		target.value = null
 		expiresAt.value = ''
+		diagnosticsExpanded.value = false
 	}
 
 	function applyProgress(progress: PairingProgress): void {
@@ -531,6 +575,7 @@
 		summary.value = null
 		target.value = null
 		expiresAt.value = ''
+		diagnosticsExpanded.value = false
 		stage.value = 'scanning'
 		const scanned = await scanPairingQr()
 		if (operationId !== operationSerial) return
@@ -572,6 +617,10 @@
 		sessionSaved.value = false
 		summary.value = null
 		notice.value = '已取消等待，本次配对请求不会被领取。请让桌面端重新生成二维码后再扫码。'
+	}
+
+	function openTabs(): void {
+		uni.reLaunch({ url: '/pages/tabs/index' })
 	}
 
 	function openSettings(): void {
@@ -683,7 +732,7 @@
 
 	.content {
 		width: 100%;
-		padding: 22px 20px 42px 20px;
+		padding: 20px 16px 40px 16px;
 		flex-direction: column;
 		align-items: stretch;
 	}
@@ -692,12 +741,13 @@
 		flex-direction: row;
 		align-items: center;
 		width: 100%;
+		margin-bottom: 16px;
 	}
 
 	.brand-badge {
-		width: 54px;
-		height: 54px;
-		border-radius: 18px;
+		width: 48px;
+		height: 48px;
+		border-radius: 16px;
 		background-color: #121A27;
 		border-width: 1px;
 		border-style: solid;
@@ -708,8 +758,8 @@
 	}
 
 	.brand {
-		width: 36px;
-		height: 36px;
+		width: 32px;
+		height: 32px;
 	}
 
 	.brand-copy {
@@ -738,133 +788,73 @@
 		align-items: stretch;
 	}
 
-	.title {
-		margin-top: 26px;
-		font-size: 28px;
-		font-weight: 700;
-		line-height: 36px;
-		color: #F4F7FC;
-	}
-
-	.subtitle {
-		margin-top: 10px;
-		margin-bottom: 20px;
-		font-size: 14px;
-		line-height: 22px;
-		color: #A8B3C5;
-	}
-
-	.card {
+	.section-block {
 		width: 100%;
-		background-color: #121A27;
-		border-width: 1px;
-		border-style: solid;
-		border-color: rgba(220, 232, 255, 0.14);
-		border-radius: 22px;
-		padding: 18px;
-		margin-bottom: 14px;
 		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.start-card,
+	.security-card,
+	.steps-card,
+	.process-card,
+	.error-card,
+	.facts-card {
+		width: 100%;
+		margin-bottom: 12px;
 	}
 
 	.start-card {
-		padding: 20px;
+		padding: 16px;
 	}
 
-	.card-kicker {
-		font-size: 12px;
-		font-weight: 700;
-		letter-spacing: 1.2px;
-		color: #7C9CFF;
-		margin-bottom: 16px;
+	.security-card {
+		margin-top: 12px;
+		padding-top: 4px;
+		padding-bottom: 4px;
 	}
 
-	.input-label {
-		font-size: 13px;
-		font-weight: 600;
-		color: #C7D5EA;
-		margin-bottom: 8px;
-	}
-
-	.input-shell {
+	.fold-head {
 		flex-direction: row;
 		align-items: center;
+		min-height: 48px;
 		width: 100%;
-		min-height: 54px;
-		background-color: #0B111B;
-		border-width: 1px;
-		border-style: solid;
-		border-color: rgba(220, 232, 255, 0.18);
-		border-radius: 14px;
-		padding-left: 14px;
-		padding-right: 14px;
 	}
 
-	.input-icon {
-		width: 22px;
-		height: 22px;
+	.fold-icon {
+		width: 20px;
+		height: 20px;
 		margin-right: 10px;
 	}
 
-	.device-input {
+	.fold-title {
 		flex: 1;
-		min-height: 52px;
-		height: 52px;
-		background-color: transparent;
+		font-size: 18px;
+		font-weight: 700;
+		line-height: 26px;
 		color: #F4F7FC;
-		font-size: 16px;
-		padding-top: 0;
-		padding-bottom: 0;
-		padding-left: 0;
-		padding-right: 0;
 	}
 
-	.field-hint {
-		margin-top: 8px;
+	.fold-title-small {
+		font-size: 15px;
+		line-height: 23px;
+	}
+
+	.fold-meta {
+		margin-right: 6px;
 		font-size: 12px;
 		line-height: 18px;
-		color: #8793A8;
+		color: #7D8AA2;
 	}
 
-	.primary-button {
-		width: 100%;
-		min-height: 52px;
-		margin-top: 18px;
-		margin-left: 0;
-		margin-right: 0;
-		margin-bottom: 0;
-		padding: 14px 16px;
-		border-width: 0;
-		border-radius: 14px;
-		background-color: #7C9CFF;
-		align-items: center;
-		justify-content: center;
-		font-size: 15px;
-		font-weight: 700;
-		line-height: 22px;
-		color: #0B0F17;
-		text-align: center;
+	.fold-chevron {
+		width: 18px;
+		height: 18px;
 	}
 
-	.secondary-button {
+	.security-body {
 		width: 100%;
-		min-height: 50px;
-		margin-top: 12px;
-		margin-left: 0;
-		margin-right: 0;
-		margin-bottom: 0;
-		padding: 12px 16px;
-		border-width: 1px;
-		border-style: solid;
-		border-color: #30425F;
-		border-radius: 14px;
-		background-color: #172233;
-		align-items: center;
-		justify-content: center;
-		font-size: 14px;
-		font-weight: 600;
-		line-height: 20px;
-		color: #F4F7FC;
-		text-align: center;
+		padding-bottom: 4px;
 	}
 
 	.card-footnote {
@@ -877,8 +867,12 @@
 	.fact-row {
 		flex-direction: row;
 		align-items: flex-start;
-		padding-top: 14px;
-		padding-bottom: 14px;
+		padding-top: 12px;
+		padding-bottom: 12px;
+	}
+
+	.fact-first {
+		padding-top: 10px;
 	}
 
 	.fact-divider {
@@ -913,7 +907,7 @@
 	.fact-title {
 		font-size: 15px;
 		font-weight: 600;
-		line-height: 22px;
+		line-height: 23px;
 		color: #F4F7FC;
 	}
 
@@ -938,7 +932,7 @@
 		align-items: flex-start;
 		width: 100%;
 		padding: 12px;
-		margin-bottom: 14px;
+		margin-bottom: 12px;
 		background-color: #172436;
 		border-width: 1px;
 		border-style: solid;
@@ -958,21 +952,6 @@
 		font-size: 13px;
 		line-height: 20px;
 		color: #D4E1F5;
-	}
-
-	.process-card {
-		padding: 18px;
-	}
-
-	.steps-box {
-		width: 100%;
-		background-color: #0D1420;
-		border-radius: 16px;
-		padding-top: 4px;
-		padding-bottom: 4px;
-		padding-left: 14px;
-		padding-right: 14px;
-		margin-bottom: 18px;
 	}
 
 	.step-row {
@@ -1025,21 +1004,14 @@
 
 	.step-label {
 		flex: 1;
-		font-size: 14px;
-		line-height: 21px;
+		font-size: 15px;
+		line-height: 23px;
 		color: #7E8AA0;
 	}
 
 	.step-label-active {
 		color: #F4F7FC;
 		font-weight: 600;
-	}
-
-	.waiting-panel,
-	.success-panel,
-	.status-panel {
-		width: 100%;
-		flex-direction: column;
 	}
 
 	.status-line {
@@ -1063,15 +1035,15 @@
 	.body-text {
 		width: 100%;
 		margin-top: 10px;
-		font-size: 14px;
-		line-height: 22px;
+		font-size: 15px;
+		line-height: 23px;
 		color: #A8B3C5;
 	}
 
 	.info-list {
 		width: 100%;
 		background-color: #0D1420;
-		border-radius: 14px;
+		border-radius: 12px;
 		padding-top: 2px;
 		padding-bottom: 2px;
 		padding-left: 12px;
@@ -1101,8 +1073,8 @@
 
 	.info-value {
 		flex: 1;
-		font-size: 14px;
-		line-height: 21px;
+		font-size: 15px;
+		line-height: 23px;
 		font-weight: 500;
 		color: #F4F7FC;
 		word-break: break-all;
@@ -1150,38 +1122,47 @@
 		color: #8793A8;
 	}
 
-	.success-panel {
-		align-items: flex-start;
+	.action-gap {
+		margin-top: 16px;
+	}
+
+	.action-gap-small {
+		margin-top: 10px;
+	}
+
+	.success-card {
+		padding: 18px;
 	}
 
 	.success-icon-wrap {
-		width: 58px;
-		height: 58px;
-		border-radius: 20px;
+		width: 54px;
+		height: 54px;
+		border-radius: 18px;
 		background-color: #112D26;
 		border-width: 1px;
 		border-style: solid;
 		border-color: #1F6B53;
 		align-items: center;
 		justify-content: center;
-		margin-bottom: 16px;
+		margin-bottom: 14px;
 	}
 
 	.success-icon {
-		width: 34px;
-		height: 34px;
+		width: 32px;
+		height: 32px;
 	}
 
 	.success-title {
-		font-size: 22px;
+		font-size: 20px;
 		font-weight: 700;
-		line-height: 30px;
+		line-height: 28px;
 		color: #F4F7FC;
 	}
 
 	.status-panel {
+		width: 100%;
+		flex-direction: column;
 		align-items: flex-start;
-		padding-top: 4px;
 	}
 
 	.status-icon-wrap {
@@ -1210,7 +1191,7 @@
 	}
 
 	.error-card {
-		border-color: rgba(255, 107, 120, 0.34);
+		padding: 16px;
 	}
 
 	.error-head {
@@ -1220,9 +1201,9 @@
 	}
 
 	.error-icon-wrap {
-		width: 48px;
-		height: 48px;
-		border-radius: 16px;
+		width: 44px;
+		height: 44px;
+		border-radius: 14px;
 		background-color: #2B1B23;
 		border-width: 1px;
 		border-style: solid;
@@ -1233,8 +1214,8 @@
 	}
 
 	.error-icon {
-		width: 26px;
-		height: 26px;
+		width: 24px;
+		height: 24px;
 	}
 
 	.error-head-copy {
@@ -1245,16 +1226,8 @@
 	.error-card-title {
 		font-size: 18px;
 		font-weight: 700;
-		line-height: 25px;
+		line-height: 26px;
 		color: #F4F7FC;
-	}
-
-	.error-code {
-		margin-top: 3px;
-		font-family: monospace;
-		font-size: 12px;
-		line-height: 18px;
-		color: #C7929A;
 	}
 
 	.error-notice {
@@ -1262,27 +1235,19 @@
 		margin-bottom: 0;
 	}
 
-	.request-box {
+	.diagnostics-block {
 		width: 100%;
-		margin-top: 14px;
-		padding: 10px 12px;
-		background-color: #0D1420;
-		border-radius: 12px;
-		flex-direction: column;
+		margin-top: 8px;
+		border-top-width: 1px;
+		border-top-style: solid;
+		border-top-color: rgba(255, 107, 120, 0.18);
 	}
 
-	.request-label {
-		font-size: 11px;
-		line-height: 17px;
-		color: #8793A8;
+	.error-fold-head {
+		margin-top: 2px;
 	}
 
-	.mono-value {
+	.diagnostics-list {
 		margin-top: 4px;
-		font-family: monospace;
-		font-size: 12px;
-		line-height: 18px;
-		color: #C7D5EA;
-		word-break: break-all;
 	}
 </style>
