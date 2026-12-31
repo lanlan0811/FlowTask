@@ -20,9 +20,10 @@
 </template>
 
 <script setup lang="ts">
-	import { computed, onMounted, onUnmounted, ref } from 'vue'
+	import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 	import GlassIconButton from './GlassIconButton.uvue'
 	import GlassSurface from './GlassSurface.uvue'
+	import { registerMobileBackHandler } from '../../state/mobile-overlays'
 
 	type Props = {
 		visible: boolean
@@ -42,6 +43,7 @@
 	const safeBottom = ref(0)
 	const keyboardHeight = ref(0)
 	let keyboardListenerId = 0
+	let unregisterBack: (() => void) | null = null
 
 	const effectiveBottom = computed(() => Math.max(props.bottomOffset, safeBottom.value + keyboardHeight.value))
 	const compact = computed(() => keyboardHeight.value > 0 || props.bottomOffset > 0)
@@ -55,6 +57,19 @@
 	function requestClose(): void {
 		if (props.busy) return
 		emit('close')
+	}
+
+	function syncBackHandler(visible: boolean): void {
+		if (visible && unregisterBack === null) {
+			unregisterBack = registerMobileBackHandler(() => {
+				requestClose()
+				return true
+			})
+		}
+		if (!visible && unregisterBack !== null) {
+			unregisterBack()
+			unregisterBack = null
+		}
 	}
 
 	function readInsets(): void {
@@ -73,7 +88,10 @@
 		})
 	})
 
+	watch(() => props.visible, syncBackHandler, { immediate: true })
+
 	onUnmounted(() => {
+		syncBackHandler(false)
 		if (keyboardListenerId !== 0) {
 			uni.offKeyboardHeightChange(keyboardListenerId)
 			keyboardListenerId = 0

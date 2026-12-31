@@ -4,13 +4,7 @@
 		<view class="tabs-ambient tabs-ambient--bottom"></view>
 
 		<view class="tabs-page-body" :style="contentStyle">
-			<view class="tabs-header">
-				<view class="tabs-header-copy">
-					<text class="tabs-eyebrow">FLOWTASK MOBILE</text>
-					<text class="tabs-title">{{ currentTitle }}</text>
-				</view>
-				<GlassButton label="外壳说明" variant="ghost" @click="openHelp" />
-			</view>
+			<AppPageHeader :title="currentTitle" :subtitle="currentSubtitle" />
 
 			<scroll-view v-show="activeTab === 'home'" class="tab-scroll" direction="vertical">
 				<view class="tab-content">
@@ -20,14 +14,25 @@
 
 			<scroll-view v-show="activeTab === 'tasks'" class="tab-scroll" direction="vertical">
 				<view class="tab-content">
-					<TasksTab />
-					<IssuesEvidenceTab />
+					<SegmentedControl
+						:options="taskSectionOptions"
+						:model-value="taskSection"
+						@change="handleTaskSectionChange"
+					/>
+					<TasksTab v-if="taskSection === 'tasks'" />
+					<IssuesEvidenceTab v-else />
 				</view>
 			</scroll-view>
 
 			<scroll-view v-show="activeTab === 'runs'" class="tab-scroll" direction="vertical">
 				<view class="tab-content">
-					<RunsTab />
+					<SegmentedControl
+						:options="runSectionOptions"
+						:model-value="runSection"
+						@change="handleRunSectionChange"
+					/>
+					<RunsTab v-if="runSection === 'runs'" />
+					<GovernanceTab v-else />
 				</view>
 			</scroll-view>
 
@@ -45,63 +50,79 @@
 		</view>
 
 		<GlassTabBar
+			v-show="keyboardHeight === 0"
 			:items="tabs"
 			:active-id="activeTab"
-			:bottom-inset="safeBottom + keyboardHeight"
+			:bottom-inset="safeBottom"
 			@change="handleTabChange"
 		/>
-
-		<GlassSheet
-			:visible="helpVisible"
-			title="五 Tab 悬浮导航"
-			subtitle="M3-01 外壳说明"
-			:bottom-offset="safeBottom + keyboardHeight"
-			@close="closeHelp"
-		>
-			<text class="sheet-copy">首页、任务、运行、动态、设置按设计规范固定排序。切换 Tab 不会卸载页面，因此各 Tab 的滚动位置与本地状态都保留。</text>
-			<text class="sheet-copy">弹层打开时，系统返回键先关闭弹层；在非首页 Tab 按返回键会先回到首页。</text>
-			<input class="sheet-input" type="text" placeholder="输入文字验证键盘遮挡与 Insets" />
-			<text class="sheet-hint">键盘高度 {{ keyboardHeight }}px · 底部安全区 {{ safeBottom }}px</text>
-		</GlassSheet>
 	</view>
 </template>
 
 <script setup lang="ts">
-	import { computed, reactive, ref } from 'vue'
-	import GlassButton from '../../components/glass/GlassButton.uvue'
-	import GlassCard from '../../components/glass/GlassCard.uvue'
-	import GlassSheet from '../../components/glass/GlassSheet.uvue'
+	import { computed, ref } from 'vue'
 	import GlassTabBar from '../../components/glass/GlassTabBar.uvue'
-	import SolidSurface from '../../components/glass/SolidSurface.uvue'
-	import HomeDashboard from '../../components/home/HomeDashboard.uvue'
-	import TasksTab from '../../components/tasks/TasksTab.uvue'
-	import IssuesEvidenceTab from '../../components/tasks/IssuesEvidenceTab.uvue'
 	import ActivityTab from '../../components/activity/ActivityTab.uvue'
+	import GovernanceTab from '../../components/governance/GovernanceTab.uvue'
+	import HomeDashboard from '../../components/home/HomeDashboard.uvue'
 	import RunsTab from '../../components/runs/RunsTab.uvue'
 	import SettingsTab from '../../components/settings/SettingsTab.uvue'
-	import { MOBILE_TAB_ITEMS } from '../../theme/navigation'
+	import IssuesEvidenceTab from '../../components/tasks/IssuesEvidenceTab.uvue'
+	import TasksTab from '../../components/tasks/TasksTab.uvue'
+	import AppPageHeader from '../../components/ui/AppPageHeader.uvue'
+	import SegmentedControl from '../../components/ui/SegmentedControl.uvue'
+	import { handleMobileBack } from '../../state/mobile-overlays'
+	import {
+		mobileNavigation,
+		navigateToMobileTab,
+		setRunSection,
+		setTaskSection,
+		subscribeMobileNavigation
+	} from '../../state/mobile-navigation'
 	import type { MobileTabId } from '../../theme/navigation'
-	import { useGlassRuntime } from '../../composables/use-glass-runtime'
+	import type { RunSection, TaskSection } from '../../state/mobile-navigation'
+	import type { SegmentOption } from '../../theme/components'
+	import { MOBILE_TAB_ITEMS } from '../../theme/navigation'
 
 	const tabs = MOBILE_TAB_ITEMS
-	const activeTab = ref<MobileTabId>('home')
-	const helpVisible = ref(false)
-	const stateCounts = reactive([0, 0, 0, 0, 0])
+	const taskSectionOptions: SegmentOption[] = [
+		{ value: 'tasks', label: '任务' },
+		{ value: 'issues', label: '问题与证据' }
+	]
+	const runSectionOptions: SegmentOption[] = [
+		{ value: 'runs', label: '运行' },
+		{ value: 'governance', label: '治理' }
+	]
+	const activeTab = ref<MobileTabId>(mobileNavigation.activeTab)
+	const taskSection = ref<TaskSection>(mobileNavigation.taskSection)
+	const runSection = ref<RunSection>(mobileNavigation.runSection)
 	const safeTop = ref(0)
 	const safeBottom = ref(0)
 	const keyboardHeight = ref(0)
 	let keyboardListenerId = 0
+	let unsubscribeNavigation: () => void = () => {}
 
-	const runtime = useGlassRuntime()
 	const currentTitle = computed(() => {
 		const item = tabs.find((tab) => tab.id === activeTab.value)
 		return item === undefined ? 'FlowTask' : item.label
 	})
-	const contentStyle = computed(
-		() =>
-			'padding-top: ' + (safeTop.value + 8).toString() + 'px; padding-bottom: ' +
-			(safeBottom.value + 104).toString() + 'px;'
-	)
+	const currentSubtitle = computed(() => {
+		if (activeTab.value === 'home') return '连接、任务与最近动态'
+		if (activeTab.value === 'tasks') return '任务、问题与证据'
+		if (activeTab.value === 'runs') return '认知会话与交付门禁'
+		if (activeTab.value === 'activity') return '只读活动历史'
+		return '连接、偏好与诊断'
+	})
+	const contentStyle = computed(() => {
+		const bottom = keyboardHeight.value > 0 ? 24 : safeBottom.value + 104
+		return 'padding-top: ' + (safeTop.value + 8).toString() + 'px; padding-bottom: ' + bottom.toString() + 'px;'
+	})
+
+	function syncNavigation(): void {
+		activeTab.value = mobileNavigation.activeTab
+		taskSection.value = mobileNavigation.taskSection
+		runSection.value = mobileNavigation.runSection
+	}
 
 	function readWindowInsets(): void {
 		try {
@@ -115,23 +136,21 @@
 	}
 
 	function handleTabChange(id: MobileTabId): void {
-		activeTab.value = id
+		navigateToMobileTab(id)
 	}
 
-	function bumpState(index: number): void {
-		stateCounts[index] = stateCounts[index] + 1
+	function handleTaskSectionChange(value: string): void {
+		setTaskSection(value === 'issues' ? 'issues' : 'tasks')
 	}
 
-	function openHelp(): void {
-		helpVisible.value = true
-	}
-
-	function closeHelp(): void {
-		helpVisible.value = false
+	function handleRunSectionChange(value: string): void {
+		setRunSection(value === 'governance' ? 'governance' : 'runs')
 	}
 
 	onLoad(() => {
 		readWindowInsets()
+		syncNavigation()
+		unsubscribeNavigation = subscribeMobileNavigation(syncNavigation)
 		keyboardListenerId = uni.onKeyboardHeightChange((res) => {
 			keyboardHeight.value = res.height
 		})
@@ -139,9 +158,12 @@
 
 	onShow(() => {
 		readWindowInsets()
+		syncNavigation()
 	})
 
 	onUnload(() => {
+		unsubscribeNavigation()
+		unsubscribeNavigation = () => {}
 		if (keyboardListenerId !== 0) {
 			uni.offKeyboardHeightChange(keyboardListenerId)
 			keyboardListenerId = 0
@@ -149,12 +171,9 @@
 	})
 
 	onBackPress(() => {
-		if (helpVisible.value) {
-			helpVisible.value = false
-			return true
-		}
+		if (handleMobileBack()) return true
 		if (activeTab.value !== 'home') {
-			activeTab.value = 'home'
+			navigateToMobileTab('home')
 			return true
 		}
 		return false
@@ -179,7 +198,7 @@
 		right: -120px;
 		width: 360px;
 		height: 360px;
-		background-color: rgba(124, 156, 255, 0.12);
+		background-color: rgba(124, 156, 255, 0.1);
 	}
 
 	.tabs-ambient--bottom {
@@ -187,39 +206,13 @@
 		left: -140px;
 		width: 420px;
 		height: 420px;
-		background-color: rgba(66, 214, 164, 0.08);
+		background-color: rgba(66, 214, 164, 0.06);
 	}
 
 	.tabs-page-body {
 		flex: 1;
 		padding-left: 16px;
 		padding-right: 16px;
-	}
-
-	.tabs-header {
-		flex-direction: row;
-		align-items: center;
-		justify-content: space-between;
-		padding-bottom: 8px;
-	}
-
-	.tabs-header-copy {
-		flex: 1;
-	}
-
-	.tabs-eyebrow {
-		font-size: 11px;
-		font-weight: 600;
-		letter-spacing: 1.4px;
-		line-height: 16px;
-		color: #7C9CFF;
-	}
-
-	.tabs-title {
-		font-size: 26px;
-		font-weight: 700;
-		line-height: 34px;
-		color: #F4F7FC;
 	}
 
 	.tab-scroll {
@@ -229,85 +222,5 @@
 
 	.tab-content {
 		padding-bottom: 24px;
-	}
-
-	.tabs-card {
-		margin-bottom: 12px;
-	}
-
-	.tabs-card-title {
-		font-size: 18px;
-		font-weight: 700;
-		line-height: 26px;
-		color: #F4F7FC;
-	}
-
-	.tabs-card-body {
-		margin-top: 6px;
-		font-size: 14px;
-		line-height: 21px;
-		color: #A8B3C5;
-	}
-
-	.tabs-receipt {
-		margin-bottom: 12px;
-	}
-
-	.tabs-receipt-label {
-		font-size: 12px;
-		line-height: 18px;
-		color: #A8B3C5;
-	}
-
-	.tabs-receipt-value {
-		margin-top: 4px;
-		margin-bottom: 10px;
-		font-size: 22px;
-		font-weight: 700;
-		line-height: 30px;
-		color: #F4F7FC;
-	}
-
-	.tabs-sample {
-		padding: 16px;
-		margin-bottom: 8px;
-		border-radius: 16px;
-		background-color: rgba(220, 232, 255, 0.04);
-		border-width: 1px;
-		border-style: solid;
-		border-color: rgba(220, 232, 255, 0.08);
-	}
-
-	.tabs-sample-text {
-		font-size: 13px;
-		line-height: 19px;
-		color: #7D8AA2;
-	}
-
-	.sheet-copy {
-		font-size: 14px;
-		line-height: 22px;
-		color: #C7D5EA;
-		margin-bottom: 10px;
-	}
-
-	.sheet-input {
-		margin-top: 6px;
-		height: 48px;
-		padding: 0 14px;
-		border-radius: 12px;
-		border-width: 1px;
-		border-style: solid;
-		border-color: rgba(220, 232, 255, 0.24);
-		background-color: #0D1420;
-		color: #F4F7FC;
-		font-size: 15px;
-	}
-
-	.sheet-hint {
-		margin-top: 8px;
-		font-size: 12px;
-		line-height: 18px;
-		color: #7D8AA2;
 	}
 </style>

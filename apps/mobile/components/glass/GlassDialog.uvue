@@ -20,8 +20,10 @@
 </template>
 
 <script setup lang="ts">
+	import { onUnmounted, watch } from 'vue'
 	import GlassButton from './GlassButton.uvue'
 	import GlassSurface from './GlassSurface.uvue'
+	import { registerMobileBackHandler } from '../../state/mobile-overlays'
 
 	type Props = {
 		visible: boolean
@@ -41,6 +43,7 @@
 		confirmDisabled: false
 	})
 	const emit = defineEmits<{ confirm: []; cancel: [] }>()
+	let unregisterBack: (() => void) | null = null
 
 	function requestConfirm(): void {
 		if (props.busy || props.confirmDisabled) return
@@ -51,6 +54,24 @@
 		if (props.busy) return
 		emit('cancel')
 	}
+
+	function syncBackHandler(visible: boolean): void {
+		if (visible && unregisterBack === null) {
+			unregisterBack = registerMobileBackHandler(() => {
+				requestCancel()
+				return true
+			})
+		}
+		if (!visible && unregisterBack !== null) {
+			unregisterBack()
+			unregisterBack = null
+		}
+	}
+
+	watch(() => props.visible, syncBackHandler, { immediate: true })
+	onUnmounted(() => {
+		syncBackHandler(false)
+	})
 </script>
 
 <style>
