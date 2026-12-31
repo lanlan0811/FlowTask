@@ -1,35 +1,105 @@
 <template>
 	<view class="runs-tab">
-		<view class="runs-head">
-			<text class="runs-title">运行</text>
-			<GlassButton label="刷新运行" variant="secondary" @click="reload" />
-		</view>
-		<text class="runs-notice">仅展示 Core 权威认知会话与最近上报的只读快照；不代表进程存活，也不提供控制。</text>
+		<SectionHeader title="认知会话" meta="只读快照" action-label="刷新" @action="reload" />
+		<text class="runs-notice">仅展示 Core 权威认知会话与最近上报的只读快照；最近上报不代表进程存活，也不提供控制。</text>
 		<AppStateView v-if="showStateOnly" :kind="viewState" :title="failureTitle" :message="failureMessage" action-label="重新加载" @action="reload" />
 		<template v-else>
 			<text v-if="items.length === 0" class="runs-empty">暂无认知会话。</text>
-			<GlassCard v-for="item in items" :key="item.id" class="run-item">
-				<view class="run-row">
-					<text class="run-title">认知会话 {{ item.id.slice(0, 8) }}</text>
-					<GlassBadge :label="item.status" tone="info" />
+			<SolidSurface v-for="item in items" :key="item.id" class="run-item">
+				<view class="run-main" @click="openDetail(item.id)">
+					<view class="run-copy">
+						<text class="run-title">{{ sessionSummary(item) }}</text>
+						<text class="run-root">{{ rootTaskTitle() }}</text>
+						<text class="run-meta">{{ describeRecentReport(item.lastCycleAt) }}</text>
+					</view>
+					<view class="run-side">
+						<GlassBadge :label="cognitiveStatusLabel(item.status)" :tone="cognitiveStatusTone(item.status)" />
+						<image class="run-chevron" src="/static/icons/chevron-right.svg" mode="aspectFit"></image>
+					</view>
 				</view>
-				<text class="run-meta">根任务 {{ item.rootTaskId }} · 来源 {{ item.origin }} · 控制器 {{ item.controller }} · 修订 {{ item.revision }}</text>
-				<text class="run-meta">{{ describeRecentReport(item.lastCycleAt) }}</text>
-				<GlassButton label="查看只读详情" variant="secondary" @click="openDetail(item.id)" />
-			</GlassCard>
+				<view class="run-meta-row" @click="openDetail(item.id)">
+					<text class="run-meta">{{ presentCognitiveOrigin(item.origin) }} · {{ presentCognitiveController(item.controller) }}</text>
+					<text class="run-detail-link">查看只读详情</text>
+				</view>
+				<view class="tech-toggle" @click="toggleListTech(item.id)">
+					<text class="tech-toggle-label">技术详情</text>
+					<image
+						class="tech-toggle-icon"
+						:src="listTechOpenId === item.id ? '/static/icons/chevron-down.svg' : '/static/icons/chevron-right.svg'"
+						mode="aspectFit"
+					></image>
+				</view>
+				<view v-if="listTechOpenId === item.id" class="tech-body">
+					<text class="tech-line">会话 ID：{{ item.id }}</text>
+					<text class="tech-line">根任务 ID：{{ item.rootTaskId }}</text>
+					<text class="tech-line">修订：{{ item.revision }} · 目标版本：{{ item.goalEpoch }}</text>
+					<text class="tech-line">状态原始值：{{ item.status }}</text>
+					<text class="tech-line">来源原始值：{{ item.origin }} · 控制器原始值：{{ item.controller }}</text>
+				</view>
+			</SolidSurface>
 			<GlassButton v-if="nextCursor !== null" label="加载更多" variant="secondary" block @click="loadMore" />
 		</template>
+
 		<GlassSheet :visible="detailVisible" title="认知会话（只读）" subtitle="Core 权威快照" @close="detailVisible = false">
-			<AppStateView v-if="detailLoading" kind="loading" />
+			<AppStateView v-if="detailLoading" kind="loading" title="正在读取会话详情" />
 			<view v-else-if="detail !== null">
-				<text class="run-detail">状态 {{ detail.session.status }} · 修订 {{ detail.session.revision }} · 周期 {{ detail.cycleCount }} · 决策 {{ detail.decisionCount }}</text>
-				<text class="run-detail">{{ describeRecentReport(detail.state === null ? null : detail.state.dataUpdatedAt) }}</text>
-				<text v-if="detail.state !== null" class="run-detail">进度 {{ detail.state.progress.completed }}/{{ detail.state.progress.total }} · 最近活动 {{ detail.state.progress.lastActivityAt ?? '—' }}</text>
-				<text v-if="detail.state !== null" class="run-detail">当前任务 {{ detail.state.execution.currentTaskTitle ?? '—' }} · 最近上报 {{ detail.state.execution.lastReportedAt }}</text>
-				<text class="runs-subtitle">真实执行周期记录</text>
-				<text v-if="cycles.length === 0" class="run-detail">暂无周期记录。</text>
-				<text v-for="c in cycles" :key="c.id" class="run-detail">#{{ c.seq }} · {{ c.status }} · {{ c.startedAt }} · {{ c.decision ?? '—' }} · verifyOk={{ c.verifyOk !== false }}</text>
+				<text class="runs-notice">最近上报，不代表进程存活；本页仅展示只读快照。</text>
+
+				<SectionHeader title="会话状态" />
+				<SolidSurface class="detail-card">
+					<view class="detail-status-row">
+						<text class="run-title">{{ sessionSummary(detail.session) }}</text>
+						<GlassBadge :label="cognitiveStatusLabel(detail.session.status)" :tone="cognitiveStatusTone(detail.session.status)" />
+					</view>
+					<text class="run-detail">来源：{{ presentCognitiveOrigin(detail.session.origin) }} · 控制器：{{ presentCognitiveController(detail.session.controller) }}</text>
+					<text class="run-detail">{{ describeRecentReport(detail.state === null ? null : detail.state.dataUpdatedAt) }}</text>
+				</SolidSurface>
+
+				<SectionHeader title="周期与决策" />
+				<SolidSurface class="detail-card">
+					<text class="run-detail">已记录执行周期 {{ detail.cycleCount }} 次 · 决策 {{ detail.decisionCount }} 次</text>
+				</SolidSurface>
+
+				<SectionHeader title="进度" />
+				<SolidSurface class="detail-card">
+					<text v-if="hasState" class="run-detail">{{ progressSummary() }}</text>
+					<text v-if="hasState" class="run-detail">{{ progressBreakdown() }}</text>
+					<text v-if="hasState" class="run-detail">{{ progressLastActivity() }}</text>
+					<text v-if="!hasState" class="run-detail">暂无进度上报。</text>
+				</SolidSurface>
+
+				<SectionHeader title="当前任务" />
+				<SolidSurface class="detail-card">
+					<text v-if="hasState" class="run-detail">{{ currentTaskTitle() }}</text>
+					<text v-if="hasState" class="run-detail">{{ currentTaskReportedAt() }}</text>
+					<text v-if="hasState && currentTaskWaitReason().length > 0" class="run-detail">{{ currentTaskWaitReason() }}</text>
+					<text v-if="hasState" class="run-detail">{{ currentTaskRetries() }}</text>
+					<text v-if="!hasState" class="run-detail">暂无执行快照。</text>
+				</SolidSurface>
+
+				<SectionHeader title="真实执行周期记录" :meta="cycles.length.toString() + ' 条'" />
+				<text v-if="cycles.length === 0" class="runs-empty">暂无周期记录。</text>
+				<SolidSurface v-for="c in cycles" :key="c.id" class="detail-card">
+					<view class="detail-status-row">
+						<text class="run-title">第 {{ c.seq }} 次执行</text>
+						<GlassBadge :label="cycleStatusLabel(c.status)" :tone="cycleStatusTone(c.status)" />
+					</view>
+					<text class="run-detail">开始：{{ formatLocalDateTime(c.startedAt) }} · 尝试 {{ c.attempt }}</text>
+					<text class="run-detail">决策：{{ decisionLabel(c.decision) }} · 校验：{{ presentBoolean(c.verifyOk, '通过', '未通过') }}</text>
+					<text v-if="c.decisionReason !== null && c.decisionReason.length > 0" class="run-detail">决策原因：{{ c.decisionReason }}</text>
+				</SolidSurface>
+
+				<SectionHeader title="技术详情" :action-label="detailTechOpen ? '收起' : '展开'" @action="toggleDetailTech" />
+				<SolidSurface v-if="detailTechOpen" class="detail-card">
+					<text class="run-detail">会话 ID：{{ detail.session.id }}</text>
+					<text class="run-detail">根任务 ID：{{ detail.session.rootTaskId }}</text>
+					<text class="run-detail">修订：{{ detail.session.revision }} · 目标版本：{{ detail.session.goalEpoch }}</text>
+					<text class="run-detail">状态原始值：{{ detail.session.status }} · 来源原始值：{{ detail.session.origin }} · 控制器原始值：{{ detail.session.controller }}</text>
+					<text v-if="detail.state !== null" class="run-detail">快照更新时间：{{ detail.state.dataUpdatedAt }}</text>
+					<text v-for="c in cycles" :key="'tech-' + c.id" class="run-detail">周期 #{{ c.seq }} · 状态 {{ c.status }} · 决策 {{ c.decision ?? '无' }} · 触发 {{ c.triggerKind }} · verifyOk={{ c.verifyOk }} · 开始 {{ c.startedAt }} · 结束 {{ c.finishedAt }}</text>
+				</SolidSurface>
 			</view>
+			<AppStateView v-else kind="empty" title="未找到会话详情" message="该认知会话可能已不可访问。" />
 		</GlassSheet>
 	</view>
 </template>
@@ -39,10 +109,19 @@
 	import AppStateView from '../state/AppStateView.uvue'
 	import GlassBadge from '../glass/GlassBadge.uvue'
 	import GlassButton from '../glass/GlassButton.uvue'
-	import GlassCard from '../glass/GlassCard.uvue'
 	import GlassSheet from '../glass/GlassSheet.uvue'
+	import SolidSurface from '../glass/SolidSurface.uvue'
+	import SectionHeader from '../ui/SectionHeader.uvue'
+	import { formatLocalDateTime } from '../../services/format'
+	import {
+		presentBoolean,
+		presentCognitiveController,
+		presentCognitiveOrigin,
+		presentCognitiveStatus
+	} from '../../services/mobile-presenters'
 	import { presentMobileFailure } from '../../services/mobile-view-state'
 	import type { MobileViewState } from '../../services/mobile-view-state'
+	import type { BadgeTone } from '../../theme/tokens'
 	import type { MobileCognitiveCycle, MobileCognitiveSession, MobileCognitiveSessionDetail } from '../../contracts/mobile-contracts'
 	import { describeRecentReport } from '../../services/cognitive-service'
 	import { loadCognitiveCyclesData, loadCognitiveSessionDetailData, loadCognitiveSessionsData } from '../../services/native-runtime'
@@ -54,7 +133,11 @@
 	const detailVisible = ref(false); const detailLoading = ref(false)
 	const detail = ref<MobileCognitiveSessionDetail | null>(null)
 	const cycles = ref<MobileCognitiveCycle[]>([])
+	const listTechOpenId = ref('')
+	const detailTechOpen = ref(false)
 	const showStateOnly = computed(() => viewState.value === 'loading' || viewState.value === 'error' || viewState.value === 'offline' || viewState.value === 'permission_denied')
+	const hasState = computed(() => detail.value !== null && detail.value.state !== null)
+
 	function applyFailure(f: { code: string; title: string; message: string }): void { const p = presentMobileFailure(f as never); failureTitle.value = p.title; failureMessage.value = p.message }
 	async function reload(): Promise<void> {
 		const r = await loadCognitiveSessionsData()
@@ -68,23 +151,113 @@
 	}
 	async function openDetail(id: string): Promise<void> {
 		detailVisible.value = true; detailLoading.value = true; detail.value = null; cycles.value = []
+		detailTechOpen.value = false
 		const r = await loadCognitiveSessionDetailData(id); detailLoading.value = false; detail.value = r.detail
 		if (r.failure !== null) applyFailure(r.failure)
 		const c = await loadCognitiveCyclesData(id); cycles.value = c.page === null ? [] : c.page.items
 	}
+
+	function cognitiveStatusLabel(status: string): string {
+		return presentCognitiveStatus(status).label
+	}
+	function cognitiveStatusTone(status: string): BadgeTone {
+		return presentCognitiveStatus(status).tone
+	}
+	function sessionSummary(item: MobileCognitiveSession): string {
+		const title = item.objective.title.trim()
+		return title.length > 0 ? title : '未命名认知会话'
+	}
+	/** 当前移动契约没有根任务标题字段；主行只显示中文占位，UUID 仅进入技术详情。 */
+	function rootTaskTitle(): string {
+		return '根任务'
+	}
+	function cycleStatusLabel(status: string): string {
+		if (status === 'completed') return '已完成'
+		if (status === 'failed') return '失败'
+		return '未知状态'
+	}
+	function cycleStatusTone(status: string): BadgeTone {
+		if (status === 'completed') return 'success'
+		if (status === 'failed') return 'danger'
+		return 'neutral'
+	}
+	function decisionLabel(decision: string | null): string {
+		if (decision === null) return '无决策'
+		if (decision === 'continue') return '继续'
+		if (decision === 'wait') return '等待'
+		if (decision === 'retry') return '重试'
+		if (decision === 'reassess') return '重新评估'
+		if (decision === 'escalate') return '升级处理'
+		if (decision === 'halt') return '停止'
+		if (decision === 'complete') return '完成'
+		return '未知决策'
+	}
+	function formatPercent(ratio: number): string {
+		return Math.round(ratio * 100).toString() + '%'
+	}
+	function progressSummary(): string {
+		if (detail.value === null || detail.value.state === null) return ''
+		const progress = detail.value.state.progress
+		return '已完成 ' + progress.completed.toString() + ' / 总计 ' + progress.total.toString() + ' · 完成率 ' + formatPercent(progress.completionRatio)
+	}
+	function progressBreakdown(): string {
+		if (detail.value === null || detail.value.state === null) return ''
+		const progress = detail.value.state.progress
+		return '待处理 ' + progress.pending.toString() + ' · 进行中 ' + progress.inProgress.toString() + ' · 阻塞 ' + progress.blocked.toString()
+	}
+	function progressLastActivity(): string {
+		if (detail.value === null || detail.value.state === null) return ''
+		return '最近活动：' + formatLocalDateTime(detail.value.state.progress.lastActivityAt ?? '')
+	}
+	function currentTaskTitle(): string {
+		if (detail.value === null || detail.value.state === null) return ''
+		const title = detail.value.state.execution.currentTaskTitle
+		return title === null || title.length === 0 ? '暂无当前任务' : title
+	}
+	function currentTaskReportedAt(): string {
+		if (detail.value === null || detail.value.state === null) return ''
+		return '最近上报：' + formatLocalDateTime(detail.value.state.execution.lastReportedAt)
+	}
+	function currentTaskWaitReason(): string {
+		if (detail.value === null || detail.value.state === null) return ''
+		const reason = detail.value.state.waitReasonText
+		return reason === null || reason.length === 0 ? '' : '等待原因：' + reason
+	}
+	function currentTaskRetries(): string {
+		if (detail.value === null || detail.value.state === null) return ''
+		const execution = detail.value.state.execution
+		return '重试 ' + execution.retriesUsed.toString() + ' / ' + execution.maxRetries.toString()
+	}
+	function toggleListTech(id: string): void {
+		listTechOpenId.value = listTechOpenId.value === id ? '' : id
+	}
+	function toggleDetailTech(): void {
+		detailTechOpen.value = !detailTechOpen.value
+	}
+
 	onMounted(() => { void reload() })
 </script>
 
 <style>
 	.runs-tab { flex-direction: column; }
-	.runs-head { flex-direction: row; align-items: center; justify-content: space-between; }
-	.runs-title { font-size: 18px; font-weight: 700; color: #F4F7FC; }
-	.runs-notice { margin: 6px 0; font-size: 12px; line-height: 18px; color: #A8B3C5; }
-	.runs-empty { font-size: 13px; color: #A8B3C5; }
-	.run-item { padding: 12px 14px; margin-bottom: 8px; }
-	.run-row { flex-direction: row; align-items: center; justify-content: space-between; }
-	.run-title { font-size: 15px; font-weight: 600; color: #F4F7FC; }
+	.runs-notice { margin-bottom: 10px; font-size: 12px; line-height: 18px; color: #A8B3C5; }
+	.runs-empty { margin-top: 8px; font-size: 13px; line-height: 20px; color: #A8B3C5; }
+	.run-item { margin-bottom: 12px; }
+	.run-main { flex-direction: row; align-items: flex-start; justify-content: space-between; }
+	.run-copy { flex: 1; padding-right: 10px; }
+	.run-title { font-size: 15px; font-weight: 600; line-height: 22px; color: #F4F7FC; }
+	.run-root { margin-top: 4px; font-size: 13px; line-height: 20px; color: #C7D5EA; }
 	.run-meta { margin-top: 3px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.run-side { flex-direction: row; align-items: center; }
+	.run-chevron { width: 18px; height: 18px; margin-left: 6px; }
+	.run-meta-row { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 6px; }
+	.run-detail-link { font-size: 13px; line-height: 20px; color: #9DB8FF; }
+	.tech-toggle { flex-direction: row; align-items: center; justify-content: flex-end; min-height: 48px; }
+	.tech-toggle-label { font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.tech-toggle-icon { width: 16px; height: 16px; margin-left: 4px; }
+	.tech-body { padding: 10px 12px; border-radius: 12px; border-width: 1px; border-style: solid; border-color: rgba(220, 232, 255, 0.08); background-color: #0D1420; }
+	.tech-line { margin-top: 3px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.detail-card { margin-bottom: 10px; }
+	.detail-status-row { flex-direction: row; align-items: center; justify-content: space-between; }
 	.run-detail { margin-top: 4px; font-size: 13px; line-height: 20px; color: #A8B3C5; }
-	.runs-subtitle { margin-top: 10px; font-size: 15px; font-weight: 700; color: #F4F7FC; }
 </style>

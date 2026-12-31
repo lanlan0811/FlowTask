@@ -16,7 +16,13 @@ describe('M4-02 动态聚合页面', () => {
 	})
 	it('动态 Tab 覆盖分页/空/错误/离线/权限与只读详情，无写操作入口', () => {
 		const ui = fs.readFileSync(path.join(mobileDir, 'components', 'activity', 'ActivityTab.uvue'), 'utf8')
-		for (const token of ['loadActivityData', 'nextCursor', '加载更多', '查看关联详情', 'AppStateView', 'StateBanner', 'countNewActivity', '有新动态']) expect(ui, token).toContain(token)
+		for (const token of [
+			'loadActivityData', 'nextCursor', '加载更多', 'openDetail(item)', 'AppStateView', 'StateBanner',
+			'countNewActivity', 'mergeActivityPages', '有新动态', 'SectionHeader', 'SolidSurface',
+			'presentActivityCategory', '技术详情', 'activity-timeline', 'timeline-line', 'timeline-rail'
+		]) expect(ui, token).toContain(token)
+		expect(ui).not.toContain('查看关联详情')
+		expect(ui).not.toContain('<GlassCard')
 		for (const banned of ['新建', '编辑', '删除', '提交', '验收']) expect(ui).not.toContain(banned)
 		expect(fs.readFileSync(path.join(mobileDir, 'pages', 'tabs', 'index.uvue'), 'utf8')).toContain('<ActivityTab />')
 		const s = fs.readFileSync(path.join(mobileDir, 'services', 'activity-service.ts'), 'utf8')

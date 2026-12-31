@@ -1,33 +1,71 @@
 <template>
 	<view class="activity-tab">
-		<view class="activity-head">
-			<text class="activity-title">动态</text>
-			<GlassButton label="刷新动态" variant="secondary" @click="reload" />
-		</view>
+		<SectionHeader title="活动时间线" meta="只读" action-label="刷新" @action="reload" />
 		<StateBanner v-if="newHint > 0" kind="stale" :message="'有新动态 ' + newHint + ' 条，下拉或点刷新查看'" action-label="刷新动态" @action="reload" />
 		<AppStateView v-if="showStateOnly" :kind="viewState" :title="failureTitle" :message="failureMessage" action-label="重新加载" @action="reload" />
 		<template v-else>
 			<text v-if="items.length === 0" class="activity-empty">暂无动态记录。</text>
-			<GlassCard v-for="item in items" :key="item.id" class="activity-item">
-				<view class="activity-title-row">
-					<GlassBadge :label="activityCategoryLabel(item.category)" tone="info" />
-					<text class="activity-time">{{ formatLocalTime(item.occurredAt) }}</text>
+			<view v-else class="activity-timeline">
+				<view v-for="(item, index) in items" :key="item.id" class="timeline-item">
+					<view class="timeline-rail">
+						<view class="timeline-icon-shell">
+							<image class="timeline-icon" :src="categoryIcon(item.category)" mode="aspectFit"></image>
+						</view>
+						<view v-if="index < items.length - 1" class="timeline-line"></view>
+					</view>
+					<SolidSurface class="timeline-card">
+						<view class="timeline-main" @click="openDetail(item)">
+							<view class="timeline-head">
+								<text class="timeline-category">{{ categoryLabel(item.category) }}</text>
+								<text class="timeline-time">{{ formatLocalTime(item.occurredAt) }}</text>
+							</view>
+							<text class="timeline-summary">{{ item.summary }}</text>
+						</view>
+						<view class="tech-toggle" @click="toggleTech(item.id)">
+							<text class="tech-toggle-label">技术详情</text>
+							<image
+								class="tech-toggle-icon"
+								:src="techOpenId === item.id ? '/static/icons/chevron-down.svg' : '/static/icons/chevron-right.svg'"
+								mode="aspectFit"
+							></image>
+						</view>
+						<view v-if="techOpenId === item.id" class="tech-body">
+							<text class="tech-line">动作：{{ item.action }}</text>
+							<text class="tech-line">关联实体：{{ item.entityId }}</text>
+							<text class="tech-line">来源：{{ item.source }}</text>
+							<text class="tech-line">记录 ID：{{ item.id }}</text>
+							<text class="tech-line">关联任务：{{ item.taskId === null ? '无' : item.taskId }}</text>
+							<text class="tech-line">原始时间：{{ item.occurredAt }}</text>
+						</view>
+					</SolidSurface>
 				</view>
-				<text class="activity-summary">{{ item.summary }}</text>
-				<text class="activity-meta">{{ item.action }} · 来源 {{ item.source }}</text>
-				<GlassButton label="查看关联详情" variant="secondary" @click="openDetail(item)" />
-			</GlassCard>
+			</view>
 			<GlassButton v-if="nextCursor !== null" label="加载更多" variant="secondary" block :disabled="loadingMore" @click="loadMore" />
 			<text class="activity-footnote">仅展示 Core 权威活动历史，按当前设备权限裁剪；无写操作入口。</text>
 		</template>
+
 		<GlassSheet :visible="detailVisible" :title="detailTitle" subtitle="动态关联详情（只读）" @close="detailVisible = false">
-			<text class="activity-detail-line">类型：{{ detailItem === null ? '' : activityCategoryLabel(detailItem.category) }}</text>
-			<text class="activity-detail-line">动作：{{ detailItem === null ? '' : detailItem.action }}</text>
-			<text class="activity-detail-line">摘要：{{ detailItem === null ? '' : detailItem.summary }}</text>
-			<text class="activity-detail-line">关联实体：{{ detailItem === null ? '' : detailItem.entityId }}</text>
-			<text class="activity-detail-line">关联任务：{{ detailItem === null || detailItem.taskId === null ? '—' : detailItem.taskId }}</text>
-			<text class="activity-detail-line">时间：{{ detailItem === null ? '' : formatLocalDateTime(detailItem.occurredAt) }}</text>
-			<text class="activity-detail-line">来源：{{ detailItem === null ? '' : detailItem.source }}</text>
+			<view v-if="detailItem !== null">
+				<SectionHeader title="动态摘要" />
+				<SolidSurface class="activity-detail-card">
+					<view class="timeline-head">
+						<text class="timeline-category">{{ categoryLabel(detailItem.category) }}</text>
+						<text class="timeline-time">{{ formatLocalDateTime(detailItem.occurredAt) }}</text>
+					</view>
+					<text class="activity-detail-summary">{{ detailItem.summary }}</text>
+					<text class="activity-detail-line">来源：{{ sourceLabel(detailItem.source) }}</text>
+					<text class="activity-detail-line">关联任务：{{ detailItem.taskId === null ? '无' : '已关联任务' }}</text>
+				</SolidSurface>
+				<SectionHeader title="技术详情" :action-label="detailTechOpen ? '收起' : '展开'" @action="toggleDetailTech" />
+				<SolidSurface v-if="detailTechOpen" class="activity-detail-card">
+					<text class="activity-detail-line">动作：{{ detailItem.action }}</text>
+					<text class="activity-detail-line">关联实体：{{ detailItem.entityId }}</text>
+					<text class="activity-detail-line">来源：{{ detailItem.source }}</text>
+					<text class="activity-detail-line">记录 ID：{{ detailItem.id }}</text>
+					<text class="activity-detail-line">关联任务：{{ detailItem.taskId === null ? '无' : detailItem.taskId }}</text>
+					<text class="activity-detail-line">原始时间：{{ detailItem.occurredAt }}</text>
+				</SolidSurface>
+			</view>
 		</GlassSheet>
 	</view>
 </template>
@@ -36,15 +74,16 @@
 	import { computed, onMounted, ref } from 'vue'
 	import AppStateView from '../state/AppStateView.uvue'
 	import StateBanner from '../state/StateBanner.uvue'
-	import GlassBadge from '../glass/GlassBadge.uvue'
 	import GlassButton from '../glass/GlassButton.uvue'
-	import GlassCard from '../glass/GlassCard.uvue'
 	import GlassSheet from '../glass/GlassSheet.uvue'
+	import SolidSurface from '../glass/SolidSurface.uvue'
+	import SectionHeader from '../ui/SectionHeader.uvue'
 	import { formatLocalDateTime, formatLocalTime } from '../../services/format'
+	import { presentActivityCategory, presentSource } from '../../services/mobile-presenters'
 	import { presentMobileFailure } from '../../services/mobile-view-state'
 	import type { MobileViewState } from '../../services/mobile-view-state'
 	import type { MobileActivityItem } from '../../contracts/mobile-contracts'
-	import { activityCategoryLabel, countNewActivity, mergeActivityPages } from '../../services/activity-service'
+	import { countNewActivity, mergeActivityPages } from '../../services/activity-service'
 	import { loadActivityData } from '../../services/native-runtime'
 
 	const viewState = ref<MobileViewState>('loading')
@@ -58,6 +97,8 @@
 	const detailTitle = computed(() => detailItem.value === null ? '动态详情' : detailItem.value.summary)
 	const showStateOnly = computed(() => viewState.value === 'loading' || viewState.value === 'error' || viewState.value === 'offline' || viewState.value === 'permission_denied')
 	const knownIds = ref<string[]>([])
+	const techOpenId = ref('')
+	const detailTechOpen = ref(false)
 
 	function applyFailure(f: { code: string; title: string; message: string }): void { const p = presentMobileFailure(f as never); failureTitle.value = p.title; failureMessage.value = p.message }
 	async function reload(): Promise<void> {
@@ -78,20 +119,37 @@
 		items.value = mergeActivityPages(items.value, r.items)
 		nextCursor.value = r.nextCursor
 	}
-	function openDetail(item: MobileActivityItem): void { detailItem.value = item; detailVisible.value = true }
+	function categoryLabel(category: string): string { return presentActivityCategory(category).label }
+	function categoryIcon(category: string): string { return presentActivityCategory(category).icon }
+	function sourceLabel(source: string): string { return presentSource(source) }
+	function openDetail(item: MobileActivityItem): void { detailItem.value = item; detailVisible.value = true; detailTechOpen.value = false }
+	function toggleTech(id: string): void { techOpenId.value = techOpenId.value === id ? '' : id }
+	function toggleDetailTech(): void { detailTechOpen.value = !detailTechOpen.value }
 	onMounted(() => { void reload() })
 </script>
 
 <style>
 	.activity-tab { flex-direction: column; }
-	.activity-head { flex-direction: row; align-items: center; justify-content: space-between; }
-	.activity-title { font-size: 18px; font-weight: 700; color: #F4F7FC; }
-	.activity-empty { margin-top: 12px; font-size: 13px; color: #A8B3C5; }
-	.activity-item { padding: 12px 14px; margin-top: 8px; }
-	.activity-title-row { flex-direction: row; align-items: center; justify-content: space-between; }
-	.activity-time { font-size: 12px; color: #7D8AA2; }
-	.activity-summary { margin-top: 5px; font-size: 14px; line-height: 21px; color: #F4F7FC; }
-	.activity-meta { margin-top: 3px; font-size: 12px; color: #7D8AA2; }
-	.activity-footnote { margin-top: 8px; font-size: 12px; color: #7D8AA2; text-align: center; }
+	.activity-empty { margin-top: 8px; font-size: 13px; line-height: 20px; color: #A8B3C5; }
+	.activity-timeline { flex-direction: column; }
+	.timeline-item { flex-direction: row; align-items: stretch; }
+	.timeline-rail { width: 40px; align-items: center; padding-top: 8px; }
+	.timeline-icon-shell { width: 34px; height: 34px; align-items: center; justify-content: center; border-radius: 17px; border-width: 1px; border-style: solid; border-color: rgba(220, 232, 255, 0.14); background-color: #172132; }
+	.timeline-icon { width: 18px; height: 18px; }
+	.timeline-line { flex: 1; width: 2px; margin-top: 4px; background-color: rgba(220, 232, 255, 0.12); }
+	.timeline-card { flex: 1; margin-bottom: 12px; padding: 12px 14px; }
+	.timeline-main { min-height: 48px; }
+	.timeline-head { flex-direction: row; align-items: center; justify-content: space-between; }
+	.timeline-category { font-size: 12px; font-weight: 600; line-height: 18px; color: #9DB8FF; }
+	.timeline-time { font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.timeline-summary { margin-top: 6px; font-size: 15px; line-height: 23px; color: #F4F7FC; }
+	.tech-toggle { flex-direction: row; align-items: center; justify-content: flex-end; min-height: 48px; }
+	.tech-toggle-label { font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.tech-toggle-icon { width: 16px; height: 16px; margin-left: 4px; }
+	.tech-body { padding: 10px 12px; border-radius: 12px; border-width: 1px; border-style: solid; border-color: rgba(220, 232, 255, 0.08); background-color: #0D1420; }
+	.tech-line { margin-top: 3px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.activity-footnote { margin-top: 8px; font-size: 12px; line-height: 18px; color: #7D8AA2; text-align: center; }
+	.activity-detail-card { margin-bottom: 10px; }
+	.activity-detail-summary { margin-top: 6px; font-size: 15px; line-height: 23px; color: #F4F7FC; }
 	.activity-detail-line { margin-top: 4px; font-size: 13px; line-height: 20px; color: #A8B3C5; }
 </style>

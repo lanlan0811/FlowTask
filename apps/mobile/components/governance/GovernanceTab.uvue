@@ -1,47 +1,210 @@
 <template>
 	<view class="gov-tab">
-		<text class="gov-title">Delivery Gate 与审计（只读）</text>
+		<SectionHeader
+			title="交付门禁"
+			meta="只读"
+			:action-label="selectedRootId.length > 0 ? '更换根任务' : '选择根任务'"
+			@action="openPicker"
+		/>
 		<text class="gov-notice">仅展示 Core 权威受限查询结果；本页不提供任何管理入口。</text>
-		<view class="gov-row">
-			<input class="gov-input" v-model="taskIdInput" placeholder="输入根任务 ID 查看 Gate" />
-			<GlassButton label="查看 Gate" variant="secondary" @click="loadGate" />
-		</view>
+
+		<SolidSurface v-if="selectedRootId.length === 0" class="gov-card">
+			<text class="gov-card-title">尚未选择根任务</text>
+			<text class="gov-meta">从现有任务中选择根任务，自动带出任务标识与修订，无需手填。</text>
+			<GlassButton label="选择根任务" variant="primary" block @click="openPicker" />
+		</SolidSurface>
+		<SolidSurface v-else class="gov-card">
+			<view class="gov-selected-row">
+				<view class="gov-selected-copy">
+					<text class="gov-card-title">{{ selectedRootTitle.length > 0 ? selectedRootTitle : '已选根任务' }}</text>
+					<text class="gov-meta">当前修订 {{ selectedRootRevision }} · 查询范围仅限该根任务</text>
+				</view>
+				<GlassButton label="更换" variant="secondary" @click="openPicker" />
+			</view>
+		</SolidSurface>
+
 		<StateBanner v-if="gateMessage.length > 0" kind="stale" :message="gateMessage" />
+
 		<view v-if="overview !== null">
-			<GlassCard class="gov-card">
-				<text class="gov-line">根任务 {{ overview.rootTitle ?? overview.rootTaskId }} · 根存在 {{ overview.rootExists }}</text>
-				<text class="gov-line">enforced {{ overview.enforced }} · profile {{ overview.profile ?? '—' }} · workspaceBound {{ overview.workspaceBound }}</text>
-				<text class="gov-line">readiness {{ overview.readiness.ready }} · completionAllowed {{ overview.completionAllowed }} · snapshotMatches {{ overview.snapshotMatches }} · revalidationRequired {{ overview.revalidationRequired }}</text>
-				<text class="gov-line">counts 必需{{ overview.counts.required }} / 总{{ overview.counts.total }} / 通过{{ overview.counts.passed }} / 失败{{ overview.counts.failed }} / 阻塞{{ overview.counts.blocked }} / 待处理{{ overview.counts.pending }} / 运行{{ overview.counts.running }} / 跳过{{ overview.counts.skipped }}</text>
-				<text class="gov-line">blockingCodes {{ overview.blockingCodes.join('、') }}</text>
-			</GlassCard>
-			<GlassCard v-for="run in runs" :key="run.id" class="gov-card">
-				<text class="gov-line">Run {{ run.id }} · {{ run.status }} · outcome {{ run.outcome ?? '—' }} · attempt {{ run.attempt }} · revision {{ run.revision }}</text>
-				<text class="gov-line">snapshot {{ run.snapshotHash }} · policyVersion {{ run.policyVersion }}</text>
-				<GlassButton label="查看 Gate 运行详情" variant="secondary" @click="openRun(run.id)" />
-			</GlassCard>
-			<GlassSheet :visible="runVisible" title="Gate 运行详情（只读）" @close="runVisible = false">
-				<text v-if="runDetail !== null" class="gov-line">checks {{ runDetail.checks.length }} · evidence {{ runDetail.evidence.length }} · executions {{ runDetail.executions.length }} · repairs {{ runDetail.repairs.length }}</text>
-				<text v-for="check in detailChecks" :key="check.id" class="gov-line">{{ check.checkKey }} · {{ check.status }} · required {{ check.required }} · {{ check.title }}</text>
-			</GlassSheet>
+			<SectionHeader title="Gate 概览" />
+			<SolidSurface class="gov-card">
+				<view class="gov-status-row">
+					<text class="gov-card-title">{{ gateRootTitle }}</text>
+					<GlassBadge :label="gateStatus.label" :tone="gateStatus.tone" />
+				</view>
+				<text class="gov-line">强制执行：{{ presentBoolean(overview.enforced, '是', '否') }} · 工作区绑定：{{ presentBoolean(overview.workspaceBound, '是', '否') }}</text>
+				<text class="gov-line">完成允许：{{ presentBoolean(overview.completionAllowed, '是', '否') }} · 快照一致：{{ presentBoolean(overview.snapshotMatches, '是', '否') }}</text>
+				<text class="gov-line">需要重新验证：{{ presentBoolean(overview.revalidationRequired, '是', '否') }} · 就绪：{{ presentBoolean(overview.readiness.ready, '是', '否') }}</text>
+				<text class="gov-line">根任务存在：{{ presentBoolean(overview.rootExists, '是', '否') }} · 交付策略：{{ profileLabel(overview.profile) }}</text>
+				<text class="gov-line">必需检查 {{ overview.counts.required }} 项 · 共 {{ overview.counts.total }} 项</text>
+				<text class="gov-line">通过 {{ overview.counts.passed }} · 失败 {{ overview.counts.failed }} · 阻塞 {{ overview.counts.blocked }} · 待处理 {{ overview.counts.pending }} · 运行中 {{ overview.counts.running }} · 跳过 {{ overview.counts.skipped }}</text>
+				<text class="gov-line">当前阻塞项 {{ blockingCount }} 项</text>
+				<view class="tech-toggle" @click="toggleGateTech">
+					<text class="tech-toggle-label">技术详情</text>
+					<image
+						class="tech-toggle-icon"
+						:src="gateTechOpen ? '/static/icons/chevron-down.svg' : '/static/icons/chevron-right.svg'"
+						mode="aspectFit"
+					></image>
+				</view>
+				<view v-if="gateTechOpen" class="tech-body">
+					<text v-for="line in gateTechLines" :key="line" class="tech-line">{{ line }}</text>
+				</view>
+			</SolidSurface>
+
+			<SectionHeader title="Gate 运行记录" :meta="runs.length.toString() + ' 条'" />
+			<text v-if="runs.length === 0" class="gov-empty">暂无 Gate 运行记录。</text>
+			<SolidSurface v-for="run in runs" :key="run.id" class="gov-card">
+				<view class="gov-run-main" @click="openRun(run.id)">
+					<view class="gov-run-copy">
+						<view class="gov-badge-row">
+							<GlassBadge class="gov-badge" :label="gateStatusLabel(run.status)" :tone="gateStatusTone(run.status)" />
+							<GlassBadge :label="gateOutcomeLabel(run.outcome)" :tone="gateOutcomeTone(run.outcome)" />
+						</view>
+						<text class="gov-meta">{{ gateRunSummary(run) }}</text>
+					</view>
+					<image class="gov-chevron" src="/static/icons/chevron-right.svg" mode="aspectFit"></image>
+				</view>
+				<view class="tech-toggle" @click="toggleRunTech(run.id)">
+					<text class="tech-toggle-label">技术详情</text>
+					<image
+						class="tech-toggle-icon"
+						:src="runTechOpenId === run.id ? '/static/icons/chevron-down.svg' : '/static/icons/chevron-right.svg'"
+						mode="aspectFit"
+					></image>
+				</view>
+				<view v-if="runTechOpenId === run.id" class="tech-body">
+					<text class="tech-line">运行 ID：{{ run.id }}</text>
+					<text class="tech-line">根任务 ID：{{ run.rootTaskId }}</text>
+					<text class="tech-line">会话 ID：{{ run.sessionId === null ? '无' : run.sessionId }}</text>
+					<text class="tech-line">修订：{{ run.revision }} · 尝试：{{ run.attempt }} · 策略版本：{{ run.policyVersion }}</text>
+					<text class="tech-line">状态原始值：{{ run.status }} · 结论原始值：{{ run.outcome === null ? '无' : run.outcome }} · 配置原始值：{{ run.profile }}</text>
+					<text class="tech-line">快照哈希：{{ run.snapshotHash }}</text>
+					<text class="tech-line">创建：{{ run.createdAt }} · 开始：{{ run.startedAt === null ? '无' : run.startedAt }} · 完成：{{ run.completedAt === null ? '无' : run.completedAt }}</text>
+					<text v-if="run.invalidatedAt !== null" class="tech-line">失效时间：{{ run.invalidatedAt }} · 原因：{{ run.invalidationReason === null ? '无' : run.invalidationReason }}</text>
+				</view>
+			</SolidSurface>
 		</view>
-		<text class="gov-subtitle">审计历史</text>
+
+		<SectionHeader title="审计历史" meta="只读" action-label="刷新" @action="reloadAudit" />
 		<AppStateView v-if="auditState === 'loading' || auditState === 'error' || auditState === 'offline' || auditState === 'permission_denied'" :kind="auditState" action-label="重新加载" @action="reloadAudit" />
 		<template v-else>
-			<text v-if="auditItems.length === 0" class="gov-line">暂无审计记录。</text>
-			<GlassCard v-for="item in auditItems" :key="item.id" class="gov-card">
-				<text class="gov-line">{{ item.action }} · {{ item.entityType }} · {{ item.createdAt }}</text>
-				<text class="gov-line">来源 {{ item.source }} · 操作者 {{ item.actor }} · {{ item.summary }}</text>
-				<GlassButton label="查看审计详情" variant="secondary" @click="openAudit(item.id)" />
-			</GlassCard>
+			<text v-if="auditItems.length === 0" class="gov-empty">暂无审计记录。</text>
+			<SolidSurface v-for="item in auditItems" :key="item.id" class="gov-card">
+				<view class="gov-audit-main" @click="openAudit(item.id)">
+					<view class="gov-audit-copy">
+						<text class="gov-audit-title">{{ auditActionLabel(item.action) }} · {{ entityTypeLabel(item.entityType) }}</text>
+						<text class="gov-audit-summary">{{ item.summary }}</text>
+						<text class="gov-meta">来源 {{ sourceLabel(item.source) }} · 操作者 {{ item.actor }} · {{ formatLocalDateTime(item.createdAt) }}</text>
+					</view>
+					<image class="gov-chevron" src="/static/icons/chevron-right.svg" mode="aspectFit"></image>
+				</view>
+				<view class="tech-toggle" @click="toggleAuditTech(item.id)">
+					<text class="tech-toggle-label">技术详情</text>
+					<image
+						class="tech-toggle-icon"
+						:src="auditTechOpenId === item.id ? '/static/icons/chevron-down.svg' : '/static/icons/chevron-right.svg'"
+						mode="aspectFit"
+					></image>
+				</view>
+				<view v-if="auditTechOpenId === item.id" class="tech-body">
+					<text class="tech-line">审计 ID：{{ item.id }}</text>
+					<text class="tech-line">实体：{{ item.entityType }} · {{ item.entityId }}</text>
+					<text class="tech-line">动作：{{ item.action }} · 来源：{{ item.source }}</text>
+					<text class="tech-line">操作者：{{ item.actor }}</text>
+					<text class="tech-line">记录时间：{{ item.createdAt }}</text>
+				</view>
+			</SolidSurface>
 			<GlassButton v-if="auditCursor !== null" label="加载更多审计" variant="secondary" block @click="loadMoreAudit" />
 		</template>
-		<GlassSheet :visible="auditVisible" title="审计详情（只读）" @close="auditVisible = false">
-			<text v-if="auditDetail !== null" class="gov-line">{{ auditDetail.action }} · {{ auditDetail.entityType }} {{ auditDetail.entityId }}</text>
-			<text v-if="auditDetail !== null" class="gov-line">来源 {{ auditDetail.source }} · 操作者 {{ auditDetail.actor }}</text>
-			<text v-if="auditDetail !== null" class="gov-line">{{ auditDetail.summary }}</text>
-			<text v-if="auditDetail !== null" class="gov-line">{{ auditDetail.createdAt }}</text>
+
+		<GlassSheet :visible="runVisible" title="Gate 运行详情（只读）" subtitle="Core 权威快照" @close="runVisible = false">
+			<AppStateView v-if="runLoading" kind="loading" title="正在读取运行详情" />
+			<view v-else-if="runDetail !== null">
+				<SectionHeader title="运行概览" />
+				<SolidSurface class="gov-card">
+					<view class="gov-badge-row">
+						<GlassBadge class="gov-badge" :label="gateStatusLabel(runDetail.status)" :tone="gateStatusTone(runDetail.status)" />
+						<GlassBadge :label="gateOutcomeLabel(runDetail.outcome)" :tone="gateOutcomeTone(runDetail.outcome)" />
+					</view>
+					<text class="gov-line">{{ gateRunSummary(runDetail) }}</text>
+					<text class="gov-line">必需检查 {{ requiredCheckCount() }} 项 · 可选检查 {{ optionalCheckCount() }} 项</text>
+					<text class="gov-line">证据 {{ runDetail.evidence.length }} 条 · 执行记录 {{ runDetail.executions.length }} 条 · 修复 {{ runDetail.repairs.length }} 条</text>
+				</SolidSurface>
+
+				<view v-for="group in checkGroups" :key="group.key">
+					<SectionHeader :title="group.title" :meta="group.items.length.toString() + ' 项'" />
+					<text v-if="group.items.length === 0" class="gov-empty">{{ group.emptyText }}</text>
+					<SolidSurface v-for="check in group.items" :key="check.id" class="gov-card">
+						<view class="gov-check-head">
+							<text class="gov-check-title">{{ checkKeyLabel(check.checkKey) }}</text>
+							<GlassBadge :label="checkStatusLabel(check.status)" :tone="checkStatusTone(check.status)" />
+						</view>
+						<text class="gov-meta">{{ checkKindLabel(check.kind) }} · {{ check.title }}</text>
+						<text v-if="check.summary !== null && check.summary.length > 0" class="gov-line">{{ check.summary }}</text>
+						<view class="tech-toggle" @click="toggleCheckTech(check.id)">
+							<text class="tech-toggle-label">技术详情</text>
+							<image
+								class="tech-toggle-icon"
+								:src="checkTechOpenId === check.id ? '/static/icons/chevron-down.svg' : '/static/icons/chevron-right.svg'"
+								mode="aspectFit"
+							></image>
+						</view>
+						<view v-if="checkTechOpenId === check.id" class="tech-body">
+							<text class="tech-line">检查 ID：{{ check.id }}</text>
+							<text class="tech-line">check key：{{ check.checkKey }} · status：{{ check.status }} · kind：{{ check.kind }}</text>
+							<text class="tech-line">required：{{ presentBoolean(check.required, '是', '否') }} · 证据类型：{{ check.evidenceType === null ? '无' : check.evidenceType }}</text>
+							<text class="tech-line">退出码：{{ check.exitCode === null ? '无' : check.exitCode }} · 开始：{{ check.startedAt === null ? '无' : check.startedAt }} · 完成：{{ check.completedAt === null ? '无' : check.completedAt }}</text>
+						</view>
+					</SolidSurface>
+				</view>
+
+				<SectionHeader title="技术详情" :action-label="runDetailTechOpen ? '收起' : '展开'" @action="toggleRunDetailTech" />
+				<SolidSurface v-if="runDetailTechOpen" class="gov-card">
+					<text class="gov-line">运行 ID：{{ runDetail.id }}</text>
+					<text class="gov-line">根任务 ID：{{ runDetail.rootTaskId }}</text>
+					<text class="gov-line">会话 ID：{{ runDetail.sessionId === null ? '无' : runDetail.sessionId }}</text>
+					<text class="gov-line">修订：{{ runDetail.revision }} · 尝试：{{ runDetail.attempt }} · 策略版本：{{ runDetail.policyVersion }}</text>
+					<text class="gov-line">快照哈希：{{ runDetail.snapshotHash }}</text>
+					<text class="gov-line">状态原始值：{{ runDetail.status }} · 结论原始值：{{ runDetail.outcome === null ? '无' : runDetail.outcome }} · 配置原始值：{{ runDetail.profile }}</text>
+					<text class="gov-line">创建：{{ runDetail.createdAt }} · 开始：{{ runDetail.startedAt === null ? '无' : runDetail.startedAt }} · 完成：{{ runDetail.completedAt === null ? '无' : runDetail.completedAt }}</text>
+					<text v-if="runDetail.invalidatedAt !== null" class="gov-line">失效时间：{{ runDetail.invalidatedAt }} · 原因：{{ runDetail.invalidationReason === null ? '无' : runDetail.invalidationReason }}</text>
+				</SolidSurface>
+			</view>
+			<AppStateView v-else kind="empty" title="未找到 Gate 运行详情" message="该运行记录可能已不可访问。" />
 		</GlassSheet>
+
+		<GlassSheet :visible="auditVisible" title="审计详情（只读）" subtitle="Core 权威记录" @close="auditVisible = false">
+			<AppStateView v-if="auditLoading" kind="loading" title="正在读取审计详情" />
+			<view v-else-if="auditDetail !== null">
+				<SectionHeader title="审计摘要" />
+				<SolidSurface class="gov-card">
+					<text class="gov-audit-title">{{ auditActionLabel(auditDetail.action) }} · {{ entityTypeLabel(auditDetail.entityType) }}</text>
+					<text class="gov-audit-summary">{{ auditDetail.summary }}</text>
+					<text class="gov-meta">来源 {{ sourceLabel(auditDetail.source) }} · 操作者 {{ auditDetail.actor }} · {{ formatLocalDateTime(auditDetail.createdAt) }}</text>
+				</SolidSurface>
+				<SectionHeader title="技术详情" :action-label="auditDetailTechOpen ? '收起' : '展开'" @action="toggleAuditDetailTech" />
+				<SolidSurface v-if="auditDetailTechOpen" class="gov-card">
+					<text class="gov-line">审计 ID：{{ auditDetail.id }}</text>
+					<text class="gov-line">实体：{{ auditDetail.entityType }} · {{ auditDetail.entityId }}</text>
+					<text class="gov-line">动作：{{ auditDetail.action }} · 来源：{{ auditDetail.source }}</text>
+					<text class="gov-line">操作者：{{ auditDetail.actor }}</text>
+					<text class="gov-line">记录时间：{{ auditDetail.createdAt }}</text>
+				</SolidSurface>
+			</view>
+			<AppStateView v-else kind="empty" title="未找到审计详情" message="该审计记录可能已不可访问。" />
+		</GlassSheet>
+
+		<TaskPickerSheet
+			:visible="pickerVisible"
+			title="选择根任务"
+			:root-only="true"
+			:selected-id="selectedRootId"
+			:selected-revision="selectedRootRevision"
+			:selected-title="selectedRootTitle"
+			@close="pickerVisible = false"
+			@select="handleRootTaskSelected"
+		/>
 	</view>
 </template>
 
@@ -49,38 +212,124 @@
 	import { computed, onMounted, ref } from 'vue'
 	import AppStateView from '../state/AppStateView.uvue'
 	import StateBanner from '../state/StateBanner.uvue'
+	import GlassBadge from '../glass/GlassBadge.uvue'
 	import GlassButton from '../glass/GlassButton.uvue'
-	import GlassCard from '../glass/GlassCard.uvue'
 	import GlassSheet from '../glass/GlassSheet.uvue'
+	import SolidSurface from '../glass/SolidSurface.uvue'
+	import SectionHeader from '../ui/SectionHeader.uvue'
+	import TaskPickerSheet from '../ui/TaskPickerSheet.uvue'
+	import { formatLocalDateTime } from '../../services/format'
+	import {
+		presentAuditAction,
+		presentBoolean,
+		presentCheckKey,
+		presentCheckKind,
+		presentCheckStatus,
+		presentGateOutcome,
+		presentGateStatus,
+		presentSource
+	} from '../../services/mobile-presenters'
+	import type { MobilePresentation } from '../../services/mobile-presenters'
+	import type { BadgeTone } from '../../theme/tokens'
+	import type { MobileViewState } from '../../services/mobile-view-state'
+	import type {
+		MobileAuditItem,
+		MobileDeliveryCheck,
+		MobileDeliveryGateOverview,
+		MobileDeliveryGateRunDetail,
+		MobileDeliveryGateRunSummary
+	} from '../../contracts/mobile-contracts'
 	import {
 		loadAuditDetailData, loadAuditListData, loadGateOverviewData, loadGateRunDetailData, loadGateRunsData
 	} from '../../services/native-runtime'
-	import type { MobileAuditItem, MobileDeliveryGateOverview, MobileDeliveryGateRunDetail, MobileDeliveryGateRunSummary } from '../../contracts/mobile-contracts'
-	import type { MobileViewState } from '../../services/mobile-view-state'
-	const taskIdInput = ref('')
+
+	type CheckGroup = { key: string; title: string; emptyText: string; items: MobileDeliveryCheck[] }
+
+	const pickerVisible = ref(false)
+	const selectedRootId = ref('')
+	const selectedRootRevision = ref(0)
+	const selectedRootTitle = ref('')
 	const gateMessage = ref('')
 	const overview = ref<MobileDeliveryGateOverview | null>(null)
 	const runs = ref<MobileDeliveryGateRunSummary[]>([])
+	const gateTechOpen = ref(false)
+	const runTechOpenId = ref('')
 	const runVisible = ref(false)
+	const runLoading = ref(false)
 	const runDetail = ref<MobileDeliveryGateRunDetail | null>(null)
-	const detailChecks = computed(() => runDetail.value === null ? [] : runDetail.value.checks)
+	const runDetailTechOpen = ref(false)
+	const checkTechOpenId = ref('')
 	const auditState = ref<MobileViewState>('loading')
 	const auditItems = ref<MobileAuditItem[]>([])
 	const auditCursor = ref<string | null>(null)
 	const auditVisible = ref(false)
+	const auditLoading = ref(false)
 	const auditDetail = ref<MobileAuditItem | null>(null)
-	async function loadGate(): Promise<void> {
+	const auditTechOpenId = ref('')
+	const auditDetailTechOpen = ref(false)
+
+	const gateRootTitle = computed(() => overview.value === null ? '' : (overview.value.rootTitle ?? '未命名根任务'))
+	const blockingCount = computed(() => overview.value === null ? 0 : overview.value.blockingCodes.length)
+	const gateStatus = computed<MobilePresentation>(() => {
+		if (overview.value === null || overview.value.currentRun === null) return { label: '暂无运行记录', tone: 'neutral' }
+		return presentGateStatus(overview.value.currentRun.status)
+	})
+	const gateTechLines = computed<string[]>(() => {
+		const lines: string[] = []
+		if (overview.value === null) return lines
+		const o = overview.value
+		lines.push('根任务 ID：' + o.rootTaskId)
+		if (o.currentRun !== null) {
+			lines.push('当前运行 ID：' + o.currentRun.id)
+			lines.push('快照哈希：' + o.currentRun.snapshotHash)
+			lines.push('策略版本：' + o.currentRun.policyVersion.toString() + ' · 修订：' + o.currentRun.revision.toString() + ' · 尝试：' + o.currentRun.attempt.toString())
+		}
+		lines.push('策略配置原始值：' + (o.profile === null ? '未设置' : o.profile))
+		lines.push('阻塞代码：' + (o.blockingCodes.length > 0 ? o.blockingCodes.join('、') : '无'))
+		return lines
+	})
+	const checkGroups = computed<CheckGroup[]>(() => {
+		const required: MobileDeliveryCheck[] = []
+		const optional: MobileDeliveryCheck[] = []
+		if (runDetail.value !== null) {
+			for (const check of runDetail.value.checks) {
+				if (check.required) required.push(check)
+				else optional.push(check)
+			}
+		}
+		return [
+			{ key: 'required', title: '必需检查', emptyText: '没有必需检查。', items: required },
+			{ key: 'optional', title: '可选检查', emptyText: '没有可选检查。', items: optional }
+		]
+	})
+
+	function openPicker(): void { pickerVisible.value = true }
+	function handleRootTaskSelected(id: string, revision: number, title: string): void {
+		selectedRootId.value = id
+		selectedRootRevision.value = revision
+		selectedRootTitle.value = title
+		pickerVisible.value = false
+		gateTechOpen.value = false
+		runTechOpenId.value = ''
+		void loadGate(id)
+	}
+	async function loadGate(taskId: string): Promise<void> {
 		gateMessage.value = ''
-		if (taskIdInput.value.trim().length === 0) { gateMessage.value = '请输入根任务 ID。'; return }
-		const o = await loadGateOverviewData(taskIdInput.value.trim())
+		const o = await loadGateOverviewData(taskId)
 		overview.value = o.overview
 		if (o.failure !== null) gateMessage.value = o.failure.message
-		const r = await loadGateRunsData(taskIdInput.value.trim())
+		const r = await loadGateRunsData(taskId)
 		runs.value = r.response === null ? [] : r.response.items
 	}
 	async function openRun(id: string): Promise<void> {
 		runVisible.value = true
-		const r = await loadGateRunDetailData(id); runDetail.value = r.detail
+		runLoading.value = true
+		runDetail.value = null
+		runDetailTechOpen.value = false
+		checkTechOpenId.value = ''
+		const r = await loadGateRunDetailData(id)
+		runLoading.value = false
+		runDetail.value = r.detail
 	}
 	async function reloadAudit(): Promise<void> {
 		auditState.value = 'loading'
@@ -93,17 +342,104 @@
 		const r = await loadAuditListData(auditCursor.value)
 		if (r.page !== null) { auditItems.value = auditItems.value.concat(r.page.items); auditCursor.value = r.page.nextCursor }
 	}
-	async function openAudit(id: string): Promise<void> { auditVisible.value = true; const r = await loadAuditDetailData(id); auditDetail.value = r.item }
+	async function openAudit(id: string): Promise<void> {
+		auditVisible.value = true
+		auditLoading.value = true
+		auditDetail.value = null
+		auditDetailTechOpen.value = false
+		const r = await loadAuditDetailData(id)
+		auditLoading.value = false
+		auditDetail.value = r.item
+	}
+
+	function toggleGateTech(): void { gateTechOpen.value = !gateTechOpen.value }
+	function toggleRunTech(id: string): void { runTechOpenId.value = runTechOpenId.value === id ? '' : id }
+	function toggleRunDetailTech(): void { runDetailTechOpen.value = !runDetailTechOpen.value }
+	function toggleCheckTech(id: string): void { checkTechOpenId.value = checkTechOpenId.value === id ? '' : id }
+	function toggleAuditTech(id: string): void { auditTechOpenId.value = auditTechOpenId.value === id ? '' : id }
+	function toggleAuditDetailTech(): void { auditDetailTechOpen.value = !auditDetailTechOpen.value }
+
+	function gateStatusLabel(status: string): string { return presentGateStatus(status).label }
+	function gateStatusTone(status: string): BadgeTone { return presentGateStatus(status).tone }
+	function gateOutcomeLabel(outcome: string | null): string { return presentGateOutcome(outcome).label }
+	function gateOutcomeTone(outcome: string | null): BadgeTone { return presentGateOutcome(outcome).tone }
+	function checkStatusLabel(status: string): string { return presentCheckStatus(status).label }
+	function checkStatusTone(status: string): BadgeTone { return presentCheckStatus(status).tone }
+	function checkKeyLabel(key: string): string { return presentCheckKey(key) }
+	function checkKindLabel(kind: string): string { return presentCheckKind(kind) }
+	function auditActionLabel(action: string): string { return presentAuditAction(action) }
+	function sourceLabel(source: string): string { return presentSource(source) }
+	function profileLabel(profile: string | null): string {
+		if (profile === 'development') return '开发'
+		if (profile === 'bugfix') return '缺陷修复'
+		if (profile === 'custom') return '自定义'
+		return '未设置'
+	}
+	function entityTypeLabel(entityType: string): string {
+		if (entityType === 'task') return '任务'
+		if (entityType === 'issue') return '问题'
+		if (entityType === 'evidence') return '证据'
+		if (entityType === 'git_commit') return 'Git 提交'
+		if (entityType === 'cognitive_session') return '认知会话'
+		if (entityType === 'cognitive_root') return '认知根'
+		if (entityType === 'delivery_gate') return '交付门禁'
+		if (entityType === 'delivery_gate_run') return 'Gate 运行'
+		if (entityType === 'delivery_gate_check') return 'Gate 检查'
+		if (entityType === 'delivery_gate_evidence') return 'Gate 证据'
+		if (entityType === 'delivery_gate_config') return 'Gate 配置'
+		if (entityType === 'device') return '设备'
+		return '其他实体'
+	}
+	function gateRunSummary(run: MobileDeliveryGateRunSummary): string {
+		return '第 ' + run.attempt.toString() + ' 次尝试 · ' + formatLocalDateTime(run.createdAt)
+	}
+	function requiredCheckCount(): number {
+		let count = 0
+		if (runDetail.value !== null) {
+			for (const check of runDetail.value.checks) {
+				if (check.required) count += 1
+			}
+		}
+		return count
+	}
+	function optionalCheckCount(): number {
+		let count = 0
+		if (runDetail.value !== null) {
+			for (const check of runDetail.value.checks) {
+				if (!check.required) count += 1
+			}
+		}
+		return count
+	}
+
 	onMounted(() => { void reloadAudit() })
 </script>
 
 <style>
 	.gov-tab { flex-direction: column; }
-	.gov-title { font-size: 18px; font-weight: 700; color: #F4F7FC; }
-	.gov-notice { margin: 4px 0 8px; font-size: 12px; color: #A8B3C5; }
-	.gov-row { flex-direction: row; align-items: center; }
-	.gov-input { flex: 1; height: 44px; padding: 0 12px; margin-right: 8px; border-radius: 12px; border-width: 1px; border-style: solid; border-color: rgba(220,232,255,0.24); background-color: #0D1420; color: #F4F7FC; font-size: 14px; }
-	.gov-card { padding: 12px 14px; margin-top: 8px; }
-	.gov-line { margin-top: 3px; font-size: 12px; line-height: 18px; color: #A8B3C5; }
-	.gov-subtitle { margin-top: 16px; font-size: 18px; font-weight: 700; color: #F4F7FC; }
+	.gov-notice { margin-bottom: 10px; font-size: 12px; line-height: 18px; color: #A8B3C5; }
+	.gov-card { margin-bottom: 12px; }
+	.gov-card-title { font-size: 15px; font-weight: 600; line-height: 22px; color: #F4F7FC; }
+	.gov-meta { margin-top: 3px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.gov-line { margin-top: 4px; font-size: 13px; line-height: 20px; color: #A8B3C5; }
+	.gov-empty { margin-top: 6px; font-size: 13px; line-height: 20px; color: #A8B3C5; }
+	.gov-status-row { flex-direction: row; align-items: center; justify-content: space-between; }
+	.gov-selected-row { flex-direction: row; align-items: center; justify-content: space-between; }
+	.gov-selected-copy { flex: 1; padding-right: 10px; }
+	.gov-run-main { flex-direction: row; align-items: center; justify-content: space-between; }
+	.gov-run-copy { flex: 1; padding-right: 10px; }
+	.gov-badge-row { flex-direction: row; align-items: center; }
+	.gov-badge { margin-right: 6px; }
+	.gov-chevron { width: 18px; height: 18px; }
+	.gov-audit-main { flex-direction: row; align-items: center; justify-content: space-between; }
+	.gov-audit-copy { flex: 1; padding-right: 10px; }
+	.gov-audit-title { font-size: 15px; font-weight: 600; line-height: 22px; color: #F4F7FC; }
+	.gov-audit-summary { margin-top: 4px; font-size: 13px; line-height: 20px; color: #C7D5EA; }
+	.gov-check-head { flex-direction: row; align-items: center; justify-content: space-between; }
+	.gov-check-title { font-size: 15px; font-weight: 600; line-height: 22px; color: #F4F7FC; }
+	.tech-toggle { flex-direction: row; align-items: center; justify-content: flex-end; min-height: 48px; }
+	.tech-toggle-label { font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.tech-toggle-icon { width: 16px; height: 16px; margin-left: 4px; }
+	.tech-body { padding: 10px 12px; border-radius: 12px; border-width: 1px; border-style: solid; border-color: rgba(220, 232, 255, 0.08); background-color: #0D1420; }
+	.tech-line { margin-top: 3px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
 </style>
