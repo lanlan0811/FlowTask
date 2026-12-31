@@ -1,0 +1,176 @@
+<template>
+	<view class="progress-stepper">
+		<view class="progress-stepper-preview-row">
+			<text class="progress-stepper-preview-label">进度变化</text>
+			<text class="progress-stepper-preview">{{ previewText }}</text>
+		</view>
+		<view class="progress-stepper-control-row">
+			<GlassIconButton icon="/static/icons/minus.svg" label="减少进度" :disabled="disabled" @click="adjust(-step)" />
+			<view class="progress-stepper-input-shell">
+				<input class="progress-stepper-input" v-model="textValue" type="number" :disabled="disabled" placeholder="0" />
+				<text class="progress-stepper-unit">%</text>
+			</view>
+			<GlassIconButton icon="/static/icons/plus.svg" label="增加进度" :disabled="disabled" @click="adjust(step)" />
+		</view>
+		<view class="progress-stepper-quick-row">
+			<view
+				v-for="item in quickValues"
+				:key="item.toString()"
+				class="progress-stepper-quick"
+				:class="numericValue === item ? 'progress-stepper-quick--active' : ''"
+				@click="setValue(item)"
+			>
+				<text class="progress-stepper-quick-label">{{ item }}%</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import { computed } from 'vue'
+	import GlassIconButton from '../glass/GlassIconButton.uvue'
+	import { progressPreview } from '../../services/mobile-presenters'
+
+	type Props = {
+		value: string
+		current?: number | null
+		min?: number
+		max?: number
+		step?: number
+		disabled?: boolean
+	}
+	const props = withDefaults(defineProps<Props>(), {
+		current: null,
+		min: 0,
+		max: 100,
+		step: 5,
+		disabled: false
+	})
+	const emit = defineEmits<{ change: [value: string] }>()
+	const quickValues = [0, 25, 50, 75, 100]
+	const textValue = computed({
+		get: () => props.value,
+		set: (value: string) => emit('change', value)
+	})
+	const numericValue = computed(() => {
+		const parsed = Number(props.value)
+		return Number.isInteger(parsed) && parsed >= props.min && parsed <= props.max ? parsed : null
+	})
+	const previewText = computed(() => progressPreview(props.current, numericValue.value))
+
+	function clamp(value: number): number {
+		if (value < props.min) return props.min
+		if (value > props.max) return props.max
+		return value
+	}
+
+	function setValue(value: number): void {
+		if (props.disabled) return
+		emit('change', clamp(value).toString())
+	}
+
+	function adjust(delta: number): void {
+		if (props.disabled) return
+		const base = numericValue.value === null
+			? (props.current === null ? props.min : props.current)
+			: numericValue.value
+		setValue(base + delta)
+	}
+</script>
+
+<style>
+	.progress-stepper {
+		margin-bottom: 14px;
+		padding: 14px;
+		border-radius: 18px;
+		background-color: #0D1420;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.12);
+	}
+
+	.progress-stepper-preview-row {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 10px;
+	}
+
+	.progress-stepper-preview-label {
+		font-size: 12px;
+		line-height: 18px;
+		color: #7D8AA2;
+	}
+
+	.progress-stepper-preview {
+		font-size: 15px;
+		font-weight: 700;
+		line-height: 23px;
+		color: #F4F7FC;
+	}
+
+	.progress-stepper-control-row {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.progress-stepper-input-shell {
+		flex: 1;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		margin-left: 10px;
+		margin-right: 10px;
+		min-height: 48px;
+		border-radius: 12px;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.18);
+		background-color: #121A27;
+	}
+
+	.progress-stepper-input {
+		width: 72px;
+		height: 46px;
+		text-align: center;
+		font-size: 20px;
+		font-weight: 700;
+		color: #F4F7FC;
+		background-color: transparent;
+		padding: 0;
+	}
+
+	.progress-stepper-unit {
+		font-size: 14px;
+		font-weight: 600;
+		color: #A8B3C5;
+	}
+
+	.progress-stepper-quick-row {
+		flex-direction: row;
+		margin-top: 10px;
+	}
+
+	.progress-stepper-quick {
+		flex: 1;
+		min-height: 48px;
+		border-radius: 12px;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.12);
+		align-items: center;
+		justify-content: center;
+		margin-right: 6px;
+	}
+
+	.progress-stepper-quick--active {
+		background-color: #263A68;
+		border-color: rgba(124, 156, 255, 0.5);
+	}
+
+	.progress-stepper-quick-label {
+		font-size: 12px;
+		font-weight: 600;
+		color: #C7D5EA;
+	}
+</style>

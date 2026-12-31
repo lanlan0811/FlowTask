@@ -5,8 +5,13 @@
 			<view class="app-state-skeleton-line"></view>
 			<view class="app-state-skeleton-line app-state-skeleton-line--short"></view>
 		</view>
-		<text class="app-state-title">{{ shownTitle }}</text>
-		<text class="app-state-message">{{ shownMessage }}</text>
+		<view v-else class="app-state-heading">
+			<image class="app-state-icon" :src="icon" mode="aspectFit"></image>
+			<view class="app-state-copy">
+				<text class="app-state-title">{{ shownTitle }}</text>
+				<text class="app-state-message">{{ shownMessage }}</text>
+			</view>
+		</view>
 		<GlassButton v-if="actionLabel.length > 0" class="app-state-action" :label="actionLabel" variant="secondary" @click="handleAction" />
 	</GlassCard>
 </template>
@@ -48,6 +53,13 @@
 	}
 	const shownTitle = computed(() => props.title.length > 0 ? props.title : titles[props.kind])
 	const shownMessage = computed(() => props.message.length > 0 ? props.message : messages[props.kind])
+	const icon = computed(() => {
+		if (props.kind === 'empty') return '/static/icons/info.svg'
+		if (props.kind === 'permission_denied' || props.kind === 'error') return '/static/icons/alert.svg'
+		if (props.kind === 'offline' || props.kind === 'stale') return '/static/icons/clock.svg'
+		if (props.kind === 'success') return '/static/icons/check.svg'
+		return '/static/icons/info.svg'
+	})
 
 	function handleAction(): void {
 		emit('action')
@@ -56,7 +68,7 @@
 
 <style>
 	.app-state-view {
-		padding: 18px;
+		padding: 16px;
 	}
 
 	.app-state-skeleton {
@@ -74,17 +86,34 @@
 	.app-state-skeleton-line--wide { width: 100%; }
 	.app-state-skeleton-line--short { width: 46%; }
 
+	.app-state-heading {
+		flex-direction: row;
+		align-items: flex-start;
+	}
+
+	.app-state-icon {
+		width: 22px;
+		height: 22px;
+		margin-right: 10px;
+		margin-top: 1px;
+	}
+
+	.app-state-copy {
+		flex: 1;
+		flex-direction: column;
+	}
+
 	.app-state-title {
-		font-size: 17px;
+		font-size: 18px;
 		font-weight: 700;
-		line-height: 24px;
+		line-height: 26px;
 		color: #F4F7FC;
 	}
 
 	.app-state-message {
 		margin-top: 5px;
 		font-size: 14px;
-		line-height: 21px;
+		line-height: 22px;
 		color: #A8B3C5;
 	}
 

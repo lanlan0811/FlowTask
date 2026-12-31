@@ -1,0 +1,60 @@
+<template>
+	<view
+		class="filter-chip"
+		:class="[active ? 'filter-chip--active' : '', disabled ? 'filter-chip--disabled' : '']"
+		@click="handleClick"
+	>
+		<text class="filter-chip-label" :class="active ? 'filter-chip-label--active' : ''">{{ label }}</text>
+	</view>
+</template>
+
+<script setup lang="ts">
+	type Props = {
+		label: string
+		active?: boolean
+		disabled?: boolean
+	}
+	const props = withDefaults(defineProps<Props>(), { active: false, disabled: false })
+	const emit = defineEmits<{ click: [] }>()
+
+	function handleClick(): void {
+		if (props.disabled) return
+		emit('click')
+	}
+</script>
+
+<style>
+	.filter-chip {
+		min-height: 48px;
+		padding: 0 14px;
+		border-radius: 999px;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.14);
+		background-color: #121A27;
+		align-items: center;
+		justify-content: center;
+		margin-right: 8px;
+	}
+
+	.filter-chip--active {
+		background-color: #263A68;
+		border-color: rgba(124, 156, 255, 0.55);
+	}
+
+	.filter-chip--disabled {
+		opacity: 0.42;
+	}
+
+	.filter-chip-label {
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 20px;
+		color: #A8B3C5;
+		white-space: nowrap;
+	}
+
+	.filter-chip-label--active {
+		color: #F4F7FC;
+	}
+</style>

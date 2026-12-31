@@ -1,0 +1,69 @@
+<template>
+	<view class="app-page-header">
+		<view class="app-page-header-copy">
+			<text class="app-page-header-title">{{ title }}</text>
+			<text v-if="subtitle.length > 0" class="app-page-header-subtitle">{{ subtitle }}</text>
+		</view>
+		<GlassIconButton
+			v-if="actionIcon.length > 0"
+			:icon="actionIcon"
+			:label="actionLabel"
+			:tone="actionTone"
+			:disabled="actionDisabled"
+			@click="handleAction"
+		/>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import GlassIconButton from '../glass/GlassIconButton.uvue'
+
+	type Props = {
+		title: string
+		subtitle?: string
+		actionIcon?: string
+		actionLabel?: string
+		actionTone?: 'default' | 'accent' | 'danger'
+		actionDisabled?: boolean
+	}
+	withDefaults(defineProps<Props>(), {
+		subtitle: '',
+		actionIcon: '',
+		actionLabel: '',
+		actionTone: 'default',
+		actionDisabled: false
+	})
+	const emit = defineEmits<{ action: [] }>()
+
+	function handleAction(): void {
+		emit('action')
+	}
+</script>
+
+<style>
+	.app-page-header {
+		flex-direction: row;
+		align-items: flex-start;
+		justify-content: space-between;
+		margin-bottom: 12px;
+	}
+
+	.app-page-header-copy {
+		flex: 1;
+		padding-right: 12px;
+	}
+
+	.app-page-header-title {
+		font-size: 28px;
+		font-weight: 700;
+		line-height: 36px;
+		color: #F4F7FC;
+	}
+
+	.app-page-header-subtitle {
+		margin-top: 4px;
+		font-size: 13px;
+		line-height: 20px;
+		color: #A8B3C5;
+	}
+</style>

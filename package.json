@@ -26,7 +26,8 @@
     "sync:mobile-contracts": "node scripts/sync-mobile-contracts.mjs",
     "typecheck:mobile-contracts": "npm run typecheck -w @flowtask/mobile-contracts && tsc --noEmit -p apps/mobile/tsconfig.contracts.json",
     "check:mobile-contracts": "npm run build -w @flowtask/mobile-contracts && node scripts/check-mobile-contracts.mjs",
-    "check:mobile-release": "node scripts/check-mobile-release-config.mjs"
+    "check:mobile-release": "node scripts/check-mobile-release-config.mjs",
+    "generate:mobile-icons": "node scripts/generate-mobile-icons.mjs"
   },
   "engines": {
     "node": ">=22.12.0"
@@ -34,6 +35,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.1",
+    "@resvg/resvg-js": "^2.6.2",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
     "@types/node": "24.19.5",

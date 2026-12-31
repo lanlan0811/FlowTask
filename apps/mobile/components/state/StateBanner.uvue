@@ -1,6 +1,12 @@
 <template>
 	<view class="state-banner" :class="'state-banner--' + kind">
-		<text class="state-banner-text">{{ message.length > 0 ? message : defaultMessage }}</text>
+		<view class="state-banner-copy-row">
+			<image class="state-banner-icon" :src="icon" mode="aspectFit"></image>
+			<view class="state-banner-copy">
+				<text class="state-banner-title">{{ title }}</text>
+				<text class="state-banner-text">{{ message.length > 0 ? message : defaultMessage }}</text>
+			</view>
+		</view>
 		<GlassButton v-if="actionLabel.length > 0" :label="actionLabel" variant="ghost" @click="handleAction" />
 	</view>
 </template>
@@ -13,6 +19,19 @@
 	type Props = { kind: MobileViewState; message?: string; actionLabel?: string }
 	const props = withDefaults(defineProps<Props>(), { message: '', actionLabel: '' })
 	const emit = defineEmits<{ action: [] }>()
+	const title = computed(() => {
+		if (props.kind === 'stale') return '数据可能已过期'
+		if (props.kind === 'offline') return '当前离线'
+		if (props.kind === 'permission_denied') return '权限不足'
+		if (props.kind === 'partial_failure') return '部分内容加载失败'
+		if (props.kind === 'empty') return '暂无内容'
+		return '需要处理'
+	})
+	const icon = computed(() => {
+		if (props.kind === 'permission_denied' || props.kind === 'error') return '/static/icons/alert.svg'
+		if (props.kind === 'offline' || props.kind === 'stale') return '/static/icons/clock.svg'
+		return '/static/icons/info.svg'
+	})
 	const defaultMessage = computed(() => {
 		if (props.kind === 'stale') return '数据可能已过期，请重新验证并刷新。'
 		if (props.kind === 'offline') return '当前离线，只读缓存可见，写操作已禁用。'
@@ -25,8 +44,9 @@
 
 <style>
 	.state-banner {
-		padding: 10px 12px;
-		border-radius: 14px;
+		padding: 12px;
+		margin-bottom: 12px;
+		border-radius: 16px;
 		border-width: 1px;
 		border-style: solid;
 		border-color: rgba(244, 184, 96, 0.45);
@@ -34,5 +54,39 @@
 	}
 
 	.state-banner--permission_denied { border-color: rgba(255, 107, 120, 0.45); }
-	.state-banner-text { font-size: 13px; line-height: 20px; color: #F4F7FC; }
+	.state-banner--offline { border-color: rgba(244, 184, 96, 0.45); }
+	.state-banner--error { border-color: rgba(255, 107, 120, 0.45); }
+	.state-banner--empty { border-color: rgba(220, 232, 255, 0.18); }
+	.state-banner--partial_failure { border-color: rgba(244, 184, 96, 0.45); }
+
+	.state-banner-copy-row {
+		flex-direction: row;
+		align-items: flex-start;
+	}
+
+	.state-banner-icon {
+		width: 20px;
+		height: 20px;
+		margin-right: 10px;
+		margin-top: 1px;
+	}
+
+	.state-banner-copy {
+		flex: 1;
+		flex-direction: column;
+	}
+
+	.state-banner-title {
+		font-size: 14px;
+		font-weight: 700;
+		line-height: 21px;
+		color: #F4F7FC;
+	}
+
+	.state-banner-text {
+		margin-top: 2px;
+		font-size: 13px;
+		line-height: 20px;
+		color: #C7D5EA;
+	}
 </style>

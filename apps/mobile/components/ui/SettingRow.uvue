@@ -1,0 +1,82 @@
+<template>
+	<SolidSurface class="setting-row" :tone="tone === 'danger' ? 'danger' : 'default'">
+		<view class="setting-row-copy">
+			<text class="setting-row-title" :class="tone === 'danger' ? 'setting-row-title--danger' : ''">{{ title }}</text>
+			<text v-if="description.length > 0" class="setting-row-description">{{ description }}</text>
+			<text v-if="value.length > 0" class="setting-row-value">{{ value }}</text>
+		</view>
+		<GlassButton
+			v-if="actionLabel.length > 0"
+			class="setting-row-action"
+			:label="actionLabel"
+			:variant="tone === 'danger' ? 'danger' : 'secondary'"
+			:disabled="disabled"
+			@click="handleAction"
+		/>
+	</SolidSurface>
+</template>
+
+<script setup lang="ts">
+	import GlassButton from '../glass/GlassButton.uvue'
+	import SolidSurface from '../glass/SolidSurface.uvue'
+
+	type Props = {
+		title: string
+		description?: string
+		value?: string
+		actionLabel?: string
+		tone?: 'default' | 'danger'
+		disabled?: boolean
+	}
+	withDefaults(defineProps<Props>(), {
+		description: '',
+		value: '',
+		actionLabel: '',
+		tone: 'default',
+		disabled: false
+	})
+	const emit = defineEmits<{ action: [] }>()
+
+	function handleAction(): void {
+		emit('action')
+	}
+</script>
+
+<style>
+	.setting-row {
+		margin-bottom: 12px;
+	}
+
+	.setting-row-copy {
+		flex-direction: column;
+	}
+
+	.setting-row-title {
+		font-size: 15px;
+		font-weight: 600;
+		line-height: 23px;
+		color: #F4F7FC;
+	}
+
+	.setting-row-title--danger {
+		color: #FFD6D9;
+	}
+
+	.setting-row-description {
+		margin-top: 3px;
+		font-size: 13px;
+		line-height: 20px;
+		color: #A8B3C5;
+	}
+
+	.setting-row-value {
+		margin-top: 6px;
+		font-size: 12px;
+		line-height: 18px;
+		color: #7D8AA2;
+	}
+
+	.setting-row-action {
+		margin-top: 10px;
+	}
+</style>

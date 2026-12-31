@@ -1,22 +1,21 @@
 <template>
-	<GlassSurface :variant="variant" class="glass-card">
+	<SolidSurface :tone="tone" class="glass-card">
 		<slot></slot>
-	</GlassSurface>
+	</SolidSurface>
 </template>
 
 <script setup lang="ts">
-	import GlassSurface from './GlassSurface.uvue'
-	import type { GlassVariant } from '../../theme/tokens'
+	import SolidSurface from './SolidSurface.uvue'
 
 	type Props = {
-		variant?: GlassVariant
+		tone?: 'default' | 'raised' | 'danger'
 	}
-	withDefaults(defineProps<Props>(), { variant: 'regular' })
+	withDefaults(defineProps<Props>(), { tone: 'default' })
 </script>
 
 <style>
 	.glass-card {
-		padding: 16px;
-		border-radius: 20px;
+		padding: 14px;
+		border-radius: 18px;
 	}
 </style>

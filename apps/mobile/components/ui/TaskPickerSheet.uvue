@@ -1,0 +1,303 @@
+<template>
+	<GlassSheet
+		:visible="visible"
+		:title="sheetTitle"
+		subtitle="从现有任务中选择，自动带出任务标识与当前修订"
+		:show-footer="true"
+		:busy="loading"
+		@close="requestClose"
+	>
+		<view class="task-picker-toolbar">
+			<view class="task-picker-search-shell">
+				<image class="task-picker-search-icon" src="/static/icons/search.svg" mode="aspectFit"></image>
+				<input
+					class="task-picker-search"
+					v-model="searchText"
+					confirm-type="search"
+					placeholder="搜索任务标题或描述"
+					@confirm="applySearch"
+				/>
+			</view>
+			<GlassButton label="搜索" variant="secondary" :disabled="loading" @click="applySearch" />
+		</view>
+		<AppStateView v-if="loading" kind="loading" title="正在读取任务" message="正在从桌面端获取可选任务。" />
+		<AppStateView
+			v-else-if="errorMessage.length > 0"
+			kind="error"
+			:title="errorTitle"
+			:message="errorMessage"
+			action-label="重新加载"
+			@action="reload"
+		/>
+		<text v-else-if="choices.length === 0" class="task-picker-empty">没有找到可选任务。</text>
+		<view v-else class="task-picker-list">
+			<view
+				v-for="choice in choices"
+				:key="choice.id"
+				class="task-picker-row"
+				:class="choice.id === selectedId ? 'task-picker-row--selected' : ''"
+				@click="selectChoice(choice)"
+			>
+				<view class="task-picker-row-copy">
+					<text class="task-picker-row-title">{{ choice.title }}</text>
+					<text class="task-picker-row-meta">修订 {{ choice.revision }} · {{ choice.depth > 0 ? '子任务' : '根任务' }}</text>
+				</view>
+				<GlassBadge :label="taskStatusLabel(choice.status)" :tone="taskStatusTone(choice.status)" />
+			</view>
+		</view>
+		<template #footer>
+			<text class="task-picker-selection">{{ selectionText }}</text>
+			<GlassButton
+				label="确认选择"
+				variant="primary"
+				block
+				:disabled="!canConfirm || loading"
+				@click="confirmSelection"
+			/>
+		</template>
+	</GlassSheet>
+</template>
+
+<script setup lang="ts">
+	import { computed, ref, watch } from 'vue'
+	import AppStateView from '../state/AppStateView.uvue'
+	import GlassBadge from '../glass/GlassBadge.uvue'
+	import GlassButton from '../glass/GlassButton.uvue'
+	import GlassSheet from '../glass/GlassSheet.uvue'
+	import { presentMobileFailure } from '../../services/mobile-view-state'
+	import { presentTaskStatus } from '../../services/mobile-presenters'
+	import { loadTaskListData, loadTaskTreeData } from '../../services/native-runtime'
+	import type { MobileTaskTreeNode } from '../../contracts/mobile-contracts'
+	import type { TaskChoice } from '../../theme/components'
+
+	type Props = {
+		visible: boolean
+		title?: string
+		rootOnly?: boolean
+		selectedId?: string
+		selectedRevision?: number
+		selectedTitle?: string
+	}
+	const props = withDefaults(defineProps<Props>(), {
+		title: '',
+		rootOnly: false,
+		selectedId: '',
+		selectedRevision: 0,
+		selectedTitle: ''
+	})
+	const emit = defineEmits<{
+		close: []
+		select: [id: string, revision: number, title: string]
+	}>()
+	const loading = ref(false)
+	const errorTitle = ref('')
+	const errorMessage = ref('')
+	const searchText = ref('')
+	const choices = ref<TaskChoice[]>([])
+	const selectedId = ref('')
+	const selectedRevision = ref(0)
+	const selectedTitle = ref('')
+
+	const sheetTitle = computed(() => props.title.length > 0 ? props.title : props.rootOnly ? '选择根任务' : '选择任务')
+	const canConfirm = computed(() => selectedId.value.length > 0 && selectedRevision.value > 0)
+	const selectionText = computed(() => {
+		if (selectedId.value.length === 0 || selectedRevision.value < 1) return '请选择一个任务。'
+		return '已选择：' + selectedTitle.value + '（修订 ' + selectedRevision.value.toString() + '）'
+	})
+
+	function taskStatusLabel(status: string): string {
+		return presentTaskStatus(status).label
+	}
+
+	function taskStatusTone(status: string): 'neutral' | 'success' | 'warning' | 'danger' | 'info' {
+		return presentTaskStatus(status).tone
+	}
+
+	function flattenTree(nodes: MobileTaskTreeNode[], depth: number, out: TaskChoice[]): void {
+		for (const node of nodes) {
+			out.push({
+				id: node.id,
+				title: node.title,
+				revision: node.revision,
+				status: node.status,
+				depth,
+				parentId: node.parentId
+			})
+			flattenTree(node.children, depth + 1, out)
+		}
+	}
+
+	function applyFailure(failure: { code: string; title: string; message: string }): void {
+		const presented = presentMobileFailure(failure as never)
+		errorTitle.value = presented.title
+		errorMessage.value = presented.message
+	}
+
+	async function reload(): Promise<void> {
+		loading.value = true
+		errorTitle.value = ''
+		errorMessage.value = ''
+		const query = searchText.value.trim()
+		if (query.length > 0) {
+			const result = await loadTaskListData({ search: query })
+			const items = result.page === null ? [] : result.page.items
+			const list: TaskChoice[] = []
+			for (const task of items) {
+				if (props.rootOnly && task.parentId !== null) continue
+				list.push({
+					id: task.id,
+					title: task.title,
+					revision: task.revision,
+					status: task.status,
+					depth: task.parentId === null ? 0 : 1,
+					parentId: task.parentId
+				})
+			}
+			choices.value = list
+			if (result.failure !== null) applyFailure(result.failure)
+		} else {
+			const result = await loadTaskTreeData(8)
+			const list: TaskChoice[] = []
+			if (result.tree !== null) {
+				if (props.rootOnly) {
+					for (const node of result.tree.items) {
+						list.push({
+							id: node.id,
+							title: node.title,
+							revision: node.revision,
+							status: node.status,
+							depth: 0,
+							parentId: node.parentId
+						})
+					}
+				} else {
+					flattenTree(result.tree.items, 0, list)
+				}
+			}
+			choices.value = list
+			if (result.failure !== null) applyFailure(result.failure)
+		}
+		loading.value = false
+	}
+
+	function applySearch(): void {
+		void reload()
+	}
+
+	function selectChoice(choice: TaskChoice): void {
+		selectedId.value = choice.id
+		selectedRevision.value = choice.revision
+		selectedTitle.value = choice.title
+	}
+
+	function confirmSelection(): void {
+		if (!canConfirm.value) return
+		emit('select', selectedId.value, selectedRevision.value, selectedTitle.value)
+	}
+
+	function requestClose(): void {
+		emit('close')
+	}
+
+	watch(() => props.visible, (visible) => {
+		if (!visible) return
+		searchText.value = ''
+		selectedId.value = props.selectedId
+		selectedRevision.value = props.selectedRevision
+		selectedTitle.value = props.selectedTitle
+		void reload()
+	})
+</script>
+
+<style>
+	.task-picker-toolbar {
+		flex-direction: row;
+		align-items: center;
+		margin-bottom: 10px;
+	}
+
+	.task-picker-search-shell {
+		flex: 1;
+		flex-direction: row;
+		align-items: center;
+		min-height: 48px;
+		padding: 0 12px;
+		margin-right: 8px;
+		border-radius: 12px;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.18);
+		background-color: #0D1420;
+	}
+
+	.task-picker-search-icon {
+		width: 18px;
+		height: 18px;
+		margin-right: 8px;
+	}
+
+	.task-picker-search {
+		flex: 1;
+		height: 46px;
+		padding: 0;
+		font-size: 14px;
+		color: #F4F7FC;
+		background-color: transparent;
+	}
+
+	.task-picker-empty {
+		padding: 16px 0;
+		font-size: 14px;
+		line-height: 22px;
+		color: #A8B3C5;
+	}
+
+	.task-picker-list {
+		flex-direction: column;
+	}
+
+	.task-picker-row {
+		flex-direction: row;
+		align-items: flex-start;
+		justify-content: space-between;
+		min-height: 56px;
+		padding: 12px;
+		margin-bottom: 8px;
+		border-radius: 14px;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.12);
+		background-color: #121A27;
+	}
+
+	.task-picker-row--selected {
+		background-color: #1D2D4D;
+		border-color: rgba(124, 156, 255, 0.6);
+	}
+
+	.task-picker-row-copy {
+		flex: 1;
+		padding-right: 10px;
+	}
+
+	.task-picker-row-title {
+		font-size: 15px;
+		font-weight: 600;
+		line-height: 22px;
+		color: #F4F7FC;
+	}
+
+	.task-picker-row-meta {
+		margin-top: 3px;
+		font-size: 12px;
+		line-height: 18px;
+		color: #7D8AA2;
+	}
+
+	.task-picker-selection {
+		margin-bottom: 8px;
+		font-size: 12px;
+		line-height: 18px;
+		color: #A8B3C5;
+	}
+</style>

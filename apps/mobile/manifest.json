@@ -20,6 +20,12 @@
         "distribute" : {
             "minSdkVersion" : 31,
             "packagename" : "cn.flowtask.mobile",
+            "icons" : {
+                "hdpi" : "static/app-icons/android/icon-72.png",
+                "xhdpi" : "static/app-icons/android/icon-96.png",
+                "xxhdpi" : "static/app-icons/android/icon-144.png",
+                "xxxhdpi" : "static/app-icons/android/icon-192.png"
+            },
             "excludePermissions" : [
                 "<uses-permission android:name=\"android.permission.WRITE_EXTERNAL_STORAGE\"/>",
                 "<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\"/>",

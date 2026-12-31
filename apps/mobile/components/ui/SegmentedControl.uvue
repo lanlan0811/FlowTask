@@ -1,0 +1,74 @@
+<template>
+	<view class="segmented-control">
+		<view
+			v-for="option in options"
+			:key="option.value"
+			class="segmented-control-item"
+			:class="option.value === modelValue ? 'segmented-control-item--active' : ''"
+			@click="select(option.value)"
+		>
+			<text
+				class="segmented-control-label"
+				:class="option.value === modelValue ? 'segmented-control-label--active' : ''"
+			>{{ option.label }}</text>
+		</view>
+	</view>
+</template>
+
+<script setup lang="ts">
+	import type { SegmentOption } from '../../theme/components'
+
+	type Props = {
+		options: SegmentOption[]
+		modelValue: string
+		disabled?: boolean
+	}
+	const props = withDefaults(defineProps<Props>(), { disabled: false })
+	const emit = defineEmits<{ change: [value: string] }>()
+
+	function select(value: string): void {
+		if (props.disabled || value === props.modelValue) return
+		emit('change', value)
+	}
+</script>
+
+<style>
+	.segmented-control {
+		flex-direction: row;
+		padding: 4px;
+		border-radius: 16px;
+		background-color: #0D1420;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(220, 232, 255, 0.1);
+		margin-bottom: 12px;
+	}
+
+	.segmented-control-item {
+		flex: 1;
+		min-height: 48px;
+		border-radius: 12px;
+		align-items: center;
+		justify-content: center;
+		padding: 0 10px;
+	}
+
+	.segmented-control-item--active {
+		background-color: #24365E;
+		border-width: 1px;
+		border-style: solid;
+		border-color: rgba(124, 156, 255, 0.36);
+	}
+
+	.segmented-control-label {
+		font-size: 14px;
+		font-weight: 500;
+		line-height: 21px;
+		color: #A8B3C5;
+	}
+
+	.segmented-control-label--active {
+		color: #F4F7FC;
+		font-weight: 700;
+	}
+</style>

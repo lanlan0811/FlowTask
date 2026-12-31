@@ -1,29 +1,43 @@
 /**
- * FlowTask Mobile 设计令牌（M3-01 冻结的基线）。
+ * FlowTask Mobile 设计令牌（1.1.0 Operational Glass 2.0）。
  *
  * 业务页面只使用这里的受控语义令牌；不得向组件传入 shader、折射、色散等底层参数。
- * 组件样式中的数值必须与本文件保持一致，由 scripts/__tests__/mobile-m3-glass.test.ts 静态校验。
+ * 旧字段保留以兼容 1.0.0 组件与测试；新页面优先使用 surface/border/type/layout 语义。
  */
 export const DESIGN_TOKENS = {
 	color: {
 		bgCanvas: '#0B0F17',
 		bgElevated: '#121A27',
+		bgRaised: '#172132',
 		bgSunken: '#0D1420',
+		bgOverlay: 'rgba(4, 8, 14, 0.72)',
 		textPrimary: '#F4F7FC',
 		textSecondary: '#A8B3C5',
 		textMuted: '#7D8AA2',
+		textLink: '#9DB8FF',
 		accentPrimary: '#7C9CFF',
+		accentStrong: '#5F82F3',
+		accentSoft: 'rgba(124, 156, 255, 0.14)',
 		statusSuccess: '#42D6A4',
 		statusWarning: '#F4B860',
 		statusDanger: '#FF6B78',
 		statusInfo: '#68B9FF',
+		statusSuccessSurface: '#112D26',
+		statusWarningSurface: '#2B2418',
+		statusDangerSurface: '#2B1820',
+		statusInfoSurface: '#172A3C',
+		borderSubtle: 'rgba(220, 232, 255, 0.10)',
+		borderDefault: 'rgba(220, 232, 255, 0.16)',
+		borderStrong: 'rgba(220, 232, 255, 0.26)',
+		borderFocus: 'rgba(124, 156, 255, 0.72)',
 		glassTint: '#DCE8FF'
 	},
 	radius: {
 		control: 12,
-		card: 20,
-		panel: 24,
-		sheet: 30,
+		field: 12,
+		card: 18,
+		panel: 22,
+		sheet: 28,
 		pill: 999
 	},
 	space: {
@@ -32,20 +46,37 @@ export const DESIGN_TOKENS = {
 		md: 12,
 		lg: 16,
 		xl: 20,
+		section: 24,
 		page: 16
 	},
 	font: {
 		xs: 12,
 		sm: 13,
-		md: 14,
-		lg: 16,
-		title: 22,
-		hero: 26
+		md: 15,
+		lg: 18,
+		title: 20,
+		page: 28,
+		hero: 30
+	},
+	lineHeight: {
+		xs: 18,
+		sm: 20,
+		body: 23,
+		section: 26,
+		page: 36
+	},
+	layout: {
+		pagePadding: 16,
+		sectionGap: 24,
+		cardGap: 12,
+		glassLayersPerScreen: 4
 	},
 	touch: {
-		min: 48
+		min: 48,
+		primary: 52
 	},
 	motion: {
+		press: 120,
 		fast: 120,
 		base: 200,
 		sheet: 300,

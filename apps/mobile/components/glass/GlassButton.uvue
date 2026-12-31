@@ -58,7 +58,7 @@
 	.glass-button {
 		min-height: 48px;
 		padding: 0 18px;
-		border-radius: 12px;
+		border-radius: 14px;
 		border-width: 1px;
 		border-style: solid;
 		align-items: center;
@@ -77,8 +77,8 @@
 	}
 
 	.glass-button--secondary {
-		background-color: rgba(220, 232, 255, 0.08);
-		border-color: rgba(220, 232, 255, 0.22);
+		background-color: #172132;
+		border-color: rgba(220, 232, 255, 0.2);
 	}
 
 	.glass-button--danger {
@@ -103,7 +103,7 @@
 	.glass-button-label {
 		font-size: 15px;
 		font-weight: 600;
-		line-height: 22px;
+		line-height: 23px;
 		color: #F4F7FC;
 	}
 

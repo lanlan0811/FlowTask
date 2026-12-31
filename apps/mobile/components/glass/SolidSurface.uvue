@@ -16,14 +16,14 @@
 		background-color: #121A27;
 		border-width: 1px;
 		border-style: solid;
-		border-color: rgba(220, 232, 255, 0.14);
+		border-color: rgba(220, 232, 255, 0.12);
 		border-radius: 18px;
 		padding: 14px;
 	}
 
 	.solid-surface--raised {
 		background-color: #172132;
-		border-color: rgba(220, 232, 255, 0.2);
+		border-color: rgba(220, 232, 255, 0.18);
 	}
 
 	.solid-surface--danger {

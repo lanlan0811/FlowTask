@@ -7,17 +7,20 @@
 					<text class="glass-sheet-title">{{ title }}</text>
 					<text v-if="subtitle.length > 0" class="glass-sheet-subtitle">{{ subtitle }}</text>
 				</view>
-				<GlassIconButton icon="/static/icons/close.svg" label="关闭弹层" @click="requestClose" />
+				<GlassIconButton icon="/static/icons/close.svg" label="关闭弹层" :disabled="busy" @click="requestClose" />
 			</view>
-			<scroll-view class="glass-sheet-body" direction="vertical">
+			<scroll-view class="glass-sheet-body" :style="bodyStyle" direction="vertical">
 				<slot></slot>
 			</scroll-view>
+			<view v-if="showFooter" class="glass-sheet-footer">
+				<slot name="footer"></slot>
+			</view>
 		</GlassSurface>
 	</view>
 </template>
 
 <script setup lang="ts">
-	import { computed } from 'vue'
+	import { computed, onMounted, onUnmounted, ref } from 'vue'
 	import GlassIconButton from './GlassIconButton.uvue'
 	import GlassSurface from './GlassSurface.uvue'
 
@@ -26,20 +29,56 @@
 		title: string
 		subtitle?: string
 		bottomOffset?: number
+		showFooter?: boolean
+		busy?: boolean
 	}
-	const props = withDefaults(defineProps<Props>(), { subtitle: '', bottomOffset: 0 })
+	const props = withDefaults(defineProps<Props>(), {
+		subtitle: '',
+		bottomOffset: 0,
+		showFooter: false,
+		busy: false
+	})
 	const emit = defineEmits<{ close: [] }>()
-	const rootStyle = computed(
-		() => 'padding-bottom: ' + (props.bottomOffset > 0 ? props.bottomOffset : 0).toString() + 'px;'
-	)
-	// 键盘弹出时底部偏移会占掉可视高度；降低面板上限，避免顶部被裁掉。
-	const panelStyle = computed(() =>
-		props.bottomOffset > 0 ? 'max-height: 60%;' : 'max-height: 86%;'
-	)
+	const safeBottom = ref(0)
+	const keyboardHeight = ref(0)
+	let keyboardListenerId = 0
+
+	const effectiveBottom = computed(() => Math.max(props.bottomOffset, safeBottom.value + keyboardHeight.value))
+	const compact = computed(() => keyboardHeight.value > 0 || props.bottomOffset > 0)
+	const rootStyle = computed(() => 'padding-bottom: ' + effectiveBottom.value.toString() + 'px;')
+	const panelStyle = computed(() => compact.value ? 'max-height: 64%;' : 'max-height: 88%;')
+	const bodyStyle = computed(() => {
+		if (props.showFooter) return compact.value ? 'max-height: 38%;' : 'max-height: 58%;'
+		return compact.value ? 'max-height: 44%;' : 'max-height: 68%;'
+	})
 
 	function requestClose(): void {
+		if (props.busy) return
 		emit('close')
 	}
+
+	function readInsets(): void {
+		try {
+			const info = uni.getWindowInfo()
+			safeBottom.value = info.safeAreaInsets.bottom
+		} catch (_error) {
+			safeBottom.value = 0
+		}
+	}
+
+	onMounted(() => {
+		readInsets()
+		keyboardListenerId = uni.onKeyboardHeightChange((res) => {
+			keyboardHeight.value = res.height
+		})
+	})
+
+	onUnmounted(() => {
+		if (keyboardListenerId !== 0) {
+			uni.offKeyboardHeightChange(keyboardListenerId)
+			keyboardListenerId = 0
+		}
+	})
 </script>
 
 <style>
@@ -63,12 +102,12 @@
 	}
 
 	.glass-sheet-panel {
-		max-height: 86%;
-		border-top-left-radius: 30px;
-		border-top-right-radius: 30px;
+		max-height: 88%;
+		border-top-left-radius: 28px;
+		border-top-right-radius: 28px;
 		border-bottom-left-radius: 0;
 		border-bottom-right-radius: 0;
-		padding: 16px 16px 18px 16px;
+		padding: 16px 16px 12px 16px;
 	}
 
 	.glass-sheet-header {
@@ -86,7 +125,7 @@
 	.glass-sheet-title {
 		font-size: 20px;
 		font-weight: 700;
-		line-height: 28px;
+		line-height: 26px;
 		color: #F4F7FC;
 	}
 
@@ -98,6 +137,14 @@
 	}
 
 	.glass-sheet-body {
-		max-height: 70%;
+		max-height: 68%;
+	}
+
+	.glass-sheet-footer {
+		margin-top: 12px;
+		padding-top: 12px;
+		border-top-width: 1px;
+		border-top-style: solid;
+		border-top-color: rgba(220, 232, 255, 0.1);
 	}
 </style>

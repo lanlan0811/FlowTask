@@ -1,0 +1,61 @@
+<template>
+	<view class="section-header">
+		<view class="section-header-copy">
+			<text class="section-header-title">{{ title }}</text>
+			<text v-if="meta.length > 0" class="section-header-meta">{{ meta }}</text>
+		</view>
+		<GlassButton v-if="actionLabel.length > 0" :label="actionLabel" variant="ghost" :disabled="actionDisabled" @click="handleAction" />
+	</view>
+</template>
+
+<script setup lang="ts">
+	import GlassButton from '../glass/GlassButton.uvue'
+
+	type Props = {
+		title: string
+		meta?: string
+		actionLabel?: string
+		actionDisabled?: boolean
+	}
+	withDefaults(defineProps<Props>(), {
+		meta: '',
+		actionLabel: '',
+		actionDisabled: false
+	})
+	const emit = defineEmits<{ action: [] }>()
+
+	function handleAction(): void {
+		emit('action')
+	}
+</script>
+
+<style>
+	.section-header {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 24px;
+		margin-bottom: 10px;
+	}
+
+	.section-header-copy {
+		flex: 1;
+		flex-direction: row;
+		align-items: baseline;
+		padding-right: 8px;
+	}
+
+	.section-header-title {
+		font-size: 18px;
+		font-weight: 700;
+		line-height: 26px;
+		color: #F4F7FC;
+	}
+
+	.section-header-meta {
+		margin-left: 8px;
+		font-size: 12px;
+		line-height: 18px;
+		color: #7D8AA2;
+	}
+</style>

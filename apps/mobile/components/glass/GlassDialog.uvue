@@ -5,11 +5,13 @@
 			<text class="glass-dialog-title">{{ title }}</text>
 			<text class="glass-dialog-message">{{ message }}</text>
 			<view class="glass-dialog-actions">
-				<GlassButton class="glass-dialog-action" :label="cancelLabel" variant="secondary" @click="requestCancel" />
+				<GlassButton class="glass-dialog-action" :label="cancelLabel" variant="secondary" :disabled="busy" @click="requestCancel" />
 				<GlassButton
 					class="glass-dialog-action"
 					:label="confirmLabel"
 					:variant="tone === 'danger' ? 'danger' : 'primary'"
+					:disabled="busy || confirmDisabled"
+					:loading="busy"
 					@click="requestConfirm"
 				/>
 			</view>
@@ -28,19 +30,25 @@
 		confirmLabel?: string
 		cancelLabel?: string
 		tone?: 'default' | 'danger'
+		busy?: boolean
+		confirmDisabled?: boolean
 	}
-	withDefaults(defineProps<Props>(), {
+	const props = withDefaults(defineProps<Props>(), {
 		confirmLabel: '确认',
 		cancelLabel: '取消',
-		tone: 'default'
+		tone: 'default',
+		busy: false,
+		confirmDisabled: false
 	})
 	const emit = defineEmits<{ confirm: []; cancel: [] }>()
 
 	function requestConfirm(): void {
+		if (props.busy || props.confirmDisabled) return
 		emit('confirm')
 	}
 
 	function requestCancel(): void {
+		if (props.busy) return
 		emit('cancel')
 	}
 </script>
@@ -64,14 +72,14 @@
 		right: 0;
 		top: 0;
 		bottom: 0;
-		background-color: rgba(4, 8, 14, 0.7);
+		background-color: rgba(4, 8, 14, 0.72);
 	}
 
 	.glass-dialog-panel {
 		width: 100%;
 		max-width: 340px;
 		padding: 20px;
-		border-radius: 24px;
+		border-radius: 22px;
 	}
 
 	.glass-dialog-title {
@@ -83,8 +91,8 @@
 
 	.glass-dialog-message {
 		margin-top: 8px;
-		font-size: 14px;
-		line-height: 21px;
+		font-size: 15px;
+		line-height: 23px;
 		color: #A8B3C5;
 	}
 
