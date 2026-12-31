@@ -340,6 +340,7 @@ Function FlowTaskRollbackPostSwitch
   StrCpy $FlowTaskFailureCode "7"
   SetOutPath $TEMP
   RMDir /r "$FlowTaskStagingDir"
+  Call FlowTaskCloseInstallDirExplorerWindows
   StrCpy $FlowTaskRenameSource "$FlowTaskOriginalInstallDir"
   StrCpy $FlowTaskRenameTarget "$FlowTaskStagingDir"
   Call FlowTaskRenameWithRetry
@@ -367,7 +368,8 @@ Function FlowTaskRollbackPostSwitch
   StrCpy $FlowTaskFailureCode "6"
   Goto FlowTaskRollbackPostSwitchDone
   FlowTaskRollbackPostSwitchFailed:
-    StrCpy $FlowTaskLogMessage "post-switch-rollback-failed error=$FlowTaskRenameError"
+    Call FlowTaskClassifyRenameFailure
+    StrCpy $FlowTaskLogMessage "post-switch-rollback-failed reason=$FlowTaskRenameFailureReason"
     Call FlowTaskAppendDiagnostic
     DetailPrint "FlowTask: update rollback could not restore the backup directory."
     StrCpy $FlowTaskFailureCode "7"
@@ -496,6 +498,7 @@ Function FlowTaskRecoverPreviousUpdate
     ${If} $FlowTaskValidateResult == "1"
       ; A backup exists: either the old directory was moved aside, or the new
       ; directory is already live.  Move any live directory aside, then restore.
+      Call FlowTaskCloseInstallDirExplorerWindows
       RMDir /r "$FlowTaskRecoverStagingDir"
       StrCpy $FlowTaskValidateCandidate "$FlowTaskRecoverInstallDir"
       Call FlowTaskDirectoryExists
@@ -504,7 +507,8 @@ Function FlowTaskRecoverPreviousUpdate
         StrCpy $FlowTaskRenameTarget "$FlowTaskRecoverStagingDir"
         Call FlowTaskRenameWithRetry
         ${If} $FlowTaskRenameFailed != "0"
-          StrCpy $FlowTaskLogMessage "recovery-rename-live-failed error=$FlowTaskRenameError"
+          Call FlowTaskClassifyRenameFailure
+          StrCpy $FlowTaskLogMessage "recovery-rename-live-failed reason=$FlowTaskRenameFailureReason"
           Call FlowTaskAppendDiagnostic
           StrCpy $FlowTaskFailureCode "7"
           Goto FlowTaskRecoverRollbackFailed
@@ -514,7 +518,8 @@ Function FlowTaskRecoverPreviousUpdate
       StrCpy $FlowTaskRenameTarget "$FlowTaskRecoverInstallDir"
       Call FlowTaskRenameWithRetry
       ${If} $FlowTaskRenameFailed != "0"
-        StrCpy $FlowTaskLogMessage "recovery-restore-backup-failed error=$FlowTaskRenameError"
+        Call FlowTaskClassifyRenameFailure
+        StrCpy $FlowTaskLogMessage "recovery-restore-backup-failed reason=$FlowTaskRenameFailureReason"
         Call FlowTaskAppendDiagnostic
         StrCpy $FlowTaskFailureCode "7"
         Goto FlowTaskRecoverRollbackFailed
@@ -951,13 +956,19 @@ Function FlowTaskUpdateFinish
     FlowTaskBackupRetry:
       Call FlowTaskChooseBackupDir
       Call FlowTaskWriteActiveMarker
+      Call FlowTaskCloseInstallDirExplorerWindows
+      ${If} $FlowTaskExplorerClosed != "0"
+        StrCpy $FlowTaskLogMessage "closed-explorer-windows count=$FlowTaskExplorerClosed root=$FlowTaskOriginalInstallDir"
+        Call FlowTaskAppendDiagnostic
+      ${EndIf}
       StrCpy $FlowTaskRenameSource "$FlowTaskOriginalInstallDir"
       StrCpy $FlowTaskRenameTarget "$FlowTaskBackupDir"
       Call FlowTaskRenameWithRetry
       ${If} $FlowTaskRenameFailed == "0"
         Goto FlowTaskBackupRenameSuccess
       ${EndIf}
-      StrCpy $FlowTaskLogMessage "rename-old-to-backup-failed error=$FlowTaskRenameError attempt=$FlowTaskBackupAttempts source=$FlowTaskRenameSource target=$FlowTaskRenameTarget"
+      Call FlowTaskClassifyRenameFailure
+      StrCpy $FlowTaskLogMessage "rename-old-to-backup-failed reason=$FlowTaskRenameFailureReason attempt=$FlowTaskBackupAttempts explorerClosed=$FlowTaskExplorerClosed source=$FlowTaskRenameSource target=$FlowTaskRenameTarget"
       Call FlowTaskAppendDiagnostic
       IntOp $FlowTaskBackupAttempts $FlowTaskBackupAttempts + 1
       ${If} $FlowTaskBackupAttempts < "3"
@@ -976,7 +987,8 @@ Function FlowTaskUpdateFinish
   StrCpy $FlowTaskRenameTarget "$FlowTaskOriginalInstallDir"
   Call FlowTaskRenameWithRetry
   ${If} $FlowTaskRenameFailed != "0"
-    StrCpy $FlowTaskLogMessage "rename-staging-to-install-failed error=$FlowTaskRenameError source=$FlowTaskRenameSource target=$FlowTaskRenameTarget"
+    Call FlowTaskClassifyRenameFailure
+    StrCpy $FlowTaskLogMessage "rename-staging-to-install-failed reason=$FlowTaskRenameFailureReason source=$FlowTaskRenameSource target=$FlowTaskRenameTarget"
     Call FlowTaskAppendDiagnostic
     Goto FlowTaskUpdateFinishRestoreRename
   ${EndIf}
@@ -1023,7 +1035,8 @@ Function FlowTaskUpdateFinish
       StrCpy $FlowTaskRenameTarget "$FlowTaskOriginalInstallDir"
       Call FlowTaskRenameWithRetry
       ${If} $FlowTaskRenameFailed != "0"
-        StrCpy $FlowTaskLogMessage "restore-old-after-failed-switch-failed error=$FlowTaskRenameError"
+        Call FlowTaskClassifyRenameFailure
+        StrCpy $FlowTaskLogMessage "restore-old-after-failed-switch-failed reason=$FlowTaskRenameFailureReason"
         Call FlowTaskAppendDiagnostic
         Goto FlowTaskUpdateFinishRestoreFailed
       ${EndIf}

@@ -263,6 +263,7 @@ describe('更新交接', () => {
   it('退出码说明覆盖 UAC 取消、回滚与版本不符', () => {
     expect(describeInstallerExitCode(1223)).toContain('取消 Windows 管理员授权')
     expect(describeInstallerExitCode(6)).toContain('已自动恢复旧版本')
+    expect(describeInstallerExitCode(6)).toContain('资源管理器')
     expect(describeInstallerExitCode(7)).toContain('重新运行安装程序')
     expect(describeInstallerExitCode(11)).toContain('预期版本不一致')
     expect(describeInstallerExitCode(null)).toContain('意外中断')

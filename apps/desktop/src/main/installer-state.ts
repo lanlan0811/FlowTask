@@ -342,7 +342,7 @@ export function describeInstallerExitCode(code: number | null): string {
     case 5:
       return '现有安装目录、安装类型或卸载登记校验失败，程序文件未修改，FlowTask 保持运行。'
     case 6:
-      return '更新校验或目录切换失败，已自动恢复旧版本与登记，FlowTask 保持运行。'
+      return '更新校验或目录切换失败，已自动恢复旧版本与登记，FlowTask 保持运行。若重试仍失败，请关闭正在浏览安装目录的资源管理器窗口。'
     case 7:
       return '更新回滚未能恢复旧版本，请重新运行安装程序进行恢复。'
     case 8:

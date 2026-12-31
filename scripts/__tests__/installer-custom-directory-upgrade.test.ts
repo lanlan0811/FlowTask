@@ -62,7 +62,43 @@ describe('NSIS 自定义安装目录升级回归', () => {
     expect(update).toContain('FlowTaskBackupRetry:')
     expect(update).toContain('${If} $FlowTaskBackupAttempts < "3"')
     expect(update).toContain('Call FlowTaskWriteActiveMarker')
-    expect(update).toContain('attempt=$FlowTaskBackupAttempts source=$FlowTaskRenameSource target=$FlowTaskRenameTarget')
+    expect(update).toContain(
+      'rename-old-to-backup-failed reason=$FlowTaskRenameFailureReason attempt=$FlowTaskBackupAttempts explorerClosed=$FlowTaskExplorerClosed source=$FlowTaskRenameSource target=$FlowTaskRenameTarget'
+    )
+    expect(update).not.toContain('error=$FlowTaskRenameError')
+  })
+
+  it('切换前关闭位于安装目录内的资源管理器窗口，并按文件系统状态给出失败原因', () => {
+    const rename = read('flowtask-rename.nsh')
+    const update = read('flowtask-update.nsh')
+    expect(rename).toContain('Function FlowTaskCloseInstallDirExplorerWindows')
+    expect(rename).toContain('New-Object -ComObject Shell.Application')
+    expect(rename).toContain('Document.Folder.Self.Path')
+    expect(rename).toContain('Quit()')
+    expect(rename).toContain('FLOWTASK_UPDATE_ROOT')
+    expect(rename).toContain('WindowsPowerShell\\v1.0\\powershell.exe')
+    expect(rename).toContain('Function FlowTaskClassifyRenameFailure')
+    expect(rename).toContain('in-use-or-access-denied')
+
+    const finish = update.slice(update.indexOf('Function FlowTaskUpdateFinish'))
+    const closeBeforeBackup = finish.indexOf('Call FlowTaskCloseInstallDirExplorerWindows')
+    const backupRename = finish.indexOf('StrCpy $FlowTaskRenameTarget "$FlowTaskBackupDir"')
+    expect(closeBeforeBackup).toBeGreaterThanOrEqual(0)
+    expect(backupRename).toBeGreaterThan(closeBeforeBackup)
+    const retry = finish.indexOf('FlowTaskBackupRetry:')
+    expect(retry).toBeGreaterThanOrEqual(0)
+    expect(retry).toBeLessThan(closeBeforeBackup)
+    const rollback = update.slice(
+      update.indexOf('Function FlowTaskRollbackPostSwitch'),
+      update.indexOf('Function FlowTaskRollbackPostSwitchNoBackup')
+    )
+    const rollbackClose = rollback.indexOf('Call FlowTaskCloseInstallDirExplorerWindows')
+    const rollbackRename = rollback.indexOf('StrCpy $FlowTaskRenameSource "$FlowTaskOriginalInstallDir"')
+    expect(rollbackClose).toBeGreaterThanOrEqual(0)
+    expect(rollbackRename).toBeGreaterThan(rollbackClose)
+    expect(update).toContain('Function FlowTaskRecoverPreviousUpdate')
+    expect(update).toContain('recovery-rename-live-failed reason=$FlowTaskRenameFailureReason')
+    expect(update).toContain('recovery-restore-backup-failed reason=$FlowTaskRenameFailureReason')
   })
 
   it('自动更新和外层安装器都不继承安装目录作为当前工作目录', () => {

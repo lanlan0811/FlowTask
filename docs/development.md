@@ -123,6 +123,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - v2.7.7 安装器补充：`installer-custom-directory-upgrade.test.ts` 校验 NSIS `.onInit` 在 `initMultiUser` 解析已登记位置后再刷新自定义目录存在性；`scripts/acceptance-v277/nsis-presence-harness.mjs` 用真实 `makensis` 编译并执行目录场景。该回归覆盖“自定义旧目录存在”“解析后目录缺失”“默认目录临时创建后同路径刷新”，并继续由 `installer-shell.test.ts` 覆盖 WPF 外壳。
 - v2.7.8 安装器补充：`flowtask-rename.nsh` 提供唯一备份路径与换名重试；`scripts/acceptance-v277/nsis-presence-harness.mjs` 进一步创建同名备份目标，验证会自动换名并把旧目录成功重命名到新备份路径。
 - v2.7.9 安装器补充：更新器启动安装包时使用更新包所在目录作为 `cwd`，外层 WPF 安装器启动后把当前目录切换到系统临时目录，避免继承安装目录导致 Windows 拒绝重命名；`installer-state.test.ts` 与安装器源码回归覆盖这两处。
+- v2.7.10 安装器补充：`flowtask-rename.nsh` 新增 `FlowTaskCloseInstallDirExplorerWindows` 与 `FlowTaskClassifyRenameFailure`，切换、回滚与恢复重命名前只关闭位于安装目录内的资源管理器窗口，并按文件系统状态而非过期的 `GetLastError()` 记录失败原因；`scripts/acceptance-v2710/nsis-explorer-handle-harness.mjs` 用真实 `makensis` 与资源管理器窗口复现“子目录被打开导致父目录无法改名”，验证关闭后重命名成功。
 
 ### v2.6.6 MCP、资源与安装器测试
 
