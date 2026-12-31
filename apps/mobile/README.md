@@ -1,6 +1,6 @@
 # FlowTask Mobile（Android）
 
-基于 **uni-app x（蒸汽/Vapor 模式）** 的 FlowTask Android 客户端工程。1.2.1 是 1.2.0 的真机问题修复版：1.2.0 在 1.1.0 基线上新增应用锁、离线只读缓存 v2、系统本地通知与自动更新，并修复保险库容量/原子写入/记录级清理和连接写入门禁；1.2.1 修复应用锁原生遮罩浮点转换与通知小图标导致的失败，不修改 `/mobile/v1`、WSS、Core、Gateway 或桌面端。正式包 `versionName=1.2.1`、`versionCode=1020199`、最低 Android 12（API 31），要求桌面端不低于 `2.7.0`。
+基于 **uni-app x（蒸汽/Vapor 模式）** 的 FlowTask Android 客户端工程。1.2.2 是 1.2.0/1.2.1 的真机问题修复版：1.2.0 在 1.1.0 基线上新增应用锁、离线只读缓存 v2、系统本地通知与自动更新，并修复保险库容量/原子写入/记录级清理和连接写入门禁；1.2.1 修复应用锁原生遮罩浮点转换与通知小图标；1.2.2 修复自动更新已校验下载在回前台后丢失与 PackageInstaller 结果 PendingIntent 不可变导致确认页无法打开的问题，不修改 `/mobile/v1`、WSS、Core、Gateway 或桌面端。正式包 `versionName=1.2.2`、`versionCode=1020299`、最低 Android 12（API 31），要求桌面端不低于 `2.7.0`。
 
 ## 平台基线
 
@@ -60,10 +60,11 @@ apps/mobile/
 - [UI/UX 设计规范](../../docs/mobile/FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)
 - [安全设计](../../docs/mobile/security.md)
 - [API 契约](../../docs/mobile/api.md)
+- [1.2.2 发布说明](../../release/release-app-1.2.2.md)
 - [1.2.1 发布说明](../../release/release-app-1.2.1.md)
 - [1.2.0 发布说明](../../release/release-app-1.2.0.md)
 - [1.2.0 开发与自动化验收记录](../../docs/mobile/m12-06-development-acceptance.md)
-- [1.2.1 真机验收与发布记录](../../docs/mobile/m12-07-real-device-acceptance.md)
+- [1.2.2 真机验收与发布记录](../../docs/mobile/m12-07-real-device-acceptance.md)
 - [1.1.0 发布说明](../../release/release-app-1.1.0.md)
 - [1.1.0 发布记录与真机未验证边界](../../docs/mobile/m11-1.1.0-release.md)
 - [1.0.0 发布记录与真机未验证边界](../../docs/mobile/m6-1.0.0-release.md)

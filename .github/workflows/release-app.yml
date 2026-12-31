@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 正式移动端标签（mobile-v1.2.1）
+        description: 正式移动端标签（mobile-v1.2.2）
         required: true
-        default: mobile-v1.2.1
+        default: mobile-v1.2.2
         type: string
       source_commit:
         description: 已通过 CI 与 Mobile CI 的 main 提交 SHA
@@ -230,7 +230,7 @@ jobs:
           "release_id=$($release.id)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
   publish:
-    name: Publish GitHub mobile-v1.2.1 Release
+    name: Publish GitHub mobile-v1.2.2 Release
     needs: verify
     runs-on: windows-latest
     environment:
@@ -255,7 +255,7 @@ jobs:
           Write-Host "Published GitHub Release: $($release.html_url)"
 
   gitcode:
-    name: Publish GitCode mobile-v1.2.1 Release
+    name: Publish GitCode mobile-v1.2.2 Release
     needs: publish
     runs-on: windows-latest
     timeout-minutes: 30
@@ -275,5 +275,5 @@ jobs:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           GITCODE_REPO: lan0811/flowtask
           TARGET_SHA: ${{ inputs.source_commit }}
-          VERSION: '1.2.1'
+          VERSION: '1.2.2'
         run: node scripts/publish-gitcode-mobile-release.mjs

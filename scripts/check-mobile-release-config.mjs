@@ -38,8 +38,8 @@ if (!/^\d+\.\d+\.\d+$/.test(release.versionName ?? '')) fail('正式版本号格
 if (release.tag !== `mobile-v${release.versionName}`) fail('正式 Release 标签必须为 mobile-v<版本>')
 if (release.assetName !== `FlowTask-Mobile-${release.versionName}.apk`) fail('APK 资产名不符合约定')
 if (release.checksumName !== `${release.assetName}.sha256`) fail('校验文件资产名不符合约定')
-if (release.versionCode !== 1020199) {
-  fail('Android 1.2.1 正式 versionCode 必须为 1020199')
+if (release.versionCode !== 1020299) {
+  fail('Android 1.2.2 正式 versionCode 必须为 1020299')
 }
 if (release.minSdkVersion !== 31) fail('正式 minSdkVersion 必须为 31（Android 12）')
 if (!/^[0-9a-f]{64}$/.test(release.signingCertificateSha256 ?? '')) {
@@ -188,7 +188,7 @@ for (const permission of [
   'android.permission.RECEIVE_BOOT_COMPLETED',
   'android.permission.REQUEST_INSTALL_PACKAGES'
 ]) {
-  if (!androidManifest.includes(permission)) fail(`AndroidManifest.xml 缺少 1.2.1 必需权限：${permission}`)
+  if (!androidManifest.includes(permission)) fail(`AndroidManifest.xml 缺少 1.2.2 必需权限：${permission}`)
 }
 for (const permission of [
   'FOREGROUND_SERVICE',

@@ -2,7 +2,7 @@
 ## Android · uni-app x · Operational Glass 2.0
 
 - 文档版本：1.4
-- 状态：Android 1.2.1 真机修复冻结（2027-01-01）；真机仅覆盖当前连接的 Android 14 单设备（用户确认），Android 12 与第二台设备未执行，不写成通过
+- 状态：Android 1.2.2 真机修复冻结（2027-01-01）；真机仅覆盖当前连接的 Android 14 单设备（用户确认），Android 12 与第二台设备未执行，不写成通过
 - 产品：FlowTask Mobile
 - 目标平台：仅 Android，最低 Android 12（API 31）
 - 客户端工程：`apps/mobile`（uni-app x，蒸汽/Vapor 模式）
