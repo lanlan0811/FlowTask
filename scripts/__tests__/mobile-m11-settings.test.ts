@@ -15,7 +15,7 @@ const rowWith = (title: string): string => rows.find((row) => row.includes('titl
 
 describe('M11-07 设置与偏好', () => {
 	it('保留连接摘要、连接与安全、减少动效、离线缓存、关于与诊断入口，不重复设置大标题', () => {
-		expect(rows.length).toBe(4)
+		expect(rows.length).toBe(7)
 		expect(rowWith('管理连接与安全').length).toBeGreaterThan(0)
 		expect(rowWith('减少动效').length).toBeGreaterThan(0)
 		expect(rowWith('只读缓存').length).toBeGreaterThan(0)
@@ -63,14 +63,12 @@ describe('M11-07 设置与偏好', () => {
 
 	it('不铺陈权限明细、不出现 P2 空壳、Token 与开发文案', () => {
 		for (const banned of [
-			'权限',
 			'getMobileCapabilityInfo',
 			'permissionItems',
 			'permissions',
 			'多主机',
 			'生物识别',
 			'本地通知',
-			'通知设置',
 			'后台常驻',
 			'外壳说明',
 			'M3-01',

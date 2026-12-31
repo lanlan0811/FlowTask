@@ -7,7 +7,13 @@ import {
 	appLockGetState,
 	appLockLockNow,
 	appLockSetTimeout,
+	notificationCancel,
 	notificationConsumeRoute,
+	notificationOpenSettings,
+	notificationPermissionProbe,
+	notificationRequestPermission,
+	notificationSchedule,
+	notificationSyncNow,
 	secureHttpsRequest,
 	secureVaultClear,
 	secureVaultDelete,
@@ -117,6 +123,19 @@ import {
 	type AppLockCapabilityReport,
 	type AppLockState
 } from './app-lock-service'
+import {
+	loadAppPreferences,
+	loadNotificationState,
+	saveAppPreferences
+} from './mobile-settings-store'
+import {
+	checkNotificationEnableEligibility,
+	parseNotificationPermissionState,
+	parseNotificationSyncResult,
+	type NotificationPermissionState,
+	type NotificationStatusSnapshot,
+	type NotificationSyncResult
+} from './notification-service'
 
 const vault: SecureVault = {
 	put: secureVaultPut,
@@ -183,6 +202,7 @@ export async function beginPairing(
 	const outcome = await pairingFlow.begin(rawQr, device, onProgress)
 	if (outcome.status === 'success') {
 		setMobileConnectionGate('ready')
+		coordinateNotificationJob()
 	} else if (outcome.status === 'error' && outcome.sessionSaved) {
 		setMobileConnectionGate('offline')
 	} else {
@@ -232,6 +252,7 @@ export async function verifySavedSession(): Promise<SessionViewState> {
 		const refreshed = await runLoadHomeDashboard({ dataClient, vault, now: () => Date.now() })
 		if (refreshed.failure === null) {
 			setMobileConnectionGate('ready')
+			coordinateNotificationJob()
 			return verified
 		}
 		const readOnly = offlineReadOnlyState(verified.summary, refreshed.failure)
@@ -272,7 +293,10 @@ function offlineReadOnlyState(
 
 export function clearSavedSession(): boolean {
 	const cleared = clearStoredSession(vault)
-	if (cleared) setMobileConnectionGate('unauthenticated')
+	if (cleared) {
+		setMobileConnectionGate('unauthenticated')
+		cancelNotificationSync()
+	}
 	return cleared
 }
 
@@ -294,7 +318,10 @@ export async function revokeSavedDevice(): Promise<RevocationOutcome> {
 		}
 	}
 	const outcome = await revokeStoredSession(deps, loaded.session)
-	if (outcome.sessionCleared) setMobileConnectionGate('unauthenticated')
+	if (outcome.sessionCleared) {
+		setMobileConnectionGate('unauthenticated')
+		cancelNotificationSync()
+	}
 	return outcome
 }
 
@@ -366,6 +393,97 @@ export function consumeNotificationRoute(): boolean {
 	} catch (_error) {
 		return false
 	}
+}
+
+function readNotificationPermissionState(): NotificationPermissionState {
+	try {
+		return parseNotificationPermissionState(notificationPermissionProbe())
+	} catch (_error) {
+		return parseNotificationPermissionState('')
+	}
+}
+
+export function readNotificationStatus(): NotificationStatusSnapshot {
+	const session = loadStoredSession(vault).session
+	const preferences = loadAppPreferences(vault).value
+	const permission = readNotificationPermissionState()
+	const state = loadNotificationState(vault)
+	if (state.status === 'reset') cancelNotificationSync()
+	const eligibility = checkNotificationEnableEligibility(session, permission)
+	return {
+		enabled: preferences.notificationsEnabled,
+		permission,
+		canEnable: eligibility.ok,
+		reason: eligibility.reason,
+		lastSuccessAt: state.value.lastSuccessAt,
+		lastNotifiedAt: state.value.lastNotifiedAt,
+		lastAttentionCount: state.value.lastAttentionCount
+	}
+}
+
+export function coordinateNotificationJob(): boolean {
+	try {
+		return notificationSchedule()
+	} catch (_error) {
+		return false
+	}
+}
+
+export function cancelNotificationSync(): boolean {
+	try {
+		return notificationCancel()
+	} catch (_error) {
+		return false
+	}
+}
+
+export function openSystemNotificationSettings(): boolean {
+	try {
+		return notificationOpenSettings()
+	} catch (_error) {
+		return false
+	}
+}
+
+export async function syncNotificationsNow(): Promise<NotificationSyncResult> {
+	try {
+		return parseNotificationSyncResult(await notificationSyncNow())
+	} catch (_error) {
+		return { ok: false, status: 'failed', attentionCount: null }
+	}
+}
+
+export async function setNotificationsEnabled(enabled: boolean): Promise<{ ok: boolean; reason: string }> {
+	if (!enabled) {
+		const current = loadAppPreferences(vault).value
+		if (!saveAppPreferences(vault, { ...current, notificationsEnabled: false })) {
+			return { ok: false, reason: 'storage_failed' }
+		}
+		cancelNotificationSync()
+		return { ok: true, reason: 'disabled' }
+	}
+	const session = loadStoredSession(vault).session
+	if (session === null) return { ok: false, reason: 'unpaired' }
+	let permission = readNotificationPermissionState()
+	if (permission.runtimePermissionRequired && !permission.granted) {
+		try {
+			permission = parseNotificationPermissionState(await notificationRequestPermission())
+		} catch (_error) {
+			permission = readNotificationPermissionState()
+		}
+	}
+	const eligibility = checkNotificationEnableEligibility(session, permission)
+	if (!eligibility.ok) return { ok: false, reason: eligibility.reason }
+	const current = loadAppPreferences(vault).value
+	if (!saveAppPreferences(vault, { ...current, notificationsEnabled: true })) {
+		return { ok: false, reason: 'storage_failed' }
+	}
+	if (!coordinateNotificationJob()) {
+		saveAppPreferences(vault, { ...current, notificationsEnabled: false })
+		cancelNotificationSync()
+		return { ok: false, reason: 'schedule_failed' }
+	}
+	return { ok: true, reason: 'ready' }
 }
 
 /** 首页 Dashboard 的唯一业务入口：凭证、设备身份与原生网络都留在服务层内。 */

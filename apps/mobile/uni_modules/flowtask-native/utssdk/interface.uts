@@ -60,3 +60,11 @@ export type AppLockSetTimeout = (timeoutSeconds: number) => boolean
 
 /** 消费一次“通知点击进入首页”路由；只保存布尔值，不保存任务标题或 ID。 */
 export type NotificationConsumeRoute = () => boolean
+
+/** 系统通知：权限/渠道状态、仅用户开启时请求权限、JobScheduler 协调与即时同步。 */
+export type NotificationPermissionProbe = () => string
+export type NotificationRequestPermission = () => Promise<string>
+export type NotificationSchedule = () => boolean
+export type NotificationCancel = () => boolean
+export type NotificationSyncNow = () => Promise<string>
+export type NotificationOpenSettings = () => boolean

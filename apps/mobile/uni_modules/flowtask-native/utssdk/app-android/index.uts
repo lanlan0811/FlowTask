@@ -1,6 +1,16 @@
 import Build from 'android.os.Build'
 import Bundle from 'android.os.Bundle'
 import Activity from 'android.app.Activity'
+import JobService from 'android.app.job.JobService'
+import JobParameters from 'android.app.job.JobParameters'
+import JobScheduler from 'android.app.job.JobScheduler'
+import JobInfo from 'android.app.job.JobInfo'
+import ComponentName from 'android.content.ComponentName'
+import PendingIntent from 'android.app.PendingIntent'
+import NotificationManager from 'android.app.NotificationManager'
+import NotificationChannel from 'android.app.NotificationChannel'
+import Notification from 'android.app.Notification'
+import BroadcastReceiver from 'android.content.BroadcastReceiver'
 import Context from 'android.content.Context'
 import Intent from 'android.content.Intent'
 import KeyguardManager from 'android.app.KeyguardManager'
@@ -79,7 +89,13 @@ import {
   AppLockLockNow,
   AppLockEnsureUnlocked,
   AppLockSetTimeout,
-  NotificationConsumeRoute
+  NotificationConsumeRoute,
+  NotificationPermissionProbe,
+  NotificationRequestPermission,
+  NotificationSchedule,
+  NotificationCancel,
+  NotificationSyncNow,
+  NotificationOpenSettings
 } from '../interface.uts'
 
 /**
@@ -1781,3 +1797,498 @@ export class FlowTaskRouteActivity extends Activity {
 }
 
 initializeAppLock()
+
+// ---------------------------------------------------------------------------
+// 1.2.0 系统本地通知：JobScheduler + 固定通用文案 + 数量状态机
+// ---------------------------------------------------------------------------
+
+const NOTIFICATION_CHANNEL_ID = 'flowtask_attention'
+const NOTIFICATION_ID: Int = 1204
+const NOTIFICATION_JOB_ID: Int = 1204
+const NOTIFICATION_PERIOD_MS: Long = 900000
+const NOTIFICATION_APP_PREFERENCES_KEY = 'app.preferences.v1'
+const NOTIFICATION_STATE_KEY = 'notifications.state.v1'
+
+function notificationContext(): Context {
+  return UTSAndroid.getAppContext()!
+}
+
+function notificationSyncJson(ok: boolean, status: string, attentionCount: Int = -1): string {
+  try {
+    const result = new JSONObject()
+    result.put('ok', ok)
+    result.put('status', status)
+    if (attentionCount >= 0) result.put('attentionCount', attentionCount)
+    return result.toString()
+  } catch (e) {
+    return '{"ok":false,"status":"failed"}'
+  }
+}
+
+function ensureNotificationChannel(context: Context): void {
+  try {
+    const raw = context.getSystemService(Context.NOTIFICATION_SERVICE)
+    if (raw == null) return
+    const manager = raw as NotificationManager
+    const channel = new NotificationChannel(
+      NOTIFICATION_CHANNEL_ID,
+      '待处理事项',
+      NotificationManager.IMPORTANCE_DEFAULT
+    )
+    channel.setDescription('待处理事项数量变化')
+    channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE)
+    manager.createNotificationChannel(channel)
+  } catch (e) {
+    // 渠道创建失败时权限状态会报告不可用，绝不绕过系统限制。
+  }
+}
+
+function notificationRuntimePermissionGranted(context: Context): boolean {
+  if (Build.VERSION.SDK_INT < 33) return true
+  try {
+    return context.checkSelfPermission('android.permission.POST_NOTIFICATIONS') == PackageManager.PERMISSION_GRANTED
+  } catch (e) {
+    return false
+  }
+}
+
+function notificationPermissionState(context: Context): JSONObject {
+  const state = new JSONObject()
+  try {
+    ensureNotificationChannel(context)
+    const raw = context.getSystemService(Context.NOTIFICATION_SERVICE)
+    if (raw == null) {
+      state.put('granted', false)
+      state.put('appNotificationsEnabled', false)
+      state.put('channelAvailable', false)
+      state.put('runtimePermissionRequired', Build.VERSION.SDK_INT >= 33)
+      state.put('permission', 'denied')
+      return state
+    }
+    const manager = raw as NotificationManager
+    const appEnabled = manager.areNotificationsEnabled()
+    const runtimeGranted = notificationRuntimePermissionGranted(context)
+    const channel = manager.getNotificationChannel(NOTIFICATION_CHANNEL_ID)
+    const channelAvailable = channel != null && channel.getImportance() != NotificationManager.IMPORTANCE_NONE
+    const runtimeRequired = Build.VERSION.SDK_INT >= 33
+    state.put('appNotificationsEnabled', appEnabled)
+    state.put('granted', appEnabled && runtimeGranted)
+    state.put('channelAvailable', channelAvailable)
+    state.put('runtimePermissionRequired', runtimeRequired)
+    state.put('permission', !runtimeRequired ? 'not_required' : (runtimeGranted ? 'granted' : 'denied'))
+  } catch (e) {
+    state.put('granted', false)
+    state.put('appNotificationsEnabled', false)
+    state.put('channelAvailable', false)
+    state.put('runtimePermissionRequired', Build.VERSION.SDK_INT >= 33)
+    state.put('permission', 'denied')
+  }
+  return state
+}
+
+function notificationVaultObject(key: string): JSONObject | null {
+  try {
+    const envelope = new JSONObject(secureVaultRead(key))
+    if (envelope.optString('status', '') != 'ok') return null
+    const raw = envelope.optString('value', '')
+    if (raw.length == 0) return null
+    return new JSONObject(raw)
+  } catch (e) {
+    return null
+  }
+}
+
+function notificationVaultStatus(key: string): string {
+  try {
+    return new JSONObject(secureVaultRead(key)).optString('status', 'io_error')
+  } catch (e) {
+    return 'io_error'
+  }
+}
+
+function notificationJobScheduler(context: Context): JobScheduler | null {
+  try {
+    const raw = context.getSystemService(Context.JOB_SCHEDULER_SERVICE)
+    if (raw == null) return null
+    return raw as JobScheduler
+  } catch (e) {
+    return null
+  }
+}
+
+function notificationCancelJobOnly(context: Context): void {
+  try {
+    const scheduler = notificationJobScheduler(context)
+    if (scheduler != null) scheduler.cancel(NOTIFICATION_JOB_ID)
+  } catch (e) {
+    // 取消失败不暴露异常，下一次协调仍会尝试取消。
+  }
+}
+
+function notificationCancelNotificationOnly(context: Context): void {
+  try {
+    const raw = context.getSystemService(Context.NOTIFICATION_SERVICE)
+    if (raw == null) return
+    const manager = raw as NotificationManager
+    manager.cancel(NOTIFICATION_ID)
+  } catch (e) {
+    // 通知取消失败时不记录业务内容。
+  }
+}
+
+function notificationCancelAll(context: Context): void {
+  notificationCancelJobOnly(context)
+  notificationCancelNotificationOnly(context)
+}
+
+function notificationSessionHasDashboard(session: JSONObject): boolean {
+  try {
+    const permissions = session.getJSONArray('permissions')
+    for (let i: Int = 0; i < permissions.length(); i++) {
+      if (permissions.optString(i, '') == 'dashboard:read') return true
+    }
+  } catch (e) {
+    return false
+  }
+  return false
+}
+
+function notificationSessionExpired(session: JSONObject): boolean {
+  try {
+    const expiresAt = session.getJSONObject('device').optString('expiresAt', '')
+    if (expiresAt.length == 0) return true
+    return new Date(expiresAt).getTime() <= new Date().getTime()
+  } catch (e) {
+    return true
+  }
+}
+
+function notificationCanSchedule(context: Context): boolean {
+  const prefsStatus = notificationVaultStatus(NOTIFICATION_APP_PREFERENCES_KEY)
+  if (prefsStatus != 'ok') return false
+  const prefs = notificationVaultObject(NOTIFICATION_APP_PREFERENCES_KEY)
+  if (prefs == null || !prefs.optBoolean('notificationsEnabled', false)) return false
+  const session = notificationVaultObject('session.v1')
+  if (session == null || notificationSessionExpired(session) || !notificationSessionHasDashboard(session)) return false
+  const permission = notificationPermissionState(context)
+  return permission.optBoolean('granted', false) && permission.optBoolean('channelAvailable', false)
+}
+
+function notificationScheduleInternal(context: Context): boolean {
+  ensureNotificationChannel(context)
+  if (!notificationCanSchedule(context)) {
+    notificationCancelAll(context)
+    return false
+  }
+  try {
+    const scheduler = notificationJobScheduler(context)
+    if (scheduler == null) return false
+    const component = new ComponentName(context, FlowTaskNotificationJobService().javaClass)
+    const builder = new JobInfo.Builder(NOTIFICATION_JOB_ID, component)
+    builder.setPeriodic(NOTIFICATION_PERIOD_MS)
+    builder.setPersisted(true)
+    builder.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+    const result = scheduler.schedule(builder.build())
+    return result == JobScheduler.RESULT_SUCCESS
+  } catch (e) {
+    return false
+  }
+}
+
+function notificationRescheduleFromBackground(): boolean {
+  const context = notificationContext()
+  return notificationScheduleInternal(context)
+}
+
+function notificationPost(context: Context, count: Int, silent: boolean): boolean {
+  try {
+    const permission = notificationPermissionState(context)
+    if (!permission.optBoolean('granted', false) || !permission.optBoolean('channelAvailable', false)) return false
+    const intent = new Intent(context, (new FlowTaskRouteActivity()).javaClass)
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    const pendingIntent = PendingIntent.getActivity(
+      context,
+      NOTIFICATION_ID,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+    )
+    const text = 'FlowTask 有 ' + count.toString() + ' 项待处理事项，点击查看'
+    const builder = new Notification.Builder(context, NOTIFICATION_CHANNEL_ID)
+    builder.setSmallIcon(context.getApplicationInfo().icon)
+    builder.setContentTitle('FlowTask')
+    builder.setContentText(text)
+    builder.setVisibility(Notification.VISIBILITY_PRIVATE)
+    builder.setCategory(Notification.CATEGORY_STATUS)
+    builder.setAutoCancel(true)
+    builder.setOnlyAlertOnce(silent)
+    builder.setContentIntent(pendingIntent)
+    const raw = context.getSystemService(Context.NOTIFICATION_SERVICE)
+    if (raw == null) return false
+    const manager = raw as NotificationManager
+    manager.notify(NOTIFICATION_ID, builder.build())
+    return true
+  } catch (e) {
+    return false
+  }
+}
+
+function notificationTransition(previous: Int, next: Int): string {
+  if (next <= 0) return 'cancel'
+  if (previous < 0) return 'notify'
+  if (next == previous) return 'none'
+  if (next > previous) return 'notify'
+  return 'silent_update'
+}
+
+function notificationAuthErrorCode(code: string): boolean {
+  return code == 'UNAUTHENTICATED' || code == 'DEVICE_REVOKED' || code == 'INSUFFICIENT_PERMISSION'
+}
+
+/**
+ * 后台最小读取：只读 session.v1、app.preferences.v1、notifications.state.v1 与
+ * /mobile/v1/dashboard 的 attentionCount/generatedAt；不读取任何标题、描述、严重度或审计。
+ */
+function performNotificationSync(): string {
+  const context = notificationContext()
+  ensureNotificationChannel(context)
+
+  const prefsStatus = notificationVaultStatus(NOTIFICATION_APP_PREFERENCES_KEY)
+  if (prefsStatus == 'io_error') return notificationSyncJson(false, 'storage_error')
+  if (prefsStatus == 'corrupted' || prefsStatus == 'key_unavailable') {
+    secureVaultDelete(NOTIFICATION_APP_PREFERENCES_KEY)
+    notificationCancelAll(context)
+    return notificationSyncJson(false, 'prefs_reset')
+  }
+  const prefs = notificationVaultObject(NOTIFICATION_APP_PREFERENCES_KEY)
+  if (prefs == null || !prefs.optBoolean('notificationsEnabled', false)) {
+    notificationCancelAll(context)
+    return notificationSyncJson(false, 'disabled')
+  }
+
+  const sessionStatus = notificationVaultStatus('session.v1')
+  if (sessionStatus == 'io_error') return notificationSyncJson(false, 'storage_error')
+  const session = notificationVaultObject('session.v1')
+  if (session == null || notificationSessionExpired(session)) {
+    notificationCancelAll(context)
+    return notificationSyncJson(false, 'unpaired')
+  }
+  if (!notificationSessionHasDashboard(session)) {
+    notificationCancelAll(context)
+    return notificationSyncJson(false, 'permission_denied')
+  }
+
+  const permission = notificationPermissionState(context)
+  if (!permission.optBoolean('granted', false)) {
+    notificationCancelAll(context)
+    return notificationSyncJson(false, 'system_permission')
+  }
+  if (!permission.optBoolean('channelAvailable', false)) {
+    notificationCancelAll(context)
+    return notificationSyncJson(false, 'channel_unavailable')
+  }
+
+  const stateStatus = notificationVaultStatus(NOTIFICATION_STATE_KEY)
+  if (stateStatus == 'io_error') return notificationSyncJson(false, 'storage_error')
+  if (stateStatus == 'corrupted' || stateStatus == 'key_unavailable') {
+    secureVaultDelete(NOTIFICATION_STATE_KEY)
+    notificationCancelAll(context)
+    return notificationSyncJson(false, 'state_reset')
+  }
+  let previous: Int = -1
+  let lastNotified = ''
+  if (stateStatus == 'ok') {
+    const state = notificationVaultObject(NOTIFICATION_STATE_KEY)
+    if (state != null && state.optInt('schemaVersion', 0) == 1) {
+      if (!state.isNull('lastAttentionCount')) previous = state.optInt('lastAttentionCount', -1)
+      lastNotified = state.optString('lastNotifiedAt', '')
+    }
+  }
+
+  let requestJson = ''
+  try {
+    const connection = session.getJSONObject('connection')
+    const headers = new JSONArray()
+    const auth = new JSONObject()
+    auth.put('name', 'Authorization')
+    auth.put('value', 'Bearer ' + session.getString('token'))
+    headers.put(auth)
+    const request = new JSONObject()
+    request.put('host', connection.getString('host'))
+    request.put('port', connection.getInt('port'))
+    request.put('caFingerprint', connection.getString('caFingerprint'))
+    request.put('method', 'GET')
+    request.put('path', '/mobile/v1/dashboard')
+    request.put('headers', headers)
+    request.put('body', '')
+    request.put('timeoutMs', 12000)
+    requestJson = request.toString()
+  } catch (e) {
+    return notificationSyncJson(false, 'transient_failure')
+  }
+
+  let response = new JSONObject(executeHttpsRequest(requestJson))
+  if (!response.optBoolean('ok', false)) {
+    const code = response.optString('error', 'NETWORK_ERROR')
+    if (notificationAuthErrorCode(code)) {
+      notificationCancelAll(context)
+      return notificationSyncJson(false, 'auth_error')
+    }
+    return notificationSyncJson(false, 'transient_failure')
+  }
+  const status = response.optInt('status', 0)
+  if (status == 401 || status == 403) {
+    notificationCancelAll(context)
+    return notificationSyncJson(false, 'auth_error')
+  }
+  if (status < 200 || status >= 300) {
+    return notificationSyncJson(false, 'transient_failure')
+  }
+
+  let attentionCount: Int = -1
+  let generatedAt = ''
+  try {
+    const body = new JSONObject(response.optString('body', ''))
+    attentionCount = body.optInt('attentionCount', -1)
+    generatedAt = body.optString('generatedAt', '')
+  } catch (e) {
+    return notificationSyncJson(false, 'transient_failure')
+  }
+  if (attentionCount < 0 || generatedAt.length == 0) {
+    return notificationSyncJson(false, 'transient_failure')
+  }
+
+  const action = notificationTransition(previous, attentionCount)
+  let notifiedNow = false
+  if (action == 'cancel') {
+    notificationCancelNotificationOnly(context)
+  } else if (action == 'notify' || action == 'silent_update') {
+    const silent = action == 'silent_update'
+    if (!notificationPost(context, attentionCount, silent)) {
+      notificationCancelAll(context)
+      return notificationSyncJson(false, 'system_permission')
+    }
+    notifiedNow = action == 'notify'
+  }
+
+  try {
+    const nowIso = new Date().toISOString()
+    const nextState = new JSONObject()
+    nextState.put('schemaVersion', 1)
+    nextState.put('lastAttentionCount', attentionCount)
+    nextState.put('lastSuccessAt', nowIso)
+    nextState.put('lastNotifiedAt', notifiedNow ? nowIso : lastNotified)
+    if (!secureVaultPut(NOTIFICATION_STATE_KEY, nextState.toString())) {
+      return notificationSyncJson(false, 'storage_failed')
+    }
+  } catch (e) {
+    return notificationSyncJson(false, 'storage_failed')
+  }
+  return notificationSyncJson(true, 'ok', attentionCount)
+}
+
+export const notificationPermissionProbe : NotificationPermissionProbe = function () : string {
+  return notificationPermissionState(notificationContext()).toString()
+}
+
+export const notificationRequestPermission : NotificationRequestPermission = function () : Promise<string> {
+  const activity = appLockActivity()
+  if (activity == null) return Promise.resolve(notificationPermissionProbe())
+  if (Build.VERSION.SDK_INT < 33 || notificationRuntimePermissionGranted(activity)) {
+    return Promise.resolve(notificationPermissionProbe())
+  }
+  return new Promise<string>((resolve) => {
+    try {
+      UTSAndroid.requestSystemPermission(
+        activity,
+        ['android.permission.POST_NOTIFICATIONS'],
+        (allRight: boolean, grantedList: string[]) => {
+          resolve(notificationPermissionProbe())
+        },
+        (doNotAskAgain: boolean, grantedList: string[]) => {
+          resolve(notificationPermissionProbe())
+        }
+      )
+    } catch (e) {
+      resolve(notificationPermissionProbe())
+    }
+  })
+}
+
+export const notificationSchedule : NotificationSchedule = function () : boolean {
+  return notificationRescheduleFromBackground()
+}
+
+export const notificationCancel : NotificationCancel = function () : boolean {
+  try {
+    notificationCancelAll(notificationContext())
+    return true
+  } catch (e) {
+    return false
+  }
+}
+
+export const notificationSyncNow : NotificationSyncNow = function () : Promise<string> {
+  return new Promise<string>((resolve) => {
+    UTSAndroid.getDispatcher('io').async((_: any | null) => {
+      resolve(performNotificationSync())
+    }, null)
+  })
+}
+
+export const notificationOpenSettings : NotificationOpenSettings = function () : boolean {
+  try {
+    const context = notificationContext()
+    const intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+    intent.putExtra('android.provider.extra.APP_PACKAGE', context.getPackageName())
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(intent)
+    return true
+  } catch (e) {
+    return false
+  }
+}
+
+export class FlowTaskNotificationJobService extends JobService {
+  constructor() {
+    super()
+  }
+
+  override onStartJob(params: JobParameters): boolean {
+    UTSAndroid.getDispatcher('io').async((_: any | null) => {
+      performNotificationSync()
+      this.jobFinished(params, false)
+    }, null)
+    return true
+  }
+
+  override onStopJob(params: JobParameters): boolean {
+    return false
+  }
+}
+
+export class FlowTaskBootReceiver extends BroadcastReceiver {
+  constructor() {
+    super()
+  }
+
+  override onReceive(context: Context, intent: Intent): void {
+    if (intent.action == Intent.ACTION_BOOT_COMPLETED) notificationRescheduleFromBackground()
+  }
+}
+
+export class FlowTaskAppUpdateReceiver extends BroadcastReceiver {
+  constructor() {
+    super()
+  }
+
+  override onReceive(context: Context, intent: Intent): void {
+    if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) notificationRescheduleFromBackground()
+  }
+}
+
+function initializeNotifications(): void {
+  ensureNotificationChannel(notificationContext())
+  notificationRescheduleFromBackground()
+}
+
+initializeNotifications()

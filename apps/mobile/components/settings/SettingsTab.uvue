@@ -32,6 +32,30 @@
 			@action="toggleMotion"
 		/>
 
+		<SectionHeader title="通知" />
+		<SettingRow
+			title="待处理事项通知"
+			:value="notificationStatusText"
+			:description="notificationDescriptionText"
+			:action-label="notificationToggleLabel"
+			:disabled="notificationBusy"
+			@action="toggleNotification"
+		/>
+		<SettingRow
+			title="通知同步"
+			:value="notificationLastSuccessText"
+			description="仅汇总待处理事项数量，不显示任务或问题标题；系统会批处理任务，不承诺实时或准点。"
+			action-label="立即同步"
+			:disabled="!notificationStatus.enabled || notificationSyncing"
+			@action="handleSyncNow"
+		/>
+		<SettingRow
+			title="系统通知设置"
+			description="查看或修改系统通知权限、渠道与锁屏可见性。"
+			action-label="打开"
+			@action="handleOpenNotificationSettings"
+		/>
+
 		<SectionHeader title="离线缓存" />
 		<SettingRow
 			title="只读缓存"
@@ -66,15 +90,27 @@
 	import { formatLocalDateTime } from '../../services/format'
 	import {
 		clearOfflineCache,
+		openSystemNotificationSettings,
 		readOfflineCacheStats,
-		readSavedSessionSummary
+		readNotificationStatus,
+		readSavedSessionSummary,
+		setNotificationsEnabled,
+		syncNotificationsNow
 	} from '../../services/native-runtime'
+	import {
+		notificationPermissionSummary,
+		notificationReasonText,
+		type NotificationStatusSnapshot
+	} from '../../services/notification-service'
 	import { setReduceMotion, uiPreferences } from '../../state/ui-preferences'
 	import type { SessionSummary } from '../../services/models'
 	import type { BadgeTone } from '../../theme/tokens'
 
 	const summary = ref<SessionSummary | null>(readSavedSessionSummary())
 	const cacheStats = ref(readOfflineCacheStats())
+	const notificationStatus = ref<NotificationStatusSnapshot>(readNotificationStatus())
+	const notificationBusy = ref(false)
+	const notificationSyncing = ref(false)
 	const appVersion = MOBILE_APP_VERSION
 	const connected = computed(() => summary.value !== null)
 	const hostText = computed(() => summary.value === null
@@ -90,6 +126,25 @@
 		if (cacheStats.value.entries === 0) return '暂无缓存'
 		return '占用 ' + formatBytes(cacheStats.value.bytes) + ' · 最后同步 ' + formatLocalDateTime(cacheStats.value.lastSyncAt)
 	})
+	const notificationStatusText = computed(() => {
+		const status = notificationStatus.value
+		if (status.enabled) return '已开启 · ' + notificationPermissionSummary(status.permission)
+		if (!status.canEnable) return '已关闭 · ' + notificationReasonText(status.reason)
+		return '已关闭 · 可开启'
+	})
+	const notificationToggleLabel = computed(() => notificationStatus.value.enabled ? '关闭通知' : '开启通知')
+	const notificationDescriptionText = computed(() => {
+		if (notificationStatus.value.enabled) {
+			return '仅汇总待处理数量，不显示任务标题、问题标题或主机信息。'
+		}
+		return '默认关闭。开启前检查配对、首页读取权限、系统通知权限与通知渠道。'
+	})
+	const notificationLastSuccessText = computed(() => {
+		const status = notificationStatus.value
+		if (status.lastSuccessAt.length === 0) return '尚未成功同步'
+		const count = status.lastAttentionCount === null ? '' : ' · 待处理 ' + status.lastAttentionCount.toString() + ' 项'
+		return '最近成功 ' + formatLocalDateTime(status.lastSuccessAt) + count
+	})
 
 	function openSecurityPage(): void { uni.navigateTo({ url: '/pages/settings/index' }) }
 	function toggleMotion(): void { setReduceMotion(!uiPreferences.reduceMotion) }
@@ -100,6 +155,52 @@
 	}
 	function refreshCacheStats(): void {
 		cacheStats.value = readOfflineCacheStats()
+	}
+	function refreshNotificationStatus(): void {
+		notificationStatus.value = readNotificationStatus()
+	}
+	async function toggleNotification(): Promise<void> {
+		if (notificationBusy.value) return
+		notificationBusy.value = true
+		const enable = !notificationStatus.value.enabled
+		const result = await setNotificationsEnabled(enable)
+		notificationBusy.value = false
+		refreshNotificationStatus()
+		if (!result.ok) {
+			uni.showModal({
+				title: '无法开启通知',
+				content: notificationReasonText(result.reason),
+				showCancel: false,
+				confirmText: '知道了'
+			})
+			return
+		}
+		uni.showToast({ title: enable ? '通知已开启' : '通知已关闭', position: 'bottom' })
+	}
+	async function handleSyncNow(): Promise<void> {
+		if (notificationSyncing.value || !notificationStatus.value.enabled) return
+		notificationSyncing.value = true
+		const result = await syncNotificationsNow()
+		notificationSyncing.value = false
+		refreshNotificationStatus()
+		if (result.ok) {
+			uni.showToast({
+				title: '已同步 ' + (result.attentionCount === null ? 0 : result.attentionCount).toString() + ' 项',
+				position: 'bottom'
+			})
+			return
+		}
+		uni.showModal({
+			title: '通知同步未完成',
+			content: notificationReasonText(result.status),
+			showCancel: false,
+			confirmText: '知道了'
+		})
+	}
+	function handleOpenNotificationSettings(): void {
+		if (!openSystemNotificationSettings()) {
+			uni.showToast({ title: '无法打开系统通知设置', position: 'bottom' })
+		}
 	}
 	function handleClearCache(): void {
 		uni.showModal({
@@ -122,6 +223,7 @@
 	onMounted(() => {
 		summary.value = readSavedSessionSummary()
 		refreshCacheStats()
+		refreshNotificationStatus()
 	})
 </script>
 

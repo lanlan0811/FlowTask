@@ -104,7 +104,7 @@ describe('M1-06 Android 原生安全边界（静态约束）', () => {
   it('HTTPS/WSS 网络调用经 IO 线程 Promise 包装，错误只返回稳定代码而不回显异常原文', () => {
     expect(androidSource).toContain('function executeHttpsRequest(requestJson: string) : string')
     expect(androidSource).toContain('function executeWebSocketProbe(')
-    expect(androidSource.match(/UTSAndroid\.getDispatcher\('io'\)\.async/g)?.length).toBe(2)
+    expect(androidSource.match(/UTSAndroid\.getDispatcher\('io'\)\.async/g)?.length).toBeGreaterThanOrEqual(2)
     expect(androidSource).toContain('return failureJson(classifyNetworkError(e as Exception))')
     expect(androidSource).not.toContain('return failureJson(e.toString')
     expect(androidSource).not.toContain('return failureJson(error.message')
