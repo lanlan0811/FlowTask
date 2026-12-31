@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  package="io.dcloud.uni_modules.flowtask_native">
+  <application>
+    <!-- 仅由本应用显式 PendingIntent 启动；只消费一次“进入首页”路由。 -->
+    <activity
+      android:name="uts.sdk.modules.flowtaskNative.FlowTaskRouteActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+      android:theme="@android:style/Theme.NoDisplay" />
+  </application>
+</manifest>

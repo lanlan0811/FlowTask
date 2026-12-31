@@ -254,12 +254,14 @@
 		cancelPendingPairing,
 		cancelPendingPairingScan,
 		clearSavedSession,
+		consumeNotificationRoute,
 		scanPairingQr,
 		suggestDeviceName,
 		verifySavedSession
 	} from '../../services/native-runtime'
 	import type { SessionViewState } from '../../services/session-service'
 	import { normalizeDeviceName } from '../../services/validation'
+	import { navigateToMobileTab } from '../../state/mobile-navigation'
 
 	type Stage =
 		| 'booting'
@@ -517,6 +519,11 @@
 			summary.value = result.summary
 			failure.value = null
 			sessionSaved.value = true
+			if (consumeNotificationRoute()) {
+				navigateToMobileTab('home')
+				uni.reLaunch({ url: '/pages/tabs/index' })
+				return
+			}
 			uni.reLaunch({ url: '/pages/settings/index' })
 			return
 		}

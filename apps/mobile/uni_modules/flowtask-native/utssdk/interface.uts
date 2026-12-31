@@ -48,3 +48,15 @@ export type GlassMaterialPolicy = {
   reason: string
 }
 export type GlassMaterialPolicyProbe = () => GlassMaterialPolicy
+
+/** 应用锁：全部返回 JSON 字符串或布尔值，不向调用方暴露认证原文或系统错误文案。 */
+export type AppLockCapability = () => string
+export type AppLockGetState = () => string
+export type AppLockEnable = (timeoutSeconds: number) => Promise<string>
+export type AppLockDisable = () => Promise<string>
+export type AppLockLockNow = () => boolean
+export type AppLockEnsureUnlocked = () => Promise<string>
+export type AppLockSetTimeout = (timeoutSeconds: number) => boolean
+
+/** 消费一次“通知点击进入首页”路由；只保存布尔值，不保存任务标题或 ID。 */
+export type NotificationConsumeRoute = () => boolean

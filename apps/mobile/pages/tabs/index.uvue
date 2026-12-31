@@ -72,6 +72,7 @@
 	import AppPageHeader from '../../components/ui/AppPageHeader.uvue'
 	import SegmentedControl from '../../components/ui/SegmentedControl.uvue'
 	import { handleMobileBack } from '../../state/mobile-overlays'
+	import { consumeNotificationRoute, ensureAppUnlocked } from '../../services/native-runtime'
 	import {
 		mobileNavigation,
 		navigateToMobileTab,
@@ -147,6 +148,12 @@
 		setRunSection(value === 'governance' ? 'governance' : 'runs')
 	}
 
+	async function consumeRouteAfterUnlock(): Promise<void> {
+		const unlocked = await ensureAppUnlocked()
+		if (!unlocked.ok) return
+		if (consumeNotificationRoute()) navigateToMobileTab('home')
+	}
+
 	onLoad(() => {
 		readWindowInsets()
 		syncNavigation()
@@ -159,6 +166,7 @@
 	onShow(() => {
 		readWindowInsets()
 		syncNavigation()
+		void consumeRouteAfterUnlock()
 	})
 
 	onUnload(() => {

@@ -1,4 +1,26 @@
 import Build from 'android.os.Build'
+import Bundle from 'android.os.Bundle'
+import Activity from 'android.app.Activity'
+import Context from 'android.content.Context'
+import Intent from 'android.content.Intent'
+import KeyguardManager from 'android.app.KeyguardManager'
+import BiometricManager from 'android.hardware.biometrics.BiometricManager'
+import BiometricPrompt from 'android.hardware.biometrics.BiometricPrompt'
+import BiometricAuthenticationCallback from 'android.hardware.biometrics.BiometricPrompt.AuthenticationCallback'
+import BiometricAuthenticationResult from 'android.hardware.biometrics.BiometricPrompt.AuthenticationResult'
+import CancellationSignal from 'android.os.CancellationSignal'
+import WindowManager from 'android.view.WindowManager'
+import View from 'android.view.View'
+import ViewGroup from 'android.view.ViewGroup'
+import OnClickListener from 'android.view.View.OnClickListener'
+import FrameLayout from 'android.widget.FrameLayout'
+import LinearLayout from 'android.widget.LinearLayout'
+import TextView from 'android.widget.TextView'
+import Button from 'android.widget.Button'
+import Gravity from 'android.view.Gravity'
+import Color from 'android.graphics.Color'
+import TypedValue from 'android.util.TypedValue'
+import Settings from 'android.provider.Settings'
 import PackageManager from 'android.content.pm.PackageManager'
 import KeyStore from 'java.security.KeyStore'
 import KeyGenerator from 'javax.crypto.KeyGenerator'
@@ -24,6 +46,8 @@ import FileOutputStream from 'java.io.FileOutputStream'
 import ByteArrayOutputStream from 'java.io.ByteArrayOutputStream'
 import Os from 'android.system.Os'
 import ReentrantLock from 'java.util.concurrent.locks.ReentrantLock'
+import System from 'java.lang.System'
+import JavaCharSequence from 'kotlin.CharSequence'
 import Charsets from 'kotlin.text.Charsets'
 import KotlinArray from 'kotlin.Array'
 import X509Certificate from 'java.security.cert.X509Certificate'
@@ -47,7 +71,15 @@ import {
   SecureVaultSelfTest,
   ScannerBoundaryProbe,
   GlassMaterialPolicy,
-  GlassMaterialPolicyProbe
+  GlassMaterialPolicyProbe,
+  AppLockCapability,
+  AppLockGetState,
+  AppLockEnable,
+  AppLockDisable,
+  AppLockLockNow,
+  AppLockEnsureUnlocked,
+  AppLockSetTimeout,
+  NotificationConsumeRoute
 } from '../interface.uts'
 
 /**
@@ -1144,3 +1176,608 @@ export const getGlassMaterialPolicy : GlassMaterialPolicyProbe = function () : G
       : 'M3-01 真机渲染与性能验收前保持磨砂降级'
   }
 }
+
+// ---------------------------------------------------------------------------
+// 1.2.0 应用锁、系统认证与通知首页路由（平台 API，无第三方依赖）
+// ---------------------------------------------------------------------------
+
+const APP_LOCK_SECURITY_KEY = 'app.security.v1'
+const APP_LOCK_ALLOWED_AUTHENTICATORS: Int = 32783
+const APP_LOCK_BIOMETRIC_SUCCESS: Int = 0
+
+let appLockInitialized = false
+let appLockEnabled = false
+let appLockLocked = false
+let appLockTimeoutSeconds = 60
+let appLockPausedAt = 0
+let appLockAuthInProgress = false
+let appLockAuthPurpose = ''
+let appLockRequestedTimeout = 60
+let appLockFlagSecure = false
+let appLockAuthPromise: Promise<string> | null = null
+let appLockAuthResolver: ((value: string) => void) | null = null
+let appLockCancellation: CancellationSignal | null = null
+let appLockOverlay: FrameLayout | null = null
+let appLockOverlayTitle: TextView | null = null
+let appLockOverlayMessage: TextView | null = null
+let appLockOverlayButton: Button | null = null
+let appLockRoutePendingHome = false
+
+function appLockJsonResult(ok: boolean, status: string): string {
+  try {
+    return new JSONObject().put('ok', ok).put('status', status).toString()
+  } catch (e) {
+    return '{"ok":false,"status":"failed"}'
+  }
+}
+
+function appLockActivity(): Activity | null {
+  try {
+    return UTSAndroid.getUniActivity()
+  } catch (e) {
+    return null
+  }
+}
+
+function appLockHasSecureLock(activity: Activity): boolean {
+  try {
+    const raw = activity.getSystemService(Context.KEYGUARD_SERVICE)
+    if (raw == null) return false
+    const manager = raw as KeyguardManager
+    return manager.isDeviceSecure()
+  } catch (e) {
+    return false
+  }
+}
+
+function appLockPromptAvailable(activity: Activity): boolean {
+  try {
+    const raw = activity.getSystemService(Context.BIOMETRIC_SERVICE)
+    if (raw == null) return false
+    const manager = raw as BiometricManager
+    return manager.canAuthenticate(APP_LOCK_ALLOWED_AUTHENTICATORS) == APP_LOCK_BIOMETRIC_SUCCESS
+  } catch (e) {
+    return false
+  }
+}
+
+function appLockCapabilityReport(activity: Activity | null): JSONObject {
+  const report = new JSONObject()
+  try {
+    if (activity == null) {
+      report.put('available', false)
+      report.put('secureLock', false)
+      report.put('biometricStrong', false)
+      report.put('deviceCredential', false)
+      report.put('reason', 'unavailable')
+      return report
+    }
+    const secureLock = appLockHasSecureLock(activity)
+    const promptAvailable = secureLock && appLockPromptAvailable(activity)
+    report.put('available', promptAvailable)
+    report.put('secureLock', secureLock)
+    report.put('biometricStrong', promptAvailable)
+    report.put('deviceCredential', secureLock)
+    report.put('reason', !secureLock ? 'no_secure_lock' : (!promptAvailable ? 'prompt_unavailable' : 'ready'))
+  } catch (e) {
+    report.put('available', false)
+    report.put('secureLock', false)
+    report.put('biometricStrong', false)
+    report.put('deviceCredential', false)
+    report.put('reason', 'unavailable')
+  }
+  return report
+}
+
+function appLockApplySecureFlag(activity: Activity | null, enabled: boolean): void {
+  if (activity == null) return
+  try {
+    const window = activity.getWindow()
+    if (enabled) {
+      window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    } else {
+      window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+    appLockFlagSecure = enabled
+  } catch (e) {
+    appLockFlagSecure = false
+  }
+}
+
+function appLockDp(activity: Activity, value: number): Int {
+  return Math.round(value * activity.getResources().getDisplayMetrics().density).toInt()
+}
+
+function appLockRemoveOverlay(): void {
+  const overlay = appLockOverlay
+  if (overlay == null) return
+  try {
+    const parent = overlay.getParent()
+    if (parent != null) {
+      const group = parent as ViewGroup
+      group.removeView(overlay)
+    }
+  } catch (e) {
+    // 遮罩移除失败时保留引用，下一次显示会复用并重新置顶。
+  }
+  appLockOverlay = null
+  appLockOverlayTitle = null
+  appLockOverlayMessage = null
+  appLockOverlayButton = null
+}
+
+function appLockOpenSecuritySettings(activity: Activity): void {
+  try {
+    const intent = new Intent(Settings.ACTION_SECURITY_SETTINGS)
+    activity.startActivity(intent)
+  } catch (e) {
+    // 系统设置不可用时保持阻塞遮罩，绝不关闭应用锁。
+  }
+}
+
+function appLockUpdateOverlay(blocking: boolean, notice: string): void {
+  const title = appLockOverlayTitle
+  if (title != null) {
+    title.setText(blocking ? '应用锁已启用' : 'FlowTask 已锁定')
+    title.setContentDescription(blocking ? '应用锁已启用' : 'FlowTask 已锁定')
+  }
+  const messageView = appLockOverlayMessage
+  if (messageView != null) {
+    let message = '请使用系统生物识别或设备锁屏凭据解锁。取消、失败或锁定都保持锁定状态。'
+    if (blocking) {
+      message = '系统安全锁屏凭据已移除，当前无法解锁。请先在系统设置中重新设置锁屏密码、图案或生物识别。'
+    } else if (notice.length > 0) {
+      message = notice
+    }
+    messageView.setText(message)
+  }
+  const button = appLockOverlayButton
+  if (button != null) {
+    const label = blocking ? '打开系统设置' : '使用设备锁屏凭据解锁'
+    button.setText(label)
+    button.setContentDescription(label)
+  }
+}
+
+function appLockEnsureOverlay(activity: Activity): void {
+  if (appLockOverlay != null) return
+  const overlay = new FrameLayout(activity)
+  overlay.setBackgroundColor(Color.parseColor('#0B0F17'))
+  overlay.setClickable(true)
+  overlay.setFocusable(true)
+  overlay.setLayoutParams(new FrameLayout.LayoutParams(
+    FrameLayout.LayoutParams.MATCH_PARENT,
+    FrameLayout.LayoutParams.MATCH_PARENT
+  ))
+
+  const content = new LinearLayout(activity)
+  content.setOrientation(LinearLayout.VERTICAL)
+  content.setGravity(Gravity.CENTER)
+  content.setPadding(appLockDp(activity, 24), appLockDp(activity, 24), appLockDp(activity, 24), appLockDp(activity, 24))
+  content.setLayoutParams(new FrameLayout.LayoutParams(
+    FrameLayout.LayoutParams.MATCH_PARENT,
+    FrameLayout.LayoutParams.WRAP_CONTENT,
+    Gravity.CENTER
+  ))
+
+  const title = new TextView(activity)
+  title.setTextColor(Color.parseColor('#F4F7FC'))
+  title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24.0 as Float)
+  title.setGravity(Gravity.CENTER)
+  title.setPadding(0, 0, 0, appLockDp(activity, 12))
+  content.addView(title)
+
+  const message = new TextView(activity)
+  message.setTextColor(Color.parseColor('#A8B3C5'))
+  message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.0 as Float)
+  message.setGravity(Gravity.CENTER)
+  message.setLineSpacing(0.0 as Float, 1.25 as Float)
+  message.setPadding(0, 0, 0, appLockDp(activity, 20))
+  content.addView(message)
+
+  const action = new Button(activity)
+  action.setAllCaps(false)
+  action.setMinHeight(appLockDp(activity, 48))
+  action.setMinWidth(appLockDp(activity, 48))
+  action.setPadding(appLockDp(activity, 16), appLockDp(activity, 10), appLockDp(activity, 16), appLockDp(activity, 10))
+  action.setOnClickListener(new AppLockOverlayAction())
+  content.addView(action)
+
+  overlay.addView(content)
+  try {
+    const decor = activity.getWindow().getDecorView() as FrameLayout
+    decor.addView(overlay)
+    overlay.bringToFront()
+  } catch (e) {
+    return
+  }
+  appLockOverlay = overlay
+  appLockOverlayTitle = title
+  appLockOverlayMessage = message
+  appLockOverlayButton = action
+}
+
+function appLockShowOverlay(activity: Activity | null, blocking: boolean, notice: string): void {
+  if (activity == null) return
+  appLockEnsureOverlay(activity)
+  appLockUpdateOverlay(blocking, notice)
+  const overlay = appLockOverlay
+  if (overlay != null) {
+    try {
+      overlay.bringToFront()
+    } catch (e) {
+      // 已附着时尽量置顶；失败不影响不透明遮罩的覆盖关系。
+    }
+  }
+}
+
+function appLockHandleOverlayAction(): void {
+  const activity = appLockActivity()
+  if (activity == null) return
+  if (!appLockHasSecureLock(activity)) {
+    appLockOpenSecuritySettings(activity)
+    return
+  }
+  appLockStartAuthentication('unlock')
+}
+
+class AppLockOverlayAction implements OnClickListener {
+  override onClick(v?: View): void {
+    appLockHandleOverlayAction()
+  }
+}
+
+function appLockPersistSettings(): boolean {
+  try {
+    const settings = new JSONObject()
+    settings.put('schemaVersion', 1)
+    settings.put('enabled', appLockEnabled)
+    settings.put('timeoutSeconds', appLockTimeoutSeconds)
+    return secureVaultPut(APP_LOCK_SECURITY_KEY, settings.toString())
+  } catch (e) {
+    return false
+  }
+}
+
+function appLockLoadSettings(): void {
+  try {
+    const record = secureVaultRead(APP_LOCK_SECURITY_KEY)
+    const envelope = new JSONObject(record)
+    if (envelope.optString('status', '') != 'ok') return
+    const value = envelope.optString('value', '')
+    if (value.length == 0) return
+    const settings = new JSONObject(value)
+    if (settings.optInt('schemaVersion', 0) != 1) return
+    appLockEnabled = settings.optBoolean('enabled', false)
+    const timeout = settings.optInt('timeoutSeconds', 60)
+    appLockTimeoutSeconds = timeout == 0 || timeout == 60 || timeout == 300 ? timeout : 60
+  } catch (e) {
+    // 损坏的安全记录由 JS 设置层整库 fail closed；这里保持默认关闭，不绕过认证。
+  }
+}
+
+function appLockResolveAuth(ok: boolean, status: string): void {
+  const resolver = appLockAuthResolver
+  appLockAuthResolver = null
+  appLockAuthPromise = null
+  appLockAuthInProgress = false
+  appLockCancellation = null
+  if (resolver != null) resolver(appLockJsonResult(ok, status))
+}
+
+function appLockFinishAuthentication(ok: boolean, status: string): void {
+  const purpose = appLockAuthPurpose
+  appLockAuthPurpose = ''
+  if (ok) {
+    if (purpose == 'enable') {
+      const previousEnabled = appLockEnabled
+      const previousTimeout = appLockTimeoutSeconds
+      appLockEnabled = true
+      appLockTimeoutSeconds = appLockRequestedTimeout
+      if (!appLockPersistSettings()) {
+        appLockEnabled = previousEnabled
+        appLockTimeoutSeconds = previousTimeout
+        appLockLocked = previousEnabled
+        if (previousEnabled) {
+          appLockShowOverlay(appLockActivity(), false, '应用锁设置保存失败，已保持原有锁定状态。')
+        } else {
+          appLockRemoveOverlay()
+        }
+        appLockResolveAuth(false, 'storage_failed')
+        return
+      }
+      appLockLocked = false
+      appLockPausedAt = 0
+      appLockApplySecureFlag(appLockActivity(), true)
+      appLockRemoveOverlay()
+    } else if (purpose == 'disable') {
+      const previousEnabled = appLockEnabled
+      appLockEnabled = false
+      if (!appLockPersistSettings()) {
+        appLockEnabled = previousEnabled
+        appLockLocked = true
+        appLockShowOverlay(appLockActivity(), false, '应用锁设置保存失败，仍保持锁定。')
+        appLockResolveAuth(false, 'storage_failed')
+        return
+      }
+      appLockLocked = false
+      appLockPausedAt = 0
+      appLockApplySecureFlag(appLockActivity(), false)
+      appLockRemoveOverlay()
+    } else {
+      appLockLocked = false
+      appLockPausedAt = 0
+      appLockRemoveOverlay()
+    }
+    appLockResolveAuth(true, 'authenticated')
+    return
+  }
+
+  const activity = appLockActivity()
+  if (purpose == 'disable' || (purpose == 'enable' && !appLockEnabled)) {
+    appLockRemoveOverlay()
+  } else {
+    appLockLocked = true
+    const secure = activity != null && appLockHasSecureLock(activity)
+    appLockShowOverlay(activity, !secure, '认证未通过，仍保持锁定。请重试。')
+  }
+  appLockResolveAuth(false, status)
+}
+
+class FlowTaskBiometricCallback extends BiometricAuthenticationCallback {
+  constructor() {
+    super()
+  }
+
+  override onAuthenticationSucceeded(result: BiometricAuthenticationResult): void {
+    appLockFinishAuthentication(true, 'authenticated')
+  }
+
+  override onAuthenticationError(errorCode: Int, errString: JavaCharSequence): void {
+    let status = 'failed'
+    if (errorCode == 5 || errorCode == 10 || errorCode == 13) {
+      status = 'cancelled'
+    } else if (errorCode == 7 || errorCode == 9) {
+      status = 'locked_out'
+    }
+    appLockFinishAuthentication(false, status)
+  }
+
+  override onAuthenticationFailed(): void {
+    appLockShowOverlay(appLockActivity(), false, '认证失败，仍保持锁定。请重试。')
+  }
+}
+
+function appLockStartAuthentication(purpose: string): Promise<string> {
+  const activePromise = appLockAuthPromise
+  if (appLockAuthInProgress && activePromise != null) return activePromise
+  const activity = appLockActivity()
+  if (activity == null) return Promise.resolve(appLockJsonResult(false, 'unavailable'))
+  if (!appLockHasSecureLock(activity)) {
+    appLockLocked = true
+    appLockShowOverlay(activity, true, '')
+    return Promise.resolve(appLockJsonResult(false, 'no_secure_lock'))
+  }
+  if (!appLockPromptAvailable(activity)) {
+    appLockLocked = true
+    appLockShowOverlay(activity, true, '')
+    return Promise.resolve(appLockJsonResult(false, 'prompt_unavailable'))
+  }
+  appLockAuthPurpose = purpose
+  appLockAuthInProgress = true
+  const pending = new Promise<string>((resolve) => {
+    appLockAuthResolver = resolve
+    try {
+      const previousSignal = appLockCancellation
+      if (previousSignal != null) {
+        try {
+          previousSignal.cancel()
+        } catch (e) {
+          // 取消上一次系统认证失败时继续创建新的认证请求。
+        }
+      }
+      const signal = new CancellationSignal()
+      appLockCancellation = signal
+      const builder = new BiometricPrompt.Builder(activity)
+      builder.setTitle('解锁 FlowTask')
+      builder.setSubtitle('使用系统生物识别或设备锁屏凭据')
+      builder.setAllowedAuthenticators(APP_LOCK_ALLOWED_AUTHENTICATORS)
+      const prompt = builder.build()
+      prompt.authenticate(signal, activity.getMainExecutor(), new FlowTaskBiometricCallback())
+    } catch (e) {
+      appLockFinishAuthentication(false, 'failed')
+    }
+  })
+  appLockAuthPromise = pending
+  return pending
+}
+
+export const appLockCapability : AppLockCapability = function () : string {
+  return appLockCapabilityReport(appLockActivity()).toString()
+}
+
+export const appLockGetState : AppLockGetState = function () : string {
+  const state = new JSONObject()
+  try {
+    const activity = appLockActivity()
+    state.put('enabled', appLockEnabled)
+    state.put('locked', appLockLocked)
+    state.put('timeoutSeconds', appLockTimeoutSeconds)
+    state.put('secure', activity != null && appLockHasSecureLock(activity))
+    state.put('flagSecure', appLockFlagSecure)
+    state.put('authInProgress', appLockAuthInProgress)
+  } catch (e) {
+    // 返回保守的锁定状态。
+  }
+  return state.toString()
+}
+
+export const appLockEnable : AppLockEnable = function (timeoutSeconds: number) : Promise<string> {
+  if (timeoutSeconds != 0 && timeoutSeconds != 60 && timeoutSeconds != 300) {
+    return Promise.resolve(appLockJsonResult(false, 'invalid_timeout'))
+  }
+  const activity = appLockActivity()
+  if (activity == null) return Promise.resolve(appLockJsonResult(false, 'unavailable'))
+  const capability = appLockCapabilityReport(activity)
+  if (!capability.optBoolean('available', false)) {
+    return Promise.resolve(appLockJsonResult(false, capability.optString('reason', 'unavailable')))
+  }
+  if (appLockAuthInProgress) return Promise.resolve(appLockJsonResult(false, 'auth_in_progress'))
+  appLockRequestedTimeout = timeoutSeconds
+  if (!appLockEnabled) appLockShowOverlay(activity, false, '启用应用锁需要先通过系统认证。')
+  return appLockStartAuthentication('enable')
+}
+
+export const appLockDisable : AppLockDisable = function () : Promise<string> {
+  if (!appLockEnabled) return Promise.resolve(appLockJsonResult(true, 'disabled'))
+  const activity = appLockActivity()
+  if (activity == null) return Promise.resolve(appLockJsonResult(false, 'unavailable'))
+  if (!appLockHasSecureLock(activity)) {
+    appLockLocked = true
+    appLockShowOverlay(activity, true, '')
+    return Promise.resolve(appLockJsonResult(false, 'no_secure_lock'))
+  }
+  if (appLockAuthInProgress) return Promise.resolve(appLockJsonResult(false, 'auth_in_progress'))
+  return appLockStartAuthentication('disable')
+}
+
+export const appLockLockNow : AppLockLockNow = function () : boolean {
+  if (!appLockEnabled) return false
+  if (appLockAuthInProgress) return true
+  appLockLocked = true
+  const activity = appLockActivity()
+  appLockShowOverlay(activity, activity != null && !appLockHasSecureLock(activity), '')
+  if (activity != null && appLockHasSecureLock(activity)) {
+    appLockStartAuthentication('unlock')
+  }
+  return true
+}
+
+export const appLockEnsureUnlocked : AppLockEnsureUnlocked = function () : Promise<string> {
+  if (!appLockEnabled) return Promise.resolve(appLockJsonResult(true, 'unlocked'))
+  if (!appLockLocked) return Promise.resolve(appLockJsonResult(true, 'unlocked'))
+  const activePromise = appLockAuthPromise
+  if (appLockAuthInProgress && activePromise != null) return activePromise
+  const activity = appLockActivity()
+  appLockShowOverlay(activity, activity != null && !appLockHasSecureLock(activity), '')
+  return appLockStartAuthentication('unlock')
+}
+
+export const appLockSetTimeout : AppLockSetTimeout = function (timeoutSeconds: number) : boolean {
+  if (timeoutSeconds != 0 && timeoutSeconds != 60 && timeoutSeconds != 300) return false
+  if (appLockLocked) return false
+  const previous = appLockTimeoutSeconds
+  appLockTimeoutSeconds = timeoutSeconds
+  if (!appLockPersistSettings()) {
+    appLockTimeoutSeconds = previous
+    return false
+  }
+  return true
+}
+
+export const notificationConsumeRoute : NotificationConsumeRoute = function () : boolean {
+  if (!appLockRoutePendingHome) return false
+  appLockRoutePendingHome = false
+  return true
+}
+
+function appLockHandlePause(): void {
+  if (!appLockEnabled || appLockAuthInProgress) return
+  const activity = appLockActivity()
+  if (activity == null) return
+  appLockPausedAt = System.currentTimeMillis()
+  if (appLockTimeoutSeconds == 0) appLockLocked = true
+  appLockApplySecureFlag(activity, true)
+  appLockShowOverlay(activity, false, '')
+}
+
+function appLockHandleResume(): void {
+  if (!appLockEnabled) return
+  const activity = appLockActivity()
+  if (activity == null) return
+  appLockApplySecureFlag(activity, true)
+  if (appLockAuthInProgress) {
+    appLockShowOverlay(activity, false, '')
+    return
+  }
+  let shouldLock = appLockLocked
+  if (!shouldLock && appLockPausedAt > 0 && appLockTimeoutSeconds > 0 &&
+    System.currentTimeMillis() - appLockPausedAt >= appLockTimeoutSeconds * 1000) {
+    shouldLock = true
+  }
+  if (shouldLock) {
+    appLockLocked = true
+    const secure = appLockHasSecureLock(activity)
+    appLockShowOverlay(activity, !secure, '')
+    if (secure) appLockStartAuthentication('unlock')
+    return
+  }
+  appLockPausedAt = 0
+  appLockRemoveOverlay()
+}
+
+function appLockHandleDestroy(): void {
+  const signal = appLockCancellation
+  if (signal != null) {
+    try {
+      signal.cancel()
+    } catch (e) {
+      // Activity 销毁时尽力取消系统认证。
+    }
+  }
+  if (appLockAuthInProgress) appLockFinishAuthentication(false, 'cancelled')
+  appLockRemoveOverlay()
+}
+
+function initializeAppLock(): void {
+  if (appLockInitialized) return
+  appLockInitialized = true
+  appLockLoadSettings()
+  UTSAndroid.onAppActivityPause(() => {
+    appLockHandlePause()
+  })
+  UTSAndroid.onAppActivityResume(() => {
+    appLockHandleResume()
+  })
+  UTSAndroid.onAppActivityDestroy(() => {
+    appLockHandleDestroy()
+  })
+  UTSAndroid.onAppActivityBack(() => {
+    if (appLockEnabled && appLockLocked) UTSAndroid.exit()
+  })
+  const activity = appLockActivity()
+  if (appLockEnabled && activity != null) {
+    appLockLocked = true
+    appLockApplySecureFlag(activity, true)
+    appLockShowOverlay(activity, !appLockHasSecureLock(activity), '')
+    if (appLockHasSecureLock(activity)) appLockStartAuthentication('unlock')
+  }
+}
+
+/**
+ * 仅由显式 PendingIntent 启动的非导出代理 Activity。
+ * 只记录“进入首页”的布尔路由并拉起主界面，不携带任务标题、问题标题或 ID。
+ */
+export class FlowTaskRouteActivity extends Activity {
+  constructor() {
+    super()
+  }
+
+  override onCreate(savedInstanceState?: Bundle): void {
+    super.onCreate(savedInstanceState)
+    appLockRoutePendingHome = true
+    try {
+      const launch = this.getPackageManager().getLaunchIntentForPackage(this.getPackageName())
+      if (launch != null) {
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        launch.putExtra('flowtask.route', 'home')
+        this.startActivity(launch)
+      }
+    } catch (e) {
+      // 主界面无法拉起时仍结束代理页，不保留任何业务信息。
+    }
+    this.finish()
+  }
+}
+
+initializeAppLock()

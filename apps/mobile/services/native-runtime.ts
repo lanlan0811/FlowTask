@@ -1,5 +1,13 @@
 import {
 	getGlassMaterialPolicy,
+	appLockCapability,
+	appLockDisable,
+	appLockEnable,
+	appLockEnsureUnlocked,
+	appLockGetState,
+	appLockLockNow,
+	appLockSetTimeout,
+	notificationConsumeRoute,
 	secureHttpsRequest,
 	secureVaultClear,
 	secureVaultDelete,
@@ -89,6 +97,19 @@ import {
 	isMobileWriteAllowed,
 	setMobileConnectionGate
 } from './mobile-connection-gate'
+import {
+	disableAppLockWithAuth,
+	enableAppLockWithAuth,
+	ensureAppUnlocked as runEnsureAppUnlocked,
+	lockAppNow as runLockAppNow,
+	readAppLockCapability as readAppLockCapabilityReport,
+	readAppLockState as readAppLockStateReport,
+	setAppLockTimeout,
+	type AppLockAuthResult,
+	type AppLockBridge,
+	type AppLockCapabilityReport,
+	type AppLockState
+} from './app-lock-service'
 
 const vault: SecureVault = {
 	put: secureVaultPut,
@@ -132,6 +153,15 @@ const pairingFlow = createPairingFlow({
 	vault,
 	now: () => Date.now()
 })
+const appLockBridge: AppLockBridge = {
+	capability: appLockCapability,
+	getState: appLockGetState,
+	enable: appLockEnable,
+	disable: appLockDisable,
+	lockNow: appLockLockNow,
+	ensureUnlocked: appLockEnsureUnlocked,
+	setTimeout: appLockSetTimeout
+}
 
 export async function beginPairing(
 	rawQr: string,
@@ -253,6 +283,42 @@ export function readGlassMaterialPolicy(): GlassMaterialPolicyReport {
 			mode: 'frosted_fallback',
 			reason: '玻璃策略不可用，使用实色降级'
 		}
+	}
+}
+
+export function readAppLockCapability(): AppLockCapabilityReport {
+	return readAppLockCapabilityReport(appLockBridge)
+}
+
+export function readAppLockState(): AppLockState {
+	return readAppLockStateReport(appLockBridge)
+}
+
+export function enableSavedAppLock(timeoutSeconds: number): Promise<AppLockAuthResult> {
+	return enableAppLockWithAuth(appLockBridge, timeoutSeconds)
+}
+
+export function disableSavedAppLock(): Promise<AppLockAuthResult> {
+	return disableAppLockWithAuth(appLockBridge)
+}
+
+export function lockAppNow(): boolean {
+	return runLockAppNow(appLockBridge)
+}
+
+export function ensureAppUnlocked(): Promise<AppLockAuthResult> {
+	return runEnsureAppUnlocked(appLockBridge)
+}
+
+export function updateAppLockTimeout(timeoutSeconds: number): boolean {
+	return setAppLockTimeout(appLockBridge, timeoutSeconds)
+}
+
+export function consumeNotificationRoute(): boolean {
+	try {
+		return notificationConsumeRoute()
+	} catch (_error) {
+		return false
 	}
 }
 
