@@ -67,11 +67,11 @@ describe('M3-04 任务模块完整流程（服务逻辑与静态约束）', () =
 
 	it('任务 UI 覆盖筛选搜索/树/详情/新建/编辑/进度/冲突，且无项目/负责人/我的任务', () => {
 		const ui = fs.readFileSync(path.join(mobileDir, 'components', 'tasks', 'TasksTab.uvue'), 'utf8')
-		for (const token of ['搜索', '任务树', '展开子任务', '查看详情', '新建任务', '编辑任务', '更新进度', 'expectedRevision', 'makeIdempotencyKey', '重新加载最新详情', 'readSavedSessionSummary', '任务详情']) {
+		for (const token of ['搜索', '任务树', '展开子任务', 'SolidSurface', 'ProgressStepper', 'FormField', '新建任务', '编辑任务', '更新进度', 'expectedRevision', 'makeIdempotencyKey', '重新加载最新详情', 'readSavedSessionSummary', '任务详情', '技术详情']) {
 			expect(ui, token).toContain(token)
 		}
 		for (const banned of ['项目', '负责人', '我的任务', 'Agent']) expect(ui).not.toContain(banned)
-		expect(fs.readFileSync(path.join(mobileDir, 'pages', 'tabs', 'index.uvue'), 'utf8')).toContain('<TasksTab />')
+		expect(fs.readFileSync(path.join(mobileDir, 'pages', 'tabs', 'index.uvue'), 'utf8')).toContain('<TasksTab v-if="taskSection === \'tasks\'" />')
 		expect(fs.readFileSync(path.join(mobileDir, 'services', 'task-service.ts'), 'utf8')).toContain('REVISION_CONFLICT')
 		expect(fs.readFileSync(path.join(mobileDir, 'services', 'task-service.ts'), 'utf8')).toContain('数据已被其他端更新')
 	})

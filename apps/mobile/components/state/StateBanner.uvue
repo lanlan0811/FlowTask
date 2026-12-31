@@ -20,6 +20,7 @@
 	const props = withDefaults(defineProps<Props>(), { message: '', actionLabel: '' })
 	const emit = defineEmits<{ action: [] }>()
 	const title = computed(() => {
+		if (props.kind === 'success') return '操作成功'
 		if (props.kind === 'stale') return '数据可能已过期'
 		if (props.kind === 'offline') return '当前离线'
 		if (props.kind === 'permission_denied') return '权限不足'
@@ -28,6 +29,7 @@
 		return '需要处理'
 	})
 	const icon = computed(() => {
+		if (props.kind === 'success') return '/static/icons/check.svg'
 		if (props.kind === 'permission_denied' || props.kind === 'error') return '/static/icons/alert.svg'
 		if (props.kind === 'offline' || props.kind === 'stale') return '/static/icons/clock.svg'
 		return '/static/icons/info.svg'
@@ -58,6 +60,7 @@
 	.state-banner--error { border-color: rgba(255, 107, 120, 0.45); }
 	.state-banner--empty { border-color: rgba(220, 232, 255, 0.18); }
 	.state-banner--partial_failure { border-color: rgba(244, 184, 96, 0.45); }
+	.state-banner--success { border-color: rgba(66, 214, 164, 0.42); background-color: rgba(66, 214, 164, 0.08); }
 
 	.state-banner-copy-row {
 		flex-direction: row;

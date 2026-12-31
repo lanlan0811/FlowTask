@@ -1,79 +1,154 @@
 <template>
 	<view class="tasks-tab">
 		<view class="tasks-toolbar">
-			<input class="tasks-search" v-model="searchText" confirm-type="search" placeholder="搜索任务标题或描述" @confirm="applyFilters" />
-			<GlassButton label="搜索" variant="secondary" @click="applyFilters" />
+			<view class="tasks-search-shell">
+				<image class="tasks-search-icon" src="/static/icons/search.svg" mode="aspectFit"></image>
+				<input
+					class="tasks-search"
+					v-model="searchText"
+					confirm-type="search"
+					placeholder="搜索任务标题或描述"
+					@confirm="applyFilters"
+				/>
+			</view>
+			<GlassIconButton icon="/static/icons/filter.svg" label="搜索" tone="accent" @click="applyFilters" />
 		</view>
-		<view class="tasks-filter-row">
-			<GlassButton v-for="option in statusOptions" :key="option.value" :label="option.label"
-				:variant="statusFilter === option.value ? 'primary' : 'secondary'" @click="setStatus(option.value)" />
-			<GlassButton label="任务树" :variant="viewMode === 'tree' ? 'primary' : 'secondary'" @click="switchMode('tree')" />
-			<GlassButton label="列表" :variant="viewMode === 'list' ? 'primary' : 'secondary'" @click="switchMode('list')" />
-		</view>
+
+		<scroll-view class="tasks-filter-scroll" direction="horizontal">
+			<view class="tasks-filter-row">
+				<FilterChip
+					v-for="option in statusOptions"
+					:key="option.value"
+					:label="option.label"
+					:active="statusFilter === option.value"
+					@click="setStatus(option.value)"
+				/>
+			</view>
+		</scroll-view>
+
+		<SegmentedControl :options="viewOptions" :model-value="viewMode" @change="handleModeChange" />
+
 		<StateBanner v-if="writeForbiddenText.length > 0" kind="permission_denied" :message="writeForbiddenText" />
-		<AppStateView v-if="showStateOnly" :kind="viewState" :title="failureTitle" :message="failureMessage" action-label="重新加载" @action="load" />
+		<AppStateView
+			v-if="showStateOnly"
+			:kind="viewState"
+			:title="failureTitle"
+			:message="failureMessage"
+			action-label="重新加载"
+			@action="load"
+		/>
 		<view v-else>
 			<view class="tasks-summary-row">
 				<text class="tasks-summary">根任务 {{ rootCount }} 个 · 共 {{ totalCount }} 个任务</text>
 				<GlassButton v-if="canCreate" label="新建任务" variant="primary" @click="openCreate" />
 			</view>
-			<text v-if="viewState === 'empty'" class="tasks-empty">暂无任务。可在已连接且拥有 tasks:create 权限时新建根任务。</text>
+			<text v-if="viewState === 'empty'" class="tasks-empty">暂无任务。可在已连接且拥有新建任务权限时创建根任务。</text>
 			<view v-for="row in visibleRows" :key="row.task.id" class="task-row-wrap" :style="row.indentStyle">
-				<GlassCard class="task-row" :class="row.depth > 0 ? 'task-row--child' : 'task-row--root'">
-					<view class="task-row-top">
-						<text class="task-title">{{ row.task.title }}</text>
-						<GlassBadge :label="taskStatusLabel(row.task.status)" :tone="taskStatusTone(row.task.status)" />
+				<view v-if="row.depth > 0" class="task-tree-guide" :style="row.guideStyle"></view>
+				<SolidSurface class="task-row">
+					<view class="task-row-main" @click="openDetail(row.task.id)">
+						<view class="task-row-top">
+							<text class="task-title">{{ row.task.title }}</text>
+							<GlassBadge :label="taskStatusLabel(row.task.status)" :tone="taskStatusTone(row.task.status)" />
+						</view>
+						<text class="task-meta">{{ taskPriorityLabel(row.task.priority) }} · {{ progressText(row.task.progressPercent) }} · {{ formatLocalTime(row.task.updatedAt) }}</text>
 					</view>
-					<text class="task-meta">{{ taskPriorityLabel(row.task.priority) }} · 修订 {{ row.task.revision }} · 进度 {{ row.task.progressPercent === null ? '—' : row.task.progressPercent + '%' }}</text>
-					<view class="task-row-actions">
-						<GlassButton v-if="row.hasChildren" :label="isExpanded(row.task.id) ? '收起子任务' : '展开子任务'" variant="ghost" @click="toggleExpanded(row.task.id)" />
-						<GlassButton label="查看详情" variant="secondary" @click="openDetail(row.task.id)" />
-					</view>
-				</GlassCard>
+					<GlassIconButton
+						v-if="row.hasChildren"
+						:icon="isExpanded(row.task.id) ? '/static/icons/chevron-down.svg' : '/static/icons/chevron-right.svg'"
+						:label="isExpanded(row.task.id) ? '收起子任务' : '展开子任务'"
+						@click="toggleExpanded(row.task.id)"
+					/>
+				</SolidSurface>
 			</view>
 		</view>
 
-		<GlassSheet :visible="detailVisible" :title="detailTitle" subtitle="任务详情" @close="closeDetail">
-			<AppStateView v-if="detailLoading" kind="loading" />
+		<GlassSheet :visible="detailVisible" :title="detailTitle" :subtitle="sheetSubtitle" :busy="formBusy" @close="closeDetail">
+			<AppStateView v-if="detailLoading" kind="loading" title="正在加载任务详情" />
 			<view v-else-if="detail !== null">
-				<text class="task-detail-line">状态 {{ taskStatusLabel(detail.task.status) }} · 优先级 {{ taskPriorityLabel(detail.task.priority) }} · 修订 {{ detail.task.revision }}</text>
-				<text class="task-detail-description">{{ detail.task.description.length > 0 ? detail.task.description : '暂无描述' }}</text>
-				<text class="task-detail-line">标签：{{ detail.task.tags.length > 0 ? detail.task.tags.join('、') : '无' }}</text>
-				<text class="task-detail-line">子任务 {{ detail.childCount }} 个 · 问题 {{ detail.issueCount }} 个 · 验收标准 {{ detail.criteria.length }} 条</text>
-				<view v-if="detail.task.progressPercent !== null" class="task-progress-box">
-					<text class="task-detail-line">最近进度 {{ detail.task.progressPercent }}% · {{ detail.task.progressNote ?? '' }}</text>
-					<text class="task-detail-line">{{ detail.task.progressUpdatedAt === null ? '' : formatLocalDateTime(detail.task.progressUpdatedAt) }}</text>
+				<view v-if="formMode === ''">
+					<SectionHeader title="任务概览" />
+					<SolidSurface class="task-detail-card">
+						<view class="task-detail-badges">
+							<GlassBadge :label="taskStatusLabel(detail.task.status)" :tone="taskStatusTone(detail.task.status)" />
+							<GlassBadge :label="taskPriorityLabel(detail.task.priority)" :tone="taskPriorityTone(detail.task.priority)" />
+						</view>
+						<text class="task-detail-description">{{ detail.task.description.length > 0 ? detail.task.description : '暂无描述' }}</text>
+						<text class="task-detail-line">标签：{{ detail.task.tags.length > 0 ? detail.task.tags.join('、') : '无' }}</text>
+						<text class="task-detail-line">子任务 {{ detail.childCount }} 个 · 问题 {{ detail.issueCount }} 个 · 验收标准 {{ detail.criteria.length }} 条</text>
+					</SolidSurface>
+
+					<SolidSurface v-if="detail.task.progressPercent !== null" class="task-progress-card">
+						<text class="task-progress-title">最近进度 {{ detail.task.progressPercent }}%</text>
+						<text class="task-detail-line">{{ detail.task.progressNote ?? '暂无进度说明' }}</text>
+						<text class="task-detail-meta">{{ detail.task.progressUpdatedAt === null ? '' : formatLocalDateTime(detail.task.progressUpdatedAt) }}</text>
+					</SolidSurface>
+
+					<StateBanner v-if="conflictMessage.length > 0" kind="error" :message="conflictMessage" action-label="重新加载最新详情" @action="reloadAfterConflict" />
+					<StateBanner v-if="formMessage.length > 0" kind="error" :message="formMessage" />
+					<StateBanner v-if="writeMessage.length > 0" kind="success" :message="writeMessage" />
+
+					<view v-if="canUpdate || canProgress" class="task-detail-actions">
+						<GlassButton v-if="canUpdate" class="task-action-button" label="编辑任务" variant="secondary" @click="beginEdit" />
+						<GlassButton v-if="canProgress" class="task-action-button" label="更新进度" variant="primary" @click="beginProgress" />
+					</view>
+
+					<SectionHeader title="技术详情" :action-label="showTech ? '收起' : '展开'" @action="toggleTech" />
+					<SolidSurface v-if="showTech" class="task-tech-card">
+						<text class="task-tech-line">任务 ID：{{ detail.task.id }}</text>
+						<text class="task-tech-line">当前修订：{{ detail.task.revision }}</text>
+						<text class="task-tech-line">更新时间：{{ formatLocalDateTime(detail.task.updatedAt) }}</text>
+					</SolidSurface>
 				</view>
-				<StateBanner v-if="conflictMessage.length > 0" kind="error" :message="conflictMessage" action-label="重新加载最新详情" @action="reloadAfterConflict" />
-				<StateBanner v-if="writeMessage.length > 0" kind="stale" :message="writeMessage" />
-				<view class="task-detail-actions">
-					<GlassButton v-if="canUpdate" label="编辑任务" variant="secondary" @click="beginEdit" />
-					<GlassButton v-if="canProgress" label="更新进度" variant="secondary" @click="beginProgress" />
+
+				<view v-else-if="formMode === 'edit'">
+					<SectionHeader title="编辑任务" meta="第 1 步 / 共 1 步" />
+					<FormField label="任务标题" v-model="draftTitle" required :maxlength="200" placeholder="输入任务标题" />
+					<FormField label="任务描述" v-model="draftDescription" multiline :maxlength="2000" placeholder="补充任务背景与完成标准" />
+					<StateBanner v-if="conflictMessage.length > 0" kind="error" :message="conflictMessage" action-label="重新加载最新详情" @action="reloadAfterConflict" />
+					<StateBanner v-if="formMessage.length > 0" kind="error" :message="formMessage" />
+					<text class="task-form-hint">保存时会自动携带当前修订；若其他端已更新，会提示重新加载，不会覆盖最新内容。</text>
+					<view class="task-form-actions">
+						<GlassButton class="task-action-button" label="返回详情" variant="secondary" :disabled="formBusy" @click="returnToDetail" />
+						<GlassButton class="task-action-button" label="保存修改" variant="primary" :disabled="formBusy" :loading="formBusy" @click="saveEdit" />
+					</view>
 				</view>
-				<view v-if="formMode === 'edit'" class="task-form">
-					<text class="task-form-title">编辑任务</text>
-					<input class="task-form-input" v-model="draftTitle" placeholder="任务标题" :maxlength="200" />
-					<textarea class="task-form-textarea" v-model="draftDescription" placeholder="任务描述" />
-					<GlassButton label="保存修改" variant="primary" :disabled="formBusy" @click="saveEdit" />
-					<text class="task-form-hint">断言使用期望修订 {{ detail.task.revision }}；若其他端已更新会提示重新加载，不覆盖。</text>
-				</view>
-				<view v-if="formMode === 'progress'" class="task-form">
-					<text class="task-form-title">更新进度</text>
-					<input class="task-form-input" v-model="draftPercent" type="number" placeholder="进度 0-100" />
-					<textarea class="task-form-textarea" v-model="draftNote" placeholder="进度说明" />
-					<GlassButton label="提交进度" variant="primary" :disabled="formBusy" @click="saveProgress" />
-					<text class="task-form-hint">进度与状态由 Core 校验；提交使用期望修订与幂等键。</text>
+
+				<view v-else>
+					<SectionHeader title="更新进度" meta="第 1 步 / 共 1 步" />
+					<ProgressStepper
+						:value="draftPercent"
+						:current="detail.task.progressPercent"
+						@change="handleProgressChange"
+					/>
+					<FormField
+						label="进度数值"
+						v-model="draftPercent"
+						keyboard-type="number"
+						required
+						:maxlength="3"
+						placeholder="0–100"
+						:error="progressError"
+						hint="也可以直接输入 0–100 的整数。"
+					/>
+					<FormField label="进度说明" v-model="draftNote" multiline required :maxlength="500" placeholder="说明本次推进了什么、还缺什么" />
+					<StateBanner v-if="conflictMessage.length > 0" kind="error" :message="conflictMessage" action-label="重新加载最新详情" @action="reloadAfterConflict" />
+					<StateBanner v-if="formMessage.length > 0" kind="error" :message="formMessage" />
+					<view class="task-form-actions">
+						<GlassButton class="task-action-button" label="返回详情" variant="secondary" :disabled="formBusy" @click="returnToDetail" />
+						<GlassButton class="task-action-button" label="提交进度" variant="primary" :disabled="formBusy" :loading="formBusy" @click="saveProgress" />
+					</view>
 				</view>
 			</view>
 		</GlassSheet>
 
-		<GlassSheet :visible="createVisible" title="新建任务" subtitle="根任务" @close="createVisible = false">
-			<view class="task-form">
-				<input class="task-form-input" v-model="newTitle" placeholder="任务标题" :maxlength="200" />
-				<textarea class="task-form-textarea" v-model="newDescription" placeholder="任务描述（可选）" />
-				<GlassButton label="创建任务" variant="primary" :disabled="formBusy" @click="saveCreate" />
-				<text v-if="createMessage.length > 0" class="task-form-hint">{{ createMessage }}</text>
-			</view>
+		<GlassSheet :visible="createVisible" title="新建任务" subtitle="创建一个根任务" :busy="formBusy" :show-footer="true" @close="closeCreate">
+			<FormField label="任务标题" v-model="newTitle" required :maxlength="200" placeholder="输入任务标题" />
+			<FormField label="任务描述" v-model="newDescription" multiline :maxlength="2000" placeholder="任务描述（可选）" />
+			<StateBanner v-if="createMessage.length > 0" kind="error" :message="createMessage" />
+			<template #footer>
+				<GlassButton label="创建任务" variant="primary" block :disabled="formBusy" :loading="formBusy" @click="saveCreate" />
+			</template>
 		</GlassSheet>
 	</view>
 </template>
@@ -84,9 +159,22 @@
 	import StateBanner from '../state/StateBanner.uvue'
 	import GlassBadge from '../glass/GlassBadge.uvue'
 	import GlassButton from '../glass/GlassButton.uvue'
-	import GlassCard from '../glass/GlassCard.uvue'
+	import GlassIconButton from '../glass/GlassIconButton.uvue'
 	import GlassSheet from '../glass/GlassSheet.uvue'
-	import { formatLocalDateTime } from '../../services/format'
+	import SolidSurface from '../glass/SolidSurface.uvue'
+	import FilterChip from '../ui/FilterChip.uvue'
+	import FormField from '../ui/FormField.uvue'
+	import ProgressStepper from '../ui/ProgressStepper.uvue'
+	import SectionHeader from '../ui/SectionHeader.uvue'
+	import SegmentedControl from '../ui/SegmentedControl.uvue'
+	import { formatLocalDateTime, formatLocalTime } from '../../services/format'
+	import {
+		validateProgressInput
+	} from '../../services/mobile-presenters'
+	import {
+		presentTaskPriority,
+		presentTaskStatus
+	} from '../../services/mobile-presenters'
 	import { presentMobileFailure } from '../../services/mobile-view-state'
 	import type { MobileViewState } from '../../services/mobile-view-state'
 	import type { MobileTaskDetail, MobileTaskStatus, MobileTaskTreeResponse, MobileTaskTreeNode, MobileTaskSummary } from '../../contracts/mobile-contracts'
@@ -95,14 +183,19 @@
 		createTaskData, loadTaskDetailData, loadTaskListData, loadTaskTreeData,
 		readSavedSessionSummary, reportTaskProgressData, updateTaskData
 	} from '../../services/native-runtime'
+	import type { SegmentOption } from '../../theme/components'
 
-	type Row = { task: MobileTaskSummary; depth: number; hasChildren: boolean; indentStyle: string }
+	type Row = { task: MobileTaskSummary; depth: number; hasChildren: boolean; indentStyle: string; guideStyle: string }
 	const statusOptions = [
 		{ value: '' as MobileTaskStatus | '', label: '全部' },
 		{ value: 'pending' as MobileTaskStatus, label: '待办' },
 		{ value: 'in_progress' as MobileTaskStatus, label: '进行中' },
 		{ value: 'completed' as MobileTaskStatus, label: '已完成' },
 		{ value: 'cancelled' as MobileTaskStatus, label: '已取消' }
+	]
+	const viewOptions: SegmentOption[] = [
+		{ value: 'tree', label: '任务树' },
+		{ value: 'list', label: '列表' }
 	]
 	const viewState = ref<MobileViewState>('loading')
 	const failureTitle = ref('')
@@ -120,25 +213,32 @@
 	const formMode = ref<'' | 'edit' | 'progress'>('')
 	const formBusy = ref(false)
 	const conflictMessage = ref('')
+	const formMessage = ref('')
 	const writeMessage = ref('')
 	const draftTitle = ref('')
 	const draftDescription = ref('')
 	const draftPercent = ref('')
 	const draftNote = ref('')
+	const showTech = ref(false)
 	const createVisible = ref(false)
 	const newTitle = ref('')
 	const newDescription = ref('')
 	const createMessage = ref('')
 	const summary = readSavedSessionSummary()
 	const permissions = summary === null ? [] : summary.permissions
-	const canCreate = permissions.indexOf('tasks:create') >= 0
-	const canUpdate = permissions.indexOf('tasks:update') >= 0
-	const canProgress = permissions.indexOf('tasks:progress') >= 0
+	const canCreate = computed(() => permissions.indexOf('tasks:create') >= 0 && !isReadOnlyCache())
+	const canUpdate = computed(() => permissions.indexOf('tasks:update') >= 0 && !isReadOnlyCache())
+	const canProgress = computed(() => permissions.indexOf('tasks:progress') >= 0 && !isReadOnlyCache())
 	const writeForbiddenText = computed(() => {
+		if (isReadOnlyCache()) return '当前显示只读缓存，写操作已禁用；重新验证连接并刷新后再修改。'
 		if (permissions.length === 0) return '尚未连接或没有任务权限；只读。请先重新验证连接。'
-		if (!canCreate && !canUpdate && !canProgress) return '当前设备仅有任务只读权限，写操作已禁用。'
+		if (permissions.indexOf('tasks:create') < 0 && permissions.indexOf('tasks:update') < 0 && permissions.indexOf('tasks:progress') < 0) {
+			return '当前设备仅有任务只读权限，写操作已禁用。'
+		}
 		return ''
 	})
+	const progressValidation = computed(() => validateProgressInput(draftPercent.value))
+	const progressError = computed(() => draftPercent.value.trim().length === 0 ? '' : progressValidation.value.message)
 	const rootCount = computed(() => tree.value === null ? 0 : tree.value.items.length)
 	const totalCount = computed(() => {
 		if (viewMode.value === 'list') return listItems.value.length
@@ -152,12 +252,25 @@
 	const showStateOnly = computed(() => viewState.value === 'loading' || viewState.value === 'error' || viewState.value === 'offline' || viewState.value === 'permission_denied')
 	const visibleRows = computed<Row[]>(() => {
 		if (viewMode.value === 'list') {
-			return listItems.value.map((task) => ({ task, depth: 0, hasChildren: false, indentStyle: '' }))
+			return listItems.value.map((task) => ({
+				task,
+				depth: 0,
+				hasChildren: false,
+				indentStyle: '',
+				guideStyle: ''
+			}))
 		}
 		const rows: Row[] = []
 		function walk(nodes: MobileTaskTreeNode[], depth: number): void {
 			for (const node of nodes) {
-				rows.push({ task: node, depth, hasChildren: node.children.length > 0, indentStyle: 'margin-left: ' + (depth * 16).toString() + 'px;' })
+				const indent = depth * 16
+				rows.push({
+					task: node,
+					depth,
+					hasChildren: node.children.length > 0,
+					indentStyle: indent > 0 ? 'margin-left: ' + indent.toString() + 'px;' : '',
+					guideStyle: depth > 0 ? 'left: ' + Math.max(0, (depth - 1) * 16 + 4).toString() + 'px;' : ''
+				})
 				if (node.children.length > 0 && expandedIds.indexOf(node.id) >= 0) walk(node.children, depth + 1)
 			}
 		}
@@ -165,6 +278,15 @@
 		return rows
 	})
 	const detailTitle = computed(() => detail.value === null ? '任务详情' : detail.value.task.title)
+	const sheetSubtitle = computed(() => {
+		if (formMode.value === 'edit') return '编辑任务'
+		if (formMode.value === 'progress') return '更新进度'
+		return '任务详情'
+	})
+
+	function isReadOnlyCache(): boolean {
+		return viewState.value === 'stale' || viewState.value === 'offline'
+	}
 
 	function isExpanded(id: string): boolean { return expandedIds.indexOf(id) >= 0 }
 	function toggleExpanded(id: string): void {
@@ -173,22 +295,19 @@
 		else expandedIds.push(id)
 	}
 	function taskStatusLabel(status: MobileTaskStatus): string {
-		if (status === 'pending') return '待办'
-		if (status === 'in_progress') return '进行中'
-		if (status === 'completed') return '已完成'
-		return '已取消'
+		return presentTaskStatus(status).label
 	}
-	function taskStatusTone(status: MobileTaskStatus): string {
-		if (status === 'completed') return 'success'
-		if (status === 'in_progress') return 'info'
-		if (status === 'cancelled') return 'neutral'
-		return 'warning'
+	function taskStatusTone(status: MobileTaskStatus): 'neutral' | 'success' | 'warning' | 'danger' | 'info' {
+		return presentTaskStatus(status).tone
 	}
 	function taskPriorityLabel(priority: string): string {
-		if (priority === 'urgent') return '紧急'
-		if (priority === 'high') return '高'
-		if (priority === 'medium') return '中'
-		return '低'
+		return presentTaskPriority(priority).label
+	}
+	function taskPriorityTone(priority: string): 'neutral' | 'success' | 'warning' | 'danger' | 'info' {
+		return presentTaskPriority(priority).tone
+	}
+	function progressText(percent: number | null): string {
+		return percent === null ? '进度未记录' : '进度 ' + percent.toString() + '%'
 	}
 	function applyFailure(failure: { code: string; title: string; message: string }): void {
 		const p = presentMobileFailure(failure as never)
@@ -203,7 +322,10 @@
 			if (result.failure !== null) applyFailure(result.failure)
 			if (result.tree !== null && expandedIds.length === 0) for (const item of result.tree.items) expandedIds.push(item.id)
 		} else {
-			const result = await loadTaskListData({ status: statusFilter.value === '' ? undefined : statusFilter.value, search: appliedSearch.value.length > 0 ? appliedSearch.value : undefined })
+			const result = await loadTaskListData({
+				status: statusFilter.value === '' ? undefined : statusFilter.value,
+				search: appliedSearch.value.length > 0 ? appliedSearch.value : undefined
+			})
 			viewState.value = result.state
 			listItems.value = result.page === null ? [] : result.page.items
 			if (result.failure !== null) applyFailure(result.failure)
@@ -211,80 +333,180 @@
 	}
 	function applyFilters(): void { appliedSearch.value = searchText.value.trim(); void load() }
 	function setStatus(value: MobileTaskStatus | ''): void { statusFilter.value = value; void load() }
-	function switchMode(mode: 'tree' | 'list'): void { viewMode.value = mode; void load() }
+	function handleModeChange(value: string): void {
+		viewMode.value = value === 'list' ? 'list' : 'tree'
+		void load()
+	}
 	async function openDetail(id: string): Promise<void> {
-		detailVisible.value = true; detailLoading.value = true; conflictMessage.value = ''; writeMessage.value = ''; formMode.value = ''
+		detailVisible.value = true
+		detailLoading.value = true
+		conflictMessage.value = ''
+		formMessage.value = ''
+		writeMessage.value = ''
+		formMode.value = ''
+		showTech.value = false
 		const result = await loadTaskDetailData(id)
 		detailLoading.value = false
 		detail.value = result.detail
 		if (result.failure !== null) applyFailure(result.failure)
 	}
-	function closeDetail(): void { detailVisible.value = false; detail.value = null; formMode.value = ''; conflictMessage.value = ''; writeMessage.value = '' }
+	function closeDetail(): void {
+		detailVisible.value = false
+		detail.value = null
+		formMode.value = ''
+		conflictMessage.value = ''
+		formMessage.value = ''
+		writeMessage.value = ''
+		showTech.value = false
+	}
+	function returnToDetail(): void {
+		formMode.value = ''
+		formMessage.value = ''
+		conflictMessage.value = ''
+		writeMessage.value = ''
+	}
+	function toggleTech(): void { showTech.value = !showTech.value }
 	function beginEdit(): void {
 		if (detail.value === null) return
-		draftTitle.value = detail.value.task.title; draftDescription.value = detail.value.task.description
-		formMode.value = 'edit'; conflictMessage.value = ''; writeMessage.value = ''
+		draftTitle.value = detail.value.task.title
+		draftDescription.value = detail.value.task.description
+		formMode.value = 'edit'
+		conflictMessage.value = ''
+		formMessage.value = ''
+		writeMessage.value = ''
 	}
-	function beginProgress(): void { formMode.value = 'progress'; conflictMessage.value = ''; writeMessage.value = ''; draftPercent.value = ''; draftNote.value = '' }
+	function beginProgress(): void {
+		formMode.value = 'progress'
+		conflictMessage.value = ''
+		formMessage.value = ''
+		writeMessage.value = ''
+		draftPercent.value = detail.value !== null && detail.value.task.progressPercent !== null ? detail.value.task.progressPercent.toString() : ''
+		draftNote.value = ''
+	}
+	function handleProgressChange(value: string): void {
+		draftPercent.value = value
+		formMessage.value = ''
+	}
 	async function saveEdit(): Promise<void> {
 		if (detail.value === null || formBusy.value) return
+		if (draftTitle.value.trim().length === 0) {
+			formMessage.value = '请填写任务标题。'
+			return
+		}
 		formBusy.value = true
-		const res = await updateTaskData(detail.value.task.id, { expectedRevision: detail.value.task.revision, title: draftTitle.value, description: draftDescription.value })
+		formMessage.value = ''
+		const res = await updateTaskData(detail.value.task.id, {
+			expectedRevision: detail.value.task.revision,
+			title: draftTitle.value.trim(),
+			description: draftDescription.value
+		})
 		formBusy.value = false
-		if (res.ok) { writeMessage.value = '已保存'; await reloadDetail(); await load(); formMode.value = ''; return }
+		if (res.ok) {
+			writeMessage.value = '已保存'
+			await reloadDetail()
+			await load()
+			formMode.value = ''
+			return
+		}
 		conflictMessage.value = taskWriteFailureMessage(res.failure!)
 	}
 	async function saveProgress(): Promise<void> {
 		if (detail.value === null || formBusy.value) return
-		const percent = Number(draftPercent.value)
-		if (!Number.isInteger(percent) || percent < 0 || percent > 100) { conflictMessage.value = '请输入 0-100 的整数进度。'; return }
+		const validation = validateProgressInput(draftPercent.value)
+		if (!validation.valid || validation.value === null) {
+			formMessage.value = validation.message
+			return
+		}
+		if (draftNote.value.trim().length === 0) {
+			formMessage.value = '请填写进度说明。'
+			return
+		}
 		formBusy.value = true
-		const res = await reportTaskProgressData(detail.value.task.id, { expectedRevision: detail.value.task.revision, percent, note: draftNote.value }, makeIdempotencyKey())
+		formMessage.value = ''
+		const res = await reportTaskProgressData(detail.value.task.id, {
+			expectedRevision: detail.value.task.revision,
+			percent: validation.value,
+			note: draftNote.value.trim()
+		}, makeIdempotencyKey())
 		formBusy.value = false
-		if (res.ok) { writeMessage.value = '进度已提交'; await reloadDetail(); await load(); formMode.value = ''; return }
+		if (res.ok) {
+			writeMessage.value = '进度已提交'
+			await reloadDetail()
+			await load()
+			formMode.value = ''
+			return
+		}
 		conflictMessage.value = taskWriteFailureMessage(res.failure!)
 	}
 	async function saveCreate(): Promise<void> {
 		if (formBusy.value) return
-		if (newTitle.value.trim().length === 0) { createMessage.value = '请填写任务标题。'; return }
+		if (newTitle.value.trim().length === 0) {
+			createMessage.value = '请填写任务标题。'
+			return
+		}
 		formBusy.value = true
+		createMessage.value = ''
 		const res = await createTaskData({ title: newTitle.value.trim(), description: newDescription.value }, makeIdempotencyKey())
 		formBusy.value = false
-		if (res.ok) { createVisible.value = false; newTitle.value = ''; newDescription.value = ''; createMessage.value = ''; await load() }
-		else createMessage.value = taskWriteFailureMessage(res.failure!)
+		if (res.ok) {
+			createVisible.value = false
+			newTitle.value = ''
+			newDescription.value = ''
+			createMessage.value = ''
+			await load()
+		} else {
+			createMessage.value = taskWriteFailureMessage(res.failure!)
+		}
 	}
 	async function reloadDetail(): Promise<void> {
 		if (detail.value === null) return
 		const res = await loadTaskDetailData(detail.value.task.id)
 		if (res.detail !== null) detail.value = res.detail
 	}
-	async function reloadAfterConflict(): Promise<void> { await reloadDetail(); conflictMessage.value = '' }
-	function openCreate(): void { newTitle.value = ''; newDescription.value = ''; createMessage.value = ''; createVisible.value = true }
+	async function reloadAfterConflict(): Promise<void> {
+		await reloadDetail()
+		conflictMessage.value = ''
+	}
+	function openCreate(): void {
+		newTitle.value = ''
+		newDescription.value = ''
+		createMessage.value = ''
+		createVisible.value = true
+	}
+	function closeCreate(): void {
+		if (formBusy.value) return
+		createVisible.value = false
+	}
 	onMounted(() => { void load() })
 </script>
 
 <style>
 	.tasks-tab { flex-direction: column; }
 	.tasks-toolbar { flex-direction: row; align-items: center; }
-	.tasks-search { flex: 1; height: 44px; padding: 0 12px; margin-right: 8px; border-radius: 12px; border-width: 1px; border-style: solid; border-color: rgba(220,232,255,0.24); background-color: #0D1420; color: #F4F7FC; font-size: 14px; }
-	.tasks-filter-row { flex-direction: row; flex-wrap: wrap; margin-top: 8px; margin-bottom: 8px; }
-	.tasks-summary-row { flex-direction: row; align-items: center; justify-content: space-between; margin: 8px 0; }
-	.tasks-summary { font-size: 12px; color: #A8B3C5; }
-	.tasks-empty { font-size: 14px; line-height: 21px; color: #A8B3C5; margin-top: 16px; }
-	.task-row-wrap { margin-bottom: 8px; }
-	.task-row { padding: 12px 14px; }
-	.task-row--child { border-color: rgba(124,156,255,0.3); }
+	.tasks-search-shell { flex: 1; flex-direction: row; align-items: center; min-height: 48px; padding: 0 12px; margin-right: 8px; border-radius: 14px; border-width: 1px; border-style: solid; border-color: rgba(220,232,255,0.18); background-color: #0D1420; }
+	.tasks-search-icon { width: 18px; height: 18px; margin-right: 8px; }
+	.tasks-search { flex: 1; height: 46px; padding: 0; background-color: transparent; color: #F4F7FC; font-size: 15px; }
+	.tasks-filter-scroll { margin-top: 10px; margin-bottom: 12px; }
+	.tasks-filter-row { flex-direction: row; align-items: center; }
+	.tasks-summary-row { flex-direction: row; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+	.tasks-summary { flex: 1; font-size: 12px; line-height: 18px; color: #A8B3C5; }
+	.tasks-empty { margin-top: 12px; margin-bottom: 12px; font-size: 14px; line-height: 22px; color: #A8B3C5; }
+	.task-row-wrap { position: relative; margin-bottom: 10px; }
+	.task-tree-guide { position: absolute; top: 8px; bottom: 8px; width: 1px; background-color: rgba(124,156,255,0.28); }
+	.task-row { flex-direction: row; align-items: center; padding: 12px 10px 12px 14px; }
+	.task-row-main { flex: 1; padding-right: 6px; }
 	.task-row-top { flex-direction: row; align-items: flex-start; justify-content: space-between; }
-	.task-title { flex: 1; padding-right: 8px; font-size: 15px; font-weight: 600; line-height: 22px; color: #F4F7FC; }
-	.task-meta { margin-top: 3px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
-	.task-row-actions { flex-direction: row; margin-top: 6px; }
+	.task-title { flex: 1; padding-right: 8px; font-size: 15px; font-weight: 600; line-height: 23px; color: #F4F7FC; }
+	.task-meta { margin-top: 4px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.task-detail-card, .task-progress-card, .task-tech-card { margin-bottom: 12px; }
+	.task-detail-badges { flex-direction: row; align-items: center; margin-bottom: 10px; }
+	.task-detail-description { margin-bottom: 10px; font-size: 15px; line-height: 23px; color: #F4F7FC; }
 	.task-detail-line { margin-top: 4px; font-size: 13px; line-height: 20px; color: #A8B3C5; }
-	.task-detail-description { margin-top: 10px; font-size: 14px; line-height: 22px; color: #F4F7FC; }
-	.task-progress-box { margin-top: 8px; padding: 8px 10px; border-radius: 12px; background-color: #0D1420; }
-	.task-detail-actions { flex-direction: row; margin-top: 10px; }
-	.task-form { margin-top: 12px; }
-	.task-form-title { margin-bottom: 6px; font-size: 15px; font-weight: 700; color: #F4F7FC; }
-	.task-form-input { height: 44px; padding: 0 12px; margin-top: 6px; border-radius: 12px; border-width: 1px; border-style: solid; border-color: rgba(220,232,255,0.24); background-color: #0D1420; color: #F4F7FC; font-size: 14px; }
-	.task-form-textarea { height: 80px; padding: 8px 12px; margin-top: 6px; border-radius: 12px; border-width: 1px; border-style: solid; border-color: rgba(220,232,255,0.24); background-color: #0D1420; color: #F4F7FC; font-size: 14px; }
-	.task-form-hint { margin-top: 6px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.task-detail-meta { margin-top: 6px; font-size: 12px; line-height: 18px; color: #7D8AA2; }
+	.task-progress-title { font-size: 15px; font-weight: 700; line-height: 23px; color: #F4F7FC; }
+	.task-detail-actions { flex-direction: row; align-items: center; margin-top: 12px; }
+	.task-action-button { flex: 1; margin-right: 8px; }
+	.task-form-hint { margin-top: 4px; margin-bottom: 12px; font-size: 12px; line-height: 19px; color: #7D8AA2; }
+	.task-form-actions { flex-direction: row; align-items: center; margin-top: 12px; }
+	.task-tech-line { margin-top: 4px; font-size: 12px; line-height: 19px; color: #A8B3C5; word-break: break-all; }
 </style>

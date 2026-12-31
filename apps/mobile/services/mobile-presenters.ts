@@ -179,6 +179,32 @@ export function presentAuditAction(action: string): string {
 	return map[action] ?? '记录操作'
 }
 
+export function presentAcceptanceMode(mode: string): string {
+	if (mode === 'ai_self') return 'AI 自验'
+	if (mode === 'user_spot') return '用户抽检'
+	if (mode === 'user_manual') return '用户人工验收'
+	return '其他方式'
+}
+
+export function presentSource(source: string): string {
+	const map: Record<string, string> = {
+		ui: '界面',
+		rest: 'REST 接口',
+		mcp: 'MCP',
+		fcvm: 'FCVM',
+		mobile: '移动端'
+	}
+	return map[source] ?? '其他来源'
+}
+
+export function presentVerificationResult(result: string): MobilePresentation {
+	return present({
+		pending: { label: '待确认', tone: 'warning' },
+		passed: { label: '通过', tone: 'success' },
+		failed: { label: '未通过', tone: 'danger' }
+	}, result, '未知结果')
+}
+
 export function presentBoolean(value: boolean, trueText = '是', falseText = '否'): string {
 	return value ? trueText : falseText
 }

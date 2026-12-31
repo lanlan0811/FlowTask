@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { DESIGN_TOKENS } from '../../apps/mobile/theme/tokens'
 import {
 	presentActivityCategory,
+	presentAcceptanceMode,
 	presentAuditAction,
 	presentBoolean,
 	presentCheckKey,
@@ -17,8 +18,10 @@ import {
 	presentGateStatus,
 	presentIssueSeverity,
 	presentIssueStatus,
+	presentSource,
 	presentTaskPriority,
 	presentTaskStatus,
+	presentVerificationResult,
 	progressPreview,
 	validateProgressInput
 } from '../../apps/mobile/services/mobile-presenters'
@@ -121,6 +124,9 @@ describe('M11 设计系统 2.0 与共享组件', () => {
 		expect(presentCheckStatus('skipped').label).toBe('已跳过')
 		expect(presentCheckKey('unit_test')).toBe('单元测试')
 		expect(presentAuditAction('update')).toBe('更新')
+		expect(presentAcceptanceMode('user_manual')).toBe('用户人工验收')
+		expect(presentSource('fcvm')).toBe('FCVM')
+		expect(presentVerificationResult('failed')).toEqual({ label: '未通过', tone: 'danger' })
 		expect(presentBoolean(true)).toBe('是')
 		expect(presentBoolean(false, '允许', '禁止')).toBe('禁止')
 	})

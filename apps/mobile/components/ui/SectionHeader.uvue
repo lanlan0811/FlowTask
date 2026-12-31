@@ -41,7 +41,7 @@
 	.section-header-copy {
 		flex: 1;
 		flex-direction: row;
-		align-items: baseline;
+		align-items: center;
 		padding-right: 8px;
 	}
 
