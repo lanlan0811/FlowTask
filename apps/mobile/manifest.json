@@ -2,8 +2,8 @@
     "name" : "FlowTask",
     "appid" : "__UNI__7600027",
     "description" : "FlowTask Android 移动端（uni-app x）",
-    "versionName" : "1.0.0",
-    "versionCode" : 1000099,
+    "versionName" : "1.1.0",
+    "versionCode" : 1010099,
     "uni-app-x" : {
         "styleIsolationVersion" : "2",
         "vapor" : true,

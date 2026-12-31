@@ -1,15 +1,26 @@
 # FlowTask Mobile UI/UX 设计规范
-## Android · uni-app x · Liquid Glass
+## Android · uni-app x · Operational Glass 2.0
 
-- 文档版本：1.2
-- 状态：Android 1.0.0 已实现并进入发布（2026-12-30）；按用户决定跳过真机测试，未验证项不写成通过
+- 文档版本：1.3
+- 状态：Android 1.1.0 已实现并进入发布（2026-12-31）；按用户决定跳过真机/模拟器测试，未验证项不写成通过
 - 产品：FlowTask Mobile
 - 目标平台：仅 Android，最低 Android 12（API 31）
 - 客户端工程：`apps/mobile`（uni-app x，蒸汽/Vapor 模式）
-- 核心玻璃方案：uni-app x 原生渲染组件 + `backdrop-filter` 磨砂基线；Android 13+ AGSL 折射增强仅在真机验证通过后启用，未通过不阻塞 1.0.0
-- 更新日期：2026-12-30
+- 核心玻璃方案：uni-app x 原生渲染组件 + `backdrop-filter` 磨砂基线；1.1.0 采用克制的 Operational Glass 2.0（实色内容表面为主、玻璃仅用于导航/摘要/浮层）；Android 13+ AGSL 折射增强仍保持安全降级
+- 更新日期：2026-12-31
 
 > 1.0.0 范围以 `.dsh/plans/mobile-android-1.0.0.md` 及 [api.md](api.md)、[m0-core-mapping.md](m0-core-mapping.md) 为准。实现状态：`apps/mobile` 已具备 M1 原生安全插件与连接/配对页、M3 的五 Tab/Glass 组件/加密只读缓存/首页/任务/问题与证据页、M4 的运行/动态/Gate/审计/设置/诊断与 WSS 客户端，以及 `ci-app.yml`/`release-app.yml` 发布门禁。按用户 2026-12-30 决定跳过真机测试；AGSL 真实折射因缺少真机性能门槛证据而保持安全降级、不启用。未实现/延后/不支持项与未验证项见发布说明与验收记录。
+
+## 0. 1.1.0 实施基线：Operational Glass 2.0
+
+- **范围**：仅移动端 1.1.0 UI/UX 与 Android 应用图标；不改 API 契约、WSS、Gateway、Core、权限、Keystore、缓存/离线边界，不新增浅色主题、通知、生物识别、多主机、后台常驻或业务能力。
+- **语义令牌**：`apps/mobile/theme/tokens.ts` 扩展表面（canvas/elevated/raised/sunken）、边框（subtle/default/strong/focus）、文本三级、状态表面色、间距（4/8/12/16/20/24）、圆角（control 12、card 18、panel 22、sheet 28）、字号（辅助 12–13、正文 15、分区 18、页面 28）与动效时长（120/200/300ms，减少动效为 0）。
+- **材质减法**：列表行、表单、任务/问题/运行/动态/设置/安全详情正文使用 `SolidSurface`（`GlassCard` 也改为实色包装）；`GlassSurface` 仅保留在底部 `GlassTabBar`、首页连接摘要、连接/安全重点状态卡、`GlassSheet`、`GlassDialog` 与必要浮层；同屏模糊层目标不超过 4 个。省电档继续实色降级，AGSL 仍不启用。
+- **共享组件**：保留并升级 `GlassButton`、`GlassIconButton`、`GlassSheet`（内置安全区/键盘高度监听、固定 footer 插槽）、`GlassDialog`（busy/danger/禁用态）、`GlassBadge`、`GlassSurface`、`SolidSurface`、`StateBanner`、`AppStateView`；新增 `AppPageHeader`、`SectionHeader`、`FormField`、`SegmentedControl`、`FilterChip`、`TaskPickerSheet`、`SettingRow`、`ProgressStepper`。交互控件最小触控高度 48px。
+- **展示与导航**：`services/mobile-presenters.ts` 集中任务/问题/证据/会话/Gate/检查/审计状态与布尔值中文展示；`state/mobile-navigation.ts` 提供轻量跨 Tab 导航；`state/mobile-overlays.ts` 让 Sheet/Dialog 的返回键按后打开者优先消费。
+- **信息架构**：应用外壳移除“外壳说明”和调试 Sheet；任务 Tab 分段“任务 / 问题与证据”，运行 Tab 分段“运行 / 治理”；首页顺序为连接摘要 → 需要关注 → 任务统计 → 问题概览 → 最近动态；任务列表/树整行点击，任务详情/编辑/进度在同一 Sheet 内切换，新建问题与 Gate 查询使用任务选择器，证据按文本/链接/Git 分组；动态为时间线；设置 Tab 仅保留连接摘要、管理连接与安全、减少动效、关于与诊断入口；连接与安全页权限按类别折叠、技术详情默认收起，危险操作均二次确认。
+- **应用图标**：`scripts/generate-mobile-icons.mjs` 从 `apps/desktop/resources/icon.svg` 的 FlowTask 立方体生成 `apps/mobile/static/app-icons/android/` 四档传统 PNG（72/96/144/192）与 `apps/mobile/nativeResources/android/res/drawable-*/icon_foreground.png` 透明前景（162/216/324/432，另含 mdpi 108）、`drawable/icon_background.xml` 与 `mipmap-anydpi-v26/icon.xml`；不使用带白底的桌面整图、DCloud 默认图标或单色 monochrome 主题图标。
+- **验收边界**：1.1.0 已执行自动化、静态契约、真实 HBuilderX 编译、正式签名 APK 身份/签名/图标资源与下载复验；按用户 2026-12-31 决定未执行真机/模拟器视觉、系统返回键、键盘、字体放大、TalkBack、覆盖升级与启动器缓存走查，这些项目保持未验证。历史 1.0.0 计划、M0–M6 记录与旧真机结论不改写。
 
 ---
 

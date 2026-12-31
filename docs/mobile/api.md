@@ -1,9 +1,9 @@
-# FlowTask Mobile — API 契约（1.0.0，M0 冻结）
+# FlowTask Mobile — API 契约（1.0.0 冻结，Android 1.1.0 继续沿用）
 
-> 状态：**1.0.0 契约与双端实现完成，进入发布（2026-12-30）**。M1 配对/连接/当前设备、M2 全部 28 条 REST 与 WSS `/mobile/v1/events`、M3/M4 Android 业务与实时页面均已实现；`ci-app.yml` 已接入契约漂移与真实 HBuilder 编译，`release-app.yml` 负责正式 APK 核验与发布。
-> 基线：桌面版本 `2.7.0`，移动端 `1.0.0`（`versionCode=1000099`，最低 Android 12/API 31）。按用户决定跳过真机测试，未验证设备项不写成通过。
+> 状态：**1.1.0 仅升级移动端 UI/UX 与图标，API 契约、WSS 协议、Gateway、Core 与移动 API 版本均不因 1.1.0 变更（2026-12-31）**。1.0.0 的 M1 配对/连接/当前设备、M2 全部 28 条 REST 与 WSS `/mobile/v1/events`、M3/M4 Android 业务与实时页面保持兼容；`ci-app.yml` 已接入契约漂移与真实 HBuilder 编译，`release-app.yml` 负责正式 APK 核验与发布。
+> 基线：桌面版本最低 `2.7.0`，移动端当前版本 `1.1.0`（`versionCode=1010099`，最低 Android 12/API 31，发布标签 `mobile-v1.1.0`）。按用户 2026-12-30 与 2026-12-31 决定跳过真机测试，未验证设备项不写成通过。
 > 唯一共享实现来源：`packages/mobile-contracts`（纯 TypeScript 类型与零运行时依赖校验器，不依赖 Node/Electron/Core）；Android 工程使用其逐字节镜像 `apps/mobile/contracts/mobile-contracts.ts`。桌面 Gateway 与手机端消费同一份能力/错误码/端点常量、校验器和共享正反样例。
-> 每个端点的现有 Core 服务、新增缺口与阶段见 [M0 Core 映射](m0-core-mapping.md)。本文与计划 `.dsh/plans/mobile-android-1.0.0.md` 冲突时以计划为准；历史 M2 收口状态见 [M2 收口审计](m2-06-m2-closure.md)，1.0.0 最终状态见本页与 [M6 发布记录](m6-1.0.0-release.md)。
+> 每个端点的现有 Core 服务、新增缺口与阶段见 [M0 Core 映射](m0-core-mapping.md)。本文与 `.dsh/plans/mobile-android-1.0.0.md` 及 `.dsh/plans/mobile-android-1.1.0-ui-ux.md` 冲突时，协议契约仍以 1.0.0 冻结内容为准；历史 M2 收口状态见 [M2 收口审计](m2-06-m2-closure.md)，1.0.0 最终状态见 [M6 发布记录](m6-1.0.0-release.md)，1.1.0 发布边界见 [1.1.0 发布说明](../../release/release-app-1.1.0.md)。
 
 ## 1. 目标、范围与冻结原则
 
@@ -320,7 +320,7 @@
 - 当前唯一 API 版本为 `v1`；`apiVersion` 为整数 `1`，基础路径 `/mobile/v1`。新增不破坏兼容的可选字段可在 v1 内加入，手机忽略未知响应字段；删除/重命名/语义变更必须新开 `/mobile/v2`。QR 的 `apiVersion` 与 `/connection.apiVersion` 不一致时，手机拒绝连接并提示升级。
 - 能力名称/错误码属于契约的一部分；变更需同步 `packages/mobile-contracts`、手机端镜像、本文、共享样例与 CI 漂移检查，不能只改一端。
 - `apiVersion` 仍是接口兼容性协商的唯一协议字段；桌面版本（`desktopVersion`/`serverVersion`）用于诊断显示与最低版本校验。移动端 1.0.0 额外要求桌面端语义版本不低于 `2.7.0`，低于该版本时保留本机加密凭证但拒绝进入已连接状态并提示先升级桌面端；该门槛不改变 `/mobile/v1` 的线协议。
-- 移动端 `versionName=1.0.0`、`versionCode=1000099`；正式发布标签 `mobile-v1.0.0`，桌面端同步发布 `v2.7.0`。
+- 移动端当前 `versionName=1.1.0`、`versionCode=1010099`；正式发布标签 `mobile-v1.1.0`，桌面端最低要求仍为 `2.7.0`，1.1.0 不改变桌面端版本要求。
 - 1.0.0 不兼容任何旧移动接口；不存在的路由返回 404，未授权路由返回 403，版本不支持返回 426。
 
 ## 10. 与实现阶段的对应

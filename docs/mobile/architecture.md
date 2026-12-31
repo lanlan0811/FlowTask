@@ -1,9 +1,17 @@
-# FlowTask Mobile — 架构设计（Android 1.0.0）
+# FlowTask Mobile — 架构设计（Android 1.1.0）
 
-> 状态：**1.0.0 已实现并进入发布（2026-12-30）**。移动端 P0/P1 页面、Android 服务层与只读缓存、共享契约、Core/Gateway REST/WSS、桌面移动访问 UI、`ci-app.yml` 与 `release-app.yml` 均已落地；桌面端同步升级至 `2.7.0`，移动端 1.0.0 要求桌面端不低于 `2.7.0`。
-> 验收边界：按用户 2026-12-30 决定跳过真机测试；自动化、契约、静态架构、安全回归、依赖审计与 HBuilder 真实编译作为发布门禁，未执行的真机/性能/可访问性项在发布说明与验收记录中明确标记为未验证，不写成通过。历史阶段记录见 [M2 收口审计](m2-06-m2-closure.md) 与各 M3/M4 验收文档。
-> 目标：Android 12（API 31）及以上正式签名 APK 1.0.0；手机通过局域网 HTTPS/WSS 连接桌面托管的 Mobile Gateway，完成授权范围内任务管理、只读运行监控和前台实时刷新。桌面端继续是唯一数据源与规则执行者。
-> 配套契约：[API 契约](api.md)、[安全基线](security.md)、[UI/UX 设计](FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)、[M0 Core 映射](m0-core-mapping.md)。本文与计划 `.dsh/plans/mobile-android-1.0.0.md` 不一致时以计划为准。
+> 状态：**1.1.0 已实现并进入发布（2026-12-31）**。1.1.0 是移动端 UI/UX 与图标精修版本，业务能力、API 契约、WSS 协议、Gateway、Core、权限、Keystore、缓存与离线边界沿用 1.0.0 基线；版本 `1.1.0`（`versionCode=1010099`，标签 `mobile-v1.1.0`），桌面端最低要求仍为 `2.7.0`。
+> 验收边界：按用户 2026-12-31 决定，手机不在身边且模拟器无法测试，跳过真机/模拟器测试直接发布；自动化、契约、静态架构、安全回归、依赖审计、HBuilderX 真实编译、APK 身份/签名/图标资源与下载复验作为发布门禁。真机视觉、系统返回键、键盘、字体放大、TalkBack、覆盖升级与图标遮罩缓存刷新等未执行项在发布说明与发布记录中明确标为未验证，不写成通过。
+> 目标：Android 12（API 31）及以上正式签名 APK 1.1.0；手机通过局域网 HTTPS/WSS 连接桌面托管的 Mobile Gateway，完成授权范围内任务管理、只读运行监控和前台实时刷新。桌面端继续是唯一数据源与规则执行者。
+> 配套契约：[API 契约](api.md)、[安全基线](security.md)、[UI/UX 设计](FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)、[M0 Core 映射](m0-core-mapping.md)、[1.1.0 发布说明](../../release/release-app-1.1.0.md)。1.1.0 UI/UX 执行以 `.dsh/plans/mobile-android-1.1.0-ui-ux.md` 与用户 2026-12-31 决定为准；1.0.0 历史阶段记录保持不变。
+
+### 1.1.0 UI/UX 增量
+
+- 视觉方向升级为 **Operational Glass 2.0**：保留深色海军蓝画布与靛蓝强调色，扩展表面/边框/排版/间距/圆角/状态/动效语义；内容表面以 `SolidSurface` 为主，玻璃仅用于底部导航、首页/连接摘要、Sheet/Dialog 与必要浮层。
+- 新增 `AppPageHeader`、`SectionHeader`、`FormField`、`SegmentedControl`、`FilterChip`、`TaskPickerSheet`、`SettingRow`、`ProgressStepper` 等共享组件；新增 `services/mobile-presenters.ts` 集中中文状态映射，`state/mobile-navigation.ts` 与 `state/mobile-overlays.ts` 负责轻量跨 Tab 导航和弹层返回键。
+- 任务 Tab 拆分“任务 / 问题与证据”，运行 Tab 拆分“运行 / 治理”；任务详情、编辑与进度统一为单 Sheet 步骤视图；新建问题与 Gate 查询复用现有任务查询能力，自动带出任务标识与修订号，不新增接口。
+- 应用图标由 `apps/desktop/resources/icon.svg` 生成为四档传统图标与 Android 8+ 自适应前景/背景资源；生成脚本仅用于构建资源，不进入 App 运行时。
+- 1.1.0 不修改数据库迁移、移动 API、WSS 协议、Gateway、Core、权限、Keystore、缓存或离线边界；桌面端版本不因本版本升级。
 
 ## 1. 目标与非目标
 

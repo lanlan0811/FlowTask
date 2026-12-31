@@ -1,6 +1,6 @@
 # FlowTask Mobile（Android）
 
-基于 **uni-app x（蒸汽/Vapor 模式）** 的 FlowTask Android 客户端工程。1.0.0 已实现 P0 + P1：扫码配对与 Keystore 凭证、首页、任务/问题/证据、只读运行、动态、Gate/审计、设置/诊断、加密只读缓存、前台 WSS 刷新，以及集中设计 token、11 个受控 Glass/Solid 组件、五 Tab 悬浮导航与原生安全边界。正式包 `versionName=1.0.0`、`versionCode=1000099`、最低 Android 12（API 31），要求桌面端不低于 `2.7.0`。
+基于 **uni-app x（蒸汽/Vapor 模式）** 的 FlowTask Android 客户端工程。1.1.0 在 1.0.0 的 P0 + P1 能力之上完成全量 UI/UX 精修：Operational Glass 2.0 设计令牌、8 个共享 UI 组件、中文展示层、任务选择器与步骤式任务编辑、运行/治理分段、时间线动态、设置精简与安全详情分组，并替换为 FlowTask 品牌应用图标。业务/API/Gateway/Core/权限/Keystore/缓存/离线边界保持不变；正式包 `versionName=1.1.0`、`versionCode=1010099`、最低 Android 12（API 31），要求桌面端不低于 `2.7.0`。
 
 ## 平台基线
 
@@ -24,12 +24,13 @@ apps/mobile/
 ├── platformConfig.json      # 语言服务仅启用 APP-ANDROID
 ├── AndroidManifest.xml      # 自定义 Android 清单（权限、禁明文与备份规则）
 ├── contracts/               # M2-01 共享契约逐字节镜像（仅由同步脚本生成）
-├── nativeResources/         # Android 资源（网络安全配置、备份/迁移排除规则）
+├── nativeResources/         # Android 资源（安全 XML、自适应图标前景/背景/XML）
 ├── config/mobile.ts         # 应用版本与移动 API 版本常量
-├── theme/                   # M3-01 集中设计 token、Tab 定义与 Glass 门控纯逻辑
-├── state/                   # M3-01 减少动效/性能档位等 App 内 UI 偏好
+├── theme/                   # Operational Glass 2.0 令牌、Tab 定义、共享类型与 Glass 门控
+├── state/                   # 减少动效/性能档位、轻量跨 Tab 导航与弹层返回键栈
 ├── composables/             # M3-01 Glass 运行时策略 composable
 ├── components/glass/        # M3-01 11 个受控 Glass/Solid 组件
+├── components/ui/           # AppPageHeader/FormField/SegmentedControl/TaskPickerSheet 等共享 UI
 ├── pages/connect/           # 首次连接、扫码、身份验证、等待批准、配对成功与错误反馈
 ├── pages/settings/          # 当前主机/设备/权限、最后同步、重连、重新配对、清除与撤销
 ├── pages/tabs/              # M3-01 五 Tab 悬浮导航外壳（首页/任务/运行/动态/设置）
@@ -39,6 +40,7 @@ apps/mobile/
 │                            # M3-02：类型化 mobile-data-client、查询缓存、加密只读缓存与写入闸门
 ├── utils/local-qr-scanner.ts # 业务页唯一的本地二维码扫码适配层
 ├── static/logo.svg          # FlowTask 品牌矢量图标
+├── static/app-icons/android/ # 四档 Android 传统应用图标（72/96/144/192）
 ├── static/icons/            # 本地 SVG 界面图标（无 emoji）
 ├── uni_modules/flowtask-native/ # 固定 CA TLS、Keystore 保险库、扫码/Glass 边界 UTS 插件
 └── uni.scss
@@ -58,6 +60,8 @@ apps/mobile/
 - [UI/UX 设计规范](../../docs/mobile/FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md)
 - [安全设计](../../docs/mobile/security.md)
 - [API 契约](../../docs/mobile/api.md)
+- [1.1.0 发布说明](../../release/release-app-1.1.0.md)
+- [1.1.0 发布记录与真机未验证边界](../../docs/mobile/m11-1.1.0-release.md)
 - [1.0.0 发布记录与真机未验证边界](../../docs/mobile/m6-1.0.0-release.md)
 - [M5-01 安全与完整回归记录](../../docs/mobile/m5-01-regression.md)
 - [M1-06 原生安全边界实现记录](../../docs/mobile/m1-native-boundary.md)
