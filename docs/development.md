@@ -122,6 +122,7 @@ npm run db:generate  # drizzle-kit 根据 core schema 生成迁移 SQL
 - v2.7.6 视频壁纸补充：`mp4-inspector.test.ts` 验证真实 H.264 样本与无视频轨、加密、外部引用、超时长/尺寸/帧率拒绝；`wallpaper-video.test.ts` 验证 50 MiB 边界、去重、原子清理、封面/缩略图、删除标记、重启与回退；`wallpaper-range.test.ts` 验证单段、开放尾段、后缀、越界与多段拒绝；`VideoWallpaper.test.tsx` 验证静音循环、无控件、播放事件、低内存/减少动态效果/隐藏时卸载。真实 Electron 旅程补充实际导入、解码播放、206 Range、重启保持、删除回退和已撤销设备记录删除。打包态用 `scripts/acceptance-v276/packaged-video.mjs` 对 `win-unpacked` 做同样验证，证据写入 `.dsh/evidence/v2.7.6/`。
 - v2.7.7 安装器补充：`installer-custom-directory-upgrade.test.ts` 校验 NSIS `.onInit` 在 `initMultiUser` 解析已登记位置后再刷新自定义目录存在性；`scripts/acceptance-v277/nsis-presence-harness.mjs` 用真实 `makensis` 编译并执行目录场景。该回归覆盖“自定义旧目录存在”“解析后目录缺失”“默认目录临时创建后同路径刷新”，并继续由 `installer-shell.test.ts` 覆盖 WPF 外壳。
 - v2.7.8 安装器补充：`flowtask-rename.nsh` 提供唯一备份路径与换名重试；`scripts/acceptance-v277/nsis-presence-harness.mjs` 进一步创建同名备份目标，验证会自动换名并把旧目录成功重命名到新备份路径。
+- v2.7.9 安装器补充：更新器启动安装包时使用更新包所在目录作为 `cwd`，外层 WPF 安装器启动后把当前目录切换到系统临时目录，避免继承安装目录导致 Windows 拒绝重命名；`installer-state.test.ts` 与安装器源码回归覆盖这两处。
 
 ### v2.6.6 MCP、资源与安装器测试
 
