@@ -29,6 +29,7 @@
 		<SegmentedControl :options="viewOptions" :model-value="viewMode" @change="handleModeChange" />
 
 		<StateBanner v-if="writeForbiddenText.length > 0" kind="permission_denied" :message="writeForbiddenText" />
+		<OfflineCacheNotice :visible="viewState === 'stale'" :last-sync-at="cacheSyncText" />
 		<AppStateView
 			v-if="showStateOnly"
 			:kind="viewState"
@@ -66,6 +67,7 @@
 		<GlassSheet :visible="detailVisible" :title="detailTitle" :subtitle="sheetSubtitle" :busy="formBusy" @close="closeDetail">
 			<AppStateView v-if="detailLoading" kind="loading" title="正在加载任务详情" />
 			<view v-else-if="detail !== null">
+				<OfflineCacheNotice :visible="detailReadOnly" :last-sync-at="detailCacheSyncText" />
 				<view v-if="formMode === ''">
 					<SectionHeader title="任务概览" />
 					<SolidSurface class="task-detail-card">
@@ -156,6 +158,7 @@
 <script setup lang="ts">
 	import { computed, onMounted, reactive, ref } from 'vue'
 	import AppStateView from '../state/AppStateView.uvue'
+	import OfflineCacheNotice from '../state/OfflineCacheNotice.uvue'
 	import StateBanner from '../state/StateBanner.uvue'
 	import GlassBadge from '../glass/GlassBadge.uvue'
 	import GlassButton from '../glass/GlassButton.uvue'
@@ -220,6 +223,9 @@
 	const draftPercent = ref('')
 	const draftNote = ref('')
 	const showTech = ref(false)
+	const cacheSyncText = ref('')
+	const detailCacheSyncText = ref('')
+	const detailReadOnly = ref(false)
 	const createVisible = ref(false)
 	const newTitle = ref('')
 	const newDescription = ref('')
@@ -227,8 +233,8 @@
 	const summary = readSavedSessionSummary()
 	const permissions = summary === null ? [] : summary.permissions
 	const canCreate = computed(() => permissions.indexOf('tasks:create') >= 0 && !isReadOnlyCache())
-	const canUpdate = computed(() => permissions.indexOf('tasks:update') >= 0 && !isReadOnlyCache())
-	const canProgress = computed(() => permissions.indexOf('tasks:progress') >= 0 && !isReadOnlyCache())
+	const canUpdate = computed(() => permissions.indexOf('tasks:update') >= 0 && !isReadOnlyCache() && !detailReadOnly.value)
+	const canProgress = computed(() => permissions.indexOf('tasks:progress') >= 0 && !isReadOnlyCache() && !detailReadOnly.value)
 	const writeForbiddenText = computed(() => {
 		if (isReadOnlyCache()) return '当前显示只读缓存，写操作已禁用；重新验证连接并刷新后再修改。'
 		if (permissions.length === 0) return '尚未连接或没有任务权限；只读。请先重新验证连接。'
@@ -318,6 +324,7 @@
 		if (viewMode.value === 'tree') {
 			const result = await loadTaskTreeData(8)
 			viewState.value = result.state
+			cacheSyncText.value = result.lastSuccessfulSyncAt
 			tree.value = result.tree
 			if (result.failure !== null) applyFailure(result.failure)
 			if (result.tree !== null && expandedIds.length === 0) for (const item of result.tree.items) expandedIds.push(item.id)
@@ -327,6 +334,7 @@
 				search: appliedSearch.value.length > 0 ? appliedSearch.value : undefined
 			})
 			viewState.value = result.state
+			cacheSyncText.value = result.lastSuccessfulSyncAt
 			listItems.value = result.page === null ? [] : result.page.items
 			if (result.failure !== null) applyFailure(result.failure)
 		}
@@ -345,9 +353,13 @@
 		writeMessage.value = ''
 		formMode.value = ''
 		showTech.value = false
+		detailCacheSyncText.value = ''
+		detailReadOnly.value = false
 		const result = await loadTaskDetailData(id)
 		detailLoading.value = false
 		detail.value = result.detail
+		detailCacheSyncText.value = result.lastSuccessfulSyncAt
+		detailReadOnly.value = result.state === 'stale'
 		if (result.failure !== null) applyFailure(result.failure)
 	}
 	function closeDetail(): void {
@@ -358,6 +370,8 @@
 		formMessage.value = ''
 		writeMessage.value = ''
 		showTech.value = false
+		detailCacheSyncText.value = ''
+		detailReadOnly.value = false
 	}
 	function returnToDetail(): void {
 		formMode.value = ''

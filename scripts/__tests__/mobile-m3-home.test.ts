@@ -42,11 +42,11 @@ const dashboard: MobileDashboardResponse = {
 	recentActivity: []
 }
 const attention: MobileAttentionPage = {
-	items: [{ kind: 'issue', id: 'i1', title: '严重问题', reason: 'issue_open', severity: 'serious', status: 'open', updatedAt: nowIso }],
+	items: [{ kind: 'issue', id: '00000000-0000-4000-8000-000000000101', title: '严重问题', reason: 'issue_open', severity: 'serious', status: 'open', updatedAt: nowIso }],
 	nextCursor: null
 }
 const activity: MobileActivityPage = {
-	items: [{ id: 'a1', category: 'task', action: 'updated', summary: '任务已更新', entityId: 't1', taskId: 't1', occurredAt: nowIso, source: 'ui' }],
+	items: [{ id: '00000000-0000-4000-8000-000000000201', category: 'task', action: 'updated', summary: '任务已更新', entityId: '00000000-0000-4000-8000-000000000202', taskId: '00000000-0000-4000-8000-000000000202', occurredAt: nowIso, source: 'ui' }],
 	nextCursor: null
 }
 

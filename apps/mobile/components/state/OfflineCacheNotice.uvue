@@ -1,0 +1,23 @@
+<template>
+	<StateBanner
+		v-if="visible"
+		kind="stale"
+		:message="message"
+	/>
+</template>
+
+<script setup lang="ts">
+	import { computed } from 'vue'
+	import StateBanner from './StateBanner.uvue'
+	import { formatLocalDateTime } from '../../services/format'
+
+	type Props = {
+		visible: boolean
+		lastSyncAt?: string
+	}
+	const props = withDefaults(defineProps<Props>(), { lastSyncAt: '' })
+	const message = computed(() => {
+		const syncText = props.lastSyncAt.length > 0 ? formatLocalDateTime(props.lastSyncAt) : '未知'
+		return '离线缓存，可能已过期 · 最后同步 ' + syncText
+	})
+</script>

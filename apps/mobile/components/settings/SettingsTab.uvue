@@ -32,6 +32,15 @@
 			@action="toggleMotion"
 		/>
 
+		<SectionHeader title="离线缓存" />
+		<SettingRow
+			title="只读缓存"
+			:value="cacheStatusText"
+			description="只读缓存首页、任务、问题与动态；清理不会解除配对或清除设置。"
+			action-label="清理缓存"
+			@action="handleClearCache"
+		/>
+
 		<SectionHeader title="关于与诊断" />
 		<SolidSurface class="settings-about">
 			<text class="settings-about-title">FlowTask Mobile {{ appVersion }}</text>
@@ -55,12 +64,17 @@
 	import SettingRow from '../ui/SettingRow.uvue'
 	import { MOBILE_APP_VERSION } from '../../config/mobile'
 	import { formatLocalDateTime } from '../../services/format'
-	import { readSavedSessionSummary } from '../../services/native-runtime'
+	import {
+		clearOfflineCache,
+		readOfflineCacheStats,
+		readSavedSessionSummary
+	} from '../../services/native-runtime'
 	import { setReduceMotion, uiPreferences } from '../../state/ui-preferences'
 	import type { SessionSummary } from '../../services/models'
 	import type { BadgeTone } from '../../theme/tokens'
 
 	const summary = ref<SessionSummary | null>(readSavedSessionSummary())
+	const cacheStats = ref(readOfflineCacheStats())
 	const appVersion = MOBILE_APP_VERSION
 	const connected = computed(() => summary.value !== null)
 	const hostText = computed(() => summary.value === null
@@ -72,10 +86,43 @@
 	const connectionTone = computed<BadgeTone>(() => connected.value ? 'success' : 'warning')
 	const motionStatusText = computed(() => '当前状态：' + (uiPreferences.reduceMotion ? '已开启' : '已关闭'))
 	const motionActionLabel = computed(() => uiPreferences.reduceMotion ? '关闭减少动效' : '开启减少动效')
+	const cacheStatusText = computed(() => {
+		if (cacheStats.value.entries === 0) return '暂无缓存'
+		return '占用 ' + formatBytes(cacheStats.value.bytes) + ' · 最后同步 ' + formatLocalDateTime(cacheStats.value.lastSyncAt)
+	})
 
 	function openSecurityPage(): void { uni.navigateTo({ url: '/pages/settings/index' }) }
 	function toggleMotion(): void { setReduceMotion(!uiPreferences.reduceMotion) }
-	onMounted(() => { summary.value = readSavedSessionSummary() })
+	function formatBytes(bytes: number): string {
+		if (bytes < 1024) return bytes.toString() + ' B'
+		if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KiB'
+		return (bytes / (1024 * 1024)).toFixed(2) + ' MiB'
+	}
+	function refreshCacheStats(): void {
+		cacheStats.value = readOfflineCacheStats()
+	}
+	function handleClearCache(): void {
+		uni.showModal({
+			title: '清理离线缓存',
+			content: '只清理只读缓存，不会解除配对、清除应用锁或通知与更新设置。',
+			confirmText: '清理',
+			cancelText: '取消',
+			confirmColor: '#7C9CFF',
+			success: (result) => {
+				if (!result.confirm) return
+				const cleared = clearOfflineCache()
+				refreshCacheStats()
+				uni.showToast({
+					title: cleared ? '缓存已清理' : '缓存清理失败',
+					position: 'bottom'
+				})
+			}
+		})
+	}
+	onMounted(() => {
+		summary.value = readSavedSessionSummary()
+		refreshCacheStats()
+	})
 </script>
 
 <style>

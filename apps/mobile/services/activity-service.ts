@@ -5,21 +5,68 @@ import { loadStoredSession } from './session-vault'
 import { describeFailure, type MobileFailure } from './mobile-errors'
 import { presentMobileFailure } from './mobile-view-state'
 import type { MobileViewState } from './mobile-view-state'
+import type { StoredSession } from './models'
+import {
+	activityListCacheKey,
+	offlineCacheFailureAllowed,
+	readOfflineCacheEntry,
+	writeOfflineCacheEntry
+} from './mobile-offline-cache'
+import type { MobileActivityPage } from '../contracts/mobile-contracts'
 
-export interface ActivityServiceDeps { dataClient: MobileDataClient; vault: SecureVault }
-export interface ActivityListResult { state: MobileViewState; items: MobileActivityItem[]; nextCursor: string | null; failure: MobileFailure | null }
+export interface ActivityServiceDeps { dataClient: MobileDataClient; vault: SecureVault; now?: () => number }
+export interface ActivityListResult { state: MobileViewState; items: MobileActivityItem[]; nextCursor: string | null; failure: MobileFailure | null; source: 'network' | 'cache'; lastSuccessfulSyncAt: string }
 
-function contextOf(vault: SecureVault): MobileDataContext | null {
-	const loaded = loadStoredSession(vault)
-	if (loaded.session === null) return null
-	return { connection: loaded.session.connection, token: loaded.session.token, permissions: loaded.session.permissions }
+function sessionOf(vault: SecureVault): StoredSession | null {
+	return loadStoredSession(vault).session
+}
+function contextOf(session: StoredSession): MobileDataContext {
+	return { connection: session.connection, token: session.token, permissions: session.permissions }
+}
+function nowMs(deps: ActivityServiceDeps): number {
+	return deps.now !== undefined ? deps.now() : Date.now()
 }
 export async function loadActivityList(deps: ActivityServiceDeps, cursor?: string): Promise<ActivityListResult> {
-	const ctx = contextOf(deps.vault)
-	if (ctx === null) return { state: 'error', items: [], nextCursor: null, failure: describeFailure('UNAUTHENTICATED') }
-	const r = await deps.dataClient.getActivity(ctx, { limit: 30, cursor: cursor === undefined ? undefined : cursor })
-	if (!r.ok) return { state: presentMobileFailure(r.failure).viewState, items: [], nextCursor: null, failure: r.failure }
-	return { state: r.value.items.length === 0 ? 'empty' : 'success', items: r.value.items, nextCursor: r.value.nextCursor, failure: null }
+	const session = sessionOf(deps.vault)
+	if (session === null) {
+		return { state: 'error', items: [], nextCursor: null, failure: describeFailure('UNAUTHENTICATED'), source: 'network', lastSuccessfulSyncAt: '' }
+	}
+	const now = nowMs(deps)
+	const firstPage = cursor === undefined
+	const key = activityListCacheKey()
+	const r = await deps.dataClient.getActivity(contextOf(session), { limit: 30, cursor: cursor === undefined ? undefined : cursor })
+	if (!r.ok) {
+		if (firstPage && offlineCacheFailureAllowed(r.failure.code)) {
+			const hit = readOfflineCacheEntry<MobileActivityPage>(deps.vault, session, key, now)
+			if (hit !== null) {
+				return {
+					state: 'stale',
+					items: hit.value.items,
+					nextCursor: hit.value.nextCursor,
+					failure: r.failure,
+					source: 'cache',
+					lastSuccessfulSyncAt: hit.lastSuccessfulSyncAt
+				}
+			}
+		}
+		return {
+			state: presentMobileFailure(r.failure).viewState,
+			items: [],
+			nextCursor: null,
+			failure: r.failure,
+			source: 'network',
+			lastSuccessfulSyncAt: ''
+		}
+	}
+	if (firstPage) writeOfflineCacheEntry(deps.vault, session, key, 'activity', r.value, now)
+	return {
+		state: r.value.items.length === 0 ? 'empty' : 'success',
+		items: r.value.items,
+		nextCursor: r.value.nextCursor,
+		failure: null,
+		source: 'network',
+		lastSuccessfulSyncAt: firstPage ? new Date(now).toISOString() : ''
+	}
 }
 export function mergeActivityPages(existing: MobileActivityItem[], incoming: MobileActivityItem[]): MobileActivityItem[] {
 	const ids = new Set(existing.map((item) => item.id))

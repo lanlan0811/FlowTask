@@ -36,13 +36,7 @@
 				action-label="刷新"
 				@action="handleRetry"
 			/>
-			<StateBanner
-				v-if="state === 'stale'"
-				kind="stale"
-				message="数据可能已过期：当前显示上次成功同步的只读缓存。"
-				action-label="重新验证并刷新"
-				@action="handleRetry"
-			/>
+			<OfflineCacheNotice :visible="state === 'stale'" :last-sync-at="cacheSyncText" />
 			<StateBanner
 				v-if="state === 'partial_failure'"
 				kind="partial_failure"
@@ -123,6 +117,7 @@
 <script setup lang="ts">
 	import { computed, ref } from 'vue'
 	import AppStateView from '../state/AppStateView.uvue'
+	import OfflineCacheNotice from '../state/OfflineCacheNotice.uvue'
 	import StateBanner from '../state/StateBanner.uvue'
 	import SectionHeader from '../ui/SectionHeader.uvue'
 	import GlassBadge from '../glass/GlassBadge.uvue'
@@ -173,6 +168,7 @@
 			: (summary.value !== null ? summary.value.lastSyncAt : '')
 		return formatLocalDateTime(value)
 	})
+	const cacheSyncText = computed(() => dashboard.value === null ? '' : dashboard.value.lastSuccessfulSyncAt)
 	const refreshing = computed(() => state.value === 'loading')
 	const showStateOnly = computed(() =>
 		state.value === 'error' || state.value === 'offline' || state.value === 'permission_denied' || dashboard.value === null

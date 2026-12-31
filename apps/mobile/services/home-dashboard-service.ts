@@ -6,11 +6,16 @@ import type {
 import { describeFailure } from './mobile-errors'
 import type { MobileFailure } from './mobile-errors'
 import type { MobileDataClient, MobileDataContext } from './mobile-data-client'
-import { loadMobileCache, saveMobileCache } from './mobile-cache-store'
-import { MobileQueryCache } from './mobile-query-cache'
 import { loadStoredSession } from './session-vault'
 import type { SecureVault } from './session-vault'
-import { isMobileCacheStale, MOBILE_CACHE_MAX_AGE_MS, presentMobileFailure } from './mobile-view-state'
+import type { StoredSession } from './models'
+import {
+	homeCacheKey,
+	offlineCacheFailureAllowed,
+	readOfflineCacheEntry,
+	writeOfflineCacheEntry
+} from './mobile-offline-cache'
+import { isMobileCacheStale, presentMobileFailure } from './mobile-view-state'
 import type { MobileViewState } from './mobile-view-state'
 
 export interface HomeDashboardData {
@@ -30,6 +35,7 @@ export interface HomeDashboardResult {
 	failedSections: string[]
 	lastSuccessfulSyncAt: string
 	stale: boolean
+	source: 'network' | 'cache'
 }
 
 export interface HomeDashboardDeps {
@@ -39,26 +45,21 @@ export interface HomeDashboardDeps {
 }
 
 function result(state: MobileViewState, data: HomeDashboardData | null, failure: MobileFailure | null,
-	failedSections: string[], lastSuccessfulSyncAt: string, stale: boolean): HomeDashboardResult {
-	return { state, data, failure, failedSections, lastSuccessfulSyncAt, stale }
+	failedSections: string[], lastSuccessfulSyncAt: string, stale: boolean,
+	source: 'network' | 'cache' = 'network'): HomeDashboardResult {
+	return { state, data, failure, failedSections, lastSuccessfulSyncAt, stale, source }
 }
 
-function readCachedHome(vault: SecureVault, nowMs: number): HomeDashboardData | null {
-	const loaded = loadMobileCache(vault)
-	if (loaded.status !== 'ok') return null
-	try {
-		const cache = new MobileQueryCache()
-		if (!cache.restore(JSON.parse(loaded.raw) as unknown)) return null
-		const hit = cache.read<HomeDashboardData>('home', nowMs, MOBILE_CACHE_MAX_AGE_MS)
-		return hit === null ? null : hit.value
-	} catch (_error) {
-		return null
-	}
+function readCachedHome(vault: SecureVault, session: StoredSession, nowMs: number): HomeDashboardData | null {
+	const hit = readOfflineCacheEntry<HomeDashboardData>(vault, session, homeCacheKey(), nowMs)
+	return hit === null ? null : hit.value
 }
 
 /** 首页首屏缓存：只读；返回 null 表示无缓存。用于离线/过期展示。 */
 export function readHomeDashboardCache(vault: SecureVault, nowMs: number): HomeDashboardData | null {
-	return readCachedHome(vault, nowMs)
+	const loaded = loadStoredSession(vault)
+	if (loaded.session === null) return null
+	return readCachedHome(vault, loaded.session, nowMs)
 }
 
 /**
@@ -84,9 +85,11 @@ export async function loadHomeDashboard(deps: HomeDashboardDeps): Promise<HomeDa
 		deps.dataClient.getActivity(ctx, { limit: 20 })
 	])
 	if (!dashboardResult.ok) {
-		const cached = readCachedHome(deps.vault, nowMs)
-		if (cached !== null) {
-			return result('stale', cached, dashboardResult.failure, [], cached.lastSuccessfulSyncAt, true)
+		if (offlineCacheFailureAllowed(dashboardResult.failure.code)) {
+			const cached = readCachedHome(deps.vault, session, nowMs)
+			if (cached !== null) {
+				return result('stale', cached, dashboardResult.failure, [], cached.lastSuccessfulSyncAt, true, 'cache')
+			}
 		}
 		return result(presentMobileFailure(dashboardResult.failure).viewState, null, dashboardResult.failure, [], '', false)
 	}
@@ -107,9 +110,7 @@ export async function loadHomeDashboard(deps: HomeDashboardDeps): Promise<HomeDa
 	if (failedSections.length > 0) {
 		return result('partial_failure', data, firstFailure, failedSections, data.lastSuccessfulSyncAt, false)
 	}
-	const cache = new MobileQueryCache()
-	cache.set('home', data, nowMs)
-	saveMobileCache(deps.vault, JSON.stringify(cache.snapshot(nowMs)))
+	writeOfflineCacheEntry(deps.vault, session, homeCacheKey(), 'home', data, nowMs)
 	const empty = dashboard.taskCounts.total === 0 && dashboard.issueCounts.open === 0 &&
 		dashboard.attentionCount === 0 && data.recentActivity.length === 0
 	return result(empty ? 'empty' : 'success', data, null, [], data.lastSuccessfulSyncAt, false)

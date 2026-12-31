@@ -527,6 +527,14 @@
 			uni.reLaunch({ url: '/pages/settings/index' })
 			return
 		}
+		if (result.status === 'offline' && result.readOnly === true && result.summary !== null) {
+			summary.value = result.summary
+			failure.value = result.failure
+			sessionSaved.value = true
+			navigateToMobileTab('home')
+			uni.reLaunch({ url: '/pages/tabs/index' })
+			return
+		}
 		sessionSaved.value = false
 		summary.value = null
 		target.value = null

@@ -92,6 +92,13 @@ import {
 } from './session-service'
 import { normalizeDeviceName } from './validation'
 import type { GlassMaterialPolicyReport } from '../theme/glass'
+import { clearMobileCache } from './mobile-cache-store'
+import {
+	canEnterOfflineReadOnly,
+	hasReadableOfflineCache,
+	readOfflineCacheStats as runReadOfflineCacheStats,
+	type OfflineCacheStats
+} from './mobile-offline-cache'
 import {
 	getMobileConnectionGate,
 	isMobileWriteAllowed,
@@ -227,11 +234,40 @@ export async function verifySavedSession(): Promise<SessionViewState> {
 			setMobileConnectionGate('ready')
 			return verified
 		}
+		const readOnly = offlineReadOnlyState(verified.summary, refreshed.failure)
+		if (readOnly !== null) {
+			setMobileConnectionGate('offline')
+			return readOnly
+		}
 		setMobileConnectionGate('offline')
 		return { status: 'offline', summary: verified.summary, failure: refreshed.failure }
 	}
+	if (verified.status === 'offline' && verified.failure !== null && verified.summary !== null) {
+		const readOnly = offlineReadOnlyState(verified.summary, verified.failure)
+		if (readOnly !== null) {
+			setMobileConnectionGate('offline')
+			return readOnly
+		}
+	}
 	setMobileConnectionGate(verified.status === 'offline' ? 'offline' : 'unauthenticated')
 	return verified
+}
+
+function offlineReadOnlyState(
+	summary: SessionSummary | null,
+	failure: MobileFailure
+): SessionViewState | null {
+	if (summary === null) return null
+	const loaded = loadStoredSession(vault)
+	if (loaded.session === null) return null
+	const now = Date.now()
+	if (!canEnterOfflineReadOnly(
+		loaded.session,
+		failure.code,
+		hasReadableOfflineCache(vault, loaded.session, now),
+		now
+	)) return null
+	return { status: 'offline', summary, failure, readOnly: true }
 }
 
 export function clearSavedSession(): boolean {
@@ -312,6 +348,16 @@ export function ensureAppUnlocked(): Promise<AppLockAuthResult> {
 
 export function updateAppLockTimeout(timeoutSeconds: number): boolean {
 	return setAppLockTimeout(appLockBridge, timeoutSeconds)
+}
+
+export function readOfflineCacheStats(): OfflineCacheStats {
+	const loaded = loadStoredSession(vault)
+	if (loaded.session === null) return { bytes: 0, entries: 0, lastSyncAt: '', scopes: [] }
+	return runReadOfflineCacheStats(vault, loaded.session, Date.now())
+}
+
+export function clearOfflineCache(): boolean {
+	return clearMobileCache(vault)
 }
 
 export function consumeNotificationRoute(): boolean {

@@ -14,10 +14,11 @@ const rows = template.match(/<SettingRow[\s\S]*?\/>/g) ?? []
 const rowWith = (title: string): string => rows.find((row) => row.includes('title="' + title + '"')) ?? ''
 
 describe('M11-07 设置与偏好', () => {
-	it('仅保留连接摘要、管理连接与安全、减少动效、关于与诊断四类入口，不重复设置大标题', () => {
-		expect(rows.length).toBe(3)
+	it('保留连接摘要、连接与安全、减少动效、离线缓存、关于与诊断入口，不重复设置大标题', () => {
+		expect(rows.length).toBe(4)
 		expect(rowWith('管理连接与安全').length).toBeGreaterThan(0)
 		expect(rowWith('减少动效').length).toBeGreaterThan(0)
+		expect(rowWith('只读缓存').length).toBeGreaterThan(0)
 		expect(rowWith('诊断信息').length).toBeGreaterThan(0)
 		for (const text of ['当前主机', '最后同步', '关于与诊断', 'FlowTask Mobile {{ appVersion }}']) {
 			expect(template, text).toContain(text)
@@ -28,6 +29,17 @@ describe('M11-07 设置与偏好', () => {
 		for (const oldEntry of ['重新验证连接', '重新扫码配对', '断开并清除本机凭证', '撤销当前设备', '审计历史', 'Delivery Gate', '查看 Gate']) {
 			expect(settingsTab, oldEntry).not.toContain(oldEntry)
 		}
+	})
+
+	it('离线缓存入口显示占用与最后同步，清理按钮只清缓存', () => {
+		const cacheRow = rowWith('只读缓存')
+		expect(cacheRow).toContain(':value="cacheStatusText"')
+		expect(cacheRow).toContain('action-label="清理缓存"')
+		expect(cacheRow).toContain('@action="handleClearCache"')
+		expect(settingsTab).toContain('readOfflineCacheStats()')
+		expect(settingsTab).toContain('clearOfflineCache()')
+		expect(settingsTab).toContain('不会解除配对')
+		expect(settingsTab).toContain('最后同步')
 	})
 
 	it('不再内嵌 GovernanceTab，也不在首屏提供任何危险操作', () => {

@@ -30,6 +30,7 @@
 		</scroll-view>
 
 		<StateBanner v-if="writeForbiddenText.length > 0" kind="permission_denied" :message="writeForbiddenText" />
+		<OfflineCacheNotice :visible="viewState === 'stale'" :last-sync-at="cacheSyncText" />
 		<StateBanner v-if="feedback.length > 0 && !detailVisible" kind="success" :message="feedback" />
 		<AppStateView
 			v-if="showStateOnly"
@@ -64,6 +65,7 @@
 		<GlassSheet :visible="detailVisible" :title="detailTitle" subtitle="问题详情（只读）" :busy="busy" @close="closeIssue">
 			<AppStateView v-if="detailLoading" kind="loading" title="正在加载问题详情" />
 			<view v-else-if="detail !== null">
+				<OfflineCacheNotice :visible="detailReadOnly" :last-sync-at="detailCacheSyncText" />
 				<SectionHeader title="问题概览" />
 				<SolidSurface class="issue-detail-card">
 					<view class="issue-detail-badges">
@@ -192,6 +194,7 @@
 <script setup lang="ts">
 	import { computed, onMounted, ref } from 'vue'
 	import AppStateView from '../state/AppStateView.uvue'
+	import OfflineCacheNotice from '../state/OfflineCacheNotice.uvue'
 	import StateBanner from '../state/StateBanner.uvue'
 	import GlassBadge from '../glass/GlassBadge.uvue'
 	import GlassButton from '../glass/GlassButton.uvue'
@@ -267,10 +270,13 @@
 	const taskRevision = ref(0)
 	const taskTitle = ref('关联任务')
 	const showTech = ref(false)
+	const cacheSyncText = ref('')
+	const detailCacheSyncText = ref('')
+	const detailReadOnly = ref(false)
 	const summary = readSavedSessionSummary()
 	const perms = summary === null ? [] : summary.permissions
 	const canCreateIssue = computed(() => perms.indexOf('issues:create') >= 0 && !isReadOnlyCache())
-	const canCreateEvidence = computed(() => perms.indexOf('evidence:create') >= 0 && !isReadOnlyCache())
+	const canCreateEvidence = computed(() => perms.indexOf('evidence:create') >= 0 && !isReadOnlyCache() && !detailReadOnly.value)
 	const canAddEvidence = computed(() => canCreateEvidence.value && taskRevision.value > 0)
 	const writeForbiddenText = computed(() => {
 		if (isReadOnlyCache()) return '当前显示只读缓存，写操作已禁用；重新验证连接并刷新后再修改。'
@@ -305,6 +311,7 @@
 			status: statusFilter.value === '' ? undefined : statusFilter.value
 		})
 		viewState.value = r.state
+		cacheSyncText.value = r.lastSuccessfulSyncAt
 		issues.value = r.page === null ? [] : r.page.items
 		if (r.failure !== null) applyFailure(r.failure)
 	}
@@ -317,11 +324,15 @@
 		evidenceForm.value = false
 		evidenceMessage.value = ''
 		showTech.value = false
+		detailCacheSyncText.value = ''
+		detailReadOnly.value = false
 		taskRevision.value = 0
 		taskTitle.value = '关联任务'
 		const r = await loadIssueDetailData(id)
 		detailLoading.value = false
 		detail.value = r.detail
+		detailCacheSyncText.value = r.lastSuccessfulSyncAt
+		detailReadOnly.value = r.state === 'stale'
 		if (r.detail !== null) {
 			const ev = await loadEvidenceListData(r.detail.taskId)
 			evidenceItems.value = ev.page === null ? [] : ev.page.items
@@ -339,6 +350,8 @@
 		detail.value = null
 		evidenceForm.value = false
 		evidenceMessage.value = ''
+		detailCacheSyncText.value = ''
+		detailReadOnly.value = false
 	}
 	function toggleTech(): void { showTech.value = !showTech.value }
 	function beginEvidence(): void {

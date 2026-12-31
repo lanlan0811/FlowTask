@@ -2,6 +2,7 @@
 	<view class="activity-tab">
 		<SectionHeader title="活动时间线" meta="只读" action-label="刷新" @action="reload" />
 		<StateBanner v-if="newHint > 0" kind="stale" :message="'有新动态 ' + newHint + ' 条，下拉或点刷新查看'" action-label="刷新动态" @action="reload" />
+		<OfflineCacheNotice :visible="viewState === 'stale'" :last-sync-at="cacheSyncText" />
 		<AppStateView v-if="showStateOnly" :kind="viewState" :title="failureTitle" :message="failureMessage" action-label="重新加载" @action="reload" />
 		<template v-else>
 			<text v-if="items.length === 0" class="activity-empty">暂无动态记录。</text>
@@ -73,6 +74,7 @@
 <script setup lang="ts">
 	import { computed, onMounted, ref } from 'vue'
 	import AppStateView from '../state/AppStateView.uvue'
+	import OfflineCacheNotice from '../state/OfflineCacheNotice.uvue'
 	import StateBanner from '../state/StateBanner.uvue'
 	import GlassButton from '../glass/GlassButton.uvue'
 	import GlassSheet from '../glass/GlassSheet.uvue'
@@ -99,12 +101,14 @@
 	const knownIds = ref<string[]>([])
 	const techOpenId = ref('')
 	const detailTechOpen = ref(false)
+	const cacheSyncText = ref('')
 
 	function applyFailure(f: { code: string; title: string; message: string }): void { const p = presentMobileFailure(f as never); failureTitle.value = p.title; failureMessage.value = p.message }
 	async function reload(): Promise<void> {
 		newHint.value = 0
 		const r = await loadActivityData()
 		viewState.value = r.state; items.value = r.items; nextCursor.value = r.nextCursor
+		cacheSyncText.value = r.lastSuccessfulSyncAt
 		const previous = knownIds.value.slice()
 		knownIds.value = r.items.map((item) => item.id)
 		if (previous.length > 0) newHint.value = countNewActivity(r.items, previous)

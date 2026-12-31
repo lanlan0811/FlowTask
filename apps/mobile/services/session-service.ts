@@ -11,6 +11,8 @@ import {
 	saveStoredSession,
 	type SecureVault
 } from './session-vault'
+import { clearMobileCache } from './mobile-cache-store'
+import { pruneOfflineCacheForPermissions } from './mobile-offline-cache'
 
 export interface SessionServiceDeps {
 	api: MobileApi
@@ -31,6 +33,8 @@ export interface SessionViewState {
 	status: 'connected' | 'offline' | 'unpaired'
 	summary: SessionSummary | null
 	failure: MobileFailure | null
+	/** 离线冷启动时，仅临时网络失败、凭证未过期且存在可读缓存才为 true。 */
+	readOnly?: boolean
 }
 
 export interface RevocationOutcome {
@@ -126,6 +130,9 @@ export async function verifyStoredSession(
 			session: updated,
 			sessionCleared: false
 		}
+	}
+	if (!pruneOfflineCacheForPermissions(deps.vault, updated, nowMs(deps))) {
+		clearMobileCache(deps.vault)
 	}
 	return { status: 'verified', session: updated }
 }

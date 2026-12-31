@@ -99,10 +99,10 @@ describe('M11-04 首页 Dashboard UI/UX 精修', () => {
 			expect(home, required).toContain(required)
 		}
 		expect(home).toContain('kind="empty"')
-		expect(home).toContain('kind="stale"')
+		expect(home).toContain('OfflineCacheNotice')
+		expect(home).toContain(':visible="state === \'stale\'"')
 		expect(home).toContain('kind="partial_failure"')
 		expect(home).toContain('action-label="刷新"')
-		expect(home).toContain('action-label="重新验证并刷新"')
 		expect(home).toContain('action-label="重试失败模块"')
 		expect(home).toContain(':disabled="refreshing"')
 		expect(home).toContain('function handleStateAction(): void')

@@ -26,6 +26,6 @@ describe('M4-02 动态聚合页面', () => {
 		for (const banned of ['新建', '编辑', '删除', '提交', '验收']) expect(ui).not.toContain(banned)
 		expect(fs.readFileSync(path.join(mobileDir, 'pages', 'tabs', 'index.uvue'), 'utf8')).toContain('<ActivityTab />')
 		const s = fs.readFileSync(path.join(mobileDir, 'services', 'activity-service.ts'), 'utf8')
-		for (const token of ['getActivity(ctx', 'limit: 30', 'cursor', 'mergeActivityPages', 'countNewActivity']) expect(s).toContain(token)
+		for (const token of ['getActivity(contextOf(session)', 'limit: 30', 'cursor', 'mergeActivityPages', 'countNewActivity']) expect(s).toContain(token)
 	})
 })
