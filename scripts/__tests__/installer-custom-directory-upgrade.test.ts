@@ -64,4 +64,17 @@ describe('NSIS 自定义安装目录升级回归', () => {
     expect(update).toContain('Call FlowTaskWriteActiveMarker')
     expect(update).toContain('attempt=$FlowTaskBackupAttempts source=$FlowTaskRenameSource target=$FlowTaskRenameTarget')
   })
+
+  it('自动更新和外层安装器都不继承安装目录作为当前工作目录', () => {
+    const desktopMain = fs.readFileSync(
+      path.join(root, 'apps', 'desktop', 'src', 'main', 'index.ts'),
+      'utf8'
+    )
+    const installerProgram = fs.readFileSync(
+      path.join(root, 'apps', 'desktop', 'installer-shell', 'Program.cs'),
+      'utf8'
+    )
+    expect(desktopMain).toContain('buildUpdateInstallerSpawnOptions(installerPath)')
+    expect(installerProgram).toContain('Environment.CurrentDirectory = Path.GetTempPath();')
+  })
 })

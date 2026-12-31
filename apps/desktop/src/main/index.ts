@@ -43,6 +43,7 @@ import { UpdaterManager } from './updater'
 import {
   applyInstallerStartupCleanup,
   buildUpdateInstallerArguments,
+  buildUpdateInstallerSpawnOptions,
   inspectInstallerStartupState
 } from './installer-state'
 import { resolveAppUserModelId } from './app-identity'
@@ -664,11 +665,11 @@ async function bootstrap(): Promise<void> {
         fs.writeFileSync(handoff.readyFilePath, 'ready', 'utf8')
         return { exit: new Promise<number | null>(() => undefined) }
       }
-      const child = spawn(installerPath, buildUpdateInstallerArguments(handoff), {
-        detached: true,
-        stdio: 'ignore',
-        shell: false
-      })
+      const child = spawn(
+        installerPath,
+        buildUpdateInstallerArguments(handoff),
+        buildUpdateInstallerSpawnOptions(installerPath)
+      )
       let settle: (code: number | null) => void = () => undefined
       let settled = false
       const exit = new Promise<number | null>((resolve) => {

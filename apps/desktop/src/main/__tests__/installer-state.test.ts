@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   applyInstallerStartupCleanup,
   buildUpdateInstallerArguments,
+  buildUpdateInstallerSpawnOptions,
   cleanupHandoffDirectory,
   createInstallerHandoff,
   describeInstallerExitCode,
@@ -224,6 +225,12 @@ describe('更新交接', () => {
       `/flowtaskready=${first.readyToken}`,
       '/flowtaskpid=1234'
     ])
+    expect(buildUpdateInstallerSpawnOptions('C:\\Users\\test\\AppData\\Updates\\FlowTask-2.7.9.exe')).toEqual({
+      cwd: 'C:\\Users\\test\\AppData\\Updates',
+      detached: true,
+      stdio: 'ignore',
+      shell: false
+    })
     expect(isReadyFilePresent(first.readyFilePath)).toBe(false)
     fs.writeFileSync(first.readyFilePath, 'ready')
     expect(isReadyFilePresent(first.readyFilePath)).toBe(true)

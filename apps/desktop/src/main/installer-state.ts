@@ -273,6 +273,25 @@ export function buildUpdateInstallerArguments(handoff: InstallerHandoff): string
   ]
 }
 
+/**
+ * The updater must not inherit the running app's working directory: a process
+ * whose CWD is the install directory prevents Windows from renaming that
+ * directory to the update backup (observed as NSIS Rename error 80).
+ */
+export function buildUpdateInstallerSpawnOptions(installerPath: string): {
+  cwd: string
+  detached: true
+  stdio: 'ignore'
+  shell: false
+} {
+  return {
+    cwd: path.dirname(installerPath),
+    detached: true,
+    stdio: 'ignore',
+    shell: false
+  }
+}
+
 export function isReadyFilePresent(filePath: string): boolean {
   try {
     return fs.statSync(filePath).isFile()

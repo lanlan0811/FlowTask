@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -9,6 +10,10 @@ namespace FlowTaskInstaller
         [STAThread]
         private static int Main(string[] args)
         {
+            // Never keep the installation directory as this process's CWD.
+            // Windows refuses to rename a directory used as a process CWD,
+            // even when the inner NSIS engine runs from a temporary directory.
+            Environment.CurrentDirectory = Path.GetTempPath();
             InstallerLog log = InstallerLog.Create();
             InstallerArguments arguments;
             try
