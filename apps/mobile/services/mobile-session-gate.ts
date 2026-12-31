@@ -1,5 +1,6 @@
 import type { MobileConnectionGate } from './mobile-view-state'
 import { canStartMobileWrite } from './mobile-view-state'
+import { setMobileConnectionGate } from './mobile-connection-gate'
 
 export interface MobileSessionRecoveryDeps {
 	/** 重新认证并读取 /connection、/device 的既有实现（verifyStoredSessionInVault）。 */
@@ -21,26 +22,31 @@ export interface MobileSessionRecoveryResult {
 export async function recoverMobileSession(
 	deps: MobileSessionRecoveryDeps
 ): Promise<MobileSessionRecoveryResult> {
-	deps.onGateChange('refreshing')
+	publishGate('refreshing', deps.onGateChange)
 	const verified = await deps.verify()
 	if (verified.status !== 'connected') {
 		const gate: MobileConnectionGate = verified.status === 'offline' ? 'offline' : 'unauthenticated'
-		deps.onGateChange(gate)
+		publishGate(gate, deps.onGateChange)
 		return { gate, canWrite: canStartMobileWrite(gate) }
 	}
 	const refreshed = await deps.refresh()
 	if (!refreshed) {
-		deps.onGateChange('offline')
+		publishGate('offline', deps.onGateChange)
 		return { gate: 'offline', canWrite: false }
 	}
-	deps.onGateChange('ready')
+	publishGate('ready', deps.onGateChange)
 	return { gate: 'ready', canWrite: true }
 }
 
 export function enterOfflineGate(deps: { onGateChange(gate: MobileConnectionGate): void }): void {
-	deps.onGateChange('offline')
+	publishGate('offline', deps.onGateChange)
 }
 
 export function enterUnauthenticatedGate(deps: { onGateChange(gate: MobileConnectionGate): void }): void {
-	deps.onGateChange('unauthenticated')
+	publishGate('unauthenticated', deps.onGateChange)
+}
+
+function publishGate(gate: MobileConnectionGate, onChange: (gate: MobileConnectionGate) => void): void {
+	setMobileConnectionGate(gate)
+	onChange(gate)
 }

@@ -118,7 +118,7 @@ describe('M1-06 Android 原生安全边界（静态约束）', () => {
     )
   })
 
-  it('Keystore 保险库使用不可导出 AES-256-GCM，仅密文写入 no-backup 私有目录，失败 fail closed 清理', () => {
+  it('Keystore 保险库使用不可导出 AES-256-GCM，1 MiB、刷盘原子替换、进程内锁与带状态读取', () => {
     for (const required of [
       "'flowtask.mobile.vault.aes.v1'",
       "KeyStore.getInstance('AndroidKeyStore')",
@@ -143,8 +143,17 @@ describe('M1-06 Android 原生安全边界（静态约束）', () => {
       'm1.selftest.keyloss',
       'corruptionCleared = !target.exists() && !vaultAliasExists()',
       'keyLossCleared = !keyLossFile.exists() && !vaultAliasExists()',
-      'tempPath',
-      'temp.renameTo(target)'
+      'const VAULT_MAX_PLAINTEXT_BYTES = 1048576',
+      'const VAULT_LOCK = new ReentrantLock()',
+      'VAULT_LOCK.lock()',
+      'VAULT_LOCK.unlock()',
+      'FileOutputStream(temp)',
+      'output.getFD().sync()',
+      'Os.rename(temp.getAbsolutePath(), target.getAbsolutePath())',
+      'export const secureVaultRead : SecureVaultRead',
+      'key_unavailable',
+      'io_error',
+      'export const secureVaultDelete : SecureVaultDelete'
     ]) {
       expect(androidSource, required).toContain(required)
     }
@@ -155,7 +164,8 @@ describe('M1-06 Android 原生安全边界（静态约束）', () => {
     expect(androidSource).not.toContain('getExternalCacheDir')
     expect(androidSource).not.toContain('getFilesDir()')
     expect(androidSource).not.toContain('key.getEncoded()!!')
-    expect(androidSource).toContain('temp.writeText(envelope)')
+    expect(androidSource).not.toContain('temp.renameTo(target)')
+    expect(androidSource).not.toContain('temp.writeText(envelope)')
   })
 
   it('原生边界诊断页默认关闭网络自检；开启时仅通过固定 CA 导出接口验证拒绝场景', () => {

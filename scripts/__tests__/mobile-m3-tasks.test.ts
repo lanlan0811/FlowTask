@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import {
 	loadTaskDetail,
 	loadTaskList,
@@ -14,6 +14,7 @@ import { describeFailure } from '../../apps/mobile/services/mobile-errors'
 import { saveStoredSession, type SecureVault } from '../../apps/mobile/services/session-vault'
 import type { StoredSession } from '../../apps/mobile/services/models'
 import type { MobileDataClient } from '../../apps/mobile/services/mobile-data-client'
+import { setMobileConnectionGate } from '../../apps/mobile/services/mobile-connection-gate'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const mobileDir = path.join(root, 'apps', 'mobile')
@@ -44,6 +45,8 @@ function client(updateResult: unknown = { ok: false, failure: describeFailure('R
 }
 
 describe('M3-04 任务模块完整流程（服务逻辑与静态约束）', () => {
+	beforeEach(() => setMobileConnectionGate('ready'))
+
 	it('任务列表/树/详情读取来自共享客户端并保留 state', async () => {
 		const v = vault()
 		saveStoredSession(v, session)

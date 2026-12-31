@@ -2,9 +2,11 @@ import {
 	getGlassMaterialPolicy,
 	secureHttpsRequest,
 	secureVaultClear,
+	secureVaultDelete,
 	secureVaultGet,
 	secureVaultHas,
-	secureVaultPut
+	secureVaultPut,
+	secureVaultRead
 } from '@/uni_modules/flowtask-native'
 import { MOBILE_APP_VERSION } from '../config/mobile'
 import { cancelPendingLocalScan, scanLocalQrCode } from '../utils/local-qr-scanner'
@@ -70,7 +72,8 @@ import { createSecureHttpClient, type SecureHttpsTransport } from './http-client
 import {
 	clearStoredSession,
 	loadStoredSession,
-	type SecureVault
+	type SecureVault,
+	type VaultRecordReadResult
 } from './session-vault'
 import {
 	revokeStoredSession,
@@ -81,11 +84,37 @@ import {
 } from './session-service'
 import { normalizeDeviceName } from './validation'
 import type { GlassMaterialPolicyReport } from '../theme/glass'
+import {
+	getMobileConnectionGate,
+	isMobileWriteAllowed,
+	setMobileConnectionGate
+} from './mobile-connection-gate'
 
 const vault: SecureVault = {
 	put: secureVaultPut,
 	get: secureVaultGet,
 	has: secureVaultHas,
+	delete: secureVaultDelete,
+	read: (name: string): VaultRecordReadResult => {
+		try {
+			const raw = secureVaultRead(name)
+			const parsed: unknown = JSON.parse(raw)
+			if (parsed === null || typeof parsed !== 'object') {
+				return { status: 'io_error', value: '' }
+			}
+			const candidate = parsed as Record<string, unknown>
+			const status = candidate['status']
+			const value = candidate['value']
+			if ((status === 'ok' || status === 'missing' || status === 'corrupted' ||
+				status === 'key_unavailable' || status === 'io_error') &&
+				typeof value === 'string') {
+				return { status, value }
+			}
+			return { status: 'io_error', value: '' }
+		} catch (_error) {
+			return { status: 'io_error', value: '' }
+		}
+	},
 	clear: secureVaultClear
 }
 const transport: SecureHttpsTransport = {
@@ -104,7 +133,7 @@ const pairingFlow = createPairingFlow({
 	now: () => Date.now()
 })
 
-export function beginPairing(
+export async function beginPairing(
 	rawQr: string,
 	deviceName: string,
 	onProgress: (progress: PairingProgress) => void
@@ -114,7 +143,15 @@ export function beginPairing(
 		platform: 'android',
 		appVersion: MOBILE_APP_VERSION
 	}
-	return pairingFlow.begin(rawQr, device, onProgress)
+	const outcome = await pairingFlow.begin(rawQr, device, onProgress)
+	if (outcome.status === 'success') {
+		setMobileConnectionGate('ready')
+	} else if (outcome.status === 'error' && outcome.sessionSaved) {
+		setMobileConnectionGate('offline')
+	} else {
+		setMobileConnectionGate('unauthenticated')
+	}
+	return outcome
 }
 
 export function cancelPendingPairing(): void {
@@ -151,12 +188,26 @@ export function suggestDeviceName(): string {
 	return normalized.length > 0 ? normalized : 'Android 手机'
 }
 
-export function verifySavedSession(): Promise<SessionViewState> {
-	return verifyStoredSessionInVault(deps)
+export async function verifySavedSession(): Promise<SessionViewState> {
+	setMobileConnectionGate('refreshing')
+	const verified = await verifyStoredSessionInVault(deps)
+	if (verified.status === 'connected') {
+		const refreshed = await runLoadHomeDashboard({ dataClient, vault, now: () => Date.now() })
+		if (refreshed.failure === null) {
+			setMobileConnectionGate('ready')
+			return verified
+		}
+		setMobileConnectionGate('offline')
+		return { status: 'offline', summary: verified.summary, failure: refreshed.failure }
+	}
+	setMobileConnectionGate(verified.status === 'offline' ? 'offline' : 'unauthenticated')
+	return verified
 }
 
 export function clearSavedSession(): boolean {
-	return clearStoredSession(vault)
+	const cleared = clearStoredSession(vault)
+	if (cleared) setMobileConnectionGate('unauthenticated')
+	return cleared
 }
 
 export function readSavedSessionSummary(): SessionSummary | null {
@@ -176,7 +227,9 @@ export async function revokeSavedDevice(): Promise<RevocationOutcome> {
 			failure
 		}
 	}
-	return await revokeStoredSession(deps, loaded.session)
+	const outcome = await revokeStoredSession(deps, loaded.session)
+	if (outcome.sessionCleared) setMobileConnectionGate('unauthenticated')
+	return outcome
 }
 
 /** 原生 Glass 策略的唯一业务读取入口；失败时按最保守的磨砂降级处理。 */
@@ -205,7 +258,15 @@ export function readGlassMaterialPolicy(): GlassMaterialPolicyReport {
 
 /** 首页 Dashboard 的唯一业务入口：凭证、设备身份与原生网络都留在服务层内。 */
 export async function loadHomeDashboard(): Promise<HomeDashboardResult> {
-	return await runLoadHomeDashboard({ dataClient, vault, now: () => Date.now() })
+	const result = await runLoadHomeDashboard({ dataClient, vault, now: () => Date.now() })
+	if (result.state === 'stale' || result.state === 'offline') {
+		setMobileConnectionGate('offline')
+	} else if (result.failure !== null &&
+		(result.failure.code === 'UNAUTHENTICATED' || result.failure.code === 'DEVICE_REVOKED' ||
+			result.failure.code === 'VAULT_CORRUPTED' || result.failure.code.startsWith('TLS_'))) {
+		setMobileConnectionGate('unauthenticated')
+	}
+	return result
 }
 
 export function loadTaskListData(filters: TaskListFilters = {}): Promise<TaskListResult> {
@@ -269,3 +330,4 @@ export function loadAuditListData(cursor?: string): Promise<AuditListResult> { r
 export function loadAuditDetailData(id: string): Promise<AuditDetailResult> { return runLoadAuditDetail({ dataClient, vault }, id) }
 
 export { MOBILE_APP_VERSION }
+export { getMobileConnectionGate, isMobileWriteAllowed }

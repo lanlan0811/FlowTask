@@ -162,8 +162,10 @@ export interface MemoryVault {
 		failGet: boolean
 		failHas: boolean
 		failClear: boolean
+		failDelete: boolean
 		clearCount: number
 		putCount: number
+		deleteCount: number
 	}
 	vault: SecureVault
 }
@@ -175,8 +177,10 @@ export function createMemoryVault(initial: Record<string, string> = {}): MemoryV
 		failGet: false,
 		failHas: false,
 		failClear: false,
+		failDelete: false,
 		clearCount: 0,
-		putCount: 0
+		putCount: 0,
+		deleteCount: 0
 	}
 	const vault: SecureVault = {
 		put(name: string, plaintext: string): boolean {
@@ -192,6 +196,17 @@ export function createMemoryVault(initial: Record<string, string> = {}): MemoryV
 		has(name: string): boolean {
 			if (controls.failHas) throw new Error('vault has failed')
 			return entries.has(name)
+		},
+		read(name: string) {
+			if (controls.failGet) throw new Error('vault read failed')
+			if (!entries.has(name)) return { status: 'missing', value: '' }
+			return { status: 'ok', value: entries.get(name) ?? '' }
+		},
+		delete(name: string): boolean {
+			controls.deleteCount += 1
+			if (controls.failDelete) return false
+			entries.delete(name)
+			return true
 		},
 		clear(): boolean {
 			controls.clearCount += 1

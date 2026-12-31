@@ -120,12 +120,11 @@ export async function verifyStoredSession(
 		lastSyncAt: new Date(nowMs(deps)).toISOString()
 	}
 	if (!saveStoredSession(deps.vault, updated)) {
-		const cleared = clearStoredSession(deps.vault)
 		return {
 			status: 'unverified',
 			failure: describeFailure('VAULT_UNAVAILABLE'),
-			session: cleared ? null : updated,
-			sessionCleared: cleared
+			session: updated,
+			sessionCleared: false
 		}
 	}
 	return { status: 'verified', session: updated }
@@ -141,6 +140,9 @@ export async function verifyStoredSessionInVault(deps: SessionServiceDeps): Prom
 		}
 	}
 	if (loaded.session === null) {
+		if (loaded.unavailable === true) {
+			return { status: 'offline', summary: null, failure: describeFailure('VAULT_UNAVAILABLE') }
+		}
 		return { status: 'unpaired', summary: null, failure: null }
 	}
 	const result = await verifyStoredSession(deps, loaded.session)

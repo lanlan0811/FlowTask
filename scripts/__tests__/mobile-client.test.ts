@@ -399,7 +399,7 @@ describe('Keystore 保险库会话封装', () => {
 		expect(JSON.stringify(session)).toContain(TEST_TOKEN)
 	})
 
-	it('缺失表示未配对；密文空值/损坏 JSON/结构非法均 fail closed 清理', () => {
+	it('缺失表示未配对；损坏/结构非法 fail closed，普通读取失败保留记录', () => {
 		const absent = createMemoryVault()
 		expect(loadStoredSession(absent.vault)).toEqual({ session: null, corrupted: false })
 
@@ -418,22 +418,23 @@ describe('Keystore 保险库会话封装', () => {
 			[SESSION_VAULT_KEY]: JSON.stringify(createStoredSession())
 		})
 		unreadable.controls.failGet = true
-		expect(loadStoredSession(unreadable.vault)).toEqual({ session: null, corrupted: true })
-		expect(unreadable.controls.clearCount).toBe(1)
+		expect(loadStoredSession(unreadable.vault)).toEqual({ session: null, corrupted: false, unavailable: true })
+		expect(unreadable.controls.clearCount).toBe(0)
+		expect(unreadable.entries.has(SESSION_VAULT_KEY)).toBe(true)
 	})
 
-	it('保存失败时清理已有记录；非法会话不能写入保险库', () => {
-		const failing = createMemoryVault()
+	it('保存失败不清既有记录；非法会话不能写入保险库', () => {
+		const failing = createMemoryVault({ keep: 'value' })
 		failing.controls.failPut = true
 		expect(saveStoredSession(failing.vault, createStoredSession())).toBe(false)
-		expect(failing.controls.clearCount).toBeGreaterThan(0)
-		expect(failing.entries.size).toBe(0)
+		expect(failing.controls.clearCount).toBe(0)
+		expect(failing.entries.has('keep')).toBe(true)
 
 		const invalid = createMemoryVault({ keep: 'value' })
 		const bad = { ...createStoredSession(), token: 'bad' }
 		expect(parseStoredSession(bad)).toBeNull()
 		expect(saveStoredSession(invalid.vault, bad)).toBe(false)
-		expect(invalid.entries.size).toBe(0)
+		expect(invalid.entries.has('keep')).toBe(true)
 
 		const lackingInherent = {
 			...createStoredSession(),

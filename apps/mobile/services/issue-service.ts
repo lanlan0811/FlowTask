@@ -16,6 +16,7 @@ import { describeFailure, type MobileFailure } from './mobile-errors'
 import { presentMobileFailure } from './mobile-view-state'
 import type { MobileViewState } from './mobile-view-state'
 import { makeIdempotencyKey, taskWriteFailureMessage } from './task-service'
+import { mobileWriteBlockedFailure } from './mobile-connection-gate'
 
 /** 问题/证据写入均由调用方带 expectedTaskRevision 与幂等键，经共享 MobileDataClient。 */
 export interface IssueServiceDeps { dataClient: MobileDataClient; vault: SecureVault }
@@ -62,6 +63,8 @@ export async function loadGitEvidenceList(deps: IssueServiceDeps, taskId: string
 	return { state: 'success', list: r.value, failure: null }
 }
 export async function createIssue(deps: IssueServiceDeps, body: MobileCreateIssueRequest, key: string = makeIdempotencyKey()): Promise<IssueWriteResult<MobileIssueDetail>> {
+	const blocked = mobileWriteBlockedFailure()
+	if (blocked !== null) return { ok: false, value: null, failure: blocked, conflict: false }
 	const ctx = contextOf(deps.vault)
 	if (ctx === null) return { ok: false, value: null, failure: describeFailure('UNAUTHENTICATED'), conflict: false }
 	const r = await deps.dataClient.createIssue(ctx, body, key)
@@ -69,6 +72,8 @@ export async function createIssue(deps: IssueServiceDeps, body: MobileCreateIssu
 	return { ok: true, value: r.value, failure: null, conflict: false }
 }
 export async function createEvidence(deps: IssueServiceDeps, taskId: string, body: MobileCreateEvidenceRequest, key: string = makeIdempotencyKey()): Promise<IssueWriteResult<MobileEvidenceItem>> {
+	const blocked = mobileWriteBlockedFailure()
+	if (blocked !== null) return { ok: false, value: null, failure: blocked, conflict: false }
 	const ctx = contextOf(deps.vault)
 	if (ctx === null) return { ok: false, value: null, failure: describeFailure('UNAUTHENTICATED'), conflict: false }
 	const r = await deps.dataClient.createEvidence(ctx, taskId, body, key)

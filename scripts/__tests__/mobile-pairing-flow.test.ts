@@ -328,7 +328,7 @@ describe('M1-07 配对状态机', () => {
 		expect(progress.some((item) => item.notice.includes('无法连接桌面端'))).toBe(true)
 	})
 
-	it('Keystore 保存失败时 fail closed，不继续认证也不返回已连接', async () => {
+	it('Keystore 保存失败时返回失败且不清凭证，不继续认证也不返回已连接', async () => {
 		const memory = createMemoryVault()
 		memory.controls.failPut = true
 		let connected = 0
@@ -363,7 +363,7 @@ describe('M1-07 配对状态机', () => {
 			expect(outcome.sessionSaved).toBe(false)
 		}
 		expect(connected).toBe(0)
-		expect(memory.controls.clearCount).toBeGreaterThan(0)
+		expect(memory.controls.clearCount).toBe(0)
 		expect(memory.entries.size).toBe(0)
 		expect(progress.some((item) => item.stage === 'success')).toBe(false)
 	})
@@ -446,7 +446,8 @@ describe('M1-07 配对状态机', () => {
 			expect(outcome.sessionSaved).toBe(false)
 		}
 		expect(memory.entries.size).toBe(0)
-		expect(memory.controls.clearCount).toBeGreaterThan(0)
+		expect(memory.controls.deleteCount).toBeGreaterThan(0)
+		expect(memory.controls.clearCount).toBe(0)
 	})
 
 	it('原生 TLS 固定失败直接进入错误态，不保存任何凭证', async () => {

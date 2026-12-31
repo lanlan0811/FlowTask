@@ -31,6 +31,8 @@ function memoryVault(): SecureVault & { keys(): string[] } {
 		put(name, plaintext) { data.set(name, plaintext); return true },
 		get(name) { return data.get(name) ?? '' },
 		has(name) { return data.has(name) },
+		read(name) { return data.has(name) ? { status: 'ok', value: data.get(name) ?? '' } : { status: 'missing', value: '' } },
+		delete(name) { data.delete(name); return true },
 		clear() { data.clear(); return true },
 		keys() { return [...data.keys()] }
 	}
@@ -112,23 +114,26 @@ describe('M3-02 应用服务层、统一状态与加密只读缓存', () => {
 		expect(restored.restore({ schemaVersion: 2 })).toBe(false)
 	})
 
-	it('Keystore 加密缓存存储 fail closed：损坏/异常清空保险库，无明文存储', () => {
+	it('Keystore 加密缓存存储：损坏只删缓存，普通读取异常不清保险库，无明文存储', () => {
 		const vault = memoryVault()
 		const snapshot = JSON.stringify({ schemaVersion: 1, lastSuccessfulSyncAt: new Date(0).toISOString(), entries: [] })
 		expect(saveMobileCache(vault, snapshot)).toBe(true)
 		expect(vault.keys()).toEqual([MOBILE_CACHE_VAULT_KEY])
 		expect(loadMobileCache(vault).status).toBe('ok')
+		vault.put('session.v1', '{"schemaVersion":1}')
 		vault.put(MOBILE_CACHE_VAULT_KEY, '{broken')
 		expect(loadMobileCache(vault).status).toBe('corrupted')
-		expect(vault.keys()).toEqual([])
+		expect(vault.keys()).toEqual(['session.v1'])
 		expect(loadMobileCache(vault).status).toBe('empty')
 		const throwing: SecureVault = {
 			put: () => { throw new Error('keystore lost') },
 			get: () => { throw new Error('keystore lost') },
 			has: () => { throw new Error('keystore lost') },
+			read: () => { throw new Error('keystore lost') },
+			delete: () => true,
 			clear: () => true
 		}
-		expect(loadMobileCache(throwing).status).toBe('corrupted')
+		expect(loadMobileCache(throwing).status).toBe('unavailable')
 		expect(clearMobileCache(vault)).toBe(true)
 		for (const file of ['mobile-cache-store.ts', 'mobile-query-cache.ts', 'mobile-data-client.ts']) {
 			const source = fs.readFileSync(path.join(mobileDir, 'services', file), 'utf8')

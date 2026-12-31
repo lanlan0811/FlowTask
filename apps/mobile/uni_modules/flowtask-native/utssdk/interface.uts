@@ -23,6 +23,13 @@ export type SecureVaultClear = () => boolean
 export type SecureVaultReport = () => string
 
 /**
+ * 带状态读取：返回 JSON `{ status, value }`，status 为
+ * ok / missing / corrupted / key_unavailable / io_error。
+ * 读取本身不主动整库清理，由上层按记录语义决定是否 fail closed。
+ */
+export type SecureVaultRead = (name: string) => string
+
+/**
  * 仅用于原生安全边界诊断的保险库自检。
  * 保险库内已有任意记录时拒绝执行；否则依次验证密文篡改与密钥丢失均会清空保险库并重建 key。
  */

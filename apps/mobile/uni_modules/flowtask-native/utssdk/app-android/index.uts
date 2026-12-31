@@ -20,7 +20,10 @@ import URL from 'java.net.URL'
 import InetSocketAddress from 'java.net.InetSocketAddress'
 import InputStream from 'java.io.InputStream'
 import OutputStream from 'java.io.OutputStream'
+import FileOutputStream from 'java.io.FileOutputStream'
 import ByteArrayOutputStream from 'java.io.ByteArrayOutputStream'
+import Os from 'android.system.Os'
+import ReentrantLock from 'java.util.concurrent.locks.ReentrantLock'
 import Charsets from 'kotlin.text.Charsets'
 import KotlinArray from 'kotlin.Array'
 import X509Certificate from 'java.security.cert.X509Certificate'
@@ -38,6 +41,7 @@ import {
   SecureVaultGet,
   SecureVaultHas,
   SecureVaultDelete,
+  SecureVaultRead,
   SecureVaultClear,
   SecureVaultReport,
   SecureVaultSelfTest,
@@ -709,7 +713,8 @@ export const secureWebSocketProbe : SecureWebSocketProbe = function (
 
 const VAULT_ALIAS = 'flowtask.mobile.vault.aes.v1'
 const VAULT_DIR_NAME = 'flowtask-vault'
-const VAULT_MAX_PLAINTEXT_BYTES = 262144
+const VAULT_MAX_PLAINTEXT_BYTES = 1048576
+const VAULT_LOCK = new ReentrantLock()
 
 function isValidVaultName(name: string): boolean {
   if (name.length < 1 || name.length > 64) return false
@@ -797,112 +802,174 @@ function getOrCreateVaultKey(): SecretKey {
 
 export const secureVaultPut : SecureVaultPut = function (name: string, plaintext: string) : boolean {
   if (!isValidVaultName(name) || plaintext.length == 0) return false
-  let tempPath = ''
+  VAULT_LOCK.lock()
   try {
     const plainBytes = plaintext.toByteArray(Charsets.UTF_8)
     if (plainBytes.size > VAULT_MAX_PLAINTEXT_BYTES) return false
-    const key = getOrCreateVaultKey()
-    const cipher = Cipher.getInstance('AES/GCM/NoPadding')
-    cipher.init(Cipher.ENCRYPT_MODE, key)
-    cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
-    const iv = cipher.getIV()!
-    const encrypted = cipher.doFinal(plainBytes) as ByteArray
-    const envelope = 'v1\n' + Base64.encodeToString(iv, Base64.NO_WRAP) + '\n' +
-      Base64.encodeToString(encrypted, Base64.NO_WRAP) + '\n'
-    const dir = new File(vaultDirectoryPath())
-    if (!dir.exists() && !dir.mkdirs()) return false
-    const target = vaultFilePath(name)
-    tempPath = dir.getAbsolutePath() + '/.tmp-' + sha256Hex(name + iv.size.toString()).substring(0, 16)
-    const temp = new File(tempPath)
-    temp.writeText(envelope)
-    if (target.exists() && !target.delete()) {
-      temp.delete()
-      return false
-    }
-    if (!temp.renameTo(target)) {
-      temp.delete()
-      return false
-    }
-    tempPath = ''
-    return true
-  } catch (e) {
-    if (tempPath.length > 0) {
-      try {
-        new File(tempPath).delete()
-      } catch (cleanupError) {
-        // 清理临时文件尽力而为
+    let envelope = ''
+    try {
+      const store = keyStoreInstance()
+      if (!store.containsAlias(VAULT_ALIAS) && vaultHasAnyRecord()) {
+        // 密钥丢失时不能生成新密钥覆盖旧记录；安全 fail closed。
+        failClosedVault()
+        return false
       }
+      const key = getOrCreateVaultKey()
+      const cipher = Cipher.getInstance('AES/GCM/NoPadding')
+      cipher.init(Cipher.ENCRYPT_MODE, key)
+      cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
+      const iv = cipher.getIV()!
+      const encrypted = cipher.doFinal(plainBytes) as ByteArray
+      envelope = 'v1\n' + Base64.encodeToString(iv, Base64.NO_WRAP) + '\n' +
+        Base64.encodeToString(encrypted, Base64.NO_WRAP) + '\n'
+    } catch (e) {
+      failClosedVault()
+      return false
     }
-    failClosedVault()
+    let tempPath = ''
+    try {
+      const dir = new File(vaultDirectoryPath())
+      if (!dir.exists() && !dir.mkdirs()) return false
+      const target = vaultFilePath(name)
+      tempPath = dir.getAbsolutePath() + '/.tmp-' + sha256Hex(name).substring(0, 16) +
+        '-' + new Date().getTime().toString() + '-' + Math.floor(Math.random() * 1000000).toString()
+      const temp = new File(tempPath)
+      const output = new FileOutputStream(temp)
+      try {
+        output.write(envelope.toByteArray(Charsets.UTF_8))
+        output.flush()
+        output.getFD().sync()
+      } finally {
+        output.close()
+      }
+      // 同一私有目录内原子替换；Os.rename 在 POSIX 语义下会覆盖已有目标。
+      Os.rename(temp.getAbsolutePath(), target.getAbsolutePath())
+      tempPath = ''
+      return true
+    } catch (e) {
+      // 普通磁盘 I/O 失败只清理本次临时文件，不清除既有凭证。
+      if (tempPath.length > 0) {
+        try {
+          new File(tempPath).delete()
+        } catch (cleanupError) {
+          // 清理临时文件尽力而为
+        }
+      }
+      return false
+    }
+  } catch (e) {
     return false
+  } finally {
+    VAULT_LOCK.unlock()
+  }
+}
+
+export const secureVaultRead : SecureVaultRead = function (name: string) : string {
+  if (!isValidVaultName(name)) return '{"status":"corrupted","value":""}'
+  VAULT_LOCK.lock()
+  try {
+    const target = vaultFilePath(name)
+    if (!target.exists()) return '{"status":"missing","value":""}'
+    let raw = ''
+    try {
+      raw = target.readText()
+    } catch (e) {
+      return '{"status":"io_error","value":""}'
+    }
+    const lines = raw.split('\n')
+    if (lines.length < 3 || lines[0] != 'v1') return '{"status":"corrupted","value":""}'
+    let iv: ByteArray
+    let encrypted: ByteArray
+    try {
+      iv = Base64.decode(lines[1], Base64.NO_WRAP)
+      encrypted = Base64.decode(lines[2], Base64.NO_WRAP)
+    } catch (e) {
+      return '{"status":"corrupted","value":""}'
+    }
+    if (iv.size != 12 || encrypted.size < 16) return '{"status":"corrupted","value":""}'
+    let existing: SecretKey | null = null
+    try {
+      const store = keyStoreInstance()
+      if (!store.containsAlias(VAULT_ALIAS)) return '{"status":"key_unavailable","value":""}'
+      const key = store.getKey(VAULT_ALIAS, null)
+      if (key == null) return '{"status":"key_unavailable","value":""}'
+      existing = key as SecretKey
+    } catch (e) {
+      return '{"status":"key_unavailable","value":""}'
+    }
+    if (existing == null) return '{"status":"key_unavailable","value":""}'
+    try {
+      const cipher = Cipher.getInstance('AES/GCM/NoPadding')
+      cipher.init(Cipher.DECRYPT_MODE, existing, new GCMParameterSpec(128, iv))
+      cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
+      const decrypted = cipher.doFinal(encrypted) as ByteArray
+      const result = new JSONObject()
+      result.put('status', 'ok')
+      result.put('value', decrypted.toString(Charsets.UTF_8))
+      return result.toString()
+    } catch (e) {
+      return '{"status":"corrupted","value":""}'
+    }
+  } finally {
+    VAULT_LOCK.unlock()
   }
 }
 
 export const secureVaultGet : SecureVaultGet = function (name: string) : string {
-  if (!isValidVaultName(name)) return ''
+  const raw = secureVaultRead(name)
   try {
-    const target = vaultFilePath(name)
-    if (!target.exists()) return ''
-    const raw = target.readText()
-    const lines = raw.split('\n')
-    if (lines.length < 3 || lines[0] != 'v1') {
+    const result = new JSONObject(raw)
+    const status = result.getString('status')
+    if (status == 'corrupted' || status == 'key_unavailable') {
       failClosedVault()
       return ''
     }
-    const iv = Base64.decode(lines[1], Base64.NO_WRAP)
-    const encrypted = Base64.decode(lines[2], Base64.NO_WRAP)
-    if (iv.size != 12 || encrypted.size < 16) {
-      failClosedVault()
-      return ''
-    }
-    const store = keyStoreInstance()
-    if (!store.containsAlias(VAULT_ALIAS)) {
-      failClosedVault()
-      return ''
-    }
-    const existing = store.getKey(VAULT_ALIAS, null)
-    if (existing == null) {
-      failClosedVault()
-      return ''
-    }
-    const cipher = Cipher.getInstance('AES/GCM/NoPadding')
-    cipher.init(Cipher.DECRYPT_MODE, existing as SecretKey, new GCMParameterSpec(128, iv))
-    cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
-    const decrypted = cipher.doFinal(encrypted) as ByteArray
-    return decrypted.toString(Charsets.UTF_8)
+    if (status == 'ok') return result.getString('value')
+    return ''
   } catch (e) {
-    failClosedVault()
     return ''
   }
 }
 
 export const secureVaultHas : SecureVaultHas = function (name: string) : boolean {
   if (!isValidVaultName(name)) return false
+  VAULT_LOCK.lock()
   try {
     return vaultFilePath(name).exists()
   } catch (e) {
     return false
+  } finally {
+    VAULT_LOCK.unlock()
   }
 }
 
 export const secureVaultDelete : SecureVaultDelete = function (name: string) : boolean {
   if (!isValidVaultName(name)) return false
+  VAULT_LOCK.lock()
   try {
     const target = vaultFilePath(name)
     if (target.exists()) return target.delete()
     return true
   } catch (e) {
     return false
+  } finally {
+    VAULT_LOCK.unlock()
   }
 }
 
 export const secureVaultClear : SecureVaultClear = function () : boolean {
-  clearVaultFiles()
-  deleteVaultKey()
-  return true
+  VAULT_LOCK.lock()
+  try {
+    clearVaultFiles()
+    deleteVaultKey()
+    return true
+  } finally {
+    VAULT_LOCK.unlock()
+  }
 }
 
 export const secureVaultReport : SecureVaultReport = function () : string {
+  VAULT_LOCK.lock()
   try {
     const dir = new File(vaultDirectoryPath())
     const files = dir.exists() ? dir.listFiles() : null
@@ -913,6 +980,8 @@ export const secureVaultReport : SecureVaultReport = function () : string {
       ';noBackupDir=true;exportableKey=false'
   } catch (e) {
     return 'vaultAliasPresent=false;vaultRecordCount=0;noBackupDir=true;exportableKey=false'
+  } finally {
+    VAULT_LOCK.unlock()
   }
 }
 
@@ -921,7 +990,11 @@ function vaultHasAnyRecord(): boolean {
     const dir = new File(vaultDirectoryPath())
     if (!dir.exists()) return false
     const files = dir.listFiles()
-    return files != null && files.size > 0
+    if (files == null) return false
+    for (let i: Int = 0; i < files.size; i++) {
+      if (files.get(i).getName().endsWith('.vault')) return true
+    }
+    return false
   } catch (e) {
     return true
   }
@@ -940,6 +1013,8 @@ function vaultAliasExists(): boolean {
  * 若业务已保存凭证，直接拒绝执行，避免诊断造成真实凭证丢失。
  */
 export const secureVaultSelfTest : SecureVaultSelfTest = function () : string {
+  VAULT_LOCK.lock()
+  try {
   if (vaultHasAnyRecord()) return 'selftestOk=false;reason=VAULT_NOT_EMPTY'
   const testValue = 'flowtask-m1-vault-selftest-public'
   let corruptionRejected = false
@@ -1005,6 +1080,9 @@ export const secureVaultSelfTest : SecureVaultSelfTest = function () : string {
     ';keyLossCleared=' + keyLossCleared.toString() +
     ';recoveryOk=' + recoveryOk.toString() +
     (reason == '' ? '' : ';reason=' + reason)
+  } finally {
+    VAULT_LOCK.unlock()
+  }
 }
 
 // ---------------------------------------------------------------------------

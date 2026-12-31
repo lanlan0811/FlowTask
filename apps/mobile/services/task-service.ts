@@ -13,6 +13,7 @@ import type { MobileDataClient, MobileDataContext } from './mobile-data-client'
 import type { MobileFailure } from './mobile-errors'
 import { describeFailure } from './mobile-errors'
 import { loadStoredSession, type SecureVault } from './session-vault'
+import { mobileWriteBlockedFailure } from './mobile-connection-gate'
 import { presentMobileFailure } from './mobile-view-state'
 import type { MobileViewState } from './mobile-view-state'
 
@@ -115,6 +116,8 @@ export function makeIdempotencyKey(): string {
 }
 
 export async function createTask(deps: TaskServiceDeps, body: MobileCreateTaskRequest, idempotencyKey: string): Promise<TaskWriteResult<MobileTaskSummary>> {
+	const blocked = mobileWriteBlockedFailure()
+	if (blocked !== null) return { ok: false, value: null, failure: blocked, conflict: false }
 	const ctx = contextOf(deps.vault)
 	if (ctx === null) return { ok: false, value: null, failure: describeFailure('UNAUTHENTICATED'), conflict: false }
 	const result = await deps.dataClient.createTask(ctx, body, idempotencyKey)
@@ -123,6 +126,8 @@ export async function createTask(deps: TaskServiceDeps, body: MobileCreateTaskRe
 }
 
 export async function updateTask(deps: TaskServiceDeps, taskId: string, body: MobileUpdateTaskRequest): Promise<TaskWriteResult<MobileTaskSummary>> {
+	const blocked = mobileWriteBlockedFailure()
+	if (blocked !== null) return { ok: false, value: null, failure: blocked, conflict: false }
 	const ctx = contextOf(deps.vault)
 	if (ctx === null) return { ok: false, value: null, failure: describeFailure('UNAUTHENTICATED'), conflict: false }
 	const result = await deps.dataClient.updateTask(ctx, taskId, body)
@@ -131,6 +136,8 @@ export async function updateTask(deps: TaskServiceDeps, taskId: string, body: Mo
 }
 
 export async function reportTaskProgress(deps: TaskServiceDeps, taskId: string, body: MobileTaskProgressRequest, idempotencyKey: string): Promise<TaskWriteResult<MobileTaskSummary>> {
+	const blocked = mobileWriteBlockedFailure()
+	if (blocked !== null) return { ok: false, value: null, failure: blocked, conflict: false }
 	const ctx = contextOf(deps.vault)
 	if (ctx === null) return { ok: false, value: null, failure: describeFailure('UNAUTHENTICATED'), conflict: false }
 	const result = await deps.dataClient.reportTaskProgress(ctx, taskId, body, idempotencyKey)

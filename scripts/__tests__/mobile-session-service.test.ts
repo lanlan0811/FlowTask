@@ -137,7 +137,8 @@ describe('M1-07 重连认证与会话元数据刷新', () => {
 			expect(result.failure?.code, code).toBe(code)
 			expect(result.failure?.recommendedAction, code).toBe('rescan')
 			expect(memory.entries.size, code).toBe(0)
-			expect(memory.controls.clearCount, code).toBeGreaterThan(0)
+		expect(memory.controls.deleteCount, code).toBeGreaterThan(0)
+		expect(memory.controls.clearCount, code).toBe(0)
 		}
 	})
 
@@ -190,7 +191,7 @@ describe('M1-07 重连认证与会话元数据刷新', () => {
 		expect(stub.calls).toHaveLength(0)
 	})
 
-	it('验证成功但更新最后同步时间写入失败时 fail closed，不伪造成功', async () => {
+	it('验证成功但更新最后同步时间写入失败时不清除既有凭证，返回不可用', async () => {
 		const { memory } = storedVault()
 		memory.controls.failPut = true
 		const stub = createStubApi()
@@ -199,11 +200,11 @@ describe('M1-07 重连认证与会话元数据刷新', () => {
 			vault: memory.vault,
 			now: () => TEST_NOW_MS
 		})
-		expect(result.status).toBe('unpaired')
+		expect(result.status).toBe('offline')
 		expect(result.failure?.code).toBe('VAULT_UNAVAILABLE')
-		expect(result.summary).toBeNull()
-		expect(memory.entries.size).toBe(0)
-		expect(memory.controls.clearCount).toBeGreaterThan(0)
+		expect(result.summary).not.toBeNull()
+		expect(memory.entries.has(SESSION_VAULT_KEY)).toBe(true)
+		expect(memory.controls.clearCount).toBe(0)
 	})
 })
 
@@ -216,7 +217,8 @@ describe('M1-07 撤销当前设备与未确认语义', () => {
 		expect(stub.calls).toHaveLength(1)
 		expect(stub.calls[0].method).toBe('revokeSelf')
 		expect(memory.entries.size).toBe(0)
-		expect(memory.controls.clearCount).toBe(1)
+		expect(memory.controls.deleteCount).toBeGreaterThan(0)
+		expect(memory.controls.clearCount).toBe(0)
 	})
 
 	it('桌面端已经撤销或凭证失效：不把网络失败报告成已撤销成功', async () => {
@@ -253,12 +255,13 @@ describe('M1-07 撤销当前设备与未确认语义', () => {
 
 	it('撤销已确认但本机清理失败时不声称已清除，返回本地清理失败', async () => {
 		const { session, memory } = storedVault()
-		memory.controls.failClear = true
+		memory.controls.failDelete = true
 		const stub = createStubApi()
 		const outcome = await revokeStoredSession({ api: stub.api, vault: memory.vault }, session)
 		expect(outcome.revokedConfirmed).toBe(true)
 		expect(outcome.sessionCleared).toBe(false)
 		expect(outcome.failure?.code).toBe('VAULT_CLEAR_FAILED')
 		expect(memory.entries.size).toBe(1)
+		expect(memory.controls.clearCount).toBe(0)
 	})
 })

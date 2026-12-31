@@ -155,6 +155,13 @@ export function describeFailure(code: string, options: FailureOptions = {}): Mob
 				title: '设备凭证无效',
 				message: '设备凭证无效或已过有效期。本机已清除失效凭证，请重新扫码配对。'
 			}
+		case 'CONNECTION_REFRESHING':
+			return {
+				...base,
+				code,
+				title: '正在重新验证连接',
+				message: '连接尚未完成认证与刷新，已禁止写入。请等待验证完成后再重试。'
+			}
 		case 'DEVICE_REVOKED':
 			return {
 				...base,
