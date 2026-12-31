@@ -51,4 +51,17 @@ describe('NSIS 自定义安装目录升级回归', () => {
     expect(backup).toBeGreaterThan(oldPresent)
     expect(switchIn).toBeGreaterThan(backup)
   })
+
+  it('备份目录使用唯一路径并允许换名重试，失败诊断记录真实源和目标', () => {
+    const rename = read('flowtask-rename.nsh')
+    const update = read('flowtask-update.nsh')
+    expect(rename).toContain('Function FlowTaskChooseBackupDir')
+    expect(rename).toContain("System::Call 'kernel32::GetTickCount() i.R2'")
+    expect(rename).toContain('IfFileExists "$FlowTaskBackupDir" 0 FlowTaskChooseBackupDirDone')
+    expect(update).toContain('!include "${FLOWTASK_NSIS_DIR}\\flowtask-rename.nsh"')
+    expect(update).toContain('FlowTaskBackupRetry:')
+    expect(update).toContain('${If} $FlowTaskBackupAttempts < "3"')
+    expect(update).toContain('Call FlowTaskWriteActiveMarker')
+    expect(update).toContain('attempt=$FlowTaskBackupAttempts source=$FlowTaskRenameSource target=$FlowTaskRenameTarget')
+  })
 })

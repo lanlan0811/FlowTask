@@ -9,11 +9,10 @@
 
 !include "${FLOWTASK_NSIS_DIR}\flowtask-safety.nsh"
 !include "${FLOWTASK_NSIS_DIR}\flowtask-dir-presence.nsh"
+!include "${FLOWTASK_NSIS_DIR}\flowtask-rename.nsh"
 
 Var FlowTaskUpdateMode
-Var FlowTaskOriginalInstallDir
 Var FlowTaskStagingDir
-Var FlowTaskBackupDir
 Var FlowTaskRegistryBackupDir
 Var FlowTaskFileCount
 Var FlowTaskExpectedFileCount
@@ -39,10 +38,6 @@ Var FlowTaskReadyToken
 Var FlowTaskAppPid
 Var FlowTaskLogMessage
 Var FlowTaskValidateReason
-Var FlowTaskRenameSource
-Var FlowTaskRenameTarget
-Var FlowTaskRenameError
-Var FlowTaskRenameFailed
 Var FlowTaskOldDirectoryPresent
 Var FlowTaskBackupCreated
 Var FlowTaskRegistrySnapshotTaken
@@ -58,36 +53,6 @@ Function FlowTaskAppendDiagnostic
     FileWrite $R0 "$FlowTaskLogMessage$\r$\n"
     FileClose $R0
   ${EndIf}
-  Pop $R0
-FunctionEnd
-
-Function FlowTaskRenameWithRetry
-  ; Inputs: $FlowTaskRenameSource / $FlowTaskRenameTarget.
-  ; Outputs: $FlowTaskRenameFailed = 0/1 and $FlowTaskRenameError (Win32).
-  ; Same-volume directory renames normally complete instantly; transient
-  ; antivirus/indexer handles can still hold a freshly written file for a short
-  ; time, so retry a bounded number of times before declaring failure.
-  Push $R0
-  Push $R1
-  StrCpy $FlowTaskRenameFailed "1"
-  StrCpy $FlowTaskRenameError "0"
-  StrCpy $R0 0
-  ${Do}
-    ClearErrors
-    Rename "$FlowTaskRenameSource" "$FlowTaskRenameTarget"
-    IfErrors 0 FlowTaskRenameRetrySuccess
-    System::Call 'kernel32::GetLastError() i.R1'
-    StrCpy $FlowTaskRenameError $R1
-    IntOp $R0 $R0 + 1
-    ${If} $R0 >= 12
-      Goto FlowTaskRenameRetryDone
-    ${EndIf}
-    Sleep 250
-  ${Loop}
-  FlowTaskRenameRetrySuccess:
-    StrCpy $FlowTaskRenameFailed "0"
-  FlowTaskRenameRetryDone:
-  Pop $R1
   Pop $R0
 FunctionEnd
 
@@ -748,10 +713,9 @@ Function FlowTaskUpdatePrepare
   IfErrors FlowTaskUpdatePermissionFail
   RMDir "$R2"
   StrCpy $FlowTaskStagingDir "$R1\FlowTaskUpdateStaging-$R0"
-  StrCpy $FlowTaskBackupDir "$R1\FlowTaskUpdateBackup-$R0"
+  Call FlowTaskChooseBackupDir
   StrCpy $FlowTaskRegistryBackupDir "$R1\FlowTaskUpdateRegistry-$R0"
   RMDir /r "$FlowTaskStagingDir"
-  RMDir /r "$FlowTaskBackupDir"
   RMDir /r "$FlowTaskRegistryBackupDir"
   CreateDirectory "$FlowTaskRegistryBackupDir"
   IfErrors FlowTaskUpdatePrepareFail
@@ -983,14 +947,24 @@ Function FlowTaskUpdateFinish
   ; A half-uninstalled copy can have no installation directory at all.  Skip
   ; the old-directory rename in that case and remember that no backup exists.
   ${If} $FlowTaskOldDirectoryPresent == "1"
-    StrCpy $FlowTaskRenameSource "$FlowTaskOriginalInstallDir"
-    StrCpy $FlowTaskRenameTarget "$FlowTaskBackupDir"
-    Call FlowTaskRenameWithRetry
-    ${If} $FlowTaskRenameFailed != "0"
-      StrCpy $FlowTaskLogMessage "rename-old-to-backup-failed error=$FlowTaskRenameError"
+    StrCpy $FlowTaskBackupAttempts "0"
+    FlowTaskBackupRetry:
+      Call FlowTaskChooseBackupDir
+      Call FlowTaskWriteActiveMarker
+      StrCpy $FlowTaskRenameSource "$FlowTaskOriginalInstallDir"
+      StrCpy $FlowTaskRenameTarget "$FlowTaskBackupDir"
+      Call FlowTaskRenameWithRetry
+      ${If} $FlowTaskRenameFailed == "0"
+        Goto FlowTaskBackupRenameSuccess
+      ${EndIf}
+      StrCpy $FlowTaskLogMessage "rename-old-to-backup-failed error=$FlowTaskRenameError attempt=$FlowTaskBackupAttempts source=$FlowTaskRenameSource target=$FlowTaskRenameTarget"
       Call FlowTaskAppendDiagnostic
+      IntOp $FlowTaskBackupAttempts $FlowTaskBackupAttempts + 1
+      ${If} $FlowTaskBackupAttempts < "3"
+        Goto FlowTaskBackupRetry
+      ${EndIf}
       Goto FlowTaskUpdateFinishFail
-    ${EndIf}
+    FlowTaskBackupRenameSuccess:
     StrCpy $FlowTaskBackupCreated "1"
   ${Else}
     ; The stock installer .onInit creates $INSTDIR before update preparation.
@@ -1002,7 +976,7 @@ Function FlowTaskUpdateFinish
   StrCpy $FlowTaskRenameTarget "$FlowTaskOriginalInstallDir"
   Call FlowTaskRenameWithRetry
   ${If} $FlowTaskRenameFailed != "0"
-    StrCpy $FlowTaskLogMessage "rename-staging-to-install-failed error=$FlowTaskRenameError"
+    StrCpy $FlowTaskLogMessage "rename-staging-to-install-failed error=$FlowTaskRenameError source=$FlowTaskRenameSource target=$FlowTaskRenameTarget"
     Call FlowTaskAppendDiagnostic
     Goto FlowTaskUpdateFinishRestoreRename
   ${EndIf}

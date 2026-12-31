@@ -51,6 +51,7 @@ const script = [
   'Var FlowTaskStateDir',
   '!include "${FLOWTASK_NSIS_DIR}\\flowtask-safety.nsh"',
   '!include "${FLOWTASK_NSIS_DIR}\\flowtask-dir-presence.nsh"',
+  '!include "${FLOWTASK_NSIS_DIR}\\flowtask-rename.nsh"',
   'OutFile "${TEST_EXE}"',
   'RequestExecutionLevel user',
   'SilentInstall silent',
@@ -74,10 +75,41 @@ const script = [
   '  SetOutPath "$INSTDIR"',
   '  Call FlowTaskRefreshInitialInstallDirPresence',
   '  StrCpy $R2 $FlowTaskInitialInstallDirPresent',
+  `  StrCpy $FlowTaskOriginalInstallDir "${path.join(caseRoot, 'source-install')}"`,
+  '  CreateDirectory "$FlowTaskOriginalInstallDir"',
+  '  FileOpen $0 "$FlowTaskOriginalInstallDir\\owned.txt" w',
+  '  FileWrite $0 "FlowTask"',
+  '  FileClose $0',
+  '  Call FlowTaskChooseBackupDir',
+  '  StrCpy $R4 $FlowTaskBackupDir',
+  '  CreateDirectory "$R4"',
+  '  Call FlowTaskChooseBackupDir',
+  '  StrCpy $R5 $FlowTaskBackupDir',
+  '  StrCpy $R6 "0"',
+  '  StrCmp $R4 $R5 backup_same backup_different',
+  '  backup_different:',
+  '    IfFileExists "$R5" backup_collision backup_free',
+  '  backup_collision:',
+  '    Goto backup_checked',
+  '  backup_free:',
+  '    StrCpy $R6 "1"',
+  '  backup_same:',
+  '  backup_checked:',
+  '  StrCpy $FlowTaskRenameSource "$FlowTaskOriginalInstallDir"',
+  '  StrCpy $FlowTaskRenameTarget "$R5"',
+  '  Call FlowTaskRenameWithRetry',
+  '  StrCpy $R7 "0"',
+  '  ${If} $FlowTaskRenameFailed == "0"',
+  '    IfFileExists "$R5\\owned.txt" 0 backup_rename_checked',
+  '    StrCpy $R7 "1"',
+  '  ${EndIf}',
+  '  backup_rename_checked:',
   '  FileOpen $0 "${TEST_OUT}" w',
   '  FileWrite $0 "custom=$R0$\\r$\\n"',
   '  FileWrite $0 "resolved-missing=$R1$\\r$\\n"',
   '  FileWrite $0 "same-missing=$R2$\\r$\\n"',
+  '  FileWrite $0 "backup-different=$R6$\\r$\\n"',
+  '  FileWrite $0 "backup-renamed=$R7$\\r$\\n"',
   '  FileClose $0',
   'SectionEnd'
 ].join('\r\n')
@@ -125,11 +157,19 @@ const report = {
   capturedAt: new Date().toISOString(),
   makensis,
   values,
-  expected: { custom: '1', 'resolved-missing': '0', 'same-missing': '0' },
+  expected: {
+    custom: '1',
+    'resolved-missing': '0',
+    'same-missing': '0',
+    'backup-different': '1',
+    'backup-renamed': '1'
+  },
   passed:
     values.custom === '1' &&
     values['resolved-missing'] === '0' &&
-    values['same-missing'] === '0'
+    values['same-missing'] === '0' &&
+    values['backup-different'] === '1' &&
+    values['backup-renamed'] === '1'
 }
 console.log(JSON.stringify(report, null, 2))
 if (!report.passed) process.exit(1)
