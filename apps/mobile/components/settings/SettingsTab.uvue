@@ -56,6 +56,58 @@
 			@action="handleOpenNotificationSettings"
 		/>
 
+		<SectionHeader title="软件更新" />
+		<SettingRow
+			title="当前版本"
+			:value="'v' + appVersion"
+			description="仅从 GitHub 与 GitCode 官方 Release 获取稳定版移动端更新。"
+		/>
+		<SettingRow
+			title="自动检查更新"
+			:value="autoCheckStatusText"
+			description="默认开启；回前台最多每 24 小时检查一次，发现更新只在应用内提示。"
+			:action-label="autoCheckActionLabel"
+			@action="toggleAutoCheck"
+		/>
+		<SettingRow
+			title="更新源"
+			:value="updateSourceText"
+			description="自动模式同时检查两源并选最高稳定版本；手动源只访问该源。"
+			action-label="切换"
+			@action="cycleUpdateSource"
+		/>
+		<SettingRow
+			title="检查更新"
+			:value="lastUpdateCheckText"
+			description="下载与安装均由你确认，不自动下载、不静默安装。"
+			action-label="手动检查"
+			:disabled="updateChecking"
+			@action="handleCheckUpdates"
+		/>
+		<SolidSurface v-if="updatePlan !== null" class="settings-about">
+			<text class="settings-about-title">发现新版本 v{{ updatePlan.version }}</text>
+			<text class="settings-about-line">大小 {{ formatUpdateSize(updatePlan.candidates[0].apkSize) }} · 仅支持覆盖升级，不支持降级</text>
+			<text class="update-notes">{{ releaseNotesText }}</text>
+		</SolidSurface>
+		<SettingRow
+			v-if="updatePlan !== null"
+			title="下载更新"
+			:value="downloadProgressText"
+			:description="updateMessage"
+			action-label="下载更新"
+			:disabled="updateDownloading"
+			@action="handleDownloadUpdate"
+		/>
+		<SettingRow
+			v-if="updatePlan !== null && (downloadedCandidate !== null || updateInstallStatus.status !== 'none')"
+			title="安装更新"
+			:value="installStatusText"
+			description="安装前再次校验哈希、包名、版本、单签名者与固定证书指纹；取消后保留已校验包供重试。"
+			action-label="安装"
+			:disabled="updateInstalling || downloadedCandidate === null"
+			@action="handleInstallUpdate"
+		/>
+
 		<SectionHeader title="离线缓存" />
 		<SettingRow
 			title="只读缓存"
@@ -81,7 +133,7 @@
 </template>
 
 <script setup lang="ts">
-	import { computed, onMounted, ref } from 'vue'
+	import { computed, onMounted, onUnmounted, ref } from 'vue'
 	import GlassBadge from '../glass/GlassBadge.uvue'
 	import SolidSurface from '../glass/SolidSurface.uvue'
 	import SectionHeader from '../ui/SectionHeader.uvue'
@@ -89,12 +141,22 @@
 	import { MOBILE_APP_VERSION } from '../../config/mobile'
 	import { formatLocalDateTime } from '../../services/format'
 	import {
+		checkForAppUpdate,
 		clearOfflineCache,
+		downloadUpdatePlan,
+		installDownloadedUpdate,
+		openInstallPermissionSettings,
 		openSystemNotificationSettings,
 		readOfflineCacheStats,
 		readNotificationStatus,
+		readPendingUpdatePlan,
 		readSavedSessionSummary,
+		readUpdateDownloadProgress,
+		readUpdateInstallStatus,
+		readUpdatePreferences,
 		setNotificationsEnabled,
+		setUpdateAutoCheck,
+		setUpdateSourcePreference,
 		syncNotificationsNow
 	} from '../../services/native-runtime'
 	import {
@@ -102,6 +164,13 @@
 		notificationReasonText,
 		type NotificationStatusSnapshot
 	} from '../../services/notification-service'
+	import {
+		formatUpdateSize,
+		updateSourceLabel,
+		type UpdatePlan,
+		type UpdateProgressSnapshot,
+		type VerifiedUpdateCandidate
+	} from '../../services/update-service'
 	import { setReduceMotion, uiPreferences } from '../../state/ui-preferences'
 	import type { SessionSummary } from '../../services/models'
 	import type { BadgeTone } from '../../theme/tokens'
@@ -111,6 +180,16 @@
 	const notificationStatus = ref<NotificationStatusSnapshot>(readNotificationStatus())
 	const notificationBusy = ref(false)
 	const notificationSyncing = ref(false)
+	const updatePreferences = ref(readUpdatePreferences())
+	const updatePlan = ref<UpdatePlan | null>(readPendingUpdatePlan())
+	const updateChecking = ref(false)
+	const updateDownloading = ref(false)
+	const updateInstalling = ref(false)
+	const updateMessage = ref('')
+	const updateInstallStatus = ref(readUpdateInstallStatus())
+	const updateProgress = ref<UpdateProgressSnapshot>({ version: '', downloaded: 0, total: 0, active: false })
+	const downloadedCandidate = ref<VerifiedUpdateCandidate | null>(null)
+	let updateProgressTimer: number | null = null
 	const appVersion = MOBILE_APP_VERSION
 	const connected = computed(() => summary.value !== null)
 	const hostText = computed(() => summary.value === null
@@ -144,6 +223,35 @@
 		if (status.lastSuccessAt.length === 0) return '尚未成功同步'
 		const count = status.lastAttentionCount === null ? '' : ' · 待处理 ' + status.lastAttentionCount.toString() + ' 项'
 		return '最近成功 ' + formatLocalDateTime(status.lastSuccessAt) + count
+	})
+	const autoCheckStatusText = computed(() => updatePreferences.value.autoCheckUpdates ? '已开启' : '已关闭')
+	const autoCheckActionLabel = computed(() => updatePreferences.value.autoCheckUpdates ? '关闭自动检查' : '开启自动检查')
+	const updateSourceText = computed(() => updateSourceLabel(updatePreferences.value.updateSource))
+	const lastUpdateCheckText = computed(() => {
+		const value = updatePreferences.value.lastUpdateCheckAt
+		return value.length === 0 ? '尚未检查' : '最近检查 ' + formatLocalDateTime(value)
+	})
+	const releaseNotesText = computed(() => {
+		if (updatePlan.value === null || updatePlan.value.candidates.length === 0) return ''
+		return updatePlan.value.candidates[0].releaseNotes
+	})
+	const downloadProgressText = computed(() => {
+		if (updateDownloading.value || updateProgress.value.active) {
+			const total = updateProgress.value.total > 0 ? updateProgress.value.total : 0
+			return '已下载 ' + formatUpdateSize(updateProgress.value.downloaded) + ' / ' + formatUpdateSize(total)
+		}
+		if (downloadedCandidate.value !== null) {
+			return '已下载并校验 ' + formatUpdateSize(downloadedCandidate.value.apkSize)
+		}
+		return '尚未下载'
+	})
+	const installStatusText = computed(() => {
+		const status = updateInstallStatus.value.status
+		if (status === 'pending_user_action') return '等待系统确认安装'
+		if (status === 'installed') return '安装成功，重新打开应用后生效'
+		if (status === 'cancelled') return '安装已取消，已校验包已保留供重试'
+		if (status === 'failed') return '安装失败，可重试'
+		return '尚未发起安装'
 	})
 
 	function openSecurityPage(): void { uni.navigateTo({ url: '/pages/settings/index' }) }
@@ -202,6 +310,138 @@
 			uni.showToast({ title: '无法打开系统通知设置', position: 'bottom' })
 		}
 	}
+	function refreshUpdatePreferences(): void {
+		updatePreferences.value = readUpdatePreferences()
+	}
+	function refreshUpdateInstallStatus(): void {
+		updateInstallStatus.value = readUpdateInstallStatus()
+	}
+	function applyUpdatePlan(plan: UpdatePlan | null): void {
+		updatePlan.value = plan
+		downloadedCandidate.value = null
+		updateMessage.value = ''
+		updateProgress.value = { version: '', downloaded: 0, total: 0, active: false }
+		refreshUpdateInstallStatus()
+	}
+	function stopUpdateProgressPolling(): void {
+		if (updateProgressTimer !== null) {
+			clearInterval(updateProgressTimer)
+			updateProgressTimer = null
+		}
+	}
+	function startUpdateProgressPolling(): void {
+		stopUpdateProgressPolling()
+		updateProgressTimer = setInterval(() => {
+			updateProgress.value = readUpdateDownloadProgress()
+		}, 300)
+	}
+	function toggleAutoCheck(): void {
+		const next = !updatePreferences.value.autoCheckUpdates
+		if (!setUpdateAutoCheck(next)) {
+			uni.showToast({ title: '自动检查设置保存失败', position: 'bottom' })
+			return
+		}
+		refreshUpdatePreferences()
+		uni.showToast({ title: next ? '自动检查已开启' : '自动检查已关闭', position: 'bottom' })
+	}
+	function cycleUpdateSource(): void {
+		const current = updatePreferences.value.updateSource
+		const next = current === 'auto' ? 'github' : (current === 'github' ? 'gitcode' : 'auto')
+		if (!setUpdateSourcePreference(next)) {
+			uni.showToast({ title: '更新源保存失败', position: 'bottom' })
+			return
+		}
+		refreshUpdatePreferences()
+		uni.showToast({ title: '更新源：' + updateSourceLabel(next), position: 'bottom' })
+	}
+	async function handleCheckUpdates(): Promise<void> {
+		if (updateChecking.value) return
+		updateChecking.value = true
+		updateMessage.value = ''
+		const result = await checkForAppUpdate(true)
+		updateChecking.value = false
+		refreshUpdatePreferences()
+		if (result.status === 'update_available' && result.plan !== null) {
+			applyUpdatePlan(result.plan)
+			updateMessage.value = '已发现新版本，下载需由你确认。'
+			uni.showToast({ title: '发现新版本 ' + result.plan.version, position: 'bottom' })
+			return
+		}
+		if (result.status === 'up_to_date') {
+			applyUpdatePlan(null)
+			uni.showToast({ title: '当前已是最新稳定版', position: 'bottom' })
+			return
+		}
+		uni.showModal({
+			title: '检查更新未完成',
+			content: result.reason === 'ALL_SOURCES_FAILED'
+				? '官方更新源暂时不可用或返回了无效 Release 元数据，请稍后重试。'
+				: '更新校验未通过，未选择任何下载源。请稍后重试。',
+			showCancel: false,
+			confirmText: '知道了'
+		})
+	}
+	async function handleDownloadUpdate(): Promise<void> {
+		if (updateDownloading.value || updatePlan.value === null) return
+		const plan = updatePlan.value
+		updateDownloading.value = true
+		downloadedCandidate.value = null
+		updateMessage.value = '正在从官方源下载并边下边计算 SHA-256…'
+		startUpdateProgressPolling()
+		const result = await downloadUpdatePlan(plan)
+		stopUpdateProgressPolling()
+		updateDownloading.value = false
+		updateProgress.value = readUpdateDownloadProgress()
+		if (result.ok && result.candidate !== null) {
+			downloadedCandidate.value = result.candidate
+			updateMessage.value = '下载完成，SHA-256 与 Release/校验文件一致；可确认安装。'
+			uni.showToast({ title: '更新包已校验', position: 'bottom' })
+			return
+		}
+		updateMessage.value = '下载或校验失败，临时文件已清理；未自动安装。'
+		uni.showModal({
+			title: '更新下载未完成',
+			content: '已尝试可用官方源，下载、大小或哈希校验未通过；未进入安装。请稍后重试。',
+			showCancel: false,
+			confirmText: '知道了'
+		})
+	}
+	async function handleInstallUpdate(): Promise<void> {
+		if (updateInstalling.value || updatePlan.value === null || downloadedCandidate.value === null) return
+		const plan = updatePlan.value
+		const candidate = downloadedCandidate.value
+		updateInstalling.value = true
+		const result = await installDownloadedUpdate(plan, candidate)
+		updateInstalling.value = false
+		refreshUpdateInstallStatus()
+		if (result.ok && result.status === 'pending_user_action') {
+			uni.showModal({
+				title: '等待系统确认安装',
+				content: '请在系统安装确认页核对版本并确认。取消不会删除已校验更新包，可返回后重试。',
+				showCancel: false,
+				confirmText: '知道了'
+			})
+			return
+		}
+		if (result.status === 'install_permission_required') {
+			uni.showModal({
+				title: '需要允许安装未知应用',
+				content: '请在系统设置中允许 FlowTask 安装未知应用，返回后再次点击安装。',
+				showCancel: false,
+				confirmText: '打开设置',
+				success: () => {
+					openInstallPermissionSettings()
+				}
+			})
+			return
+		}
+		uni.showModal({
+			title: '未进入安装',
+			content: '安装前校验未通过或安装会话失败，未启动静默安装。请重新检查更新包后重试。',
+			showCancel: false,
+			confirmText: '知道了'
+		})
+	}
 	function handleClearCache(): void {
 		uni.showModal({
 			title: '清理离线缓存',
@@ -224,6 +464,17 @@
 		summary.value = readSavedSessionSummary()
 		refreshCacheStats()
 		refreshNotificationStatus()
+		refreshUpdatePreferences()
+		refreshUpdateInstallStatus()
+		const pending = readPendingUpdatePlan()
+		if (pending !== null) updatePlan.value = pending
+		void checkForAppUpdate(false).then((result) => {
+			refreshUpdatePreferences()
+			if (result.status === 'update_available' && result.plan !== null) applyUpdatePlan(result.plan)
+		})
+	})
+	onUnmounted(() => {
+		stopUpdateProgressPolling()
 	})
 </script>
 
@@ -306,5 +557,13 @@
 		font-size: 13px;
 		line-height: 20px;
 		color: #A8B3C5;
+	}
+
+	.update-notes {
+		margin-top: 10px;
+		font-size: 13px;
+		line-height: 21px;
+		color: #C7D5EA;
+		white-space: pre-wrap;
 	}
 </style>

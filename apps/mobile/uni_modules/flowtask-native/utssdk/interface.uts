@@ -68,3 +68,22 @@ export type NotificationSchedule = () => boolean
 export type NotificationCancel = () => boolean
 export type NotificationSyncNow = () => Promise<string>
 export type NotificationOpenSettings = () => boolean
+
+/** 自动更新：公共 Release 读取、校验下载、用户确认安装与安装状态。 */
+export type UpdateFetchRelease = (source: string) => Promise<string>
+export type UpdateFetchChecksum = (source: string, version: string) => Promise<string>
+export type UpdateDownloadVerified = (
+  source: string,
+  version: string,
+  expectedSha256: string,
+  expectedSize: number
+) => Promise<string>
+export type UpdateInstallVerified = (
+  versionName: string,
+  expectedSha256: string,
+  expectedSize: number
+) => Promise<string>
+export type UpdateInstallStatus = () => string
+export type UpdateOpenInstallSettings = () => boolean
+export type UpdateCleanupOldPackages = () => boolean
+export type UpdateDownloadProgress = () => string

@@ -72,7 +72,12 @@
 	import AppPageHeader from '../../components/ui/AppPageHeader.uvue'
 	import SegmentedControl from '../../components/ui/SegmentedControl.uvue'
 	import { handleMobileBack } from '../../state/mobile-overlays'
-	import { consumeNotificationRoute, coordinateNotificationJob, ensureAppUnlocked } from '../../services/native-runtime'
+	import {
+		autoCheckUpdatesOnForeground,
+		consumeNotificationRoute,
+		coordinateNotificationJob,
+		ensureAppUnlocked
+	} from '../../services/native-runtime'
 	import {
 		mobileNavigation,
 		navigateToMobileTab,
@@ -153,6 +158,14 @@
 		if (!unlocked.ok) return
 		coordinateNotificationJob()
 		if (consumeNotificationRoute()) navigateToMobileTab('home')
+		void autoCheckUpdatesOnForeground().then((result) => {
+			if (result.status === 'update_available' && result.plan !== null) {
+				uni.showToast({
+					title: '发现新版本 ' + result.plan.version,
+					position: 'bottom'
+				})
+			}
+		})
 	}
 
 	onLoad(() => {

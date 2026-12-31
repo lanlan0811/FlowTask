@@ -32,6 +32,12 @@ import Color from 'android.graphics.Color'
 import TypedValue from 'android.util.TypedValue'
 import Settings from 'android.provider.Settings'
 import PackageManager from 'android.content.pm.PackageManager'
+import ApplicationInfo from 'android.content.pm.ApplicationInfo'
+import PackageInfo from 'android.content.pm.PackageInfo'
+import PackageInstaller from 'android.content.pm.PackageInstaller'
+import SigningInfo from 'android.content.pm.SigningInfo'
+import Signature from 'android.content.pm.Signature'
+import Uri from 'android.net.Uri'
 import KeyStore from 'java.security.KeyStore'
 import KeyGenerator from 'javax.crypto.KeyGenerator'
 import Cipher from 'javax.crypto.Cipher'
@@ -53,6 +59,7 @@ import InetSocketAddress from 'java.net.InetSocketAddress'
 import InputStream from 'java.io.InputStream'
 import OutputStream from 'java.io.OutputStream'
 import FileOutputStream from 'java.io.FileOutputStream'
+import FileInputStream from 'java.io.FileInputStream'
 import ByteArrayOutputStream from 'java.io.ByteArrayOutputStream'
 import Os from 'android.system.Os'
 import ReentrantLock from 'java.util.concurrent.locks.ReentrantLock'
@@ -95,7 +102,15 @@ import {
   NotificationSchedule,
   NotificationCancel,
   NotificationSyncNow,
-  NotificationOpenSettings
+  NotificationOpenSettings,
+  UpdateFetchRelease,
+  UpdateFetchChecksum,
+  UpdateDownloadVerified,
+  UpdateInstallVerified,
+  UpdateInstallStatus,
+  UpdateOpenInstallSettings,
+  UpdateCleanupOldPackages,
+  UpdateDownloadProgress
 } from '../interface.uts'
 
 /**
@@ -2292,3 +2307,607 @@ function initializeNotifications(): void {
 }
 
 initializeNotifications()
+
+// ---------------------------------------------------------------------------
+// 1.2.0 自动更新：系统 CA 公共 HTTPS、白名单重定向、流式校验下载、用户确认安装
+// ---------------------------------------------------------------------------
+
+const UPDATE_GITHUB_API_URL = 'https://api.github.com/repos/lanlan0811/FlowTask/releases?per_page=100'
+const UPDATE_GITCODE_API_URL = 'https://api.gitcode.com/api/v5/repos/lan0811/flowtask/releases?per_page=100&direction=desc'
+const UPDATE_GITHUB_ASSET_BASE = 'https://github.com/lanlan0811/FlowTask/releases/download/'
+const UPDATE_GITCODE_ASSET_BASE = 'https://gitcode.com/lan0811/flowtask/releases/download/'
+const UPDATE_PACKAGE_NAME = 'cn.flowtask.mobile'
+const UPDATE_CERT_SHA256 = '58b3b60a0bdda0fca8abe82beb1bc47f5e338a72654aa6525f31d9375888fb21'
+const UPDATE_MAX_APK_BYTES: Long = 157286400
+const UPDATE_INSTALL_RESULT_ACTION = 'cn.flowtask.mobile.action.INSTALL_RESULT'
+
+let updateInstallState = 'none'
+let updateInstallVersion = ''
+let updateDownloadVersion = ''
+let updateDownloaded: Long = 0
+let updateDownloadTotal: Long = 0
+let updateDownloadActive = false
+
+function updateJsonError(code: string): JSONObject {
+  try {
+    return new JSONObject().put('ok', false).put('error', code)
+  } catch (e) {
+    return new JSONObject()
+  }
+}
+
+function updateJsonStatus(ok: boolean, status: string): string {
+  try {
+    return new JSONObject().put('ok', ok).put('status', status).toString()
+  } catch (e) {
+    return '{"ok":false,"status":"failed"}'
+  }
+}
+
+function updateStableVersion(version: string): boolean {
+  const parts = version.split('.')
+  if (parts.length != 3) return false
+  for (let i: Int = 0; i < parts.length; i++) {
+    const part = parts[i]
+    if (part.length < 1 || part.length > 9) return false
+    if (part.length > 1 && part.startsWith('0')) return false
+    for (let j: Int = 0; j < part.length; j++) {
+      const code = part.charCodeAt(j)!
+      if (code < 48 || code > 57) return false
+    }
+  }
+  return true
+}
+
+function updateCompareVersions(left: string, right: string): Int {
+  const a = left.split('.')
+  const b = right.split('.')
+  for (let i: Int = 0; i < 3; i++) {
+    const av = parseInt(a[i])
+    const bv = parseInt(b[i])
+    if (av > bv) return 1
+    if (av < bv) return -1
+  }
+  return 0
+}
+
+function updateIsSha256(value: string): boolean {
+  if (value.length != 64) return false
+  for (let i: Int = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)!
+    const ok = (code >= 48 && code <= 57) || (code >= 97 && code <= 102)
+    if (!ok) return false
+  }
+  return true
+}
+
+function updateAssetName(version: string, checksum: boolean): string {
+  return 'FlowTask-Mobile-' + version + (checksum ? '.apk.sha256' : '.apk')
+}
+
+function updateAssetUrl(source: string, version: string, name: string): string {
+  const tag = 'mobile-v' + version
+  if (source == 'github') return UPDATE_GITHUB_ASSET_BASE + tag + '/' + name
+  return UPDATE_GITCODE_ASSET_BASE + tag + '/' + name
+}
+
+function updateAllowedUrl(url: URL, source: string, kind: string, version: string): boolean {
+  try {
+    if (url.getProtocol() != 'https') return false
+    if (url.getUserInfo() != null) return false
+    const port = url.getPort()
+    if (port != -1 && port != 443) return false
+    const host = url.getHost().toLowerCase()
+    const path = url.getPath()
+    if (kind == 'api') {
+      if (source == 'github') return host == 'api.github.com' && path == '/repos/lanlan0811/FlowTask/releases'
+      if (source == 'gitcode') return host == 'api.gitcode.com' && path == '/api/v5/repos/lan0811/flowtask/releases'
+      return false
+    }
+    if (!updateStableVersion(version)) return false
+    const tag = 'mobile-v' + version
+    if (source == 'github') {
+      if (host == 'github.com' && path.startsWith('/lanlan0811/FlowTask/releases/download/' + tag + '/')) return true
+      if (host == 'release-assets.githubusercontent.com' &&
+        path.startsWith('/github-production-release-asset/')) return true
+      return false
+    }
+    if (source == 'gitcode') {
+      return host == 'gitcode.com' && path.startsWith('/lan0811/flowtask/releases/download/' + tag + '/')
+    }
+    return false
+  } catch (e) {
+    return false
+  }
+}
+
+function updateReadLimited(stream: InputStream, maxBytes: Int): ByteArray {
+  const output = new ByteArrayOutputStream()
+  const buffer = new ByteArray(8192)
+  let total = 0
+  while (true) {
+    const count = stream.read(buffer)
+    if (count <= 0) break
+    total += count
+    if (total > maxBytes) throw new Exception('RESPONSE_TOO_LARGE')
+    output.write(buffer, 0, count)
+  }
+  return output.toByteArray()
+}
+
+function updatePublicGet(
+  urlText: string,
+  source: string,
+  kind: string,
+  version: string,
+  maxBodyBytes: Int
+): JSONObject {
+  let current: URL
+  try {
+    current = new URL(urlText)
+  } catch (e) {
+    return updateJsonError('INVALID_URL')
+  }
+  for (let hop: Int = 0; hop <= 3; hop++) {
+    if (!updateAllowedUrl(current, source, kind, version)) return updateJsonError('SECURITY_BLOCKED')
+    let connection: HttpsURLConnection | null = null
+    try {
+      const sslContext = SSLContext.getDefault()
+      connection = current.openConnection() as HttpsURLConnection
+      connection.setSSLSocketFactory(sslContext.getSocketFactory())
+      connection.setHostnameVerifier(HttpsURLConnection.getDefaultHostnameVerifier())
+      connection.setInstanceFollowRedirects(false)
+      connection.setUseCaches(false)
+      connection.setConnectTimeout(15000)
+      connection.setReadTimeout(15000)
+      connection.setRequestMethod('GET')
+      connection.setRequestProperty('User-Agent', 'FlowTask-Mobile-Updater')
+      if (kind == 'api') {
+        connection.setRequestProperty('Accept', source == 'github' ? 'application/vnd.github+json' : 'application/json')
+      } else {
+        connection.setRequestProperty('Accept', 'application/octet-stream, text/plain')
+      }
+      const status = connection.getResponseCode()
+      if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+        const location = connection.getHeaderField('Location')
+        if (location == null || location.length == 0) return updateJsonError('INVALID_REDIRECT')
+        if (hop == 3) return updateJsonError('TOO_MANY_REDIRECTS')
+        current = new URL(current, location)
+        continue
+      }
+      let stream: InputStream | null = null
+      if (status >= 400) {
+        stream = connection.getErrorStream()
+      } else {
+        try {
+          stream = connection.getInputStream()
+        } catch (e) {
+          stream = null
+        }
+      }
+      let body = ''
+      if (stream != null) {
+        const bytes = updateReadLimited(stream, maxBodyBytes)
+        body = bytes.toString(Charsets.UTF_8)
+      }
+      const result = new JSONObject()
+      result.put('ok', true)
+      result.put('status', status)
+      result.put('body', body)
+      return result
+    } catch (e) {
+      return updateJsonError('NETWORK_ERROR')
+    } finally {
+      if (connection != null) connection.disconnect()
+    }
+  }
+  return updateJsonError('TOO_MANY_REDIRECTS')
+}
+
+function executeUpdateFetchRelease(source: string): JSONObject {
+  if (source != 'github' && source != 'gitcode') return updateJsonError('INVALID_SOURCE')
+  const url = source == 'github' ? UPDATE_GITHUB_API_URL : UPDATE_GITCODE_API_URL
+  return updatePublicGet(url, source, 'api', '0.0.0', 8 * 1024 * 1024)
+}
+
+function executeUpdateFetchChecksum(source: string, version: string): JSONObject {
+  if (source != 'github' && source != 'gitcode') return updateJsonError('INVALID_SOURCE')
+  if (!updateStableVersion(version)) return updateJsonError('INVALID_VERSION')
+  return updatePublicGet(updateAssetUrl(source, version, updateAssetName(version, true)), source, 'asset', version, 8192)
+}
+
+export const updateFetchRelease : UpdateFetchRelease = function (source: string) : Promise<string> {
+  return new Promise<string>((resolve) => {
+    UTSAndroid.getDispatcher('io').async((_: any | null) => {
+      resolve(executeUpdateFetchRelease(source).toString())
+    }, null)
+  })
+}
+
+export const updateFetchChecksum : UpdateFetchChecksum = function (source: string, version: string) : Promise<string> {
+  return new Promise<string>((resolve) => {
+    UTSAndroid.getDispatcher('io').async((_: any | null) => {
+      resolve(executeUpdateFetchChecksum(source, version).toString())
+    }, null)
+  })
+}
+
+function updateSha256File(file: File): string {
+  const digest = MessageDigest.getInstance('SHA-256')
+  const input = new FileInputStream(file)
+  try {
+    const buffer = new ByteArray(65536)
+    while (true) {
+      const count = input.read(buffer)
+      if (count <= 0) break
+      digest.update(buffer, 0, count)
+    }
+  } finally {
+    input.close()
+  }
+  return toHexLower(digest.digest() as ByteArray)
+}
+
+function executeUpdateDownload(
+  source: string,
+  version: string,
+  expectedSha256: string,
+  expectedSize: number
+): string {
+  if (source != 'github' && source != 'gitcode') return updateJsonError('INVALID_SOURCE').toString()
+  if (!updateStableVersion(version)) return updateJsonError('INVALID_VERSION').toString()
+  const expectedHash = expectedSha256.toLowerCase()
+  if (!updateIsSha256(expectedHash)) return updateJsonError('INVALID_HASH').toString()
+  if (expectedSize <= 0 || expectedSize.toLong() > UPDATE_MAX_APK_BYTES) {
+    return updateJsonError('TOO_LARGE').toString()
+  }
+  const context = notificationContext()
+  const dir = new File(context.getCacheDir().getAbsolutePath() + '/flowtask-update')
+  if (!dir.exists() && !dir.mkdirs()) return updateJsonError('STORAGE_ERROR').toString()
+  const finalFile = new File(dir, 'update-' + version + '.apk')
+  const tempFile = new File(dir, 'update-' + version + '.apk.part')
+  if (tempFile.exists()) tempFile.delete()
+  updateDownloadVersion = version
+  updateDownloaded = 0
+  updateDownloadTotal = expectedSize.toLong()
+  updateDownloadActive = true
+
+  try {
+    let current: URL
+    try {
+      current = new URL(updateAssetUrl(source, version, updateAssetName(version, false)))
+    } catch (e) {
+      return updateJsonError('INVALID_URL').toString()
+    }
+    for (let hop: Int = 0; hop <= 3; hop++) {
+      if (!updateAllowedUrl(current, source, 'asset', version)) {
+        return updateJsonError('SECURITY_BLOCKED').toString()
+      }
+      let connection: HttpsURLConnection | null = null
+      try {
+        const sslContext = SSLContext.getDefault()
+        connection = current.openConnection() as HttpsURLConnection
+        connection.setSSLSocketFactory(sslContext.getSocketFactory())
+        connection.setHostnameVerifier(HttpsURLConnection.getDefaultHostnameVerifier())
+        connection.setInstanceFollowRedirects(false)
+        connection.setUseCaches(false)
+        connection.setConnectTimeout(15000)
+        connection.setReadTimeout(30000)
+        connection.setRequestMethod('GET')
+        connection.setRequestProperty('Accept', 'application/octet-stream')
+        connection.setRequestProperty('User-Agent', 'FlowTask-Mobile-Updater')
+        const status = connection.getResponseCode()
+        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+          const location = connection.getHeaderField('Location')
+          if (location == null || location.length == 0) return updateJsonError('INVALID_REDIRECT').toString()
+          if (hop == 3) return updateJsonError('TOO_MANY_REDIRECTS').toString()
+          current = new URL(current, location)
+          continue
+        }
+        if (status != 200) return updateJsonError('HTTP_' + status.toString()).toString()
+        const input = connection.getInputStream()
+        const output = new FileOutputStream(tempFile)
+        const digest = MessageDigest.getInstance('SHA-256')
+        const buffer = new ByteArray(65536)
+        let total: Long = 0
+        let tooLarge = false
+        try {
+          while (true) {
+            const count = input.read(buffer)
+            if (count <= 0) break
+            total += count.toLong()
+            if (total > UPDATE_MAX_APK_BYTES || total > expectedSize.toLong()) {
+              tooLarge = true
+              break
+            }
+            output.write(buffer, 0, count)
+            digest.update(buffer, 0, count)
+            updateDownloaded = total
+          }
+          output.flush()
+          output.getFD().sync()
+        } finally {
+          input.close()
+          output.close()
+        }
+        if (tooLarge) {
+          tempFile.delete()
+          return updateJsonError('TOO_LARGE').toString()
+        }
+        if (total != expectedSize.toLong()) {
+          tempFile.delete()
+          return updateJsonError('SIZE_MISMATCH').toString()
+        }
+        const actual = toHexLower(digest.digest() as ByteArray)
+        if (actual != expectedHash) {
+          tempFile.delete()
+          return updateJsonError('HASH_MISMATCH').toString()
+        }
+        try {
+          Os.rename(tempFile.getAbsolutePath(), finalFile.getAbsolutePath())
+        } catch (e) {
+          tempFile.delete()
+          return updateJsonError('STORAGE_ERROR').toString()
+        }
+        const result = new JSONObject()
+        result.put('ok', true)
+        result.put('status', 'ok')
+        result.put('path', finalFile.getAbsolutePath())
+        result.put('sha256', actual)
+        result.put('bytes', total)
+        return result.toString()
+      } catch (e) {
+        tempFile.delete()
+        return updateJsonError('NETWORK_ERROR').toString()
+      } finally {
+        if (connection != null) connection.disconnect()
+      }
+    }
+    return updateJsonError('TOO_MANY_REDIRECTS').toString()
+  } finally {
+    updateDownloadActive = false
+  }
+}
+
+export const updateDownloadVerified : UpdateDownloadVerified = function (
+  source: string,
+  version: string,
+  expectedSha256: string,
+  expectedSize: number
+) : Promise<string> {
+  return new Promise<string>((resolve) => {
+    UTSAndroid.getDispatcher('io').async((_: any | null) => {
+      resolve(executeUpdateDownload(source, version, expectedSha256, expectedSize))
+    }, null)
+  })
+}
+
+export const updateDownloadProgress : UpdateDownloadProgress = function () : string {
+  try {
+    const progress = new JSONObject()
+    progress.put('version', updateDownloadVersion)
+    progress.put('downloaded', updateDownloaded)
+    progress.put('total', updateDownloadTotal)
+    progress.put('active', updateDownloadActive)
+    return progress.toString()
+  } catch (e) {
+    return '{"version":"","downloaded":0,"total":0,"active":false}'
+  }
+}
+
+function updateVerifyApk(file: File, versionName: string, expectedSha256: string, expectedSize: number): string {
+  try {
+    if (!file.exists() || file.length() != expectedSize.toLong()) return 'SIZE_MISMATCH'
+    if (updateSha256File(file) != expectedSha256.toLowerCase()) return 'HASH_MISMATCH'
+    const context = notificationContext()
+    const packageManager = context.getPackageManager()
+    const archive = packageManager.getPackageArchiveInfo(
+      file.getAbsolutePath(),
+      PackageManager.GET_SIGNING_CERTIFICATES
+    )
+    if (archive == null) return 'INVALID_APK'
+    if (archive.packageName != UPDATE_PACKAGE_NAME) return 'PACKAGE_MISMATCH'
+    if (archive.versionName != versionName) return 'VERSION_NAME_MISMATCH'
+    const current = packageManager.getPackageInfo(context.getPackageName(), 0)
+    if (archive.longVersionCode <= current.longVersionCode) return 'VERSION_NOT_NEWER'
+    const appInfo = archive.applicationInfo
+    if (appInfo == null) return 'INVALID_APK'
+    if (appInfo.minSdkVersion > Build.VERSION.SDK_INT) return 'MIN_SDK_UNSUPPORTED'
+    if ((appInfo.flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) return 'DEBUGGABLE_APK'
+    const signingInfo = archive.signingInfo
+    if (signingInfo == null) return 'NO_SIGNATURE'
+    const signers = signingInfo.getApkContentsSigners()
+    if (signers == null || signers.size != 1) return 'SIGNER_COUNT_INVALID'
+    const digest = MessageDigest.getInstance('SHA-256').digest(signers[0].toByteArray()) as ByteArray
+    const certSha256 = toHexLower(digest)
+    if (!constantTimeStringEquals(certSha256, UPDATE_CERT_SHA256)) return 'SIGNATURE_MISMATCH'
+    return ''
+  } catch (e) {
+    return 'VERIFICATION_ERROR'
+  }
+}
+
+function updateCopyToSession(input: FileInputStream, output: OutputStream): void {
+  const buffer = new ByteArray(65536)
+  while (true) {
+    const count = input.read(buffer)
+    if (count <= 0) break
+    output.write(buffer, 0, count)
+  }
+  output.flush()
+}
+
+function executeUpdateInstall(versionName: string, expectedSha256: string, expectedSize: number): string {
+  if (!updateStableVersion(versionName)) return updateJsonStatus(false, 'invalid_version')
+  if (!updateIsSha256(expectedSha256.toLowerCase())) return updateJsonStatus(false, 'invalid_hash')
+  const context = notificationContext()
+  const dir = new File(context.getCacheDir().getAbsolutePath() + '/flowtask-update')
+  const file = new File(dir, 'update-' + versionName + '.apk')
+  const verification = updateVerifyApk(file, versionName, expectedSha256, expectedSize)
+  if (verification.length > 0) return updateJsonStatus(false, 'verification_failed')
+  const packageManager = context.getPackageManager()
+  if (!packageManager.canRequestPackageInstalls()) {
+    return updateJsonStatus(false, 'install_permission_required')
+  }
+  let session: PackageInstaller.Session | null = null
+  try {
+    const installer = packageManager.getPackageInstaller()
+    const params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+    params.setAppPackageName(UPDATE_PACKAGE_NAME)
+    params.setSize(file.length())
+    const sessionId = installer.createSession(params)
+    session = installer.openSession(sessionId)
+    const output = session.openWrite('base.apk', 0, file.length())
+    const input = new FileInputStream(file)
+    try {
+      updateCopyToSession(input, output)
+      session.fsync(output)
+    } finally {
+      input.close()
+      output.close()
+    }
+    session.close()
+    const resultIntent = new Intent(context, (new FlowTaskInstallResultReceiver()).javaClass)
+    resultIntent.setAction(UPDATE_INSTALL_RESULT_ACTION)
+    resultIntent.putExtra('versionName', versionName)
+    const pending = PendingIntent.getBroadcast(
+      context,
+      sessionId,
+      resultIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+    )
+    session.commit(pending.getIntentSender())
+    session = null
+    updateInstallState = 'pending_user_action'
+    updateInstallVersion = versionName
+    return updateJsonStatus(true, 'pending_user_action')
+  } catch (e) {
+    if (session != null) {
+      try {
+        session.abandon()
+      } catch (abandonError) {
+        // 会话清理失败不泄露异常。
+      }
+    }
+    updateInstallState = 'failed'
+    return updateJsonStatus(false, 'install_failed')
+  }
+}
+
+export const updateInstallVerified : UpdateInstallVerified = function (
+  versionName: string,
+  expectedSha256: string,
+  expectedSize: number
+) : Promise<string> {
+  return new Promise<string>((resolve) => {
+    UTSAndroid.getDispatcher('io').async((_: any | null) => {
+      resolve(executeUpdateInstall(versionName, expectedSha256, expectedSize))
+    }, null)
+  })
+}
+
+export const updateInstallStatus : UpdateInstallStatus = function () : string {
+  try {
+    const status = new JSONObject()
+    status.put('status', updateInstallState)
+    status.put('versionName', updateInstallVersion)
+    return status.toString()
+  } catch (e) {
+    return '{"status":"none","versionName":""}'
+  }
+}
+
+export const updateOpenInstallSettings : UpdateOpenInstallSettings = function () : boolean {
+  try {
+    const context = notificationContext()
+    const intent = new Intent(
+      Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+      Uri.parse('package:' + context.getPackageName())
+    )
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(intent)
+    return true
+  } catch (e) {
+    return false
+  }
+}
+
+function updateCurrentVersionName(): string {
+  try {
+    const context = notificationContext()
+    const info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0)
+    const value = info.versionName
+    if (value == null) return ''
+    return value
+  } catch (e) {
+    return ''
+  }
+}
+
+export const updateCleanupOldPackages : UpdateCleanupOldPackages = function () : boolean {
+  try {
+    const context = notificationContext()
+    const dir = new File(context.getCacheDir().getAbsolutePath() + '/flowtask-update')
+    if (!dir.exists()) return true
+    const files = dir.listFiles()
+    if (files == null) return true
+    const current = updateCurrentVersionName()
+    for (let i: Int = 0; i < files.size; i++) {
+      const file = files.get(i)
+      const name = file.getName()
+      if (name.endsWith('.part')) {
+        file.delete()
+        continue
+      }
+      if (name.startsWith('update-') && name.endsWith('.apk') && updateStableVersion(current)) {
+        const version = name.substring(7, name.length - 4)
+        if (updateStableVersion(version) && updateCompareVersions(version, current) <= 0) {
+          file.delete()
+        }
+      }
+    }
+    return true
+  } catch (e) {
+    return false
+  }
+}
+
+export class FlowTaskInstallResultReceiver extends BroadcastReceiver {
+  constructor() {
+    super()
+  }
+
+  override onReceive(context: Context, intent: Intent): void {
+    if (intent.action != UPDATE_INSTALL_RESULT_ACTION) return
+    const status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
+    if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+      updateInstallState = 'pending_user_action'
+      try {
+        const confirmation = intent.getParcelableExtra('android.intent.extra.INTENT') as Intent | null
+        if (confirmation != null) {
+          confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          context.startActivity(confirmation)
+        }
+      } catch (e) {
+        // 用户确认页无法打开时保持待确认状态，不静默安装。
+      }
+      return
+    }
+    if (status == PackageInstaller.STATUS_SUCCESS) {
+      updateInstallState = 'installed'
+      updateCleanupOldPackages()
+      return
+    }
+    if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+      updateInstallState = 'cancelled'
+      return
+    }
+    updateInstallState = 'failed'
+  }
+}
+
+function initializeUpdate(): void {
+  updateCleanupOldPackages()
+}
+
+initializeUpdate()

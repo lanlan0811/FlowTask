@@ -14,6 +14,14 @@ import {
 	notificationRequestPermission,
 	notificationSchedule,
 	notificationSyncNow,
+	updateCleanupOldPackages,
+	updateDownloadProgress,
+	updateDownloadVerified,
+	updateFetchChecksum,
+	updateFetchRelease,
+	updateInstallStatus,
+	updateInstallVerified,
+	updateOpenInstallSettings,
 	secureHttpsRequest,
 	secureVaultClear,
 	secureVaultDelete,
@@ -126,7 +134,8 @@ import {
 import {
 	loadAppPreferences,
 	loadNotificationState,
-	saveAppPreferences
+	saveAppPreferences,
+	type UpdateSource
 } from './mobile-settings-store'
 import {
 	checkNotificationEnableEligibility,
@@ -136,6 +145,21 @@ import {
 	type NotificationStatusSnapshot,
 	type NotificationSyncResult
 } from './notification-service'
+import {
+	parseUpdateFetchEnvelope,
+	parseReleaseList,
+	resolveUpdatePlan,
+	selectUpdateCandidates,
+	shouldAutoCheckUpdates,
+	type ReleaseProbe,
+	type UpdateChannel,
+	type UpdateCheckOutcome,
+	type UpdateDownloadOutcome,
+	type UpdateInstallOutcome,
+	type UpdatePlan,
+	type UpdateProgressSnapshot,
+	type VerifiedUpdateCandidate
+} from './update-service'
 
 const vault: SecureVault = {
 	put: secureVaultPut,
@@ -188,6 +212,8 @@ const appLockBridge: AppLockBridge = {
 	ensureUnlocked: appLockEnsureUnlocked,
 	setTimeout: appLockSetTimeout
 }
+let pendingUpdatePlan: UpdatePlan | null = null
+let updateCheckInFlight: Promise<UpdateCheckOutcome> | null = null
 
 export async function beginPairing(
 	rawQr: string,
@@ -484,6 +510,205 @@ export async function setNotificationsEnabled(enabled: boolean): Promise<{ ok: b
 		return { ok: false, reason: 'schedule_failed' }
 	}
 	return { ok: true, reason: 'ready' }
+}
+
+function parseNativeUpdateObject(raw: string): Record<string, unknown> | null {
+	try {
+		const parsed: unknown = JSON.parse(raw)
+		if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+		return parsed as Record<string, unknown>
+	} catch (_error) {
+		return null
+	}
+}
+
+async function probeUpdateSource(source: UpdateChannel): Promise<ReleaseProbe> {
+	const started = Date.now()
+	try {
+		const envelope = parseUpdateFetchEnvelope(await updateFetchRelease(source))
+		const latency = Math.max(0, Date.now() - started)
+		if (!envelope.ok) {
+			return { source, ok: false, candidates: [], latencyMs: latency, error: envelope.error }
+		}
+		if (envelope.status !== 200) {
+			return { source, ok: false, candidates: [], latencyMs: latency, error: 'HTTP_' + envelope.status.toString() }
+		}
+		return parseReleaseList(source, envelope.body, latency)
+	} catch (_error) {
+		return { source, ok: false, candidates: [], latencyMs: Math.max(0, Date.now() - started), error: 'NETWORK_ERROR' }
+	}
+}
+
+async function fetchUpdateChecksumText(source: UpdateChannel, version: string): Promise<string | null> {
+	try {
+		const envelope = parseUpdateFetchEnvelope(await updateFetchChecksum(source, version))
+		if (!envelope.ok || envelope.status !== 200) return null
+		return envelope.body
+	} catch (_error) {
+		return null
+	}
+}
+
+async function runUpdateCheck(manual: boolean): Promise<UpdateCheckOutcome> {
+	const current = loadAppPreferences(vault).value
+	const now = Date.now()
+	const checkedAt = new Date(now).toISOString()
+	if (!manual && (!current.autoCheckUpdates || !shouldAutoCheckUpdates(current.lastUpdateCheckAt, now))) {
+		return { status: 'skipped', plan: null, reason: 'interval', checkedAt, probes: [] }
+	}
+	saveAppPreferences(vault, { ...current, lastUpdateCheckAt: checkedAt })
+	const preference: UpdateSource = current.updateSource
+	const probes: ReleaseProbe[] = preference === 'auto'
+		? await Promise.all([probeUpdateSource('github'), probeUpdateSource('gitcode')])
+		: [await probeUpdateSource(preference)]
+	if (!probes.some((probe) => probe.ok)) {
+		return { status: 'error', plan: null, reason: 'ALL_SOURCES_FAILED', checkedAt, probes }
+	}
+	const selection = selectUpdateCandidates(probes, MOBILE_APP_VERSION, preference)
+	if (selection === null) {
+		return { status: 'up_to_date', plan: null, reason: '', checkedAt, probes }
+	}
+	const resolved = await resolveUpdatePlan(selection, fetchUpdateChecksumText)
+	if (resolved.plan === null) {
+		return { status: 'error', plan: null, reason: resolved.error, checkedAt, probes }
+	}
+	pendingUpdatePlan = resolved.plan
+	return { status: 'update_available', plan: resolved.plan, reason: '', checkedAt, probes }
+}
+
+export async function checkForAppUpdate(manual: boolean = true): Promise<UpdateCheckOutcome> {
+	if (updateCheckInFlight !== null) return updateCheckInFlight
+	const task = runUpdateCheck(manual)
+	updateCheckInFlight = task
+	try {
+		return await task
+	} finally {
+		if (updateCheckInFlight === task) updateCheckInFlight = null
+	}
+}
+
+export function autoCheckUpdatesOnForeground(): Promise<UpdateCheckOutcome> {
+	return checkForAppUpdate(false)
+}
+
+export function readPendingUpdatePlan(): UpdatePlan | null {
+	return pendingUpdatePlan
+}
+
+export function clearPendingUpdatePlan(): void {
+	pendingUpdatePlan = null
+}
+
+export async function downloadUpdatePlan(plan: UpdatePlan): Promise<UpdateDownloadOutcome> {
+	let lastError = 'DOWNLOAD_FAILED'
+	for (const candidate of plan.candidates) {
+		let raw: string
+		try {
+			raw = await updateDownloadVerified(candidate.source, plan.version, candidate.sha256, candidate.apkSize)
+		} catch (_error) {
+			lastError = 'NETWORK_ERROR'
+			continue
+		}
+		const result = parseNativeUpdateObject(raw)
+		if (result !== null && result['ok'] === true) {
+			const bytes = result['bytes']
+			return {
+				ok: true,
+				status: 'ok',
+				candidate,
+				bytes: typeof bytes === 'number' && Number.isFinite(bytes) ? bytes : candidate.apkSize,
+				error: ''
+			}
+		}
+		lastError = result !== null && typeof result['error'] === 'string' ? result['error'] : 'DOWNLOAD_FAILED'
+	}
+	return { ok: false, status: 'download_failed', candidate: null, bytes: 0, error: lastError }
+}
+
+export async function installDownloadedUpdate(
+	plan: UpdatePlan,
+	candidate: VerifiedUpdateCandidate
+): Promise<UpdateInstallOutcome> {
+	try {
+		const result = parseNativeUpdateObject(
+			await updateInstallVerified(plan.version, candidate.sha256, candidate.apkSize)
+		)
+		if (result === null) return { ok: false, status: 'failed' }
+		return {
+			ok: result['ok'] === true,
+			status: typeof result['status'] === 'string' ? result['status'] : 'failed'
+		}
+	} catch (_error) {
+		return { ok: false, status: 'failed' }
+	}
+}
+
+export function readUpdateInstallStatus(): { status: string; versionName: string } {
+	try {
+		const result = parseNativeUpdateObject(updateInstallStatus())
+		if (result === null) return { status: 'none', versionName: '' }
+		return {
+			status: typeof result['status'] === 'string' ? result['status'] : 'none',
+			versionName: typeof result['versionName'] === 'string' ? result['versionName'] : ''
+		}
+	} catch (_error) {
+		return { status: 'none', versionName: '' }
+	}
+}
+
+export function readUpdateDownloadProgress(): UpdateProgressSnapshot {
+	try {
+		const result = parseNativeUpdateObject(updateDownloadProgress())
+		if (result === null) return { version: '', downloaded: 0, total: 0, active: false }
+		return {
+			version: typeof result['version'] === 'string' ? result['version'] : '',
+			downloaded: typeof result['downloaded'] === 'number' ? result['downloaded'] : 0,
+			total: typeof result['total'] === 'number' ? result['total'] : 0,
+			active: result['active'] === true
+		}
+	} catch (_error) {
+		return { version: '', downloaded: 0, total: 0, active: false }
+	}
+}
+
+export function openInstallPermissionSettings(): boolean {
+	try {
+		return updateOpenInstallSettings()
+	} catch (_error) {
+		return false
+	}
+}
+
+export function cleanupUpdateCache(): boolean {
+	try {
+		return updateCleanupOldPackages()
+	} catch (_error) {
+		return false
+	}
+}
+
+export function readUpdatePreferences(): {
+	autoCheckUpdates: boolean
+	updateSource: UpdateSource
+	lastUpdateCheckAt: string
+} {
+	const value = loadAppPreferences(vault).value
+	return {
+		autoCheckUpdates: value.autoCheckUpdates,
+		updateSource: value.updateSource,
+		lastUpdateCheckAt: value.lastUpdateCheckAt
+	}
+}
+
+export function setUpdateAutoCheck(enabled: boolean): boolean {
+	const current = loadAppPreferences(vault).value
+	return saveAppPreferences(vault, { ...current, autoCheckUpdates: enabled })
+}
+
+export function setUpdateSourcePreference(source: UpdateSource): boolean {
+	if (source !== 'auto' && source !== 'github' && source !== 'gitcode') return false
+	const current = loadAppPreferences(vault).value
+	return saveAppPreferences(vault, { ...current, updateSource: source })
 }
 
 /** 首页 Dashboard 的唯一业务入口：凭证、设备身份与原生网络都留在服务层内。 */
