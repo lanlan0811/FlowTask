@@ -8,8 +8,19 @@ import {
   BrainstormWorkbenchAdapterProvider,
   type BrainstormWorkbenchAdapter
 } from '@flowtask/brainstorm-workbench'
-import { FlowTaskOriginalIcon, FlowTaskPiMark } from './icons'
+import { formatShortTime } from '@/lib/format'
+import { BRAINSTORM_STATUS_LABEL, STAGE_LABEL } from '@/lib/labels'
+import { FlowTaskOriginalIcon } from './icons'
 import { SHARED_STYLE_APPENDIX } from './styles'
+import {
+  DisconnectedView,
+  LoadingView,
+  PairingView,
+  StormLobbyView,
+  summarizeStorms,
+  type MessageTone,
+  type StormCardModel
+} from './ui'
 import WORKBENCH_CSS from 'virtual:flowtask-workbench-css'
 
 const API_ROOT = '/flowtask-brainstorm/api'
@@ -153,97 +164,45 @@ function FlowTaskPanelIcon({ size }: { size: number; active?: boolean }) {
   return <FlowTaskOriginalIcon size={size} />
 }
 
-function PairingScreen({ onRefresh }: { onRefresh: () => Promise<void> }) {
+function PairingScreen({
+  onRefresh,
+  notice
+}: {
+  onRefresh: () => Promise<void>
+  notice?: string | null
+}) {
   const [code, setCode] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const [message, setMessage] = React.useState<string | null>(null)
-  const submit = async (event: React.FormEvent): Promise<void> => {
-    event.preventDefault()
+  const [messageTone, setMessageTone] = React.useState<MessageTone | null>(null)
+  const submit = async (): Promise<void> => {
     if (!code.trim() || busy) return
     setBusy(true)
     setMessage(null)
+    setMessageTone(null)
     try {
       await hostJson('/pair', { method: 'POST', body: JSON.stringify({ code: code.trim() }) })
       setCode('')
       setMessage('配对成功，正在连接 FlowTask 画布桥…')
+      setMessageTone('success')
       await onRefresh()
     } catch (error) {
       setMessage(errorMessage(error))
+      setMessageTone('error')
     } finally {
       setBusy(false)
     }
   }
   return (
-    <div className="ftwb-dsh-state" data-flowtask-pairing>
-      <FlowTaskPiMark className="ftwb-dsh-state__mark" />
-      <p className="ftwb-dsh-eyebrow">FLOWTASK · DSH</p>
-      <h2>连接 FlowTask 头脑风暴</h2>
-      <p className="ftwb-dsh-lead">
-        打开 FlowTask 的“接入与配置 → DSH 插件”，生成一次性配对码后填入下方。配对码只在本机有效，画布凭据不会进入浏览器存储。
-      </p>
-      <form className="ftwb-dsh-pairform" onSubmit={(event) => void submit(event)}>
-        <label htmlFor="flowtask-dsh-pair-code">配对码</label>
-        <div className="ftwb-dsh-pairrow">
-          <input
-            id="flowtask-dsh-pair-code"
-            name="pairing-code"
-            autoComplete="off"
-            spellCheck={false}
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            placeholder="粘贴 FlowTask 生成的配对码"
-          />
-          <button type="submit" disabled={busy || !code.trim()}>
-            {busy ? '配对中…' : '连接'}
-          </button>
-        </div>
-      </form>
-      {message ? (
-        <p className="ftwb-dsh-message" role="status">
-          {message}
-        </p>
-      ) : null}
-      <p className="ftwb-dsh-footnote">配对由 FlowTask 桌面端确认；DSH 不修改 FlowTask 的数据文件。</p>
-    </div>
-  )
-}
-
-function DisconnectedScreen({
-  status,
-  onRefresh,
-  onUnpair
-}: {
-  status: CanvasBridgeStatus
-  onRefresh: () => Promise<void>
-  onUnpair: () => Promise<void>
-}) {
-  return (
-    <div className="ftwb-dsh-state" data-flowtask-disconnected>
-      <FlowTaskPiMark className="ftwb-dsh-state__mark" />
-      <p className="ftwb-dsh-eyebrow">FLOWTASK · DSH</p>
-      <h2>FlowTask 暂时不可用</h2>
-      <p className="ftwb-dsh-lead">
-        {status.state === 'offline'
-          ? '请确认 FlowTask 桌面端正在运行并能访问画布桥。已配对凭据会保留，连接恢复后回到画布。'
-          : status.message ?? '当前无法连接 FlowTask 画布桥。'}
-      </p>
-      {status.state === 'incompatible' ? (
-        <p className="ftwb-dsh-message" role="alert">
-          当前 DSH 插件与 FlowTask 画布桥协议不兼容。请升级 FlowTask 或从新版本 FlowTask 重新安装本插件。
-        </p>
-      ) : null}
-      {status.state === 'offline' ? (
-        <div className="ftwb-dsh-state__actions">
-          <button type="button" onClick={() => void onRefresh()}>
-            重新检查
-          </button>
-          <button type="button" className="ftwb-dsh-linkbutton" onClick={() => void onUnpair()}>
-            解除本机配对
-          </button>
-        </div>
-      ) : null}
-      <p className="ftwb-dsh-footnote">连接恢复前不会提交任何画布写入。</p>
-    </div>
+    <PairingView
+      code={code}
+      busy={busy}
+      message={message}
+      messageTone={messageTone}
+      notice={notice}
+      onCodeChange={setCode}
+      onSubmit={() => void submit()}
+    />
   )
 }
 
@@ -266,8 +225,7 @@ function StormChooser({
   const [seed, setSeed] = React.useState('')
   const [creating, setCreating] = React.useState(false)
   const [message, setMessage] = React.useState<string | null>(null)
-  const create = async (event: React.FormEvent): Promise<void> => {
-    event.preventDefault()
+  const create = async (): Promise<void> => {
     if (!title.trim() || !seed.trim() || creating) return
     setCreating(true)
     setMessage(null)
@@ -287,78 +245,40 @@ function StormChooser({
       setCreating(false)
     }
   }
+  const storms = React.useMemo<StormCardModel[]>(
+    () =>
+      (listQuery.data?.items ?? []).map((storm) => ({
+        id: storm.id,
+        title: storm.title,
+        archived: storm.status === 'archived',
+        statusLabel: BRAINSTORM_STATUS_LABEL[storm.status],
+        stageLabel: STAGE_LABEL[storm.stage],
+        nodeCount: storm.nodeCount,
+        pendingProposalCount: storm.pendingProposalCount,
+        updatedLabel: formatShortTime(storm.updatedAt)
+      })),
+    [listQuery.data]
+  )
+  const summary = React.useMemo(
+    () => summarizeStorms(listQuery.data?.items ?? []),
+    [listQuery.data]
+  )
   return (
-    <div className="ftwb-dsh-chooser" data-flowtask-chooser>
-      <div className="ftwb-dsh-chooser__head">
-        <div>
-          <p className="ftwb-dsh-eyebrow">FLOWTASK · DSH</p>
-          <h1>FlowTask 头脑风暴</h1>
-          <p className="ftwb-dsh-lead">选择一个进行中或已归档的头脑风暴；画布内保留桌面端的完整工作台能力。</p>
-        </div>
-        <span className="ftwb-dsh-online">
-          <span aria-hidden="true" />
-          已连接 FlowTask
-        </span>
-      </div>
-      <div className="ftwb-dsh-chooser__grid">
-        <section aria-label="选择头脑风暴">
-          <h2>打开画布</h2>
-          {listQuery.isLoading ? <p className="ftwb-dsh-muted">正在加载头脑风暴…</p> : null}
-          {listQuery.isError ? (
-            <p className="ftwb-dsh-message" role="alert">
-              {errorMessage(listQuery.error)}
-            </p>
-          ) : null}
-          {listQuery.data && listQuery.data.items.length === 0 ? (
-            <p className="ftwb-dsh-muted">还没有头脑风暴。可在右侧新建一个。</p>
-          ) : null}
-          <div className="ftwb-dsh-storms">
-            {listQuery.data?.items.map((storm) => (
-              <button
-                key={storm.id}
-                type="button"
-                className="ftwb-dsh-storm"
-                onClick={() => onSelect(storm.id)}
-              >
-                <span className="ftwb-dsh-storm__title">{storm.title}</span>
-                <span className="ftwb-dsh-storm__meta">
-                  {storm.status === 'active' ? '进行中' : '已归档'} · {storm.nodeCount} 个节点
-                  {storm.pendingProposalCount > 0 ? ` · ${storm.pendingProposalCount} 个待审提议` : ''}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-        <form className="ftwb-dsh-newstorm" onSubmit={(event) => void create(event)}>
-          <h2>新建头脑风暴</h2>
-          <label htmlFor="flowtask-dsh-storm-title">标题</label>
-          <input
-            id="flowtask-dsh-storm-title"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            maxLength={500}
-            placeholder="这次想讨论什么"
-          />
-          <label htmlFor="flowtask-dsh-storm-seed">种子想法</label>
-          <textarea
-            id="flowtask-dsh-storm-seed"
-            value={seed}
-            onChange={(event) => setSeed(event.target.value)}
-            maxLength={20000}
-            rows={4}
-            placeholder="写下一句话或一个问题"
-          />
-          <button type="submit" disabled={creating || !title.trim() || !seed.trim()}>
-            {creating ? '创建中…' : '创建并打开画布'}
-          </button>
-          {message ? (
-            <p className="ftwb-dsh-message" role="alert">
-              {message}
-            </p>
-          ) : null}
-        </form>
-      </div>
-    </div>
+    <StormLobbyView
+      storms={storms}
+      summary={summary}
+      loading={listQuery.isLoading}
+      error={listQuery.isError ? errorMessage(listQuery.error) : null}
+      title={title}
+      seed={seed}
+      creating={creating}
+      message={message}
+      onTitleChange={setTitle}
+      onSeedChange={setSeed}
+      onCreate={() => void create()}
+      onSelect={onSelect}
+      onRetry={() => void listQuery.refetch()}
+    />
   )
 }
 
@@ -467,25 +387,14 @@ function PanelBody() {
             </div>
           )
         ) : state === null ? (
-          <div className="ftwb-dsh-state">
-            <p className="ftwb-dsh-lead">正在检查 FlowTask 画布桥…</p>
-          </div>
+          <LoadingView />
         ) : state === 'unpaired' ? (
-          status?.message ? (
-            <div className="ftwb-dsh-state">
-              <p className="ftwb-dsh-message" role="alert">
-                {status.message}
-              </p>
-              <PairingScreen onRefresh={refreshStatus} />
-            </div>
-          ) : (
-            <PairingScreen onRefresh={refreshStatus} />
-          )
+          <PairingScreen onRefresh={refreshStatus} notice={status?.message ?? null} />
         ) : (
-          <DisconnectedScreen
+          <DisconnectedView
             status={status!}
-            onRefresh={refreshStatus}
-            onUnpair={unpair}
+            onRefresh={() => void refreshStatus()}
+            onUnpair={() => void unpair()}
           />
         )}
         <div ref={setPortalContainer} data-flowtask-portal-root />

@@ -11,7 +11,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: [
-      'packages/**/src/**/*.test.ts',
+      'packages/**/src/**/*.test.{ts,tsx}',
       'packages/**/test/**/*.test.ts',
       'apps/desktop/src/main/**/*.test.ts',
       'apps/desktop/src/renderer/**/*.test.{ts,tsx}',
