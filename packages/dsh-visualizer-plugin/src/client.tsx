@@ -3,7 +3,8 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties
+  type CSSProperties,
+  type ReactNode
 } from 'react'
 import {
   Background,
@@ -22,23 +23,36 @@ import flowCss from '@xyflow/react/dist/style.css'
 import {
   Activity,
   Bot,
+  Boxes,
+  Braces,
   ChevronDown,
   ChevronRight,
   CircleAlert,
   Clock3,
   Database,
+  Gauge,
   GitBranch,
+  Hash,
   History,
+  Layers,
+  ListFilter,
+  ListOrdered,
   ListTree,
   LoaderCircle,
+  MessagesSquare,
+  Milestone,
+  PanelRightClose,
+  PanelRightOpen,
   Pause,
   Play,
   Radio,
   RefreshCw,
+  RotateCcw,
   Search,
+  ShieldCheck,
   SkipBack,
   SkipForward,
-  Square,
+  Sparkles,
   User,
   Workflow,
   Wrench,
@@ -46,6 +60,7 @@ import {
 } from 'lucide-react'
 import {
   applyDelta,
+  catalogCounts,
   childMap,
   filterNodes,
   latestTurn,
@@ -81,8 +96,40 @@ type ViewMode = 'flow' | 'timeline' | 'tree'
 type ConnectionState = 'connecting' | 'live' | 'offline'
 type CatalogFilter = 'all' | 'live' | 'history'
 
+const VIEW_META = {
+  flow: {
+    label: '动态流程图',
+    hint: '按执行因果关系展开，聚焦当前 Turn 与实时节点',
+    icon: Workflow
+  },
+  timeline: {
+    label: '执行时间轴',
+    hint: '按 Turn / Step 与耗时定位每一次模型、工具与子 Agent 活动',
+    icon: Clock3
+  },
+  tree: {
+    label: '执行树',
+    hint: '从 Session 到 Turn、Step、消息、工具与子 Agent 的层级视图',
+    icon: ListTree
+  }
+} as const
+
 function cls(...values: (string | false | null | undefined)[]): string {
   return values.filter(Boolean).join(' ')
+}
+
+function StateMark({
+  children,
+  tone = 'brand'
+}: {
+  children: ReactNode
+  tone?: 'brand' | 'danger' | 'warning'
+}) {
+  return (
+    <span className={cls('ftv-state-mark', tone !== 'brand' && `is-${tone}`)} aria-hidden="true">
+      {children}
+    </span>
+  )
 }
 
 function sleep(ms: number): Promise<void> {
@@ -180,11 +227,18 @@ function ExecutionFlowNode({ data, selected }: NodeProps<FlowNode>) {
       <div className="ftv-flow-node__top">
         <span className="ftv-flow-node__icon"><Icon size={14} /></span>
         <span className="ftv-flow-node__kind">{kindLabel(node.kind)}</span>
-        <span className={cls('ftv-status-dot', `ftv-status-dot--${node.status}`)} />
+        <span className={cls('ftv-flow-node__status', `ftv-flow-node__status--${node.status}`)}>
+          <span className={cls('ftv-status-dot', `ftv-status-dot--${node.status}`)} />
+          {statusLabel(node.status)}
+        </span>
       </div>
       <div className="ftv-flow-node__label">{node.label}</div>
       <div className="ftv-flow-node__meta">
         {node.toolName ?? node.callId ?? (node.anchorSeq !== undefined ? `seq ${node.anchorSeq}` : statusLabel(node.status))}
+      </div>
+      <div className="ftv-flow-node__foot">
+        <span>{node.turn !== undefined ? `T${node.turn} · S${node.step ?? '—'}` : node.kind === 'session' ? 'Session' : '运行时'}</span>
+        <span>{node.replayable ? '可回放' : '仅实时'}</span>
       </div>
       <Handle type="source" position={Position.Right} className="ftv-handle" />
     </div>
@@ -194,13 +248,21 @@ function ExecutionFlowNode({ data, selected }: NodeProps<FlowNode>) {
 function flowLayout(
   nodes: readonly ExecutionNode[],
   edges: readonly ExecutionEdge[],
-  selectedId: string | null
+  selectedId: string | null,
+  direction: 'LR' | 'TB' = 'LR',
+  compact = false
 ): { nodes: FlowNode[]; edges: Edge[] } {
   const graph = new dagre.graphlib.Graph()
-  graph.setGraph({ rankdir: 'LR', nodesep: 28, ranksep: 64, marginx: 20, marginy: 20 })
+  graph.setGraph({
+    rankdir: direction,
+    nodesep: compact ? 18 : direction === 'LR' ? 28 : 24,
+    ranksep: compact ? 24 : direction === 'LR' ? 64 : 42,
+    marginx: 20,
+    marginy: 20
+  })
   graph.setDefaultEdgeLabel(() => ({}))
-  const width = 224
-  const height = 76
+  const width = compact ? 210 : 232
+  const height = compact ? 62 : 88
   for (const node of nodes) graph.setNode(node.id, { width, height })
   const visibleEdges = edges.filter((edge) => {
     if (edge.kind === 'hierarchy') return false
@@ -221,21 +283,26 @@ function flowLayout(
       selected: node.id === selectedId
     }
   })
-  const flowEdges: Edge[] = visibleEdges.map((edge) => ({
-    id: edge.id,
-    source: edge.from,
-    target: edge.to,
-    type: 'smoothstep',
-    animated: nodes.find((node) => node.id === edge.to)?.status === 'running',
-    markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-    style: {
-      stroke: edge.kind === 'delegates'
-        ? 'var(--ftv-warning)'
-        : 'color-mix(in srgb, var(--ftv-muted) 52%, transparent)',
-      strokeDasharray: edge.kind === 'delegates' ? '5 4' : undefined,
-      strokeWidth: 1.4
+  const flowEdges: Edge[] = visibleEdges.map((edge) => {
+    const stroke = edge.kind === 'delegates'
+      ? 'var(--ftv-warning)'
+      : edge.kind === 'replaces'
+        ? 'var(--ftv-danger)'
+        : 'color-mix(in srgb, var(--ftv-brand) 58%, var(--ftv-muted))'
+    return {
+      id: edge.id,
+      source: edge.from,
+      target: edge.to,
+      type: 'smoothstep',
+      animated: nodes.find((node) => node.id === edge.to)?.status === 'running',
+      markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stroke },
+      style: {
+        stroke,
+        strokeDasharray: edge.kind === 'delegates' ? '5 4' : edge.kind === 'replaces' ? '2 4' : undefined,
+        strokeWidth: 1.6
+      }
     }
-  }))
+  })
   return { nodes: flowNodes, edges: flowEdges }
 }
 
@@ -258,13 +325,18 @@ function TreeRow({
   return (
     <li className="ftv-tree-item">
       <div
-        className={cls('ftv-tree-row', selectedId === node.id && 'is-selected')}
+        className={cls(
+          'ftv-tree-row',
+          `ftv-tree-row--${node.status}`,
+          selectedId === node.id && 'is-selected'
+        )}
         style={{ paddingLeft: 10 + depth * 16 }}
       >
         <button
           type="button"
           className="ftv-tree-toggle"
           aria-label={open ? '折叠' : '展开'}
+          aria-expanded={kids.length > 0 ? open : undefined}
           onClick={() => setOpen((value) => !value)}
           disabled={kids.length === 0}
         >
@@ -276,9 +348,17 @@ function TreeRow({
           type="button"
           className="ftv-tree-main"
           onClick={() => onSelect(node.id)}
+          title={node.label}
         >
           <span className={cls('ftv-kind-mark', `ftv-kind-mark--${node.kind}`)}><Icon size={13} /></span>
-          <span className="ftv-tree-label">{node.label}</span>
+          <span className="ftv-tree-copy">
+            <span className="ftv-tree-label">{node.label}</span>
+            <span className="ftv-tree-meta">
+              {kindLabel(node.kind)}
+              {node.turn !== undefined ? ` · T${node.turn} / S${node.step ?? '—'}` : ''}
+              {node.anchorSeq !== undefined ? ` · seq ${node.anchorSeq}` : ''}
+            </span>
+          </span>
           <span className={cls('ftv-status-pill', `ftv-status-pill--${node.status}`)}>
             {statusLabel(node.status)}
           </span>
@@ -313,23 +393,38 @@ function SessionItem({
   child: boolean
   onSelect: () => void
 }) {
+  const tone = session.status === 'error' ? 'error' : session.live ? 'live' : 'history'
+  const badge = session.status === 'error' ? '错误' : session.live ? '实时' : '历史'
+  const title = session.title ?? `Session ${session.id.slice(0, 8)}`
   return (
     <button
       type="button"
       className={cls('ftv-session', selected && 'is-selected', child && 'is-child')}
       onClick={onSelect}
+      title={title}
     >
       <span className={cls('ftv-session__rail', session.live && 'is-live')} />
+      <span className={cls('ftv-session__icon', `is-${tone}`)} aria-hidden="true">
+        {session.live ? <Radio size={14} /> : <History size={14} />}
+      </span>
       <span className="ftv-session__body">
-        <span className="ftv-session__title">
-          {session.title ?? `Session ${session.id.slice(0, 8)}`}
+        <span className="ftv-session__top">
+          <span className="ftv-session__title">{title}</span>
+          <span className={cls('ftv-session__badge', `is-${tone}`)}>{badge}</span>
         </span>
         <span className="ftv-session__meta">
-          <span className={cls('ftv-mini-dot', session.live && 'is-live')} />
-          {session.live ? '实时' : '历史'}
-          <span>·</span>
-          <span>{formatTime(session.updatedAt)}</span>
-          {session.parentSessionId ? <span>· 子 Agent</span> : null}
+          <span className="ftv-session__meta-item"><Clock3 size={10} />{formatTime(session.updatedAt)}</span>
+          {session.parentSessionId ? <span className="ftv-session__meta-item">子 Agent</span> : null}
+        </span>
+        <span className="ftv-session__stats">
+          {session.turnCount > 0 || session.stepCount > 0 ? (
+            <>
+              <span>{session.turnCount} Turn</span>
+              <span>{session.stepCount} Step</span>
+            </>
+          ) : (
+            <span>摘要待加载</span>
+          )}
         </span>
       </span>
     </button>
@@ -360,6 +455,7 @@ function SessionNavigator({
   onRefresh: () => void
 }) {
   const sessions = catalog?.sessions ?? []
+  const counts = catalogCounts(sessions)
   const needle = query.trim().toLowerCase()
   const filtered = sessions.filter((session) => {
     if (filter === 'live' && !session.live) return false
@@ -372,12 +468,20 @@ function SessionNavigator({
     <aside className="ftv-nav">
       <div className="ftv-nav__head">
         <div>
-          <p className="ftv-eyebrow">SESSIONS</p>
-          <h2>执行会话</h2>
+          <p className="ftv-eyebrow">SESSION EXPLORER</p>
+          <div className="ftv-nav__title-row">
+            <h2>执行会话</h2>
+            <span className="ftv-count-badge">{counts.all}</span>
+          </div>
         </div>
         <button type="button" className="ftv-icon-btn" onClick={onRefresh} aria-label="刷新会话">
           <RefreshCw size={15} className={loading ? 'ftv-spin' : undefined} />
         </button>
+      </div>
+      <div className="ftv-nav__signal">
+        <span className={cls('ftv-signal-dot', counts.live > 0 && 'is-live')} />
+        <span>{counts.live > 0 ? `${counts.live} 个实时会话` : '当前没有实时会话'}</span>
+        <span className="ftv-nav__signal-meta">{counts.history} 历史</span>
       </div>
       <div className="ftv-search">
         <Search size={14} />
@@ -390,10 +494,10 @@ function SessionNavigator({
       </div>
       <div className="ftv-segmented ftv-segmented--nav" role="tablist" aria-label="会话筛选">
         {([
-          ['all', '全部'],
-          ['live', '实时'],
-          ['history', '历史']
-        ] as const).map(([value, label]) => (
+          ['all', '全部', counts.all],
+          ['live', '实时', counts.live],
+          ['history', '历史', counts.history]
+        ] as const).map(([value, label, count]) => (
           <button
             key={value}
             type="button"
@@ -403,6 +507,7 @@ function SessionNavigator({
             onClick={() => onFilter(value)}
           >
             {label}
+            <span className="ftv-seg-count">{count}</span>
           </button>
         ))}
       </div>
@@ -420,7 +525,7 @@ function SessionNavigator({
           </div>
         ) : filtered.length === 0 ? (
           <div className="ftv-empty ftv-empty--nav">
-            <History size={18} />
+            <StateMark><History size={18} /></StateMark>
             <p>没有符合条件的 Session</p>
           </div>
         ) : filtered.map((session) => (
@@ -446,27 +551,39 @@ function Inspector({
 }) {
   if (!node) {
     return (
-      <aside className="ftv-inspector">
+      <aside className="ftv-inspector" id="ftv-inspector">
         <div className="ftv-inspector__head">
-          <div>
-            <p className="ftv-eyebrow">INSPECTOR</p>
-            <h2>节点详情</h2>
+          <div className="ftv-inspector__title">
+            <p className="ftv-eyebrow">NODE INSPECTOR</p>
+            <div className="ftv-inspector__title-row">
+              <h2>节点详情</h2>
+            </div>
           </div>
+          <button type="button" className="ftv-icon-btn" onClick={onClose} aria-label="关闭节点详情">
+            <X size={15} />
+          </button>
         </div>
         <div className="ftv-empty ftv-empty--inspector">
-          <Workflow size={22} />
+          <StateMark><Workflow size={24} /></StateMark>
+          <p className="ftv-eyebrow">EVIDENCE PANEL</p>
           <p>选择执行树、时间轴或流程图中的节点</p>
           <span>这里会显示该节点的 Session 证据、状态与内容。</span>
         </div>
       </aside>
     )
   }
+  const Icon = nodeIcon(node)
   return (
-    <aside className="ftv-inspector">
+    <aside className="ftv-inspector" id="ftv-inspector">
       <div className="ftv-inspector__head">
-        <div>
-          <p className="ftv-eyebrow">INSPECTOR</p>
-          <h2>{node.label}</h2>
+        <div className="ftv-inspector__title">
+          <p className="ftv-eyebrow">NODE INSPECTOR</p>
+          <div className="ftv-inspector__title-row">
+            <span className={cls('ftv-kind-mark', `ftv-kind-mark--${node.kind}`)}>
+              <Icon size={13} />
+            </span>
+            <h2>{node.label}</h2>
+          </div>
         </div>
         <button type="button" className="ftv-icon-btn" onClick={onClose} aria-label="关闭节点详情">
           <X size={15} />
@@ -489,6 +606,10 @@ function Inspector({
           </span>
           {!node.replayable ? <span className="ftv-chip ftv-chip--warn">不可回放</span> : null}
         </div>
+        <div className="ftv-section-label">
+          <span>执行事实</span>
+          <span>SESSION EVIDENCE</span>
+        </div>
         <dl className="ftv-facts">
           <div><dt>Session</dt><dd>{node.sessionId}</dd></div>
           {node.turn !== undefined ? <div><dt>Turn / Step</dt><dd>{node.turn} / {node.step ?? '—'}</dd></div> : null}
@@ -501,25 +622,38 @@ function Inspector({
         </dl>
         {node.error ? (
           <section className="ftv-detail-block ftv-detail-block--error">
-            <h3>错误</h3>
+            <div className="ftv-detail-block__head">
+              <CircleAlert size={12} />
+              <h3>错误</h3>
+            </div>
             <p>{node.error}</p>
           </section>
         ) : null}
         {node.text ? (
           <section className="ftv-detail-block">
-            <h3>{node.kind === 'tool' ? '输入 / 结果' : '内容'}</h3>
+            <div className="ftv-detail-block__head">
+              <MessagesSquare size={12} />
+              <h3>{node.kind === 'tool' ? '输入 / 结果' : '内容'}</h3>
+            </div>
             <pre>{node.text}</pre>
           </section>
         ) : null}
         {node.reasoning ? (
           <section className="ftv-detail-block">
-            <h3>推理内容</h3>
+            <div className="ftv-detail-block__head">
+              <Sparkles size={12} />
+              <h3>推理内容</h3>
+            </div>
             <pre>{node.reasoning}</pre>
           </section>
         ) : null}
         {node.payload !== undefined ? (
-          <details className="ftv-detail-block">
-            <summary>原始证据</summary>
+          <details className="ftv-detail-block ftv-detail-block--raw">
+            <summary className="ftv-detail-block__head">
+              <Braces size={12} />
+              <span>原始证据</span>
+              <ChevronDown size={12} className="ftv-detail-block__chevron" />
+            </summary>
             <pre>{JSON.stringify(node.payload, null, 2)}</pre>
           </details>
         ) : null}
@@ -553,7 +687,7 @@ function TimelineView({
   if (timelineNodes.length === 0) {
     return (
       <div className="ftv-empty">
-        <Clock3 size={22} />
+        <StateMark><Clock3 size={22} /></StateMark>
         <p>当前游标下没有时间轴事件</p>
       </div>
     )
@@ -572,35 +706,59 @@ function TimelineView({
         node.startedAt !== undefined && (value === null || node.startedAt > value)
           ? node.startedAt
           : value, null)
-  let lastTurn: number | undefined
+  let lastTurn: number | 'unassigned' | 'initial' = 'initial'
   return (
     <div className="ftv-timeline" role="list" aria-label="执行时间轴">
+      <div className="ftv-timeline__axis" aria-hidden="true">
+        <span>执行节点</span>
+        <span className="ftv-timeline__axis-range">
+          <span>{formatTime(min)}</span>
+          <span>{formatTime(max)}</span>
+        </span>
+        <span>耗时</span>
+      </div>
       {timelineNodes.map((node) => {
         const start = node.startedAt ?? min
         const end = node.endedAt ?? Math.max(start + (max - min) * 0.02, start + 1)
         const left = Math.max(0, Math.min(98, ((start - min) / (max - min)) * 100))
         const width = Math.max(1.2, Math.min(100 - left, ((end - start) / (max - min)) * 100))
-        const showTurn = node.turn !== lastTurn
-        lastTurn = node.turn
+        const turnKey = node.turn ?? 'unassigned'
+        const showTurn = turnKey !== lastTurn
+        lastTurn = turnKey
+        const Icon = nodeIcon(node)
         return (
           <div key={node.id}>
             {showTurn ? (
               <div className="ftv-timeline__turn">
-                <span>Turn {node.turn ?? '—'}</span>
+                <span className="ftv-timeline__turn-badge">
+                  <Milestone size={11} />
+                  {node.turn !== undefined ? `Turn ${node.turn}` : '会话事件'}
+                </span>
                 <i />
               </div>
             ) : null}
             <button
               type="button"
               role="listitem"
-              className={cls('ftv-timeline-row', selectedId === node.id && 'is-selected')}
+              className={cls(
+                'ftv-timeline-row',
+                `ftv-timeline-row--${node.status}`,
+                selectedId === node.id && 'is-selected'
+              )}
               onClick={() => onSelect(node.id)}
+              title={node.label}
             >
               <span className="ftv-timeline-row__label">
                 <span className={cls('ftv-kind-mark', `ftv-kind-mark--${node.kind}`)}>
-                  {node.kind === 'user' ? <User size={12} /> : node.kind === 'tool' ? <Wrench size={12} /> : <Bot size={12} />}
+                  <Icon size={12} />
                 </span>
-                <span>{node.label}</span>
+                <span className="ftv-timeline-row__text">
+                  <span className="ftv-timeline-row__name">{node.label}</span>
+                  <span className="ftv-timeline-row__sub">
+                    {kindLabel(node.kind)} · {statusLabel(node.status)}
+                    {node.anchorSeq !== undefined ? ` · seq ${node.anchorSeq}` : ''}
+                  </span>
+                </span>
               </span>
               <span className="ftv-timeline-row__track">
                 <span
@@ -638,7 +796,7 @@ function TreeView({
   if (nodes.length === 0) {
     return (
       <div className="ftv-empty">
-        <ListTree size={22} />
+        <StateMark><ListTree size={22} /></StateMark>
         <p>当前筛选下没有执行节点</p>
       </div>
     )
@@ -673,21 +831,38 @@ function FlowView({
   const flowNodesSource = nodes.filter(
     (node) => !['session', 'turn', 'step', 'inherited'].includes(node.kind)
   )
+  const hostRef = useRef<HTMLDivElement>(null)
+  const [compact, setCompact] = useState(false)
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const update = (width: number) => setCompact(width < 720)
+    update(host.clientWidth)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (entry) update(entry.contentRect.width)
+    })
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [])
+  const direction = compact ? 'TB' : 'LR'
   const layout = useMemo(
-    () => flowLayout(flowNodesSource, edges, selectedId),
-    [flowNodesSource, edges, selectedId]
+    () => flowLayout(flowNodesSource, edges, selectedId, direction, compact),
+    [flowNodesSource, edges, selectedId, direction, compact]
   )
   if (flowNodesSource.length === 0) {
     return (
       <div className="ftv-empty">
-        <Workflow size={22} />
+        <StateMark><Workflow size={22} /></StateMark>
         <p>当前游标下没有流程图节点</p>
       </div>
     )
   }
   return (
-    <div className="ftv-flow">
+    <div className="ftv-flow" ref={hostRef} data-compact={compact ? 'true' : undefined}>
       <ReactFlow
+        key={direction}
         nodes={layout.nodes}
         edges={layout.edges}
         nodeTypes={NODE_TYPES}
@@ -695,7 +870,8 @@ function FlowView({
         nodesConnectable={false}
         elementsSelectable
         fitView
-        minZoom={0.18}
+        fitViewOptions={{ padding: 0.24, maxZoom: 1 }}
+        minZoom={0.2}
         maxZoom={1.6}
         proOptions={{ hideAttribution: true }}
         onNodeClick={(_event, node) => onSelect(node.id)}
@@ -919,12 +1095,26 @@ function App() {
     return displayNodes.filter((node) => node.turn === latest || node.anchorSeq === undefined)
   }, [displayNodes, turnFilter, turnNodes])
   const replaySeqs = useMemo(() => session ? replayCursorSeqs(session) : [], [session])
+  const stageNodeCount = view === 'tree'
+    ? turnNodes.length
+    : (view === 'flow' ? flowTurnNodes : turnNodes)
+      .filter((node) => !['session', 'turn', 'step', 'inherited'].includes(node.kind))
+      .length
 
   useEffect(() => {
     if (selectedNodeId && !displayNodes.some((node) => node.id === selectedNodeId)) {
       setSelectedNodeId(null)
     }
   }, [displayNodes, selectedNodeId])
+
+  useEffect(() => {
+    if (!inspectorOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setInspectorOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [inspectorOpen])
 
   useEffect(() => {
     if (!playing || !session) return
@@ -977,6 +1167,8 @@ function App() {
         ? '实时'
         : '历史'
     : '历史'
+  const activeView = VIEW_META[view]
+  const ViewIcon = activeView.icon
 
   return (
     <div className="ftv-root">
@@ -984,18 +1176,27 @@ function App() {
       <header className="ftv-header">
         <div className="ftv-brand">
           <span className="ftv-brand__mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+            <svg viewBox="0 0 32 32" width="30" height="30" fill="none">
               <rect x="3" y="4" width="10" height="10" rx="3" fill="var(--ftv-brand)" />
               <rect x="19" y="18" width="10" height="10" rx="3" fill="var(--ftv-success)" />
               <path d="M13 9h6a4 4 0 0 1 4 4v5" stroke="var(--ftv-text)" strokeWidth="2" strokeLinecap="round" />
+              <circle cx="23" cy="9" r="2" fill="var(--ftv-warning)" />
             </svg>
           </span>
-          <div>
-            <p className="ftv-eyebrow">DEEPSEEK HARNESS</p>
-            <h1>DSH Visualizer</h1>
+          <div className="ftv-brand__copy">
+            <p className="ftv-eyebrow">FLOWTASK · DSH</p>
+            <div className="ftv-brand__title">
+              <h1>DSH Visualizer</h1>
+              <span className="ftv-brand__tag">Execution Atlas</span>
+            </div>
+            <p className="ftv-brand__sub">实时与历史执行图谱</p>
           </div>
         </div>
         <div className="ftv-header__meta">
+          <span className="ftv-readonly">
+            <ShieldCheck size={13} />
+            只读观察
+          </span>
           <span className={cls('ftv-mode-badge', session?.live && 'is-live', session?.source === 'cache' && 'is-cache')}>
             {session?.live ? <Radio size={13} /> : <History size={13} />}
             {modeLabel}
@@ -1006,16 +1207,19 @@ function App() {
           </span>
           <button
             type="button"
-            className="ftv-icon-btn"
+            className={cls('ftv-icon-btn ftv-icon-btn--labeled', inspectorOpen && 'is-active')}
             onClick={() => setInspectorOpen((value) => !value)}
             aria-label={inspectorOpen ? '收起节点详情' : '展开节点详情'}
+            aria-expanded={inspectorOpen}
+            aria-controls="ftv-inspector"
           >
-            <ListTree size={15} />
+            {inspectorOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
+            <span>节点详情</span>
           </button>
         </div>
       </header>
 
-      <div className="ftv-body">
+      <div className={cls('ftv-body', inspectorOpen && 'has-inspector')}>
         <SessionNavigator
           catalog={catalog}
           selectedId={selectedId}
@@ -1032,47 +1236,78 @@ function App() {
         <main className="ftv-main">
           {!selectedId ? (
             <div className="ftv-empty ftv-empty--main">
-              <Workflow size={28} />
+              <StateMark><Workflow size={26} /></StateMark>
+              <p className="ftv-eyebrow">EXECUTION ATLAS</p>
               <h2>选择一个 Session</h2>
               <p>左侧列出当前 DSH 环境中的实时与历史执行记录。</p>
+              <div className="ftv-empty__hints" aria-hidden="true">
+                <span><ListTree size={12} />三视图联动</span>
+                <span><RotateCcw size={12} />记录回放</span>
+                <span><ShieldCheck size={12} />只读证据</span>
+              </div>
             </div>
           ) : sessionLoading && !session ? (
-            <div className="ftv-empty ftv-empty--main">
-              <LoaderCircle size={26} className="ftv-spin" />
-              <p>正在读取 Session 执行过程…</p>
+            <div className="ftv-loading-panel" aria-busy="true">
+              <StateMark><LoaderCircle size={26} className="ftv-spin" /></StateMark>
+              <p className="ftv-eyebrow">LOADING EXECUTION</p>
+              <h2>正在读取执行过程</h2>
+              <p>正在合并原生 Session 事件与实时观察…</p>
+              <div className="ftv-skeleton-detail" aria-hidden="true">
+                <span /><span /><span /><span />
+              </div>
             </div>
           ) : sessionError && !session ? (
             <div className="ftv-empty ftv-empty--main">
-              <CircleAlert size={28} />
+              <StateMark tone="danger"><CircleAlert size={26} /></StateMark>
+              <p className="ftv-eyebrow">CONNECTION ERROR</p>
               <h2>Session 读取失败</h2>
               <p>{sessionError}</p>
             </div>
           ) : session ? (
             <>
-              <div className="ftv-session-head">
-                <div className="ftv-session-head__title">
-                  <p className="ftv-eyebrow">{session.session.live ? 'LIVE RUNTIME' : 'SESSION HISTORY'}</p>
-                  <h2>{session.session.title ?? `Session ${session.session.id.slice(0, 12)}`}</h2>
-                  <div className="ftv-session-head__meta">
-                    <span>{session.session.id}</span>
-                    <span>·</span>
-                    <span>{session.session.turnCount} Turn</span>
-                    <span>·</span>
-                    <span>{session.session.stepCount} Step</span>
-                    <span>·</span>
-                    <span>seq {session.asOfSeq}</span>
+              <section className="ftv-session-hero">
+                <div className="ftv-session-head">
+                  <div className="ftv-session-head__title">
+                    <p className="ftv-eyebrow">{session.session.live ? 'LIVE EXECUTION' : 'SESSION ARCHIVE'}</p>
+                    <h2>{session.session.title ?? `Session ${session.session.id.slice(0, 12)}`}</h2>
+                    <div className="ftv-session-head__meta">
+                      <span className="ftv-id-chip" title={session.session.id}>
+                        <Hash size={11} />
+                        {session.session.id}
+                      </span>
+                      <span className="ftv-chip">{session.session.live ? '实时会话' : '历史会话'}</span>
+                      {session.session.status === 'error' ? <span className="ftv-chip ftv-chip--warn">错误状态</span> : null}
+                    </div>
+                  </div>
+                  <div className="ftv-session-head__actions">
+                    {session.live && cursorSeq !== null ? (
+                      <button type="button" className="ftv-btn ftv-btn--primary" onClick={() => { setCursorSeq(null); setPlaying(false) }}>
+                        <Radio size={13} />
+                        回到实时
+                      </button>
+                    ) : null}
+                    <span className="ftv-chip ftv-chip--revision"><RotateCcw size={11} />rev {session.revision}</span>
                   </div>
                 </div>
-                <div className="ftv-session-head__actions">
-                  {session.live && cursorSeq !== null ? (
-                    <button type="button" className="ftv-btn ftv-btn--primary" onClick={() => { setCursorSeq(null); setPlaying(false) }}>
-                      <Radio size={13} />
-                      回到实时
-                    </button>
-                  ) : null}
-                  <span className="ftv-chip">rev {session.revision}</span>
+                <div className="ftv-session-stats">
+                  <div className="ftv-stat">
+                    <span className="ftv-stat__icon"><Layers size={14} /></span>
+                    <span className="ftv-stat__copy"><strong className="ftv-stat__value">{session.session.turnCount}</strong><span className="ftv-stat__label">Turns</span></span>
+                  </div>
+                  <div className="ftv-stat">
+                    <span className="ftv-stat__icon"><ListOrdered size={14} /></span>
+                    <span className="ftv-stat__copy"><strong className="ftv-stat__value">{session.session.stepCount}</strong><span className="ftv-stat__label">Steps</span></span>
+                  </div>
+                  <div className="ftv-stat">
+                    <span className="ftv-stat__icon"><Boxes size={14} /></span>
+                    <span className="ftv-stat__copy"><strong className="ftv-stat__value">{displayNodes.length}</strong><span className="ftv-stat__label">可见节点</span></span>
+                  </div>
+                  <div className="ftv-stat">
+                    <span className="ftv-stat__icon"><Gauge size={14} /></span>
+                    <span className="ftv-stat__copy"><strong className="ftv-stat__value">seq {session.asOfSeq}</strong><span className="ftv-stat__label">事件游标</span></span>
+                  </div>
                 </div>
-              </div>
+              </section>
 
               {session.stale ? (
                 <div className="ftv-banner ftv-banner--warn" role="status">
@@ -1091,28 +1326,33 @@ function App() {
               ) : null}
 
               <div className="ftv-toolbar">
-                <div className="ftv-segmented" role="tablist" aria-label="视图">
-                  {([
-                    ['flow', '流程图', Workflow],
-                    ['timeline', '时间轴', Clock3],
-                    ['tree', '执行树', ListTree]
-                  ] as const).map(([value, label, Icon]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      role="tab"
-                      aria-selected={view === value}
-                      className={cls(view === value && 'is-active')}
-                      onClick={() => setView(value)}
-                    >
-                      <Icon size={13} />
-                      {label}
-                    </button>
-                  ))}
+                <div className="ftv-toolbar__views">
+                  <span className="ftv-toolbar__label">视图</span>
+                  <div className="ftv-segmented ftv-segmented--views" role="tablist" aria-label="视图">
+                    {([
+                      ['flow', '流程图', Workflow],
+                      ['timeline', '时间轴', Clock3],
+                      ['tree', '执行树', ListTree]
+                    ] as const).map(([value, label, Icon]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="tab"
+                        aria-selected={view === value}
+                        className={cls(view === value && 'is-active')}
+                        onClick={() => setView(value)}
+                      >
+                        <Icon size={13} />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="ftv-toolbar__filters">
+                  <span className="ftv-toolbar__label">筛选</span>
                   <label className="ftv-select">
                     <span className="ftv-sr">节点类型</span>
+                    <ListFilter size={12} />
                     <select value={kindFilter} onChange={(event) => setKindFilter(event.target.value)}>
                       <option value="all">全部类型</option>
                       <option value="user">用户消息</option>
@@ -1126,6 +1366,7 @@ function App() {
                   </label>
                   <label className="ftv-select">
                     <span className="ftv-sr">Turn</span>
+                    <Milestone size={12} />
                     <select
                       value={turnFilter === 'all' ? 'all' : String(turnFilter)}
                       onChange={(event) => setTurnFilter(event.target.value === 'all' ? 'all' : Number(event.target.value))}
@@ -1146,29 +1387,52 @@ function App() {
                 </div>
               </div>
 
-              <div className="ftv-view-wrap">
-                {view === 'tree' ? (
-                  <TreeView nodes={turnNodes} selectedId={selectedNodeId} onSelect={selectNode} />
-                ) : null}
-                {view === 'timeline' ? (
-                  <TimelineView
-                    nodes={turnNodes}
-                    selectedId={selectedNodeId}
-                    cursorSeq={cursorSeq}
-                    onSelect={selectNode}
-                  />
-                ) : null}
-                {view === 'flow' ? (
-                  <FlowView
-                    nodes={flowTurnNodes}
-                    edges={session.edges}
-                    selectedId={selectedNodeId}
-                    onSelect={selectNode}
-                  />
-                ) : null}
-              </div>
+              <section className="ftv-view-wrap">
+                <div className="ftv-view-head">
+                  <div>
+                    <p className="ftv-view-head__title"><ViewIcon size={14} />{activeView.label}</p>
+                    <p className="ftv-view-head__hint">{activeView.hint}</p>
+                  </div>
+                  <div className="ftv-view-head__meta">
+                    {view === 'flow' ? (
+                      <div className="ftv-view-legend" aria-label="连线图例">
+                        <span><i className="is-causal" />因果</span>
+                        <span><i className="is-delegates" />委托</span>
+                        <span><i className="is-replaces" />替换</span>
+                      </div>
+                    ) : null}
+                    <span className="ftv-chip">{stageNodeCount} 节点</span>
+                    {selectedNode ? <span className="ftv-chip ftv-chip--selected">已选 · {kindLabel(selectedNode.kind)}</span> : null}
+                  </div>
+                </div>
+                <div className="ftv-view-stage" role="tabpanel" aria-label={activeView.label}>
+                  {view === 'tree' ? (
+                    <TreeView nodes={turnNodes} selectedId={selectedNodeId} onSelect={selectNode} />
+                  ) : null}
+                  {view === 'timeline' ? (
+                    <TimelineView
+                      nodes={turnNodes}
+                      selectedId={selectedNodeId}
+                      cursorSeq={cursorSeq}
+                      onSelect={selectNode}
+                    />
+                  ) : null}
+                  {view === 'flow' ? (
+                    <FlowView
+                      nodes={flowTurnNodes}
+                      edges={session.edges}
+                      selectedId={selectedNodeId}
+                      onSelect={selectNode}
+                    />
+                  ) : null}
+                </div>
+              </section>
 
               <div className="ftv-playback">
+                <div className="ftv-playback__label">
+                  <span className="ftv-eyebrow">REPLAY</span>
+                  <span>记录回放</span>
+                </div>
                 <div className="ftv-playback__controls">
                   <button type="button" className="ftv-icon-btn" onClick={() => step(-1)} aria-label="上一步">
                     <SkipBack size={15} />
@@ -1190,7 +1454,7 @@ function App() {
                     onClick={() => { setPlaying(false); setCursorSeq(null) }}
                     aria-label="回到最新"
                   >
-                    <Square size={13} />
+                    <RotateCcw size={13} />
                   </button>
                 </div>
                 <div className="ftv-playback__scrub">
@@ -1213,6 +1477,7 @@ function App() {
                 </div>
                 <label className="ftv-select ftv-select--speed">
                   <span className="ftv-sr">回放速度</span>
+                  <Gauge size={12} />
                   <select value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>
                     <option value={0.5}>0.5×</option>
                     <option value={1}>1×</option>

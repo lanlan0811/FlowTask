@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyDelta, replayCursorSeqs, visibleNodes } from './client-model'
+import { applyDelta, catalogCounts, replayCursorSeqs, visibleNodes } from './client-model'
 import type { SessionSnapshot } from './protocol'
 
 const snapshot: SessionSnapshot = {
@@ -105,5 +105,19 @@ describe('client-model 增量应用', () => {
     expect(visibleNodes(snapshot, null).some((node) => node.id === 'live')).toBe(true)
     expect(visibleNodes(snapshot, 0).some((node) => node.id === 'live')).toBe(false)
     expect(replayCursorSeqs(snapshot)).toEqual([0])
+  })
+})
+
+describe('client-model 会话目录摘要', () => {
+  it('统计全部、实时与历史会话数量', () => {
+    expect(catalogCounts([
+      { ...snapshot.session, id: 'live-1', live: true },
+      { ...snapshot.session, id: 'live-2', live: true },
+      { ...snapshot.session, id: 'history-1', live: false }
+    ])).toEqual({ all: 3, live: 2, history: 1 })
+  })
+
+  it('空目录返回全零', () => {
+    expect(catalogCounts([])).toEqual({ all: 0, live: 0, history: 0 })
   })
 })

@@ -1,7 +1,8 @@
 import type {
   ExecutionNode,
   SessionDelta,
-  SessionSnapshot
+  SessionSnapshot,
+  SessionSummary
 } from './protocol'
 
 export interface ApplyDeltaResult {
@@ -113,4 +114,19 @@ export function turnsOf(nodes: readonly ExecutionNode[]): number[] {
 export function latestTurn(nodes: readonly ExecutionNode[]): number | null {
   const turns = turnsOf(nodes)
   return turns.length > 0 ? turns[turns.length - 1]! : null
+}
+
+export interface SessionCatalogCounts {
+  all: number
+  live: number
+  history: number
+}
+
+export function catalogCounts(sessions: readonly SessionSummary[]): SessionCatalogCounts {
+  const live = sessions.filter((session) => session.live).length
+  return {
+    all: sessions.length,
+    live,
+    history: sessions.length - live
+  }
 }

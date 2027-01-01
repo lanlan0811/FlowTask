@@ -53,14 +53,43 @@ DSH Visualizer 是 FlowTask 随包分发的第二个 DSH 插件（包名 `flowta
 
 Host 不开放未认证路由，不新增监听端口，不提供写 Session、执行工具或回放执行的接口。
 
-## 页面
+## 页面：FlowTask Glass Studio · Execution Atlas
 
-Client 通过 `sidebar.panellist` 与 `main` 注册“DSH Visualizer”全局面板。页面由 Session 导航、执行树、时间轴、动态流程图、节点检查器和回放控制组成。三视图共享选中节点、筛选、Turn 和回放游标。
+Client 通过 `sidebar.panellist` 与 `main` 注册“DSH Visualizer”全局面板。页面沿用 FlowTask DSH 插件的 **Glass Studio** 设计语言，并以 **Execution Atlas** 组织执行信息：
 
-流程图复用仓库已有 `@xyflow/react` 与 `dagre`，其样式在构建时限定到 `.ftv-root`。历史回放只推进 `seq` 游标，不重新执行任何操作；实时未落盘节点只在跟随实时时显示。
+- **顶部品牌控制条**：FlowTask 品牌标记、`FLOWTASK · DSH` eyebrow、`Execution Atlas` 标签、只读观察/模式/连接状态与节点详情开关。
+- **Session Explorer**：会话总数与实时/历史数量、搜索、带计数的分段筛选，以及显示状态、时间、Turn/Step 摘要的会话卡片。
+- **Session 概览卡**：标题、Session ID、模式与 `rev`，以及 Turn、Step、可见节点和事件游标四项指标。
+- **三视图工作区**：视图标题栏提供当前视图说明、节点计数、选中节点与连线图例；流程图、时间轴和执行树共享选中节点、筛选、Turn 与回放游标。
+- **节点检查器**：宽面板为独立第三栏，中/窄面板为右侧抽屉；显示状态、来源、执行事实、错误、内容、推理与原始证据，支持按钮与 Escape 关闭。
+- **记录回放坞**：上一步、播放/暂停、下一步、回到最新、滑杆和速度选择；只推进记录游标，不重新执行任何操作。
+
+### 视觉与响应式
+
+- 所有颜色、阴影和状态底色由 DSH `--dsw-alias-*` 语义令牌经 `color-mix()` 派生，浅色与深色主题自动切换。
+- 节点与卡片使用分层渐变、内高光和柔和投影表达 Glass 材质；不对节点、卡片或侧栏使用 `backdrop-filter`，不引入位图、外部字体或外部资源。
+- 以 `.ftv-root` 为命名容器 `ftv`：宽面板三栏、中面板检查器抽屉、窄面板会话导航置顶并横向滚动；节点卡片在窄容器下切换为紧凑布局。
+- 流程图复用仓库已有 `@xyflow/react` 与 `dagre`，其样式在构建时限定到 `.ftv-root`。紧凑宽度下自动改用纵向布局，保持节点可读。
+- 保留 `:focus-visible` 焦点环、`aria-expanded`、`role="status"` / `role="alert"`、减少动态效果和强制颜色回退。
+- 实时未落盘节点只在跟随实时时显示；历史回放不包含未确认观察。
+
+### 状态表达
+
+- 空态、加载态、读取失败、缓存快照和连接异常统一使用图标底座、eyebrow、标题与说明。
+- 加载骨架只表达真实加载状态；会话目录摘要尚未加载时显示“摘要待加载”，不伪造 Turn/Step 数字。
+- 状态同时由文字、图标和颜色表达，不依赖单一颜色。
 
 ## 验收
 
 - `packages/dsh-visualizer-plugin/src/*.test.ts` 覆盖归并幂等、模型流提交、工具合并、Fork、压缩、SQLite 缓存、HTTP 路由、增量续传与兼容契约。
+- `packages/dsh-visualizer-plugin/src/client-model.test.ts` 覆盖目录计数等纯函数；`styles.test.ts` 覆盖 `ftv-*` 命名空间、无外部资源/逐卡模糊、容器查询、状态文字令牌与可访问性回退。
 - `scripts/acceptance-dsh-visualizer/smoke.mjs` 在隔离 `DSH_HOME` 安装两个 FlowTask 插件和测试夹具，真实加载 DSH 页面；验证标题、Session 列表、流程图、节点检查器、时间轴、执行树，以及实时流提交后节点数不增加。
+- `scripts/acceptance-dsh-visualizer/visual-audit.mjs` 使用隔离 `DSH_HOME`、本地插件和可选的丰富夹具会话，截取宽/中/窄面板、浅/深色、三视图与检查器共 10 张真实页面截图，并检查横向溢出、关键对比度、视口宽度、截图结果和插件控制台错误；结果写入 `.dsh/evidence/v<版本>/visualizer-ui/report.json`。
 - 测试夹具通过 DSH 公共持久化 API 生成 Session，并恢复真实 Agent 发出模型流事件；不调用真实模型，也不接触用户真实会话。
+
+视觉验收命令：
+
+```powershell
+npm run build -w flowtask-visualizer-dsh
+node scripts/acceptance-dsh-visualizer/visual-audit.mjs
+```

@@ -22,6 +22,138 @@ function message(id, role, content, source) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+const historyFixtures = [
+  {
+    id: 'visualizer-fixture-history-002',
+    title: '修复登录超时与重试策略',
+    base: Date.now() - 3_600_000,
+    userText: '登录请求偶发超时，请定位重试策略',
+    assistantText: '我先检查重试配置。',
+    toolName: 'read_file',
+    toolArgs: '{"path":"src/auth/retry.ts"}',
+    toolResult: '发现固定退避 2s，缺少抖动与上限。',
+    finalText: '建议增加指数退避、随机抖动和最大重试次数。'
+  },
+  {
+    id: 'visualizer-fixture-history-003',
+    title: '整理发布检查清单',
+    base: Date.now() - 7_200_000,
+    userText: '整理这次发布的验收检查清单',
+    assistantText: '我会核对构建、测试与发布说明。',
+    toolName: 'read_file',
+    toolArgs: '{"path":"release/checklist.md"}',
+    toolResult: '已读取检查清单。',
+    finalText: '构建、测试、发布说明三项均已确认。'
+  }
+]
+
+async function createHistorySession(ctx, fixture) {
+  if (await ctx.sessionPersistence.stat(fixture.id)) return
+  const handle = await ctx.sessionPersistence.create({
+    version: 4,
+    id: fixture.id,
+    createdAt: fixture.base,
+    cwd: 'D:/visualizer-fixture',
+    isSeeded: false
+  })
+  const callId = `${fixture.id}-call`
+  const events = [
+    { type: 'turn/start', seq: 0, time: fixture.base, data: { turn: 1 } },
+    { type: 'step/start', seq: 1, time: fixture.base + 10, data: { turn: 1, step: 1 } },
+    {
+      type: 'user/message',
+      seq: 2,
+      time: fixture.base + 20,
+      data: message(`${fixture.id}-user`, 'user', [textBlock(fixture.userText)], { kind: 'user' }),
+      surfaceOp: 'append'
+    },
+    {
+      type: 'assistant/message',
+      seq: 3,
+      time: fixture.base + 1_000,
+      data: {
+        turn: 1,
+        step: 1,
+        message: message(
+          `${fixture.id}-assistant-1`,
+          'assistant',
+          [
+            textBlock(fixture.assistantText),
+            { type: 'tool-call', id: callId, name: fixture.toolName, arguments: fixture.toolArgs }
+          ],
+          { kind: 'model', provider: 'fixture', model: 'fixture-model' }
+        ),
+        stream: []
+      },
+      surfaceOp: 'append'
+    },
+    {
+      type: 'tool/call',
+      seq: 4,
+      time: fixture.base + 1_100,
+      data: { turn: 1, step: 1, callId, name: fixture.toolName, arguments: fixture.toolArgs }
+    },
+    {
+      type: 'tool/result',
+      seq: 5,
+      time: fixture.base + 1_500,
+      data: {
+        turn: 1,
+        step: 1,
+        message: {
+          ...message(
+            `${fixture.id}-tool`,
+            'tool',
+            [textBlock(fixture.toolResult)],
+            { kind: 'tool', callId }
+          ),
+          toolCallId: callId
+        }
+      },
+      surfaceOp: 'append'
+    },
+    {
+      type: 'assistant/message',
+      seq: 6,
+      time: fixture.base + 2_000,
+      data: {
+        turn: 1,
+        step: 1,
+        message: message(
+          `${fixture.id}-assistant-2`,
+          'assistant',
+          [textBlock(fixture.finalText)],
+          { kind: 'model', provider: 'fixture', model: 'fixture-model' }
+        ),
+        stream: []
+      },
+      surfaceOp: 'append'
+    },
+    {
+      type: 'step/end',
+      seq: 7,
+      time: fixture.base + 2_100,
+      data: { turn: 1, step: 1 }
+    },
+    {
+      type: 'turn/end',
+      seq: 8,
+      time: fixture.base + 2_150,
+      data: { turn: 1, reason: { kind: 'completed' } }
+    },
+    {
+      type: 'session/title',
+      seq: 9,
+      time: fixture.base + 2_250,
+      data: { title: fixture.title, messageSeqs: [], source: { kind: 'user' } }
+    }
+  ]
+  await handle.append(events)
+  await handle.flush()
+  await handle.close()
+  log(`fixture history session created: ${fixture.id}`)
+}
+
 export const inject = ['sessionPersistence', 'sessionQuery', 'agents']
 
 export function apply(ctx) {
@@ -30,6 +162,12 @@ export function apply(ctx) {
     void (async () => {
       log('fixture apply start')
       if (disposed) return
+      if (process.env.VISUALIZER_UI_AUDIT === '1') {
+        for (const fixture of historyFixtures) {
+          if (disposed) return
+          await createHistorySession(ctx, fixture)
+        }
+      }
       if (await ctx.sessionPersistence.stat(SESSION_ID)) {
         log('fixture session already exists')
         return
