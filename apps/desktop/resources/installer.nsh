@@ -43,6 +43,10 @@ Var pid
 !macroend
 
 !macro customCheckAppRunning
+  ; A killed installer can leave only the held executable behind.  Restore it
+  ; before validating/stopping the app so repair and the next update recover.
+  StrCpy $FlowTaskRestoreExecutableDir "$INSTDIR"
+  Call FlowTaskRestoreHeldAppExecutable
   ; FlowTask in-place update: validate the existing installation, check disk
   ; space/permissions, write the update marker and perform the 2.7.3+ ready
   ; handshake before stopping the app or touching program files.
@@ -60,6 +64,18 @@ Var pid
   Sleep 600
   !insertmacro FlowTaskArmBridgeUpdateStub
   !insertmacro IS_POWERSHELL_AVAILABLE
+  ${If} $FlowTaskUpdateMode == "1"
+    ; DSH and other MCP clients reconnect by launching FlowTask.exe again.
+    ; Make the executable unavailable before the stock process check so a
+    ; respawn cannot keep the install directory locked during extraction.
+    Call FlowTaskHoldAppExecutable
+    ${If} $FlowTaskHoldExecutableResult != "1"
+      Call FlowTaskRollbackPreSwitch
+      Delete "$LOCALAPPDATA\flowtask-installer-stop.pid"
+      SetErrorLevel 6
+      Quit
+    ${EndIf}
+  ${EndIf}
   !insertmacro _CHECK_APP_RUNNING
 !macroend
 

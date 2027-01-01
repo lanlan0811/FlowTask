@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -9,6 +9,7 @@ import {
   buildDshPluginInstallArgs,
   DshDesktopInstaller,
   runDshCliProcess,
+  stageDshPluginDirectory,
   type DshCliProcessResult,
   type DshCliRunner
 } from '../dsh-desktop-installer'
@@ -99,7 +100,14 @@ function installerWith(
   runner: DshCliRunner,
   env: NodeJS.ProcessEnv = {}
 ): DshDesktopInstaller {
-  return new DshDesktopInstaller({ status, pluginDirectory, runner, env, timeoutMs: 1234 })
+  return new DshDesktopInstaller({
+    status,
+    pluginDirectory,
+    runner,
+    env,
+    timeoutMs: 1234,
+    stagePlugin: async () => pluginDirectory
+  })
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<FlowTaskError> {
@@ -210,6 +218,49 @@ describe('DSH 一键安装编排', () => {
       expect(status.inspect).toHaveBeenNthCalledWith(2, { fresh: true })
       expect(status.invalidate).toHaveBeenCalledTimes(1)
     }
+  })
+
+  it('官方 CLI 接收 FlowTask 管理的独立副本，而不是安装目录内的随包路径', async () => {
+    const staged = 'C:\\Users\\测试\\AppData\\Local\\FlowTask\\dsh-plugin\\2.5.3-0123456789abcdef'
+    const stagePlugin = vi.fn(async () => staged)
+    const status = statusOf(readyContext('outdated', '2.5.1'), readyContext('current', '2.5.3'))
+    const captured: { request?: Parameters<DshCliRunner>[0] } = {}
+    const installer = new DshDesktopInstaller({
+      status,
+      pluginDirectory,
+      env: {},
+      timeoutMs: 1234,
+      stagePlugin,
+      runner: async (input) => {
+        captured.request = input
+        return success
+      }
+    })
+    await installer.install()
+    expect(stagePlugin).toHaveBeenCalledTimes(1)
+    expect(stagePlugin).toHaveBeenCalledWith(pluginDirectory, expect.any(String))
+    expect(captured.request?.args.at(-1)).toBe(staged)
+    expect(captured.request?.args).not.toContain(pluginDirectory)
+  })
+
+  it('独立副本准备失败时不启动 DSH CLI，并保留真实失败状态', async () => {
+    const runner = vi.fn<DshCliRunner>()
+    const status = statusOf(readyContext('missing'))
+    const installer = new DshDesktopInstaller({
+      status,
+      pluginDirectory,
+      env: {},
+      timeoutMs: 1234,
+      runner,
+      stagePlugin: async () => {
+        throw new Error('staging denied')
+      }
+    })
+    const error = await errorOf(installer.install())
+    expect(reasonOf(error)).toBe('DSH_INSTALL_FAILED')
+    expect(error.message).toContain('独立')
+    expect(runner).not.toHaveBeenCalled()
+    expect(status.invalidate).toHaveBeenCalledTimes(1)
   })
 
   it('重复调用共享同一个单飞安装进程和结果', async () => {
@@ -342,6 +393,55 @@ describe('DSH 一键安装编排', () => {
         maxRetries: 10,
         retryDelay: 200
       })
+    }
+  })
+})
+
+describe('DSH 随包插件独立副本', () => {
+  it('复制到安装目录之外并按内容复用，源目录变化会生成新副本', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'flowtask-dsh-stage-'))
+    try {
+      const source = path.join(root, 'install', 'resources', 'resources', 'dsh-plugin')
+      const stagingRoot = path.join(root, 'localappdata', 'FlowTask', 'dsh-plugin')
+      await mkdir(path.join(source, 'dist'), { recursive: true })
+      await writeFile(
+        path.join(source, 'package.json'),
+        JSON.stringify({ name: 'flowtask-brainstorm-dsh', version: '2.7.11' })
+      )
+      await writeFile(path.join(source, 'dist', 'host.js'), 'export default 1\n')
+
+      const first = await stageDshPluginDirectory(source, stagingRoot)
+      expect(first.startsWith(stagingRoot + path.sep)).toBe(true)
+      expect(first).not.toBe(source)
+      expect(await readFile(path.join(first, 'dist', 'host.js'), 'utf8')).toBe('export default 1\n')
+      expect(await readFile(path.join(first, '.flowtask-source-hash'), 'utf8')).toMatch(
+        /^[a-f0-9]{64}\r?\n$/
+      )
+
+      const second = await stageDshPluginDirectory(source, stagingRoot)
+      expect(second).toBe(first)
+
+      await writeFile(path.join(source, 'dist', 'host.js'), 'export default 2\n')
+      const third = await stageDshPluginDirectory(source, stagingRoot)
+      expect(third).not.toBe(first)
+      expect(await readFile(path.join(third, 'dist', 'host.js'), 'utf8')).toBe('export default 2\n')
+    } finally {
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    }
+  })
+
+  it('清单缺失或不是 FlowTask DSH 插件时拒绝准备副本', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'flowtask-dsh-stage-invalid-'))
+    try {
+      const source = path.join(root, 'source')
+      await mkdir(source, { recursive: true })
+      await writeFile(path.join(source, 'package.json'), JSON.stringify({ name: 'other', version: '1.0.0' }))
+      await expect(stageDshPluginDirectory(source, path.join(root, 'staging'))).rejects.toThrow(
+        '随包 DSH 插件清单无效'
+      )
+      await expect(stageDshPluginDirectory(path.join(root, 'missing'), path.join(root, 'staging'))).rejects.toThrow()
+    } finally {
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     }
   })
 })

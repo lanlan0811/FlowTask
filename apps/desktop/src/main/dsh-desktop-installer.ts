@@ -1,11 +1,20 @@
 import { spawn } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { FlowTaskError } from '@flowtask/core'
-import type { DshDesktopContext, DshDesktopStatusService, DshDesktopTarget } from './dsh-desktop-status'
+import {
+  FLOWTASK_DSH_PACKAGE,
+  type DshDesktopContext,
+  type DshDesktopStatusService,
+  type DshDesktopTarget
+} from './dsh-desktop-status'
 
 const MAX_CAPTURE_BYTES = 32 * 1024
 const DEFAULT_TIMEOUT_MS = 180_000
 const DEFAULT_KILL_GRACE_MS = 5_000
+const DSH_PLUGIN_STAGE_MARKER = '.flowtask-source-hash'
 
 export interface DshCliProcessRequest {
   executablePath: string
@@ -31,6 +40,8 @@ export interface DshDesktopInstallerOptions {
   env?: NodeJS.ProcessEnv
   runner?: DshCliRunner
   timeoutMs?: number
+  stagingRoot?: string
+  stagePlugin?: (sourceDirectory: string, stagingRoot: string) => Promise<string>
 }
 
 const ALLOWED_ENV_KEYS = new Set([
@@ -193,6 +204,100 @@ export function buildDshCliEnvironment(
   return environment
 }
 
+function defaultDshPluginStagingRoot(env: NodeJS.ProcessEnv): string {
+  const localAppData = env.LOCALAPPDATA?.trim()
+  if (localAppData) return path.join(localAppData, 'FlowTask', 'dsh-plugin')
+  if (process.platform === 'win32') {
+    return path.join(os.homedir(), 'AppData', 'Local', 'FlowTask', 'dsh-plugin')
+  }
+  const cache = env.XDG_CACHE_HOME?.trim() || path.join(os.homedir(), '.cache')
+  return path.join(cache, 'FlowTask', 'dsh-plugin')
+}
+
+async function hashPluginTree(directory: string): Promise<string> {
+  const hash = createHash('sha256')
+  const walk = async (current: string, relative: string): Promise<void> => {
+    const entries = await readdir(current, { withFileTypes: true })
+    entries.sort((left, right) =>
+      left.name < right.name ? -1 : left.name > right.name ? 1 : 0
+    )
+    for (const entry of entries) {
+      const nextRelative = relative ? `${relative}/${entry.name}` : entry.name
+      const fullPath = path.join(current, entry.name)
+      if (entry.isSymbolicLink()) {
+        throw new Error(`随包 DSH 插件包含不支持的符号链接：${nextRelative}`)
+      }
+      if (entry.isDirectory()) {
+        hash.update(`D:${nextRelative}\0`)
+        await walk(fullPath, nextRelative)
+      } else if (entry.isFile()) {
+        const data = await readFile(fullPath)
+        hash.update(`F:${nextRelative}\0${data.byteLength}\0`)
+        hash.update(data)
+      }
+    }
+  }
+  await walk(directory, '')
+  return hash.digest('hex')
+}
+
+async function stagedPluginMatches(target: string, sourceHash: string): Promise<boolean> {
+  try {
+    const marker = (await readFile(path.join(target, DSH_PLUGIN_STAGE_MARKER), 'utf8')).trim()
+    const manifest = JSON.parse(await readFile(path.join(target, 'package.json'), 'utf8')) as {
+      name?: unknown
+    }
+    return marker === sourceHash && manifest.name === FLOWTASK_DSH_PACKAGE
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 把随包插件复制到 FlowTask 自己管理的独立目录，再交给 DSH 官方 CLI。
+ * DSH 对本地目录会写入 `link:` 依赖；直接传安装目录内的插件会让 DSH
+ * 运行时绑定到 FlowTask 的安装目录，卸载/覆盖更新时形成不必要的耦合。
+ * 目录按源码内容寻址，同一构建可复用；旧版本副本不会被覆盖。
+ */
+export async function stageDshPluginDirectory(
+  sourceDirectory: string,
+  stagingRoot: string
+): Promise<string> {
+  const source = path.resolve(sourceDirectory)
+  const root = path.resolve(stagingRoot)
+  const manifest = JSON.parse(await readFile(path.join(source, 'package.json'), 'utf8')) as {
+    name?: unknown
+    version?: unknown
+  }
+  if (manifest.name !== FLOWTASK_DSH_PACKAGE || typeof manifest.version !== 'string' || !manifest.version.trim()) {
+    throw new Error('随包 DSH 插件清单无效')
+  }
+  const sourceHash = await hashPluginTree(source)
+  const safeVersion = manifest.version.trim().replace(/[^0-9A-Za-z._-]/g, '_')
+  const canonicalName = `${safeVersion}-${sourceHash.slice(0, 16)}`
+  await mkdir(root, { recursive: true })
+  const canonicalTarget = path.join(root, canonicalName)
+  if (await stagedPluginMatches(canonicalTarget, sourceHash)) return canonicalTarget
+
+  const tempParent = await mkdtemp(path.join(root, '.staging-'))
+  const tempPlugin = path.join(tempParent, 'plugin')
+  try {
+    await cp(source, tempPlugin, { recursive: true, dereference: true })
+    await writeFile(path.join(tempPlugin, DSH_PLUGIN_STAGE_MARKER), `${sourceHash}\n`, 'utf8')
+    try {
+      await rename(tempPlugin, canonicalTarget)
+      return canonicalTarget
+    } catch {
+      if (await stagedPluginMatches(canonicalTarget, sourceHash)) return canonicalTarget
+      const fallbackTarget = path.join(root, `${canonicalName}-${randomUUID().slice(0, 8)}`)
+      await rename(tempPlugin, fallbackTarget)
+      return fallbackTarget
+    }
+  } finally {
+    await rm(tempParent, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined)
+  }
+}
+
 export type DshInstallFailureReason =
   | 'DSH_NOT_READY'
   | 'DSH_ALREADY_DISABLED'
@@ -243,6 +348,8 @@ export class DshDesktopInstaller {
   private readonly env: NodeJS.ProcessEnv
   private readonly runner: DshCliRunner
   private readonly timeoutMs: number
+  private readonly stagingRoot: string
+  private readonly stagePlugin: (sourceDirectory: string, stagingRoot: string) => Promise<string>
   private active: Promise<DshDesktopContext> | null = null
 
   constructor(options: DshDesktopInstallerOptions) {
@@ -251,6 +358,10 @@ export class DshDesktopInstaller {
     this.env = options.env ?? process.env
     this.runner = options.runner ?? runDshCliProcess
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    this.stagingRoot = path.resolve(
+      options.stagingRoot ?? defaultDshPluginStagingRoot(this.env)
+    )
+    this.stagePlugin = options.stagePlugin ?? stageDshPluginDirectory
   }
 
   /** 同一时刻只启动一个官方安装进程；重复调用共享同一结果。 */
@@ -302,11 +413,21 @@ export class DshDesktopInstaller {
     }
 
     const target = context.target
+    let stagedPluginDirectory: string
+    try {
+      stagedPluginDirectory = await this.stagePlugin(this.pluginDirectory, this.stagingRoot)
+    } catch {
+      this.status.invalidate()
+      throw installError(
+        'DSH_INSTALL_FAILED',
+        '无法准备独立的 DSH 插件副本，请检查本地数据目录权限后重试。'
+      )
+    }
     let result: DshCliProcessResult
     try {
       result = await this.runner({
         executablePath: target.executablePath,
-        args: buildDshPluginInstallArgs(target, this.pluginDirectory),
+        args: buildDshPluginInstallArgs(target, stagedPluginDirectory),
         cwd: target.installDir,
         env: buildDshCliEnvironment(this.env, target),
         timeoutMs: this.timeoutMs

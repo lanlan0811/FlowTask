@@ -59,6 +59,7 @@ live('真实 DSH Desktop 官方 CLI 的一键安装', () => {
     const installer = new DshDesktopInstaller({
       status,
       pluginDirectory,
+      stagingRoot: path.join(home, 'flowtask-dsh-plugin'),
       env: { ...process.env, DSH_HOME: 'C:\\must-not-be-used' }
     })
     const after = await installer.install()
@@ -72,7 +73,8 @@ live('真实 DSH Desktop 官方 CLI 的一键安装', () => {
       dependencies: Record<string, string>
       dsh: { profile: { bundles: string[] } }
     }
-    expect(manifest.dependencies['flowtask-brainstorm-dsh']).toContain('dsh-brainstorm-plugin')
+    expect(manifest.dependencies['flowtask-brainstorm-dsh']).toContain('flowtask-dsh-plugin')
+    expect(manifest.dependencies['flowtask-brainstorm-dsh']).not.toContain(pluginDirectory)
     expect(manifest.dsh.profile.bundles).toContain('flowtask-brainstorm-dsh')
     expect(
       (

@@ -41,6 +41,7 @@ interface Fixture {
   hostEntryPath: string
   cliPath: string
   pluginDirectory: string
+  stagedPluginDirectory: string
   dshHome: string
   profileDir: string
 }
@@ -79,6 +80,9 @@ async function createFixture(options: {
     'package.json'
   )
   const pluginDirectory = path.join(root, '随包 插件')
+  const stagedRoot = await mkdtemp(path.join(os.tmpdir(), 'flowtask-dsh-status-staged-'))
+  temporaryDirectories.push(stagedRoot)
+  const stagedPluginDirectory = path.join(stagedRoot, 'FlowTask', 'dsh-plugin', 'installed')
   const dshHome = path.join(root, '.dsh')
   const profileDir = path.join(dshHome, 'profiles', 'desktop')
   await writeText(executablePath, '')
@@ -104,6 +108,7 @@ async function createFixture(options: {
     hostEntryPath,
     cliPath,
     pluginDirectory,
+    stagedPluginDirectory,
     dshHome,
     profileDir
   }
@@ -135,6 +140,7 @@ async function createProfile(
     installedVersion?: string
     enabled?: boolean
     dependency?: boolean
+    dependencySpec?: string
   } = {}
 ): Promise<void> {
   const enabled = options.enabled ?? options.installed ?? false
@@ -148,7 +154,9 @@ async function createProfile(
         bundles: ['@deepseek-ai/dsh-base', ...(enabled ? [packageName] : [])]
       }
     },
-    dependencies: dependency ? { [packageName]: `link:${fixture.pluginDirectory}` } : {}
+    dependencies: dependency
+      ? { [packageName]: options.dependencySpec ?? `link:${fixture.stagedPluginDirectory}` }
+      : {}
   })
   if (installed) {
     await writeJson(
@@ -392,6 +400,27 @@ describe('DSH Desktop 目标发现与只读状态', () => {
       force: true
     })
     expect((await inspect()).status).toMatchObject({ pluginState: 'broken', canInstall: true })
+  })
+
+  it('仍链接到 FlowTask 安装目录的当前版本标记为可迁移，独立副本保持 current', async () => {
+    const fixture = await createFixture()
+    const snapshot = { processes: [runningProcess(fixture)], installations: [] }
+    const inspect = () => serviceOf(fixture, snapshot).inspect({ fresh: true })
+
+    await createProfile(fixture, {
+      installed: true,
+      installedVersion: '2.5.3',
+      dependencySpec: `link:${fixture.pluginDirectory}`
+    })
+    const coupled = await inspect()
+    expect(coupled.status).toMatchObject({ pluginState: 'outdated', canInstall: true })
+    expect(coupled.status.reason).toContain('独立副本')
+
+    await createProfile(fixture, {
+      installed: true,
+      installedVersion: '2.5.3'
+    })
+    expect((await inspect()).status).toMatchObject({ pluginState: 'current', canInstall: false })
   })
 
   it('DSH 版本不满足插件引擎范围时不提供安装，随包插件缺失也不冒充可安装', async () => {

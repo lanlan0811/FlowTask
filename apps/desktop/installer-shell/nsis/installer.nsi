@@ -17,6 +17,7 @@ Var newDesktopLink
 Var oldDesktopLink
 Var oldShortcutName
 Var oldMenuDirectory
+!define MUI_CUSTOMFUNCTION_ABORT "FlowTaskOnUserAbort"
 !include "MUI2.nsh"
 !include "${FLOWTASK_NSIS_TEMPLATES}\multiUser.nsh"
 !include "${FLOWTASK_NSIS_TEMPLATES}\include\allowOnlyOneInstallerInstance.nsh"
@@ -156,6 +157,22 @@ SectionEnd
 
 Function setInstallSectionSpaceRequired
   !insertmacro setSpaceRequired ${INSTALL_SECTION_ID}
+FunctionEnd
+
+Function .onInstFailed
+  ; Best-effort cleanup for aborts during extraction.  A hard process kill is
+  ; recovered by FlowTaskRestoreHeldAppExecutable at the next installer start.
+  ${If} $FlowTaskUpdateMode == "1"
+    StrCpy $FlowTaskRestoreExecutableDir "$FlowTaskOriginalInstallDir"
+    Call FlowTaskRestoreHeldAppExecutable
+  ${EndIf}
+FunctionEnd
+
+Function FlowTaskOnUserAbort
+  ${If} $FlowTaskUpdateMode == "1"
+    StrCpy $FlowTaskRestoreExecutableDir "$FlowTaskOriginalInstallDir"
+    Call FlowTaskRestoreHeldAppExecutable
+  ${EndIf}
 FunctionEnd
 
 !ifdef BUILD_UNINSTALLER

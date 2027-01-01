@@ -42,6 +42,8 @@ Var FlowTaskOldDirectoryPresent
 Var FlowTaskBackupCreated
 Var FlowTaskRegistrySnapshotTaken
 Var FlowTaskUpdateMarkerWritten
+Var FlowTaskRestoreExecutableDir
+Var FlowTaskHoldExecutableResult
 
 Function FlowTaskAppendDiagnostic
   ; Input: $FlowTaskLogMessage. Writes a single local diagnostic line; failures
@@ -53,6 +55,79 @@ Function FlowTaskAppendDiagnostic
     FileWrite $R0 "$FlowTaskLogMessage$\r$\n"
     FileClose $R0
   ${EndIf}
+  Pop $R0
+FunctionEnd
+
+Function FlowTaskRestoreHeldAppExecutable
+  ; Input: $FlowTaskRestoreExecutableDir.  An update temporarily renames the
+  ; installed executable so MCP clients cannot keep respawning it while the
+  ; installer owns the directory.  Restore the real name after rollback,
+  ; recovery, or a stale crash left only the hold file behind.
+  Push $R0
+  StrCpy $R0 "$FlowTaskRestoreExecutableDir\${APP_EXECUTABLE_FILENAME}.flowtask-installer-hold"
+  IfFileExists "$FlowTaskRestoreExecutableDir\${APP_EXECUTABLE_FILENAME}" 0 FlowTaskRestoreExecutableTry
+    ; A normal executable already exists.  Any same-directory hold file is a
+    ; stale leftover and must not make the next update fail its rename.
+    IfFileExists "$R0" 0 FlowTaskRestoreExecutableDone
+    Delete "$R0"
+    Goto FlowTaskRestoreExecutableDone
+  FlowTaskRestoreExecutableTry:
+    IfFileExists "$R0" 0 FlowTaskRestoreExecutableDone
+    ClearErrors
+    Rename "$R0" "$FlowTaskRestoreExecutableDir\${APP_EXECUTABLE_FILENAME}"
+    ${If} ${FileExists} "$FlowTaskRestoreExecutableDir\${APP_EXECUTABLE_FILENAME}"
+      StrCpy $FlowTaskLogMessage "restored-held-app-executable path=$FlowTaskRestoreExecutableDir\${APP_EXECUTABLE_FILENAME}"
+      Call FlowTaskAppendDiagnostic
+    ${Else}
+      StrCpy $FlowTaskLogMessage "restore-held-app-executable-failed path=$FlowTaskRestoreExecutableDir"
+      Call FlowTaskAppendDiagnostic
+    ${EndIf}
+  FlowTaskRestoreExecutableDone:
+  Pop $R0
+FunctionEnd
+
+Function FlowTaskHoldAppExecutable
+  ; Called only after the main app has exited and the installer has asked MCP
+  ; bridges to stop.  MCP clients such as DSH automatically reconnect by
+  ; spawning the executable again.  Renaming the executable out of the way
+  ; makes those retries fail with "file not found" instead of repeatedly
+  ; locking the installation directory while extraction and switching run.
+  Push $R0
+  Push $R1
+  Push $R2
+  StrCpy $FlowTaskHoldExecutableResult "0"
+  StrCpy $R0 "0"
+  StrCpy $R1 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  System::Call 'kernel32::SetEnvironmentVariable(t "FLOWTASK_HOLD_ROOT", t "$FlowTaskOriginalInstallDir")'
+  FlowTaskHoldExecutableLoop:
+    IfFileExists "$FlowTaskOriginalInstallDir\${APP_EXECUTABLE_FILENAME}" 0 FlowTaskHoldExecutableAbsent
+    ; Kill only processes whose executable lives below this installation.
+    ; The caller has already armed the MCP stop marker and bridge guard.
+    nsExec::Exec `"$R1" -NoProfile -NonInteractive -Command "$$ErrorActionPreference='SilentlyContinue';$$r=$$env:FLOWTASK_HOLD_ROOT.TrimEnd('\');Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith($$r, 'CurrentCultureIgnoreCase')} | % { Stop-Process -Id $$_.ProcessId -Force }"`
+    Pop $R2
+    Sleep 150
+    ClearErrors
+    Rename "$FlowTaskOriginalInstallDir\${APP_EXECUTABLE_FILENAME}" "$FlowTaskOriginalInstallDir\${APP_EXECUTABLE_FILENAME}.flowtask-installer-hold"
+    IfFileExists "$FlowTaskOriginalInstallDir\${APP_EXECUTABLE_FILENAME}.flowtask-installer-hold" 0 FlowTaskHoldExecutableRetry
+    StrCpy $FlowTaskHoldExecutableResult "1"
+    StrCpy $FlowTaskLogMessage "held-app-executable path=$FlowTaskOriginalInstallDir\${APP_EXECUTABLE_FILENAME}"
+    Call FlowTaskAppendDiagnostic
+    Goto FlowTaskHoldExecutableDone
+  FlowTaskHoldExecutableAbsent:
+    ; A half-uninstalled installation can legitimately have no executable to
+    ; hold.  If only the hold file remains, keep it as the held state.
+    StrCpy $FlowTaskHoldExecutableResult "1"
+    Goto FlowTaskHoldExecutableDone
+  FlowTaskHoldExecutableRetry:
+    IntOp $R0 $R0 + 1
+    ${If} $R0 < "5"
+      Goto FlowTaskHoldExecutableLoop
+    ${EndIf}
+    StrCpy $FlowTaskLogMessage "hold-app-executable-failed attempts=5 path=$FlowTaskOriginalInstallDir"
+    Call FlowTaskAppendDiagnostic
+  FlowTaskHoldExecutableDone:
+  Pop $R2
+  Pop $R1
   Pop $R0
 FunctionEnd
 
@@ -329,6 +404,8 @@ Function FlowTaskRollbackPreSwitch
   ${EndIf}
   RMDir /r "$FlowTaskRegistryBackupDir"
   Call FlowTaskRemoveUpdateMarker
+  StrCpy $FlowTaskRestoreExecutableDir "$FlowTaskOriginalInstallDir"
+  Call FlowTaskRestoreHeldAppExecutable
   StrCpy $FlowTaskFailureCode "6"
 FunctionEnd
 
@@ -359,6 +436,8 @@ Function FlowTaskRollbackPostSwitch
   ${EndIf}
   StrCpy $INSTDIR "$FlowTaskOriginalInstallDir"
   StrCpy $appExe "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+  StrCpy $FlowTaskRestoreExecutableDir "$INSTDIR"
+  Call FlowTaskRestoreHeldAppExecutable
   ${If} $FlowTaskRegistrySnapshotTaken == "1"
     Call FlowTaskRestoreRegistry
   ${EndIf}
@@ -557,6 +636,8 @@ Function FlowTaskRecoverPreviousUpdate
       ; Keep update.active so the app stays blocked and the next installer run
       ; can try the recovery again.
   FlowTaskRecoverDone:
+  StrCpy $FlowTaskRestoreExecutableDir "$FlowTaskOriginalInstallDir"
+  Call FlowTaskRestoreHeldAppExecutable
   Pop $R5
   Pop $R4
   Pop $R3
@@ -661,6 +742,8 @@ Function FlowTaskUpdatePrepare
     Quit
   ${EndIf}
   StrCpy $INSTDIR "$FlowTaskOriginalInstallDir"
+  StrCpy $FlowTaskRestoreExecutableDir "$INSTDIR"
+  Call FlowTaskRestoreHeldAppExecutable
   ; Remove stale staging/backup/registry siblings left by a killed operation.
   ; Recovery above already restored (or cleared) markers referencing them.
   StrCpy $FlowTaskValidateInstallDir "$INSTDIR"

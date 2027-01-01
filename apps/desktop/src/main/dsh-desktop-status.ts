@@ -105,6 +105,30 @@ function isPathInside(child: string, parent: string): boolean {
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
 }
 
+function isPathInsideOrEqual(child: string, parent: string): boolean {
+  return pathsEqual(child, parent) || isPathInside(child, parent)
+}
+
+function localDependencyDirectory(spec: string, profileDir: string): string | null {
+  const match = /^(?:link|file):(.+)$/i.exec(spec.trim())
+  if (!match) return null
+  const value = match[1]?.trim().replace(/^["']|["']$/g, '') ?? ''
+  if (!value) return null
+  return path.isAbsolute(value) ? path.resolve(value) : path.resolve(profileDir, value)
+}
+
+/** 本地目录依赖是否仍指向 FlowTask 安装目录，而不是独立副本。 */
+export function dshPluginDependencyIsCoupled(
+  spec: string,
+  pluginDirectory: string,
+  profileDir: string
+): boolean {
+  const dependency = localDependencyDirectory(spec, profileDir)
+  if (!dependency) return false
+  const pluginRoot = path.resolve(pluginDirectory)
+  return isPathInsideOrEqual(dependency, pluginRoot)
+}
+
 /**
  * Windows 的 CommandLine 是一个字符串；这里按 CommandLineToArgvW 的常用规则拆分，
  * 支持引号、空格、Unicode 和反斜杠转义，避免把一个含空格的安装路径拆错。
@@ -693,6 +717,12 @@ export class DshDesktopStatusService {
     } else {
       pluginState = 'current'
     }
+    const dependencySpec = profile.dependencies[FLOWTASK_DSH_PACKAGE]
+    const coupledToInstall =
+      pluginState === 'current' &&
+      dependencySpec !== undefined &&
+      dshPluginDependencyIsCoupled(dependencySpec, this.options.pluginDirectory, target.profileDir)
+    if (coupledToInstall) pluginState = 'outdated'
     if (!compatible(target.desktopVersion, bundled.enginesDsh)) {
       pluginState = 'incompatible'
     }
@@ -704,7 +734,9 @@ export class DshDesktopStatusService {
         installedVersion,
         pluginState,
         canInstall: pluginState === 'missing' || pluginState === 'outdated' || pluginState === 'broken',
-        reason: pluginReason(pluginState, target.desktopVersion, bundled.enginesDsh, installedVersion)
+        reason: coupledToInstall
+          ? 'DSH 插件当前链接到 FlowTask 安装目录；请重新安装以改用 FlowTask 管理的独立副本。'
+          : pluginReason(pluginState, target.desktopVersion, bundled.enginesDsh, installedVersion)
       },
       target
     }
