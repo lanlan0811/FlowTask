@@ -17,6 +17,7 @@ import {
   SKILL_ZIP_FILENAME,
   type IpcMethod,
   type McpTransport,
+  type SettingsView,
   type WriteContext
 } from '@flowtask/contracts'
 import { FlowTaskError, isFlowTaskError, type ConfigStore, type FlowTaskCore } from '@flowtask/core'
@@ -367,21 +368,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return view()
     },
     'settings.setPort': async (input) => {
-      const previousPort = configStore.get().port
-      if (input.port !== previousPort) {
-        core.settings.setPort(input.port, wc)
-        if (api.isRunning) {
-          await api.stop()
-          try {
-            await api.start()
-          } catch (error) {
-            core.settings.setPort(previousPort, wc)
-            await api.start().catch(() => undefined)
-            throw error
-          }
-        }
-      }
-      return view()
+      return backendHost.call<SettingsView>('api.setPort', { port: input.port, wc })
     },
     'settings.backupNow': () => core.settings.backupNow(wc),
     'mobile.getStatus': () => mobileService().getSnapshot(),

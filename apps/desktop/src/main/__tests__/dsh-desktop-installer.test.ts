@@ -195,6 +195,18 @@ describe('DSH 一键安装编排', () => {
     expect(runner).not.toHaveBeenCalled()
   })
 
+  it('DSH 仍在运行时不启动同名的第二个 DSH 安装进程', async () => {
+    const running = readyContext('missing')
+    running.dshRunning = true
+    running.status.canInstall = false
+    running.status.reason = '请先完全退出 DSH，再安装或更新插件。'
+    const runner = vi.fn<DshCliRunner>()
+    const error = await errorOf(installerWith(statusOf(running), runner).install())
+    expect(reasonOf(error)).toBe('DSH_RUNNING')
+    expect(error.message).toContain('完全退出 DSH')
+    expect(runner).not.toHaveBeenCalled()
+  })
+
   it('缺失或旧版通过 DSH Desktop 官方 CLI 安装，按已核对的目标和环境调用', async () => {
     for (const state of ['missing', 'outdated', 'broken'] as const) {
       const status = statusOf(readyContext(state, state === 'missing' ? null : '2.5.1'), readyContext('current', '2.5.3'))
@@ -205,7 +217,7 @@ describe('DSH 一键安装编排', () => {
       }
       const context = await installerWith(status, runner, { PATH: 'C:\\Windows', FLOWTASK_TOKEN: 'secret' }).install()
       expect(context.status.pluginState).toBe('current')
-      expect(captured.request).toEqual({
+      expect(captured.request).toMatchObject({
         executablePath: target.executablePath,
         args: buildDshPluginInstallArgs(target, pluginDirectory),
         cwd: target.installDir,

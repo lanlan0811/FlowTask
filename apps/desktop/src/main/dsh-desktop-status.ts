@@ -48,6 +48,8 @@ export interface DshDesktopContext {
   status: DshDesktopStatus
   /** 仅主进程使用；绝不通过 IPC 返回给渲染层。 */
   target: DshDesktopTarget | null
+  /** DSH 正在运行时不启动另一个 DSH 可执行进程去安装插件。 */
+  dshRunning?: boolean
 }
 
 interface ValidatedInstall {
@@ -727,18 +729,25 @@ export class DshDesktopStatusService {
       pluginState = 'incompatible'
     }
 
+    const installable =
+      pluginState === 'missing' || pluginState === 'outdated' || pluginState === 'broken'
+    const dshRunning = snapshot.processes.length > 0
     return {
       status: {
         state: 'ready',
         desktopVersion: target.desktopVersion,
         installedVersion,
         pluginState,
-        canInstall: pluginState === 'missing' || pluginState === 'outdated' || pluginState === 'broken',
-        reason: coupledToInstall
-          ? 'DSH 插件当前链接到 FlowTask 安装目录；请重新安装以改用 FlowTask 管理的独立副本。'
-          : pluginReason(pluginState, target.desktopVersion, bundled.enginesDsh, installedVersion)
+        canInstall: installable && !dshRunning,
+        reason:
+          installable && dshRunning
+            ? '请先完全退出 DSH，再安装或更新插件，避免安装进程占用 DSH 更新。'
+            : coupledToInstall
+              ? 'DSH 插件当前链接到 FlowTask 安装目录；请重新安装以改用 FlowTask 管理的独立副本。'
+              : pluginReason(pluginState, target.desktopVersion, bundled.enginesDsh, installedVersion)
       },
-      target
+      target,
+      dshRunning
     }
   }
 }

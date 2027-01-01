@@ -9,6 +9,7 @@ import {
 export interface DshDesktopController {
   status(): Promise<DshDesktopStatus>
   install(): Promise<DshDesktopStatus>
+  cancel(): Promise<void>
 }
 
 export interface DshDesktopControllerOptions {
@@ -39,6 +40,7 @@ export function createDshDesktopController(
   })
   return {
     status: async () => (await statusService.inspect({ fresh: true })).status,
-    install: async () => (await installer.install()).status
+    install: async () => (await installer.install()).status,
+    cancel: () => installer.cancel()
   }
 }

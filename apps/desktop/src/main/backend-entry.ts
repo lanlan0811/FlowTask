@@ -5,10 +5,10 @@
  * UI 和系统集成，通过 parentPort 收发有界的 RPC 消息，因此大批 MCP 写入不会
  * 阻塞 BrowserWindow 所在的主事件循环。
  */
-import { createCore } from '@flowtask/core'
+import { createCore, FlowTaskError } from '@flowtask/core'
 import { CanvasBridgeServer, LocalApiServer } from '@flowtask/api'
 import { ERROR_CODES } from '@flowtask/contracts'
-import type { BackendPhase } from '@flowtask/contracts'
+import type { BackendPhase, SettingsView, WriteContext } from '@flowtask/contracts'
 import { CognitiveRuntime } from './cognitive-runtime'
 import type {
   BackendChildMessage,
@@ -51,6 +51,7 @@ let shutdownIgnored = false
 let instanceLock: BackendInstanceLock | null = null
 let initTask: Promise<void> | null = null
 let cleanupTask: Promise<void> | null = null
+let portChangeTask: Promise<void> | null = null
 let activeFault: BackendGenerationFault | null = null
 const startupAbort = new AbortController()
 const inFlightRequests = new Map<number, AbortController>()
@@ -158,14 +159,86 @@ function sendPhase(phase: BackendPhase, detail: string): void {
   send({ kind: 'phase', phase, detail })
 }
 
-async function startServices(signal: AbortSignal): Promise<void> {
-  if (!core) return
-  api = new LocalApiServer(core, core.configStore, {
+function createLocalApi(): LocalApiServer {
+  return new LocalApiServer(core!, core!.configStore, {
     version: process.env.FLOWTASK_APP_VERSION ?? '',
     backgroundGate: {
       acquire: (label, signal) => scheduler.acquire('background', label, signal)
     }
   })
+}
+
+async function changePort(input: { port?: unknown; wc?: unknown }): Promise<SettingsView> {
+  if (!core) throw new Error('后台尚未初始化')
+  if (
+    !Number.isInteger(input.port) ||
+    (input.port as number) < 1024 ||
+    (input.port as number) > 65535 ||
+    !input.wc ||
+    typeof input.wc !== 'object'
+  ) {
+    throw new FlowTaskError('VALIDATION_FAILED', '端口必须是 1024–65535 的整数')
+  }
+  if (portChangeTask) {
+    throw new FlowTaskError('STATE_CONFLICT', '端口正在切换，请等待当前操作完成')
+  }
+  const port = input.port as number
+  const wc = input.wc as WriteContext
+  const task = (async () => {
+    const previousPort = core!.configStore.get().port
+    const previous = api
+    if (port === previousPort && previous?.isRunning) return
+
+    const candidate = createLocalApi()
+    try {
+      await candidate.start(startupAbort.signal, {
+        port,
+        exact: true,
+        publishRuntime: false
+      })
+    } catch (error) {
+      await candidate.stop().catch(() => undefined)
+      throw error
+    }
+    try {
+      // Commit only after the requested port is actually listening. The old
+      // listener keeps serving if binding or the config write fails.
+      core!.settings.setPort(port, wc)
+    } catch (error) {
+      await candidate.stop().catch(() => undefined)
+      throw error
+    }
+
+    api = candidate
+    apiError = null
+    try {
+      await previous?.stop()
+    } catch (error) {
+      console.error('[flowtask-backend] 关闭旧本地 API 失败:', messageOf(error))
+    }
+    try {
+      candidate.publishRuntime()
+    } catch (error) {
+      apiError = messageOf(error)
+      throw new FlowTaskError(
+        'STATE_CONFLICT',
+        `端口 ${port} 已开始监听，但运行记录写入失败`,
+        { reason: 'RUNTIME_PUBLISH_FAILED', actualPort: candidate.port }
+      )
+    }
+  })()
+  portChangeTask = task
+  try {
+    await task
+  } finally {
+    if (portChangeTask === task) portChangeTask = null
+  }
+  return core.settings.view({ actualPort: api?.port ?? null, serverRunning: Boolean(api?.isRunning) })
+}
+
+async function startServices(signal: AbortSignal): Promise<void> {
+  if (!core) return
+  api = createLocalApi()
   sendPhase('starting-api', '正在启动本地 API / MCP 服务…')
   const apiDeadline = createStageDeadline(API_START_TIMEOUT_MS, '本地 API 启动超时')
   try {
@@ -290,6 +363,8 @@ async function handleRequest(id: number, method: string, params: unknown): Promi
       }
     } else if (method === 'api.stop') {
       await api?.stop()
+    } else if (method === 'api.setPort') {
+      data = await changePort((params ?? {}) as { port?: unknown; wc?: unknown })
     } else if (method === 'maintenance.releaseMemory') {
       // better-sqlite3 keeps page cache memory until asked to shrink. This is
       // safe between transactions and does not close the database.

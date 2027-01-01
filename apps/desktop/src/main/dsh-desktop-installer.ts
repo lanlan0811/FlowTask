@@ -22,6 +22,7 @@ export interface DshCliProcessRequest {
   cwd: string
   env: NodeJS.ProcessEnv
   timeoutMs: number
+  signal?: AbortSignal
 }
 
 export interface DshCliProcessResult {
@@ -111,6 +112,10 @@ function killProcessTree(pid: number): Promise<void> {
 /** 真实子进程运行器；Windows 上超时会终止该操作自己的进程树后再结算。 */
 export const runDshCliProcess: DshCliRunner = (request) =>
   new Promise((resolve) => {
+    if (request.signal?.aborted) {
+      resolve({ exitCode: null, stdout: '', stderr: '', timedOut: true, spawnFailed: false })
+      return
+    }
     let child: ReturnType<typeof spawn>
     try {
       child = spawn(request.executablePath, request.args, {
@@ -136,8 +141,23 @@ export const runDshCliProcess: DshCliRunner = (request) =>
       settled = true
       if (timers.timeout) clearTimeout(timers.timeout)
       if (timers.killFallback) clearTimeout(timers.killFallback)
+      request.signal?.removeEventListener('abort', onAbort)
       resolve(result)
     }
+    const onAbort = () => {
+      if (settled) return
+      timedOut = true
+      const pid = child.pid
+      const finishCancelled = () =>
+        finish({ exitCode: null, stdout, stderr, timedOut: true, spawnFailed: false })
+      if (pid) {
+        void killProcessTree(pid).finally(finishCancelled)
+        if (!settled) timers.killFallback = setTimeout(finishCancelled, DEFAULT_KILL_GRACE_MS)
+      } else {
+        finishCancelled()
+      }
+    }
+    request.signal?.addEventListener('abort', onAbort, { once: true })
 
     child.stdout?.setEncoding('utf8')
     child.stderr?.setEncoding('utf8')
@@ -303,6 +323,7 @@ export type DshInstallFailureReason =
   | 'DSH_ALREADY_DISABLED'
   | 'DSH_INCOMPATIBLE'
   | 'DSH_SOURCE_MISSING'
+  | 'DSH_RUNNING'
   | 'DSH_INSTALL_TIMEOUT'
   | 'DSH_SPAWN_FAILED'
   | 'DSH_BUSY'
@@ -335,6 +356,8 @@ function installFailureMessage(reason: DshInstallFailureReason): string {
       return 'DSH 正在处理其他插件操作或配置被占用，请稍后重试。'
     case 'DSH_INCOMPATIBLE_INSTALL':
       return 'DSH 拒绝了当前插件，因为版本不兼容。请更新 FlowTask 或 DSH 后重试。'
+    case 'DSH_RUNNING':
+      return 'DSH 正在运行。请先完全退出 DSH，再安装或更新插件，避免占用 DSH 的更新进程。'
     case 'DSH_VERIFY_FAILED':
       return '安装命令已返回，但 DSH 尚未记录正确的插件版本和启用状态。请重新检测后再试。'
     default:
@@ -351,6 +374,7 @@ export class DshDesktopInstaller {
   private readonly stagingRoot: string
   private readonly stagePlugin: (sourceDirectory: string, stagingRoot: string) => Promise<string>
   private active: Promise<DshDesktopContext> | null = null
+  private activeController: AbortController | null = null
 
   constructor(options: DshDesktopInstallerOptions) {
     this.status = options.status
@@ -367,20 +391,30 @@ export class DshDesktopInstaller {
   /** 同一时刻只启动一个官方安装进程；重复调用共享同一结果。 */
   install(): Promise<DshDesktopContext> {
     if (this.active) return this.active
-    const operation = this.performInstall()
+    const controller = new AbortController()
+    this.activeController = controller
+    const operation = this.performInstall(controller.signal)
     this.active = operation
     operation.then(
       () => {
         if (this.active === operation) this.active = null
+        if (this.activeController === controller) this.activeController = null
       },
       () => {
         if (this.active === operation) this.active = null
+        if (this.activeController === controller) this.activeController = null
       }
     )
     return operation
   }
 
-  private async performInstall(): Promise<DshDesktopContext> {
+  /** 应用退出或用户取消时结束自己启动的 DSH CLI，不按进程名误杀 DSH。 */
+  async cancel(): Promise<void> {
+    this.activeController?.abort()
+    await this.active?.catch(() => undefined)
+  }
+
+  private async performInstall(signal: AbortSignal): Promise<DshDesktopContext> {
     let context = await this.status.inspect({ fresh: true })
     if (context.status.state !== 'ready' || !context.target) {
       throw installError(
@@ -408,6 +442,12 @@ export class DshDesktopInstaller {
         context.status.reason ?? '当前 FlowTask 随附插件不完整。'
       )
     }
+    if (context.dshRunning) {
+      throw installError(
+        'DSH_RUNNING',
+        context.status.reason ?? installFailureMessage('DSH_RUNNING')
+      )
+    }
     if (!context.status.canInstall || !context.target) {
       throw installError('DSH_NOT_READY', context.status.reason ?? '当前无法安装 DSH 插件。')
     }
@@ -430,7 +470,8 @@ export class DshDesktopInstaller {
         args: buildDshPluginInstallArgs(target, stagedPluginDirectory),
         cwd: target.installDir,
         env: buildDshCliEnvironment(this.env, target),
-        timeoutMs: this.timeoutMs
+        timeoutMs: this.timeoutMs,
+        signal
       })
     } catch {
       this.status.invalidate()

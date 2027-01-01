@@ -582,7 +582,14 @@ function registerMcpRoutes(
     return reply
   }
 
-  app.get('/mcp', handleSessionRequest)
+  // FlowTask has no MCP server-initiated notifications. Offering GET SSE
+  // makes clients keep a request open forever, which in turn keeps the API
+  // process alive and blocks DSH shutdown/update and local port changes.
+  // MCP allows a server that does not offer an SSE stream to answer 405.
+  app.get('/mcp', async (_request, reply) => {
+    reply.header('allow', 'POST, DELETE')
+    return reply.code(405).send()
+  })
   app.delete('/mcp', handleSessionRequest)
 
   app.addHook('onClose', async () => {
@@ -801,10 +808,21 @@ export interface LocalApiServerOptions {
   backgroundGate?: ApiBackgroundGate
 }
 
+export interface LocalApiServerStartOptions {
+  /** Explicit port for a candidate listener; defaults to the configured port. */
+  port?: number
+  /** Manual port changes must bind the requested port, never a later one. */
+  exact?: boolean
+  /** Candidate listeners publish server.json only after the switch commits. */
+  publishRuntime?: boolean
+}
+
 export class LocalApiServer {
   private app: FastifyInstance | null = null
   private _port: number | null = null
   private running = false
+  private runtimePublished = false
+  private stopTask: Promise<void> | null = null
 
   constructor(
     private readonly core: FlowTaskCore,
@@ -820,11 +838,15 @@ export class LocalApiServer {
     return this.running
   }
 
-  async start(signal?: AbortSignal): Promise<number> {
+  async start(
+    signal?: AbortSignal,
+    options: LocalApiServerStartOptions = {}
+  ): Promise<number> {
     if (this.running && this._port) return this._port
+    if (this.stopTask) await this.stopTask
     signal?.throwIfAborted()
-    const configured = this.configStore.get().port
-    const attempts = this.options.maxPortAttempts ?? 20
+    const configured = options.port ?? this.configStore.get().port
+    const attempts = options.exact ? 1 : (this.options.maxPortAttempts ?? 20)
     for (let offset = 0; offset < attempts; offset += 1) {
       const port = configured + offset
       if (port > 65535) break
@@ -853,26 +875,73 @@ export class LocalApiServer {
       this.app = app
       this._port = actualPort
       this.running = true
-      this.configStore.writeServerRuntime({
-        port: actualPort,
-        pid: process.pid,
-        startedAt: new Date().toISOString()
-      })
+      if (options.publishRuntime !== false) this.publishRuntime()
       return actualPort
+    }
+    if (options.exact) {
+      throw new FlowTaskError(
+        'STATE_CONFLICT',
+        `端口 ${configured} 已被占用或无法使用，当前服务未切换。`,
+        { reason: 'PORT_IN_USE', port: configured }
+      )
     }
     throw new FlowTaskError('INTERNAL_ERROR', '无法在配置端口附近找到可用的本地端口')
   }
 
-  async stop(): Promise<void> {
-    if (!this.app) {
-      this.running = false
-      this._port = null
-      return
+  /** Publish the active listener only after a candidate port switch commits. */
+  publishRuntime(): void {
+    if (!this.running || !this._port) {
+      throw new FlowTaskError('STATE_CONFLICT', '本地服务尚未运行，无法发布端口信息')
     }
-    await this.app.close()
+    this.configStore.writeServerRuntime({
+      port: this._port,
+      pid: process.pid,
+      startedAt: new Date().toISOString()
+    })
+    this.runtimePublished = true
+  }
+
+  async stop(): Promise<void> {
+    if (this.stopTask) return this.stopTask
+    const task = this.performStop()
+    this.stopTask = task
+    try {
+      await task
+    } finally {
+      if (this.stopTask === task) this.stopTask = null
+    }
+  }
+
+  private async performStop(): Promise<void> {
+    const app = this.app
+    const shouldClearRuntime = this.runtimePublished
+    // Stop reporting a live server before waiting for connections to drain.
+    this.running = false
     this.app = null
     this._port = null
-    this.running = false
-    this.configStore.clearServerRuntime()
+    if (app) {
+      const server = app.server
+      let closed = false
+      const closing = app.close().then(
+        () => {
+          closed = true
+        },
+        () => {
+          closed = true
+        }
+      )
+      server.closeIdleConnections?.()
+      await Promise.race([closing, new Promise<void>((resolve) => setTimeout(resolve, 1_000))])
+      if (!closed) {
+        // Graceful shutdown cannot settle while a client keeps a request open.
+        // Bound the wait, then let Node terminate the remaining sockets so the
+        // port is genuinely reusable when stop() resolves.
+        server.closeAllConnections?.()
+        server.closeIdleConnections?.()
+        await Promise.race([closing, new Promise<void>((resolve) => setTimeout(resolve, 1_000))])
+      }
+    }
+    if (shouldClearRuntime) this.configStore.clearServerRuntime()
+    this.runtimePublished = false
   }
 }

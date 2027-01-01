@@ -6,7 +6,7 @@ import {
   type BridgeCredentialStore
 } from './manager'
 
-const PLUGIN_VERSION = '2.7.11'
+const PLUGIN_VERSION = '2.7.12'
 const BODY_LIMIT = 1024 * 1024
 const API_PREFIX = '/flowtask-brainstorm/api'
 

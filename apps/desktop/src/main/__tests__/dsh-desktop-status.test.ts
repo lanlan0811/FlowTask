@@ -248,7 +248,7 @@ describe('DSH Desktop 目标发现与只读状态', () => {
     expect(status.reason).toContain('未检测到')
   })
 
-  it('优先使用运行中 Host 的安装与 profile，带空格和中文路径也正确', async () => {
+  it('优先使用运行中 Host 的安装与 profile，但运行期间不启动插件安装进程', async () => {
     const fixture = await createFixture()
     await createProfile(fixture)
     const context = await serviceOf(fixture, {
@@ -259,8 +259,10 @@ describe('DSH Desktop 目标发现与只读状态', () => {
       state: 'ready',
       desktopVersion: '0.3.0-rc.4',
       pluginState: 'missing',
-      canInstall: true
+      canInstall: false
     })
+    expect(context.status.reason).toContain('完全退出 DSH')
+    expect(context.dshRunning).toBe(true)
     expect(context.target?.source).toBe('running')
     expect(context.target?.profileDir).toBe(fixture.profileDir)
   })
@@ -376,7 +378,7 @@ describe('DSH Desktop 目标发现与只读状态', () => {
 
   it('按安装依赖、启用列表和实际版本正确分类 missing/current/outdated/disabled/broken', async () => {
     const fixture = await createFixture()
-    const snapshot = { processes: [runningProcess(fixture)], installations: [] }
+    const snapshot = { processes: [], installations: [fixture.installDir] }
     const inspect = () => serviceOf(fixture, snapshot).inspect({ fresh: true })
 
     await createProfile(fixture)
@@ -404,7 +406,7 @@ describe('DSH Desktop 目标发现与只读状态', () => {
 
   it('仍链接到 FlowTask 安装目录的当前版本标记为可迁移，独立副本保持 current', async () => {
     const fixture = await createFixture()
-    const snapshot = { processes: [runningProcess(fixture)], installations: [] }
+    const snapshot = { processes: [], installations: [fixture.installDir] }
     const inspect = () => serviceOf(fixture, snapshot).inspect({ fresh: true })
 
     await createProfile(fixture, {
@@ -453,8 +455,8 @@ describe('DSH Desktop 目标发现与只读状态', () => {
     })
     await createProfile(missingFixture)
     const missing = await serviceOf(missingFixture, {
-      processes: [runningProcess(missingFixture)],
-      installations: []
+      processes: [],
+      installations: [missingFixture.installDir]
     }).inspect()
     expect(missing.status).toMatchObject({
       state: 'ready',

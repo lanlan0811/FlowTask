@@ -38,6 +38,10 @@ import {
 import { createMobileCoreClient } from './mobile-core-adapter'
 import { MobileGatewayError } from './mobile-gateway/types'
 import { createDshDesktopTestController } from './dsh-desktop-test-controller'
+import {
+  createDshDesktopController,
+  type DshDesktopController
+} from './dsh-desktop-controller'
 import { dispatchCognitiveEscalationNotification } from './cognitive-notification'
 import { UpdaterManager } from './updater'
 import {
@@ -103,6 +107,7 @@ let wallpaperRotation: WallpaperRotationScheduler | null = null
 let memoryManager: MemoryManager | null = null
 let stopInstanceHeartbeat: (() => void) | null = null
 let mobileController: MobileDesktopController | null = null
+let dshDesktopController: DshDesktopController | null = null
 let mobileInitError: string | null = null
 
 const isDev = !app.isPackaged
@@ -478,6 +483,13 @@ async function shutdown(): Promise<void> {
   } catch {
     // 关闭阶段的移动网关清理不应阻塞应用退出
   }
+  const shuttingDshInstaller = dshDesktopController
+  dshDesktopController = null
+  try {
+    await shuttingDshInstaller?.cancel()
+  } catch {
+    // 结束自己启动的 DSH CLI 失败不能阻塞 FlowTask 退出
+  }
   const shuttingBackend = backend
   backend = null
   try {
@@ -694,6 +706,8 @@ async function bootstrap(): Promise<void> {
   const dshDesktopTestController = !app.isPackaged
     ? createDshDesktopTestController(process.env.FLOWTASK_DSH_DESKTOP_TEST_MODE, dshPluginPath)
     : null
+  const dshDesktop = dshDesktopTestController ?? createDshDesktopController(dshPluginPath)
+  dshDesktopController = dshDesktop
   registerIpcHandlers({
     core,
     api: remoteApi,
@@ -711,7 +725,7 @@ async function bootstrap(): Promise<void> {
     autoStart,
     mobile: mobileController,
     getMobileInitializationError: () => mobileInitError,
-    ...(dshDesktopTestController ? { dshDesktop: dshDesktopTestController } : {})
+    dshDesktop
   })
   createTray()
   core.onDomainEvent(sendEvent)

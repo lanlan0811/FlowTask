@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -20,9 +21,22 @@ interface RunningTest {
 
 const cleanups: Array<() => Promise<void>> = []
 
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      const port = typeof address === 'object' && address ? address.port : 0
+      server.close(() => resolve(port))
+    })
+  })
+}
+
 async function startServer(): Promise<RunningTest> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowtask-mcp-test-'))
   const core = createCore({ dataDir: dir })
+  core.configStore.setPort(await freePort())
   const server = new LocalApiServer(core, core.configStore, { version: 'test-version' })
   const port = await server.start()
   const token = core.configStore.get().apiToken

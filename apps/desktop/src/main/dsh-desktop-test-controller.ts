@@ -119,6 +119,7 @@ export function createDshDesktopTestController(
         current = currentStatus()
       }
       return current
-    }
+    },
+    cancel: async () => undefined
   }
 }

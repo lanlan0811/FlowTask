@@ -192,10 +192,16 @@ export function SettingsPage() {
     }
     setSavingPort(true)
     try {
-      await window.flowtask.settings.setPort({ port: parsed })
+      const updated = await window.flowtask.settings.setPort({ port: parsed })
       await invalidateQueryFamilies(queryClient, QUERY_FAMILY_SETS.settingsOnly)
       setPortInput('')
-      toast.success('本地服务端口已更新并重启服务')
+      if (!updated.serverRunning || updated.actualPort !== parsed) {
+        toast.error(
+          `端口切换结果未确认：配置为 ${updated.configuredPort}，当前实际端口为 ${updated.actualPort ?? '未运行'}`
+        )
+      } else {
+        toast.success(`本地服务已切换到端口 ${parsed}`)
+      }
     } catch (error) {
       toast.error(errorMessage(error))
     } finally {
@@ -417,7 +423,7 @@ export function SettingsPage() {
                   </button>
                 </div>
                 <p className="ft-hint">
-                  保存后本地 API 会停止并重新启动。如果端口被占用，会自动尝试后续端口，实际端口以上方为准。
+                  保存时只使用这里填写的端口；如果端口被占用，会保留当前服务并提示原因，不会自动改用其他端口。使用 HTTP MCP 的客户端需要在端口切换后更新连接地址并重连。
                 </p>
               </div>
             </section>
