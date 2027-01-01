@@ -1,145 +1,36 @@
-import { useEffect, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, KeyRound, PlugZap, RefreshCw, ShieldCheck, Unplug } from 'lucide-react'
-import { toast } from 'sonner'
-import type { DshBridgePairingCode, DshDesktopPluginState } from '@flowtask/contracts'
-import { copyText, errorMessage, formatDateTime } from '@/lib/format'
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { Boxes, ChevronRight, PlugZap, RefreshCw, ShieldCheck } from 'lucide-react'
+import type { DshPluginStatus } from '@flowtask/contracts'
 
-function expiryLabel(value: string): string {
-  return new Intl.DateTimeFormat('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit'
-  }).format(new Date(value))
+function stateLabel(plugin: DshPluginStatus): string {
+  switch (plugin.state) {
+    case 'current': return '已安装'
+    case 'missing': return '未安装'
+    case 'outdated': return '可更新'
+    case 'disabled': return '已禁用'
+    case 'broken': return '需修复'
+    case 'incompatible': return '不兼容'
+    case 'source-missing': return '随包资源缺失'
+    default: return '等待 DSH'
+  }
 }
 
-function installActionLabel(state: DshDesktopPluginState | null, version: string): string {
-  if (state === 'outdated') return `一键更新到 ${version}`
-  if (state === 'broken') return '修复安装'
-  return '一键安装到 DSH'
+function stateTone(plugin: DshPluginStatus): string {
+  if (plugin.state === 'current') return 'text-[var(--ts-color-status-success)]'
+  if (plugin.state === 'missing') return 'ft-muted'
+  if (plugin.state === 'outdated' || plugin.state === 'broken') return 'text-[var(--ts-color-status-warning)]'
+  if (plugin.state === 'incompatible' || plugin.state === 'source-missing') return 'text-destructive'
+  return 'ft-muted'
 }
 
 export function DshPluginPage() {
-  const queryClient = useQueryClient()
-  const [pairing, setPairing] = useState<DshBridgePairingCode | null>(null)
-  const [now, setNow] = useState(() => Date.now())
-  const [busy, setBusy] = useState<'pairing' | 'revoke' | null>(null)
-  const [installing, setInstalling] = useState(false)
-  const [installError, setInstallError] = useState<string | null>(null)
-
-  const info = useQuery({
-    queryKey: ['dsh-plugin', 'info'],
-    queryFn: () => window.flowtask.dsh.info(),
-    refetchInterval: 3000
-  })
-  const desktop = useQuery({
-    queryKey: ['dsh-plugin', 'desktop'],
-    queryFn: () => window.flowtask.dsh.desktopStatus(),
+  const catalog = useQuery({
+    queryKey: ['dsh-plugin', 'catalog'],
+    queryFn: () => window.flowtask.dsh.desktopPlugins(),
     staleTime: 30_000,
     refetchOnWindowFocus: false
   })
-
-  useEffect(() => {
-    if (!pairing) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [pairing])
-
-  useEffect(() => {
-    if (desktop.data?.state === 'ready' && desktop.data.pluginState === 'current') {
-      setInstallError(null)
-    }
-  }, [desktop.data?.state, desktop.data?.pluginState])
-
-  const copy = async (text: string, label: string) => {
-    if (await copyText(text)) {
-      toast.success(`${label}已复制`)
-    } else {
-      toast.error('复制失败，请重试')
-    }
-  }
-
-  const createPairingCode = async () => {
-    if (busy) return
-    setBusy('pairing')
-    try {
-      const created = await window.flowtask.dsh.createPairing()
-      setPairing(created)
-      setNow(Date.now())
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : '生成配对码失败')
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const installPlugin = async () => {
-    if (installing || !desktop.data?.canInstall) return
-    setInstalling(true)
-    setInstallError(null)
-    try {
-      const next = await window.flowtask.dsh.installPlugin()
-      queryClient.setQueryData(['dsh-plugin', 'desktop'], next)
-      if (next.pluginState === 'current') toast.success('DSH 插件已安装并启用')
-    } catch (error) {
-      setInstallError(errorMessage(error))
-    } finally {
-      setInstalling(false)
-    }
-  }
-
-  const revokeClient = async (clientId: string, label: string) => {
-    if (busy || !window.confirm(`撤销「${label}」的 DSH 配对？该客户端需要重新配对才能继续访问画布。`)) {
-      return
-    }
-    setBusy('revoke')
-    try {
-      await window.flowtask.dsh.revokeClient({ clientId })
-      await queryClient.invalidateQueries({ queryKey: ['dsh-plugin', 'info'] })
-      toast.success('已撤销 DSH 配对')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : '撤销配对失败')
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  if (info.isLoading) {
-    return (
-      <div className="ft-content h-full" data-testid="dsh-plugin-page">
-        <div className="ft-card p-6">正在读取 DSH 插件安装信息…</div>
-      </div>
-    )
-  }
-  if (info.isError || !info.data) {
-    return (
-      <div className="ft-content h-full" data-testid="dsh-plugin-page">
-        <div className="ft-card p-6">
-          <p className="font-medium">DSH 插件安装信息读取失败</p>
-          <p className="ft-tiny ft-muted mt-1">
-            {info.error instanceof Error ? info.error.message : '请重试'}
-          </p>
-          <button
-            type="button"
-            className="ts-btn ts-btn--secondary ts-btn--sm mt-3"
-            onClick={() => void info.refetch()}
-          >
-            <RefreshCw className="ts-icon" />
-            重试
-          </button>
-        </div>
-      </div>
-    )
-  }
-
-  const data = info.data
-  const activeClients = data.clients.filter((client) => !client.revokedAt)
-  const revokedClients = data.clients.filter((client) => client.revokedAt)
-  const pairingExpired = pairing ? new Date(pairing.expiresAt).getTime() <= now : false
-  const installLabel = installActionLabel(
-    desktop.data?.pluginState ?? null,
-    data.pluginVersion
-  )
 
   return (
     <div className="ft-content h-full" data-testid="dsh-plugin-page">
@@ -147,261 +38,130 @@ export function DshPluginPage() {
         <div>
           <h2>DSH 插件</h2>
           <p>
-            把 FlowTask 的完整头脑风暴工作台接入 DSH。识别到正在使用的 DSH
-            Desktop 后，可在这里直接安装；加载校验、配置写入和启用由 DSH Desktop
-            自己的安装程序完成。画布桥只在本机回环地址通信，并使用独立的配对凭据。
+            选择要接入 DSH 的 FlowTask 插件。每个插件独立安装、更新和修复；安装与启用由 DSH
+            Desktop 自己的安装程序完成，FlowTask 不直接改写 DSH 配置。
           </p>
         </div>
       </div>
 
-      <div className="grid gap-4">
-        <section className="ft-card p-5" aria-labelledby="dsh-install-title">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h3 id="dsh-install-title" className="flex items-center gap-2 text-base font-semibold">
-                <PlugZap className="ts-icon" />
-                安装 DSH 插件
-              </h3>
-              <p className="ft-tiny ft-muted mt-1">
-                不需要复制插件目录，也不需要打开 DSH 的插件页；安装结果以 DSH 自己记录的配置为准。
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {desktop.data?.desktopVersion ? (
-                <span className="ts-badge whitespace-nowrap" data-testid="dsh-desktop-version">
-                  DSH {desktop.data.desktopVersion}
-                </span>
-              ) : null}
-              <span className="ts-badge whitespace-nowrap">插件 {data.pluginVersion}</span>
-            </div>
-          </div>
-
-          <div
-            className="mt-4 rounded-lg border border-border bg-muted/40 p-4"
-            data-testid="dsh-install-state"
-            aria-live="polite"
-          >
-            {desktop.isLoading ? (
-              <p className="text-sm text-muted-foreground">正在识别 DSH Desktop…</p>
-            ) : desktop.isError || !desktop.data ? (
-              <div>
-                <p className="text-sm font-medium">无法读取 DSH Desktop 状态</p>
-                <p className="ft-tiny ft-muted mt-1">
-                  {desktop.error ? errorMessage(desktop.error) : '请重试'}
-                </p>
-              </div>
-            ) : desktop.data.state !== 'ready' ? (
-              <div>
-                <p className="text-sm font-medium">暂时无法一键安装</p>
-                <p className="ft-tiny ft-muted mt-1">
-                  {desktop.data.reason ?? '请稍后重新检测。'}
-                </p>
-              </div>
-            ) : desktop.data.pluginState === 'current' ? (
-              <div className="flex items-start gap-3">
-                <ShieldCheck className="ts-icon mt-0.5 shrink-0" />
-                <div>
-                  <p className="text-sm font-medium" data-testid="dsh-install-success">
-                    已安装并启用
-                  </p>
-                  <p className="ft-tiny ft-muted mt-1">
-                    当前 DSH 已记录插件 {desktop.data.installedVersion ?? data.pluginVersion}，无需再次安装。
-                    DSH 会按自己的机制加载插件；如果尚未出现“FlowTask 头脑风暴”入口，请等待重载或重启
-                    DSH。
-                  </p>
-                </div>
-              </div>
-            ) : desktop.data.canInstall ? (
-              <div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    className="ts-btn ts-btn--primary ts-btn--sm"
-                    data-testid="dsh-install-button"
-                    disabled={installing}
-                    onClick={() => void installPlugin()}
-                  >
-                    {installing ? (
-                      <RefreshCw className="ts-icon animate-spin" />
-                    ) : (
-                      <PlugZap className="ts-icon" />
-                    )}
-                    {installing ? '正在安装到 DSH…' : installLabel}
-                  </button>
-                  <span className="ft-tiny ft-muted">由 DSH 校验、写入并启用</span>
-                </div>
-                <p className="ft-tiny ft-muted mt-2">
-                  {desktop.data.pluginState === 'missing'
-                    ? `将把随包插件 ${data.pluginVersion} 安装到当前 DSH 的 desktop 配置，无需复制目录或登录 DSH 账号。`
-                    : desktop.data.pluginState === 'outdated'
-                      ? `当前 DSH 记录的是 ${desktop.data.installedVersion ?? '旧版本'}；将安装当前随包版本 ${data.pluginVersion} 并重新启用。`
-                      : 'DSH 中已有的插件记录不完整；将按相同流程重新安装当前随包版本并核实结果。'}
-                </p>
-              </div>
-            ) : (
-              <div>
-                <p className="text-sm font-medium">当前状态不允许一键处理</p>
-                <p className="ft-tiny ft-muted mt-1">
-                  {desktop.data.reason ?? '请在 DSH 中确认插件状态后重新检测。'}
-                </p>
-              </div>
-            )}
-          </div>
-
-          {installError ? (
-            <p
-              className="mt-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
-              role="alert"
-              data-testid="dsh-install-error"
-            >
-              {installError}
-            </p>
-          ) : null}
-
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="ft-tiny ft-muted">
-              安装与启用由已识别的 DSH Desktop 自己完成，FlowTask 不直接改写 DSH 配置。
-            </p>
-            <button
-              type="button"
-              className="ts-btn ts-btn--secondary ts-btn--sm"
-              data-testid="dsh-desktop-refresh"
-              disabled={desktop.isFetching || installing}
-              onClick={() => void desktop.refetch()}
-            >
-              <RefreshCw className={`ts-icon${desktop.isFetching ? ' animate-spin' : ''}`} />
-              {desktop.isFetching ? '检测中…' : '重新检测'}
-            </button>
-          </div>
-
-          <p className="ft-tiny ft-muted mt-3" data-testid="dsh-version-policy">
-            当前插件提供完整画布并只同步头脑风暴数据。
-            {data.enginesDsh
-              ? `需 DSH ${data.enginesDsh} 与当前 FlowTask 同机运行；`
-              : '不声明 DSH 版本范围，由 DSH 在安装和加载时自行判定；'}
-            插件版本与 FlowTask 安装包一致。
+      {catalog.isLoading ? (
+        <div className="ft-card p-6" data-testid="dsh-plugin-catalog-loading">
+          正在读取 DSH 插件目录…
+        </div>
+      ) : catalog.isError || !catalog.data ? (
+        <div className="ft-card p-6" data-testid="dsh-plugin-catalog-error">
+          <p className="font-medium">DSH 插件目录读取失败</p>
+          <p className="ft-tiny ft-muted mt-1">
+            {catalog.error instanceof Error ? catalog.error.message : '请重试'}
           </p>
-        </section>
-
-        <section className="ft-card p-5" aria-labelledby="dsh-pair-title">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h3 id="dsh-pair-title" className="flex items-center gap-2 text-base font-semibold">
-                <KeyRound className="ts-icon" />
-                配对 DSH 插件
-              </h3>
-              <p className="ft-tiny ft-muted mt-1">
-                配对码只在本机有效、仅可使用一次，默认 10 分钟内过期。长期凭据只保存在 DSH
-                的凭据服务，本页不会显示它。
-              </p>
-            </div>
-            <button
-              type="button"
-              className="ts-btn ts-btn--primary ts-btn--sm whitespace-nowrap"
-              data-testid="dsh-generate-code"
-              disabled={busy !== null || !data.bridgeRunning}
-              onClick={() => void createPairingCode()}
-            >
-              <KeyRound className="ts-icon" />
-              {pairing ? '重新生成配对码' : '生成配对码'}
-            </button>
-          </div>
-          {!data.bridgeRunning ? (
-            <p className="ft-tiny ft-muted mt-4">
-              画布桥未运行，无法生成配对码。请重启 FlowTask 或查看日志。
-            </p>
-          ) : null}
-          {pairing ? (
-            <div className="mt-4 rounded-lg border border-border bg-muted/40 p-4" data-testid="dsh-pairing-panel">
-              <div className="flex flex-wrap items-center gap-3">
-                <code
-                  className="rounded bg-background px-3 py-2 font-mono text-lg tracking-wide"
-                  data-testid="dsh-pairing-code"
-                >
-                  {pairingExpired ? '已过期' : pairing.code}
-                </code>
-                {!pairingExpired ? (
-                  <button
-                    type="button"
-                    className="ts-btn ts-btn--secondary ts-btn--sm"
-                    onClick={() => void copy(pairing.code, '配对码')}
-                  >
-                    <Copy className="ts-icon" />
-                    复制配对码
-                  </button>
-                ) : null}
+          <button
+            type="button"
+            className="ts-btn ts-btn--secondary ts-btn--sm mt-3"
+            onClick={() => void catalog.refetch()}
+          >
+            <RefreshCw className="ts-icon" />
+            重试
+          </button>
+        </div>
+      ) : (
+        <>
+          <div
+            className="ft-card mb-4 flex flex-wrap items-center justify-between gap-3 p-4"
+            data-testid="dsh-plugin-catalog-summary"
+          >
+            <div className="flex items-start gap-3">
+              <Boxes className="ts-icon mt-0.5 shrink-0" />
+              <div>
+                <p className="text-sm font-medium">
+                  {catalog.data.state === 'ready'
+                    ? `已识别 DSH ${catalog.data.desktopVersion ?? ''}`
+                    : '暂时无法读取 DSH Desktop 状态'}
+                </p>
+                <p className="ft-tiny ft-muted mt-1">
+                  {catalog.data.reason ??
+                    '选择插件查看兼容性、安装状态和可用操作。安装前请完全退出 DSH。'}
+                </p>
               </div>
-              <p className="ft-tiny ft-muted mt-2">
-                {pairingExpired
-                  ? '该配对码已过期，请重新生成。'
-                  : `有效期至 ${expiryLabel(pairing.expiresAt)}。请在 DSH 的 FlowTask 面板中填入。`}
-              </p>
             </div>
-          ) : null}
-        </section>
-
-        <section className="ft-card p-5" aria-labelledby="dsh-clients-title">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h3 id="dsh-clients-title" className="flex items-center gap-2 text-base font-semibold">
-                <ShieldCheck className="ts-icon" />
-                已配对客户端
-              </h3>
-              <p className="ft-tiny ft-muted mt-1">
-                每个 DSH Host 实例对应一个客户端。撤销后它立即失去画布访问权，需要重新配对。
-              </p>
+            <div className="flex items-center gap-2">
+              {catalog.data.dshRunning ? (
+                <span className="ts-badge whitespace-nowrap">DSH 正在运行</span>
+              ) : null}
+              <button
+                type="button"
+                className="ts-btn ts-btn--secondary ts-btn--sm"
+                disabled={catalog.isFetching}
+                onClick={() => void catalog.refetch()}
+              >
+                <RefreshCw className={`ts-icon${catalog.isFetching ? ' animate-spin' : ''}`} />
+                {catalog.isFetching ? '检测中…' : '重新检测'}
+              </button>
             </div>
-            <span className="ts-badge whitespace-nowrap">{activeClients.length} 个在线配对</span>
           </div>
-          {activeClients.length === 0 ? (
-            <p className="ft-tiny ft-muted mt-4" data-testid="dsh-no-clients">
-              还没有已配对客户端。完成上面的安装与配对后，它会出现在这里。
-            </p>
-          ) : (
-            <div className="mt-4 grid gap-2">
-              {activeClients.map((client) => (
-                <div
-                  key={client.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3"
-                  data-testid="dsh-client-row"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium">{client.label}</div>
-                    <div className="ft-tiny ft-muted">
-                      创建于 {formatDateTime(client.createdAt)} ·{' '}
-                      {client.lastSeenAt ? `最近活动 ${formatDateTime(client.lastSeenAt)}` : '尚未连接'}
+
+          <div className="grid gap-4 md:grid-cols-2" data-testid="dsh-plugin-catalog">
+            {catalog.data.plugins.map((plugin) => (
+              <article
+                key={plugin.id}
+                className="ft-card flex min-h-64 flex-col p-5"
+                data-testid={`dsh-plugin-card-${plugin.id}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border bg-muted/40">
+                      <PlugZap className="ts-icon" />
+                    </span>
+                    <div>
+                      <h3 className="text-base font-semibold">{plugin.title}</h3>
+                      <p className="ft-tiny ft-muted mt-1">{plugin.packageName}</p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="ts-btn ts-btn--secondary ts-btn--sm"
-                    data-testid="dsh-revoke-client"
-                    disabled={busy !== null}
-                    onClick={() => void revokeClient(client.id, client.label)}
-                  >
-                    <Unplug className="ts-icon" />
-                    立即撤销
-                  </button>
+                  <span className="ts-badge whitespace-nowrap">{stateLabel(plugin)}</span>
                 </div>
-              ))}
-            </div>
-          )}
-          {revokedClients.length > 0 ? (
-            <details className="mt-4">
-              <summary className="cursor-pointer text-xs text-muted-foreground">
-                已撤销记录（{revokedClients.length}）
-              </summary>
-              <div className="mt-2 grid gap-1">
-                {revokedClients.map((client) => (
-                  <div key={client.id} className="ft-tiny ft-muted">
-                    {client.label} · 撤销于 {formatDateTime(client.revokedAt!)}
+                <p className="mt-4 text-sm text-muted-foreground">{plugin.description}</p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {plugin.capabilities.map((capability) => (
+                    <span key={capability} className="ts-badge">{capability}</span>
+                  ))}
+                </div>
+                <dl className="mt-4 grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <dt className="ft-muted">随包版本</dt>
+                    <dd className="mt-0.5 font-medium">{plugin.version ?? '—'}</dd>
                   </div>
-                ))}
-              </div>
-            </details>
-          ) : null}
-        </section>
-      </div>
+                  <div>
+                    <dt className="ft-muted">DSH 兼容性</dt>
+                    <dd className={`mt-0.5 font-medium ${stateTone(plugin)}`}>
+                      {plugin.enginesDsh ?? '未声明范围'}
+                    </dd>
+                  </div>
+                </dl>
+                <p className={`mt-4 text-xs ${stateTone(plugin)}`}>
+                  {plugin.reason ?? (plugin.state === 'current' ? '已安装并启用。' : '可查看详情并安装。')}
+                </p>
+                <div className="mt-auto flex items-center justify-between gap-3 pt-5">
+                  <span className="ft-tiny ft-muted">
+                    {plugin.installedVersion ? `DSH 已记录 ${plugin.installedVersion}` : '尚未记录安装版本'}
+                  </span>
+                  <Link
+                    to={`/dsh-plugin/${plugin.id}`}
+                    className="ts-btn ts-btn--primary ts-btn--sm inline-flex"
+                    data-testid={`dsh-plugin-open-${plugin.id}`}
+                  >
+                    {plugin.state === 'current' ? '管理插件' : '查看并安装'}
+                    <ChevronRight className="ts-icon" />
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <p className="ft-tiny ft-muted mt-4 flex items-start gap-2" data-testid="dsh-plugin-safety-note">
+            <ShieldCheck className="ts-icon mt-0.5 shrink-0" />
+            DSH Visualizer 只读展示 Session 与实时执行过程；FlowTask 头脑风暴插件仍使用独立配对凭据访问画布桥。
+          </p>
+        </>
+      )}
     </div>
   )
 }

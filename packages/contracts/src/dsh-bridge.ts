@@ -186,3 +186,38 @@ export interface DshDesktopStatus {
   canInstall: boolean
   reason: string | null
 }
+
+export const DshPluginIdSchema = z.enum(['brainstorm', 'visualizer'])
+export type DshPluginId = z.infer<typeof DshPluginIdSchema>
+
+export interface DshPluginDescriptor {
+  id: DshPluginId
+  packageName: string
+  title: string
+  description: string
+  resourceDirectory: string
+  capabilities: string[]
+}
+
+export interface DshPluginStatus {
+  id: DshPluginId
+  packageName: string
+  title: string
+  description: string
+  capabilities: string[]
+  version: string | null
+  installedVersion: string | null
+  state: DshDesktopPluginState | null
+  canInstall: boolean
+  reason: string | null
+  enginesDsh: string | null
+  compatible: boolean
+}
+
+export interface DshDesktopCatalogStatus {
+  state: DshDesktopState
+  desktopVersion: string | null
+  reason: string | null
+  dshRunning: boolean
+  plugins: DshPluginStatus[]
+}

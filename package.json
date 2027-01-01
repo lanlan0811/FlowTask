@@ -1,6 +1,6 @@
 {
   "name": "flowtask",
-  "version": "2.7.13",
+  "version": "2.7.14",
   "private": true,
   "description": "简程 FlowTask - 本地优先的 Vibe Coding 任务调度中心",
   "license": "MIT",
@@ -11,9 +11,9 @@
   "scripts": {
     "dev": "npm run build:packages && npm run dev -w apps/desktop",
     "build": "npm run build:packages && npm run build -w apps/desktop && npm run build:dsh",
-    "build:dsh": "npm run build -w flowtask-brainstorm-dsh",
+    "build:dsh": "npm run build -w flowtask-brainstorm-dsh && npm run build -w flowtask-visualizer-dsh",
     "build:packages": "npm run build -w @flowtask/mobile-contracts && npm run build -w @flowtask/contracts && npm run build -w @flowtask/core && npm run build -w @flowtask/api && npm run build -w @flowtask/mcp-stdio",
-    "typecheck": "npm run build:packages && npm run typecheck -w @flowtask/mobile-contracts && npm run typecheck -w @flowtask/contracts && npm run typecheck -w @flowtask/core && npm run typecheck -w @flowtask/api && npm run typecheck -w @flowtask/mcp-stdio && npm run typecheck -w apps/desktop && npm run typecheck -w flowtask-brainstorm-dsh && npm run typecheck:mobile-contracts",
+    "typecheck": "npm run build:packages && npm run typecheck -w @flowtask/mobile-contracts && npm run typecheck -w @flowtask/contracts && npm run typecheck -w @flowtask/core && npm run typecheck -w @flowtask/api && npm run typecheck -w @flowtask/mcp-stdio && npm run typecheck -w apps/desktop && npm run typecheck -w flowtask-brainstorm-dsh && npm run typecheck -w flowtask-visualizer-dsh && npm run typecheck:mobile-contracts",
     "lint": "eslint . --max-warnings=0",
     "test": "npm run build:packages && cross-env ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run --maxWorkers=4",
     "test:unit": "cross-env ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run",

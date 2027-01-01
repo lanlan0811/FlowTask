@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const e2eDir = path.join(root, 'e2e')
-const expected = 5
+const expected = 6
 const specFiles = fs
   .readdirSync(e2eDir)
   .filter((name) => name.endsWith('.spec.ts'))

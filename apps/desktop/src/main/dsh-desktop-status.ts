@@ -450,10 +450,13 @@ function resolveDefaultDshHome(options: DshDesktopStatusServiceOptions): string 
   return path.join(path.resolve(options.homeDir ?? os.homedir()), '.dsh')
 }
 
-async function pluginManifestFrom(directory: string): Promise<BundledPluginManifest | null> {
+export async function pluginManifestFromDirectory(
+  directory: string,
+  packageName: string
+): Promise<BundledPluginManifest | null> {
   try {
     const row = asRecord(JSON.parse(await readFile(path.join(directory, 'package.json'), 'utf8')))
-    if (!row || row.name !== FLOWTASK_DSH_PACKAGE) return null
+    if (!row || row.name !== packageName) return null
     const version = asNonEmptyString(row.version)
     if (!version || !semver.valid(version)) return null
     const engines = asRecord(row.engines)
@@ -461,6 +464,10 @@ async function pluginManifestFrom(directory: string): Promise<BundledPluginManif
   } catch {
     return null
   }
+}
+
+async function pluginManifestFrom(directory: string): Promise<BundledPluginManifest | null> {
+  return pluginManifestFromDirectory(directory, FLOWTASK_DSH_PACKAGE)
 }
 
 async function readProfileManifest(profileDir: string): Promise<ProfileManifest | 'missing' | 'invalid'> {
@@ -490,22 +497,29 @@ async function readProfileManifest(profileDir: string): Promise<ProfileManifest 
   }
 }
 
-async function installedVersionOf(profileDir: string): Promise<string | null> {
+export async function installedPluginVersion(
+  profileDir: string,
+  packageName: string
+): Promise<string | null> {
   try {
     const manifest = asRecord(
       JSON.parse(
         await readFile(
-          path.join(profileDir, 'node_modules', FLOWTASK_DSH_PACKAGE, 'package.json'),
+          path.join(profileDir, 'node_modules', packageName, 'package.json'),
           'utf8'
         )
       )
     )
-    if (!manifest || manifest.name !== FLOWTASK_DSH_PACKAGE) return null
+    if (!manifest || manifest.name !== packageName) return null
     const version = asNonEmptyString(manifest.version)
     return version && semver.valid(version) ? version : null
   } catch {
     return null
   }
+}
+
+async function installedVersionOf(profileDir: string): Promise<string | null> {
+  return installedPluginVersion(profileDir, FLOWTASK_DSH_PACKAGE)
 }
 
 function statusWithoutPlugin(
@@ -553,6 +567,83 @@ function pluginReason(pluginState: DshDesktopPluginState | null, desktopVersion:
       return '当前 FlowTask 随附的插件不完整，无法安装。请重新安装 FlowTask。'
     default:
       return null
+  }
+}
+
+export interface BundledPluginInspection {
+  version: string | null
+  installedVersion: string | null
+  pluginState: DshDesktopPluginState | null
+  canInstall: boolean
+  reason: string | null
+  enginesDsh: string | null
+  compatible: boolean
+}
+
+/** 在已经解析出的 DSH Desktop 目标上检查一个随包插件，不重复探测进程。 */
+export async function inspectPluginAtTarget(options: {
+  target: DshDesktopTarget
+  pluginDirectory: string
+  packageName: string
+  dshRunning: boolean
+}): Promise<BundledPluginInspection> {
+  const profile = await readProfileManifest(options.target.profileDir)
+  if (profile === 'missing' || profile === 'invalid') {
+    return {
+      version: null,
+      installedVersion: null,
+      pluginState: null,
+      canInstall: false,
+      reason: profile === 'missing'
+        ? '请先启动一次 DSH Desktop，初始化桌面配置后重试。'
+        : 'DSH Desktop 的 profile 清单无法读取，请检查 DSH 或稍后重试。',
+      enginesDsh: null,
+      compatible: false
+    }
+  }
+  const bundled = await pluginManifestFromDirectory(options.pluginDirectory, options.packageName)
+  const installedVersion = await installedPluginVersion(options.target.profileDir, options.packageName)
+  if (!bundled) {
+    return {
+      version: null,
+      installedVersion,
+      pluginState: 'source-missing',
+      canInstall: false,
+      reason: pluginReason('source-missing', options.target.desktopVersion, null, installedVersion),
+      enginesDsh: null,
+      compatible: false
+    }
+  }
+  const dependency = Object.prototype.hasOwnProperty.call(profile.dependencies, options.packageName)
+  const enabled = profile.bundles.includes(options.packageName)
+  let pluginState: DshDesktopPluginState
+  if (!dependency && !enabled && installedVersion === null) pluginState = 'missing'
+  else if (!dependency || installedVersion === null) pluginState = 'broken'
+  else if (!enabled) pluginState = 'disabled'
+  else if (installedVersion !== bundled.version) pluginState = 'outdated'
+  else pluginState = 'current'
+  const dependencySpec = profile.dependencies[options.packageName]
+  const coupledToInstall =
+    pluginState === 'current' &&
+    dependencySpec !== undefined &&
+    dshPluginDependencyIsCoupled(dependencySpec, options.pluginDirectory, options.target.profileDir)
+  if (coupledToInstall) pluginState = 'outdated'
+  const isCompatible = compatible(options.target.desktopVersion, bundled.enginesDsh)
+  if (!isCompatible) pluginState = 'incompatible'
+  const installable =
+    pluginState === 'missing' || pluginState === 'outdated' || pluginState === 'broken'
+  return {
+    version: bundled.version,
+    installedVersion,
+    pluginState,
+    canInstall: installable && !options.dshRunning,
+    reason: installable && options.dshRunning
+      ? '请先完全退出 DSH，再安装或更新插件，避免安装进程占用 DSH 更新。'
+      : coupledToInstall
+        ? 'DSH 插件当前链接到 FlowTask 安装目录；请重新安装以改用 FlowTask 管理的独立副本。'
+        : pluginReason(pluginState, options.target.desktopVersion, bundled.enginesDsh, installedVersion),
+    enginesDsh: bundled.enginesDsh,
+    compatible: isCompatible
   }
 }
 

@@ -48,6 +48,9 @@ const McpConfigPage = lazyRoute(() =>
 const DshPluginPage = lazyRoute(() =>
   import('@/pages/DshPluginPage').then((m) => ({ default: m.DshPluginPage }))
 )
+const DshPluginDetailPage = lazyRoute(() =>
+  import('@/pages/DshPluginDetailPage').then((m) => ({ default: m.DshPluginDetailPage }))
+)
 const NotFoundPage = lazyRoute(() =>
   import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
 )
@@ -135,6 +138,7 @@ function AppShell() {
             <Route path="/logs" element={<LogsPage />} />
             <Route path="/mcp" element={<McpConfigPage />} />
             <Route path="/dsh-plugin" element={<DshPluginPage />} />
+            <Route path="/dsh-plugin/:pluginId" element={<DshPluginDetailPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

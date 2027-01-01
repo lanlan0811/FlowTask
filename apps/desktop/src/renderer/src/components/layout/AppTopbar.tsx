@@ -44,7 +44,7 @@ const SECTIONS = [
   {
     prefix: '/dsh-plugin',
     label: 'DSH 插件',
-    description: '安装 DSH 头脑风暴插件并管理本机配对的 DSH 客户端'
+    description: '选择并安装 DSH 插件，管理头脑风暴画布配对与执行可视化'
   },
   {
     prefix: '/settings',

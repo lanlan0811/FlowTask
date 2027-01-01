@@ -2,9 +2,12 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { FlowTaskError } from '@flowtask/core'
 import type {
+  DshDesktopCatalogStatus,
   DshDesktopPluginState,
   DshDesktopStatus,
-  DshDesktopState
+  DshDesktopState,
+  DshPluginId,
+  DshPluginStatus
 } from '@flowtask/contracts'
 import type { DshDesktopController } from './dsh-desktop-controller'
 
@@ -44,6 +47,35 @@ function pluginVersionFrom(pluginDirectory: string | undefined): string {
     return typeof manifest.version === 'string' ? manifest.version : '0.0.0'
   } catch {
     return '0.0.0'
+  }
+}
+
+function catalogFrom(status: DshDesktopStatus, version: string): DshDesktopCatalogStatus {
+  const plugin = (id: DshPluginId, title: string): DshPluginStatus => ({
+    id,
+    packageName: id === 'brainstorm' ? 'flowtask-brainstorm-dsh' : 'flowtask-visualizer-dsh',
+    title,
+    description: id === 'brainstorm'
+      ? '在 DSH 中打开完整头脑风暴工作台。'
+      : '以 Session 为单位查看 DSH 的实时与历史 AI 执行过程。',
+    capabilities: id === 'brainstorm' ? ['FlowTask 画布桥', '本地配对'] : ['实时执行监控', '历史回放', '只读'],
+    version,
+    installedVersion: status.installedVersion,
+    state: status.pluginState,
+    canInstall: status.canInstall,
+    reason: status.reason,
+    enginesDsh: '^0.4.0-rc.1',
+    compatible: status.pluginState !== 'incompatible'
+  })
+  return {
+    state: status.state,
+    desktopVersion: status.desktopVersion,
+    reason: status.reason,
+    dshRunning: false,
+    plugins: [
+      plugin('brainstorm', 'FlowTask 头脑风暴'),
+      plugin('visualizer', 'DSH Visualizer')
+    ]
   }
 }
 
@@ -104,22 +136,26 @@ export function createDshDesktopTestController(
       return null
   }
 
+  const install = async (): Promise<DshDesktopStatus> => {
+    if (installing) return current
+    if (mode === 'failure-once' && installAttempts === 0) {
+      installAttempts += 1
+      throw new FlowTaskError('STATE_CONFLICT', 'DSH 正在处理其他插件操作，请稍后重试。')
+    }
+    if (current.canInstall) {
+      installing = true
+      await new Promise((resolve) => setTimeout(resolve, 650))
+      installing = false
+      current = currentStatus()
+    }
+    return current
+  }
+
   return {
     status: async () => current,
-    install: async () => {
-      if (installing) return current
-      if (mode === 'failure-once' && installAttempts === 0) {
-        installAttempts += 1
-        throw new FlowTaskError('STATE_CONFLICT', 'DSH 正在处理其他插件操作，请稍后重试。')
-      }
-      if (current.canInstall) {
-        installing = true
-        await new Promise((resolve) => setTimeout(resolve, 650))
-        installing = false
-        current = currentStatus()
-      }
-      return current
-    },
+    install,
+    catalog: async () => catalogFrom(current, bundledVersion),
+    installPlugin: async () => catalogFrom(await install(), bundledVersion),
     cancel: async () => undefined
   }
 }

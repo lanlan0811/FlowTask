@@ -405,6 +405,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     'dsh.info': () => dshInfo(),
     'dsh.desktopStatus': () => dshDesktopController.status(),
     'dsh.installPlugin': () => dshDesktopController.install(),
+    'dsh.desktopPlugins': () => dshDesktopController.catalog(),
+    'dsh.installDesktopPlugin': (input) => dshDesktopController.installPlugin(input.pluginId),
     'dsh.createPairing': () => {
       const bridge = getDshBridge()
       if (!bridge?.endpoint) {

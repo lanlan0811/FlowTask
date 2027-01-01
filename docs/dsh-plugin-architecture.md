@@ -38,3 +38,13 @@ FlowTask 桌面另行启动画布桥回环服务。桥与现有 REST/MCP 服务�
 - 同步的是头脑风暴的持久数据；搜索、筛选、标签页、画布视口、选中项和未提交的表单不跨端共享。
 - 任务详情页不进入 DSH；画布中的任务链接显示为不可跳转。生成任务、定稿、Fork、审阅等画布操作仍通过共享工作台完成。
 - MCP 仍只有 8 个工具，外部 AI 仍只能提议；DSH 插件不注册 Agent Tool。
+
+## 2.7.14：双插件目录与 DSH Visualizer
+
+FlowTask 2.7.14 把桌面端“DSH 插件”页拆成插件选择页与插件详情页，保留原有头脑风暴插件，同时新增第二个随包插件 `flowtask-visualizer-dsh`。
+
+- 选择页展示两个插件的版本、DSH 兼容性、安装状态和操作入口；详情页独立安装/更新/修复，头脑风暴的配对区只保留在头脑风暴详情页。
+- 安装器从插件注册表解析包名和目录，staging 目录按包名隔离；一次只运行一个安装操作。旧 `dsh.desktopStatus()`、`dsh.installPlugin()` 继续作为头脑风暴兼容入口，新界面使用 `dsh.desktopPlugins()` 与 `dsh.installDesktopPlugin({ pluginId })`。
+- 打包资源保留 `resources/dsh-plugin` 给头脑风暴插件，新增 `resources/dsh-visualizer-plugin`。两个插件可同时存在于同一 DSH profile，安装一个不会卸载另一个。
+- Visualizer 的 Host 只读路由、Session 归并、SQLite 兜底与三视图实现见 `docs/dsh-visualizer.md`。
+- 现有头脑风暴插件的版本门槛、画布桥、配对协议、凭据存储和安装由 DSH 官方 CLI 执行的机制不变。

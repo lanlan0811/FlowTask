@@ -1,0 +1,4 @@
+- insert:
+    - id: flowtask-visualizer
+      name: flowtask-visualizer-dsh
+      config: {}

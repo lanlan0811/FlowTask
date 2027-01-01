@@ -7,7 +7,6 @@ import { FlowTaskError } from '@flowtask/core'
 import {
   FLOWTASK_DSH_PACKAGE,
   type DshDesktopContext,
-  type DshDesktopStatusService,
   type DshDesktopTarget
 } from './dsh-desktop-status'
 
@@ -35,14 +34,20 @@ export interface DshCliProcessResult {
 
 export type DshCliRunner = (request: DshCliProcessRequest) => Promise<DshCliProcessResult>
 
+export interface DshInstallerStatusSource {
+  inspect(options?: { fresh?: boolean }): Promise<DshDesktopContext>
+  invalidate(): void
+}
+
 export interface DshDesktopInstallerOptions {
-  status: DshDesktopStatusService
+  status: DshInstallerStatusSource
   pluginDirectory: string
+  packageName?: string
   env?: NodeJS.ProcessEnv
   runner?: DshCliRunner
   timeoutMs?: number
   stagingRoot?: string
-  stagePlugin?: (sourceDirectory: string, stagingRoot: string) => Promise<string>
+  stagePlugin?: (sourceDirectory: string, stagingRoot: string, packageName?: string) => Promise<string>
 }
 
 const ALLOWED_ENV_KEYS = new Set([
@@ -224,7 +229,7 @@ export function buildDshCliEnvironment(
   return environment
 }
 
-function defaultDshPluginStagingRoot(env: NodeJS.ProcessEnv): string {
+export function defaultDshPluginStagingRoot(env: NodeJS.ProcessEnv): string {
   const localAppData = env.LOCALAPPDATA?.trim()
   if (localAppData) return path.join(localAppData, 'FlowTask', 'dsh-plugin')
   if (process.platform === 'win32') {
@@ -261,13 +266,17 @@ async function hashPluginTree(directory: string): Promise<string> {
   return hash.digest('hex')
 }
 
-async function stagedPluginMatches(target: string, sourceHash: string): Promise<boolean> {
+async function stagedPluginMatches(
+  target: string,
+  sourceHash: string,
+  packageName: string
+): Promise<boolean> {
   try {
     const marker = (await readFile(path.join(target, DSH_PLUGIN_STAGE_MARKER), 'utf8')).trim()
     const manifest = JSON.parse(await readFile(path.join(target, 'package.json'), 'utf8')) as {
       name?: unknown
     }
-    return marker === sourceHash && manifest.name === FLOWTASK_DSH_PACKAGE
+    return marker === sourceHash && manifest.name === packageName
   } catch {
     return false
   }
@@ -281,7 +290,8 @@ async function stagedPluginMatches(target: string, sourceHash: string): Promise<
  */
 export async function stageDshPluginDirectory(
   sourceDirectory: string,
-  stagingRoot: string
+  stagingRoot: string,
+  packageName: string = FLOWTASK_DSH_PACKAGE
 ): Promise<string> {
   const source = path.resolve(sourceDirectory)
   const root = path.resolve(stagingRoot)
@@ -289,7 +299,7 @@ export async function stageDshPluginDirectory(
     name?: unknown
     version?: unknown
   }
-  if (manifest.name !== FLOWTASK_DSH_PACKAGE || typeof manifest.version !== 'string' || !manifest.version.trim()) {
+  if (manifest.name !== packageName || typeof manifest.version !== 'string' || !manifest.version.trim()) {
     throw new Error('随包 DSH 插件清单无效')
   }
   const sourceHash = await hashPluginTree(source)
@@ -297,7 +307,7 @@ export async function stageDshPluginDirectory(
   const canonicalName = `${safeVersion}-${sourceHash.slice(0, 16)}`
   await mkdir(root, { recursive: true })
   const canonicalTarget = path.join(root, canonicalName)
-  if (await stagedPluginMatches(canonicalTarget, sourceHash)) return canonicalTarget
+  if (await stagedPluginMatches(canonicalTarget, sourceHash, packageName)) return canonicalTarget
 
   const tempParent = await mkdtemp(path.join(root, '.staging-'))
   const tempPlugin = path.join(tempParent, 'plugin')
@@ -308,7 +318,7 @@ export async function stageDshPluginDirectory(
       await rename(tempPlugin, canonicalTarget)
       return canonicalTarget
     } catch {
-      if (await stagedPluginMatches(canonicalTarget, sourceHash)) return canonicalTarget
+      if (await stagedPluginMatches(canonicalTarget, sourceHash, packageName)) return canonicalTarget
       const fallbackTarget = path.join(root, `${canonicalName}-${randomUUID().slice(0, 8)}`)
       await rename(tempPlugin, fallbackTarget)
       return fallbackTarget
@@ -366,19 +376,21 @@ function installFailureMessage(reason: DshInstallFailureReason): string {
 }
 
 export class DshDesktopInstaller {
-  private readonly status: DshDesktopStatusService
+  private readonly status: DshInstallerStatusSource
   private readonly pluginDirectory: string
+  private readonly packageName: string
   private readonly env: NodeJS.ProcessEnv
   private readonly runner: DshCliRunner
   private readonly timeoutMs: number
   private readonly stagingRoot: string
-  private readonly stagePlugin: (sourceDirectory: string, stagingRoot: string) => Promise<string>
+  private readonly stagePlugin: (sourceDirectory: string, stagingRoot: string, packageName?: string) => Promise<string>
   private active: Promise<DshDesktopContext> | null = null
   private activeController: AbortController | null = null
 
   constructor(options: DshDesktopInstallerOptions) {
     this.status = options.status
     this.pluginDirectory = path.resolve(options.pluginDirectory)
+    this.packageName = options.packageName ?? FLOWTASK_DSH_PACKAGE
     this.env = options.env ?? process.env
     this.runner = options.runner ?? runDshCliProcess
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
@@ -455,7 +467,9 @@ export class DshDesktopInstaller {
     const target = context.target
     let stagedPluginDirectory: string
     try {
-      stagedPluginDirectory = await this.stagePlugin(this.pluginDirectory, this.stagingRoot)
+      stagedPluginDirectory = this.packageName === FLOWTASK_DSH_PACKAGE
+        ? await this.stagePlugin(this.pluginDirectory, this.stagingRoot)
+        : await this.stagePlugin(this.pluginDirectory, this.stagingRoot, this.packageName)
     } catch {
       this.status.invalidate()
       throw installError(

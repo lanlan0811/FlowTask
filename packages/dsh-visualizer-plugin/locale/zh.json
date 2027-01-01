@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH Visualizer",
+    "description": "以 Session 为单位查看 DSH 的实时与历史 AI 执行过程，联动执行树、时间轴和动态流程图。",
+    "detail": "docs/DETAIL.md"
+  }
+}

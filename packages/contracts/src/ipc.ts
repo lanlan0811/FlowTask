@@ -1,8 +1,11 @@
 import { z } from 'zod'
 import {
   DshBridgeRevokeClientInputSchema,
+  DshPluginIdSchema,
   type DshBridgePairingCode,
   type DshBridgePluginInfo,
+  type DshDesktopCatalogStatus,
+  type DshPluginId,
   type DshDesktopStatus
 } from './dsh-bridge'
 import {
@@ -343,6 +346,8 @@ export const IPC_METHOD_INPUT_SCHEMAS = {
   'dsh.info': z.object({}).strict(),
   'dsh.desktopStatus': z.object({}).strict(),
   'dsh.installPlugin': z.object({}).strict(),
+  'dsh.desktopPlugins': z.object({}).strict(),
+  'dsh.installDesktopPlugin': z.object({ pluginId: DshPluginIdSchema }).strict(),
   'dsh.createPairing': z.object({}).strict(),
   'dsh.revokeClient': DshBridgeRevokeClientInputSchema,
   'updater.status': UpdaterStatusInputSchema,
@@ -502,6 +507,8 @@ export interface FlowTaskApi {
     info(): Promise<DshBridgePluginInfo>
     desktopStatus(): Promise<DshDesktopStatus>
     installPlugin(): Promise<DshDesktopStatus>
+    desktopPlugins(): Promise<DshDesktopCatalogStatus>
+    installDesktopPlugin(input: { pluginId: DshPluginId }): Promise<DshDesktopCatalogStatus>
     createPairing(): Promise<DshBridgePairingCode>
     revokeClient(input: DshBridgeRevokeClientInputSchemaInput): Promise<{ revoked: boolean }>
   }
@@ -800,7 +807,15 @@ export const IPC_DOMAINS = {
     'rotateSecurityIdentity'
   ],
   skillDocs: ['get', 'downloadZip'],
-  dsh: ['info', 'desktopStatus', 'installPlugin', 'createPairing', 'revokeClient'],
+  dsh: [
+    'info',
+    'desktopStatus',
+    'installPlugin',
+    'desktopPlugins',
+    'installDesktopPlugin',
+    'createPairing',
+    'revokeClient'
+  ],
   updater: ['status', 'check', 'download', 'install'],
   memory: ['status', 'optimize'],
   backend: ['status', 'retry'],

@@ -147,6 +147,11 @@ function resolveDshPluginPath(): string {
   return path.resolve(app.getAppPath(), '..', '..', 'packages', 'dsh-brainstorm-plugin')
 }
 
+function resolveDshVisualizerPluginPath(): string {
+  if (app.isPackaged) return resourcePath('dsh-visualizer-plugin')
+  return path.resolve(app.getAppPath(), '..', '..', 'packages', 'dsh-visualizer-plugin')
+}
+
 function resolveWallpaperWorkerPath(): string {
   const bundled = path.join(__dirname, 'wallpaper-decode-worker.js')
   if (!app.isPackaged) return bundled
@@ -703,10 +708,16 @@ async function bootstrap(): Promise<void> {
     }
   })
   const dshPluginPath = resolveDshPluginPath()
+  const dshVisualizerPluginPath = resolveDshVisualizerPluginPath()
   const dshDesktopTestController = !app.isPackaged
     ? createDshDesktopTestController(process.env.FLOWTASK_DSH_DESKTOP_TEST_MODE, dshPluginPath)
     : null
-  const dshDesktop = dshDesktopTestController ?? createDshDesktopController(dshPluginPath)
+  const dshDesktop = dshDesktopTestController ?? createDshDesktopController(dshPluginPath, {
+    pluginDirectories: {
+      brainstorm: dshPluginPath,
+      visualizer: dshVisualizerPluginPath
+    }
+  })
   dshDesktopController = dshDesktop
   registerIpcHandlers({
     core,

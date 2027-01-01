@@ -36,6 +36,8 @@ describe('DSH 安装 IPC 契约', () => {
       'info',
       'desktopStatus',
       'installPlugin',
+      'desktopPlugins',
+      'installDesktopPlugin',
       'createPairing',
       'revokeClient'
     ])
