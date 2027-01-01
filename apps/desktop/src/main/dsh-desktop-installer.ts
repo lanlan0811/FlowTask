@@ -333,7 +333,6 @@ export type DshInstallFailureReason =
   | 'DSH_ALREADY_DISABLED'
   | 'DSH_INCOMPATIBLE'
   | 'DSH_SOURCE_MISSING'
-  | 'DSH_RUNNING'
   | 'DSH_INSTALL_TIMEOUT'
   | 'DSH_SPAWN_FAILED'
   | 'DSH_BUSY'
@@ -366,8 +365,6 @@ function installFailureMessage(reason: DshInstallFailureReason): string {
       return 'DSH 正在处理其他插件操作或配置被占用，请稍后重试。'
     case 'DSH_INCOMPATIBLE_INSTALL':
       return 'DSH 拒绝了当前插件，因为版本不兼容。请更新 FlowTask 或 DSH 后重试。'
-    case 'DSH_RUNNING':
-      return 'DSH 正在运行。请先完全退出 DSH，再安装或更新插件，避免占用 DSH 的更新进程。'
     case 'DSH_VERIFY_FAILED':
       return '安装命令已返回，但 DSH 尚未记录正确的插件版本和启用状态。请重新检测后再试。'
     default:
@@ -452,12 +449,6 @@ export class DshDesktopInstaller {
       throw installError(
         'DSH_SOURCE_MISSING',
         context.status.reason ?? '当前 FlowTask 随附插件不完整。'
-      )
-    }
-    if (context.dshRunning) {
-      throw installError(
-        'DSH_RUNNING',
-        context.status.reason ?? installFailureMessage('DSH_RUNNING')
       )
     }
     if (!context.status.canInstall || !context.target) {

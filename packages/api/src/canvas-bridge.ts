@@ -159,6 +159,7 @@ export class CanvasBridgeServer {
   private unsubscribe: (() => void) | null = null
   private heartbeatTimer: NodeJS.Timeout | null = null
   private startedAt: string | null = null
+  private changeRevision = 0
 
   constructor(private readonly options: CanvasBridgeOptions) {
     this.now = options.now ?? Date.now
@@ -340,6 +341,11 @@ export class CanvasBridgeServer {
         this.openStream(request, response, client)
         return
       }
+      if (url.pathname === '/v1/changes' && request.method === 'GET') {
+        this.authenticate(request)
+        sendJson(response, 200, { ok: true, revision: this.changeRevision })
+        return
+      }
       throw new BridgeHttpError(404, 'NOT_FOUND', '画布桥接口不存在')
     } catch (error) {
       sendError(response, error)
@@ -426,6 +432,7 @@ export class CanvasBridgeServer {
   }
 
   private broadcast(event: CanvasBridgeEvent): void {
+    this.changeRevision += 1
     const parsed = CanvasBridgeEventSchema.parse(event)
     const payload = `data: ${JSON.stringify(parsed)}\n\n`
     for (const connection of this.streams) {

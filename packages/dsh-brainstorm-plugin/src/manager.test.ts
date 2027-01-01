@@ -134,4 +134,16 @@ describe('DSH Host 画布管理器', () => {
     await manager.dispose()
     fs.rmSync(dir, { recursive: true, force: true })
   })
+
+  it('dispose 不等待 FlowTask 关闭，也不保留长期请求', async () => {
+    const test = await setup()
+    const { code } = test.server.createPairingCode()
+    await test.manager.pair(code)
+    await waitFor(() => test.manager.status().state === 'online')
+    const started = Date.now()
+    await test.manager.dispose()
+    expect(Date.now() - started).toBeLessThan(1_000)
+    // FlowTask 仍在运行；DSH Host 一侧的轮询和请求已自行结束。
+    expect(test.server.endpoint).not.toBeNull()
+  })
 })

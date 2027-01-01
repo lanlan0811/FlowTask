@@ -334,6 +334,7 @@ function PanelBody() {
             void queryClient.invalidateQueries()
             await refreshStatus()
           }
+          await new Promise((resolve) => setTimeout(resolve, 1500))
         } catch {
           if (stopped) break
           await new Promise((resolve) => setTimeout(resolve, 1500))

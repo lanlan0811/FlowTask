@@ -138,6 +138,7 @@ export class CanvasBridgeManager {
   private seq = 0
   private waiters = new Set<(value: { seq: number; changed: boolean }) => void>()
   private currentAbort: AbortController | null = null
+  private lastRevision: number | null = null
   private sleepWake: (() => void) | null = null
   private started = false
   private monitorPromise: Promise<void> | null = null
@@ -345,57 +346,45 @@ export class CanvasBridgeManager {
       const controller = new AbortController()
       this.currentAbort = controller
       try {
-        const response = await this.fetchImpl(`${discovery.endpoint}/v1/events`, {
-          headers: { authorization: `Bearer ${credential.credential}` },
+        // Short polling replaces the former permanent SSE request. DSH stops
+        // its host before installing an app update; no request may outlive
+        // that stop or keep the host process alive.
+        const response = await this.fetchImpl(`${discovery.endpoint}/v1/changes`, {
+          headers: {
+            authorization: `Bearer ${credential.credential}`,
+            connection: 'close'
+          },
           signal: controller.signal
         })
         if (response.status === 401) {
           await this.revokeLocalCredential('配对已失效，请在 FlowTask 中重新生成配对码并配对')
           continue
         }
-        if (!response.ok || !response.body) throw new Error('events unavailable')
+        if (!response.ok) throw new Error('changes unavailable')
+        const payload = (await response.json()) as { ok?: boolean; revision?: number }
+        if (payload.ok !== true || typeof payload.revision !== 'number') {
+          throw new Error('changes response invalid')
+        }
         this.connected = true
         this.message = null
-        this.notify()
-        await this.consumeEvents(response.body)
+        if (this.lastRevision === null) {
+          this.lastRevision = payload.revision
+        } else if (this.lastRevision !== payload.revision) {
+          this.lastRevision = payload.revision
+          this.seq += 1
+          this.notify()
+        }
       } catch {
         if (this.disposed) break
+        this.connected = false
         if (!controller.signal.aborted) {
           this.message = '无法连接 FlowTask 画布桥，请确认 FlowTask 桌面端正在运行'
           this.notify()
         }
       } finally {
-        this.connected = false
         if (this.currentAbort === controller) this.currentAbort = null
       }
       if (!this.disposed && !controller.signal.aborted) await this.sleep(1500)
-    }
-  }
-
-  private async consumeEvents(body: ReadableStream<Uint8Array>): Promise<void> {
-    const reader = body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    try {
-      for (;;) {
-        const result = await reader.read()
-        if (result.done) break
-        buffer += decoder.decode(result.value, { stream: true })
-        const blocks = buffer.split('\n\n')
-        buffer = blocks.pop() ?? ''
-        for (const block of blocks) {
-          const line = block.split('\n').find((item) => item.startsWith('data: '))
-          if (!line) continue
-          try {
-            JSON.parse(line.slice(6)) as unknown
-            this.notify()
-          } catch {
-            // 非法事件不放大为状态变更
-          }
-        }
-      }
-    } finally {
-      reader.releaseLock()
     }
   }
 

@@ -153,6 +153,12 @@ async function main(): Promise<void> {
 
   const transport = new StdioServerTransport()
   await server.connect(transport)
+  // DSH owns this child over stdio. When DSH closes the pipe during app
+  // shutdown/update, exit explicitly so an idle bridge cannot keep the parent
+  // host waiting for its children.
+  const exitOnParentClose = (): void => process.exit(0)
+  process.stdin.once('end', exitOnParentClose)
+  process.stdin.once('close', exitOnParentClose)
 }
 
 main().catch((error: unknown) => {

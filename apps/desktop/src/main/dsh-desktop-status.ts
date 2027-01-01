@@ -636,10 +636,8 @@ export async function inspectPluginAtTarget(options: {
     version: bundled.version,
     installedVersion,
     pluginState,
-    canInstall: installable && !options.dshRunning,
-    reason: installable && options.dshRunning
-      ? '请先完全退出 DSH，再安装或更新插件，避免安装进程占用 DSH 更新。'
-      : coupledToInstall
+    canInstall: installable,
+    reason: coupledToInstall
         ? 'DSH 插件当前链接到 FlowTask 安装目录；请重新安装以改用 FlowTask 管理的独立副本。'
         : pluginReason(pluginState, options.target.desktopVersion, bundled.enginesDsh, installedVersion),
     enginesDsh: bundled.enginesDsh,
@@ -829,11 +827,8 @@ export class DshDesktopStatusService {
         desktopVersion: target.desktopVersion,
         installedVersion,
         pluginState,
-        canInstall: installable && !dshRunning,
-        reason:
-          installable && dshRunning
-            ? '请先完全退出 DSH，再安装或更新插件，避免安装进程占用 DSH 更新。'
-            : coupledToInstall
+        canInstall: installable,
+        reason: coupledToInstall
               ? 'DSH 插件当前链接到 FlowTask 安装目录；请重新安装以改用 FlowTask 管理的独立副本。'
               : pluginReason(pluginState, target.desktopVersion, bundled.enginesDsh, installedVersion)
       },

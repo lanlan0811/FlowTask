@@ -195,16 +195,13 @@ describe('DSH 一键安装编排', () => {
     expect(runner).not.toHaveBeenCalled()
   })
 
-  it('DSH 仍在运行时不启动同名的第二个 DSH 安装进程', async () => {
+  it('DSH 仍在运行时仍允许通过官方 CLI 更新插件', async () => {
     const running = readyContext('missing')
     running.dshRunning = true
-    running.status.canInstall = false
-    running.status.reason = '请先完全退出 DSH，再安装或更新插件。'
-    const runner = vi.fn<DshCliRunner>()
-    const error = await errorOf(installerWith(statusOf(running), runner).install())
-    expect(reasonOf(error)).toBe('DSH_RUNNING')
-    expect(error.message).toContain('完全退出 DSH')
-    expect(runner).not.toHaveBeenCalled()
+    const runner = vi.fn<DshCliRunner>(async () => success)
+    const context = await installerWith(statusOf(running, readyContext('current')), runner).install()
+    expect(context.status.pluginState).toBe('current')
+    expect(runner).toHaveBeenCalledTimes(1)
   })
 
   it('缺失或旧版通过 DSH Desktop 官方 CLI 安装，按已核对的目标和环境调用', async () => {

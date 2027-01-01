@@ -6,7 +6,7 @@ import {
   type BridgeCredentialStore
 } from './manager'
 
-const PLUGIN_VERSION = '2.7.15'
+const PLUGIN_VERSION = '2.7.16'
 const BODY_LIMIT = 1024 * 1024
 const API_PREFIX = '/flowtask-brainstorm/api'
 
@@ -96,7 +96,7 @@ export function apply(ctx: PluginContext): void {
           }
           if (request.method === 'GET' && relative === '/notifications') {
             const since = Number(url.searchParams.get('since') ?? '0')
-            const result = await manager.waitForChange(Number.isSafeInteger(since) ? since : 0, 15_000)
+            const result = await manager.waitForChange(Number.isSafeInteger(since) ? since : 0, 1_000)
             if (!disposed) sendJson(response, 200, { ok: true, ...result })
             return
           }

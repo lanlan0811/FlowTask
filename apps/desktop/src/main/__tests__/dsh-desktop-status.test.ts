@@ -248,7 +248,7 @@ describe('DSH Desktop 目标发现与只读状态', () => {
     expect(status.reason).toContain('未检测到')
   })
 
-  it('优先使用运行中 Host 的安装与 profile，但运行期间不启动插件安装进程', async () => {
+  it('优先使用运行中 Host 的安装与 profile，运行期间仍允许安装插件', async () => {
     const fixture = await createFixture()
     await createProfile(fixture)
     const context = await serviceOf(fixture, {
@@ -259,9 +259,9 @@ describe('DSH Desktop 目标发现与只读状态', () => {
       state: 'ready',
       desktopVersion: '0.3.0-rc.4',
       pluginState: 'missing',
-      canInstall: false
+      canInstall: true
     })
-    expect(context.status.reason).toContain('完全退出 DSH')
+    expect(context.status.reason).not.toContain('完全退出 DSH')
     expect(context.dshRunning).toBe(true)
     expect(context.target?.source).toBe('running')
     expect(context.target?.profileDir).toBe(fixture.profileDir)
