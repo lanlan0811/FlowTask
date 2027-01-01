@@ -1,6 +1,6 @@
 {
   "name": "flowtask-visualizer-dsh",
-  "version": "2.7.14",
+  "version": "2.7.15",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -18,9 +18,6 @@
     "cordis.patch.yml",
     "package.json"
   ],
-  "engines": {
-    "dsh": "^0.4.0-rc.1"
-  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

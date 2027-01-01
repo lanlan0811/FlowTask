@@ -310,9 +310,7 @@ export function DshPluginDetailPage() {
             {isBrainstorm
               ? '当前插件提供完整画布并只同步头脑风暴数据。'
               : '当前插件只读展示执行过程，不写入 Session、不执行工具或模型。'}
-            {plugin?.enginesDsh
-              ? `需 DSH ${plugin.enginesDsh} 与当前 FlowTask 同机运行；`
-              : '不声明 DSH 版本范围，由 DSH 在安装和加载时自行判定；'}
+            插件不设置 DSH 版本门槛，兼容性与加载由 DSH 安装时自行判定；
             插件版本与 FlowTask 安装包一致。
           </p>
         </section>

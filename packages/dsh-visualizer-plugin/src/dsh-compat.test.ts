@@ -9,6 +9,7 @@ const pluginPackage = JSON.parse(
 ) as {
   version: string
   engines?: Record<string, string>
+  peerDependencies?: Record<string, string>
   dsh?: { client?: { platform?: string; immediately?: boolean; inject?: string[] } }
 }
 
@@ -17,8 +18,12 @@ function read(file: string): string {
 }
 
 describe('DSH Visualizer 兼容契约', () => {
-  it('声明当前 DSH 0.4 兼容范围，不伪装成无版本门槛插件', () => {
-    expect(pluginPackage.engines?.dsh).toBe('^0.4.0-rc.1')
+  it('不声明 engines.dsh 或任何 DSH peer 版本范围', () => {
+    expect(pluginPackage.engines).toBeUndefined()
+    const peers = Object.keys(pluginPackage.peerDependencies ?? {}).filter(
+      (name) => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-')
+    )
+    expect(peers).toEqual([])
   })
 
   it('只声明 Web 动态客户端并使用空的外部 UI 包注入列表', () => {

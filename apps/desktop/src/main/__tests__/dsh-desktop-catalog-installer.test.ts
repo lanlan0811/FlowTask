@@ -50,7 +50,7 @@ function status(current: boolean): DshDesktopCatalogStatus {
         state: current ? 'current' : 'missing',
         canInstall: !current,
         reason: current ? '已安装并启用。' : '尚未安装到 DSH。',
-        enginesDsh: '^0.4.0-rc.1',
+        enginesDsh: null,
         compatible: true
       }
     ]

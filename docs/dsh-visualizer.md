@@ -2,6 +2,8 @@
 
 DSH Visualizer 是 FlowTask 随包分发的第二个 DSH 插件（包名 `flowtask-visualizer-dsh`），在 DSH 内以 Session 为单位展示实时与历史 AI 执行过程。它只读，不写入 Session、不执行工具、不调用模型。
 
+插件不声明 `engines.dsh`，也没有 DSH peerDependencies 版本范围；兼容性与加载由 DSH 在安装时自行判定。
+
 ## 单一执行模型
 
 插件把两条输入归并成一份规范化模型，而不是两条执行记录：

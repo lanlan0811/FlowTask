@@ -28,8 +28,7 @@ async function fixture() {
   })
   await writeJson(path.join(visualizerDirectory, 'package.json'), {
     name: 'flowtask-visualizer-dsh',
-    version: '2.7.13',
-    engines: { dsh: '^0.4.0-rc.1' }
+    version: '2.7.13'
   })
   await writeJson(path.join(profileDir, 'node_modules', 'flowtask-brainstorm-dsh', 'package.json'), {
     name: 'flowtask-brainstorm-dsh',
@@ -90,7 +89,7 @@ describe('DSH 多插件目录状态', () => {
     expect(visualizer?.state).toBe('missing')
     expect(visualizer?.canInstall).toBe(true)
     expect(visualizer?.compatible).toBe(true)
-    expect(visualizer?.enginesDsh).toBe('^0.4.0-rc.1')
+    expect(visualizer?.enginesDsh).toBeNull()
   })
 
   it('加入 Visualizer 的 DSH 记录后独立变为已安装', async () => {

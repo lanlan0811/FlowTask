@@ -130,10 +130,8 @@ export function DshPluginPage() {
                     <dd className="mt-0.5 font-medium">{plugin.version ?? '—'}</dd>
                   </div>
                   <div>
-                    <dt className="ft-muted">DSH 兼容性</dt>
-                    <dd className={`mt-0.5 font-medium ${stateTone(plugin)}`}>
-                      {plugin.enginesDsh ?? '未声明范围'}
-                    </dd>
+                    <dt className="ft-muted">安装校验</dt>
+                    <dd className="mt-0.5 font-medium">由 DSH 安装时判定</dd>
                   </div>
                 </dl>
                 <p className={`mt-4 text-xs ${stateTone(plugin)}`}>

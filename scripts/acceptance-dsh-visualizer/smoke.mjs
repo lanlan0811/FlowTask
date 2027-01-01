@@ -5,7 +5,8 @@ import { spawn, spawnSync } from 'node:child_process'
 import { chromium } from '@playwright/test'
 
 const root = process.cwd()
-const evidence = path.join(root, '.dsh', 'evidence', 'v2.7.14', 'visualizer-smoke')
+const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
+const evidence = path.join(root, '.dsh', 'evidence', `v${version}`, 'visualizer-smoke')
 const runDir = path.join(evidence, 'run')
 const templateHome =
   process.env.DSH_TEMPLATE_HOME ||

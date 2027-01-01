@@ -64,7 +64,7 @@ function catalogFrom(status: DshDesktopStatus, version: string): DshDesktopCatal
     state: status.pluginState,
     canInstall: status.canInstall,
     reason: status.reason,
-    enginesDsh: '^0.4.0-rc.1',
+    enginesDsh: null,
     compatible: status.pluginState !== 'incompatible'
   })
   return {

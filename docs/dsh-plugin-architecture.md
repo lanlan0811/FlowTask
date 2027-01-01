@@ -48,3 +48,12 @@ FlowTask 2.7.14 把桌面端“DSH 插件”页拆成插件选择页与插件详
 - 打包资源保留 `resources/dsh-plugin` 给头脑风暴插件，新增 `resources/dsh-visualizer-plugin`。两个插件可同时存在于同一 DSH profile，安装一个不会卸载另一个。
 - Visualizer 的 Host 只读路由、Session 归并、SQLite 兜底与三视图实现见 `docs/dsh-visualizer.md`。
 - 现有头脑风暴插件的版本门槛、画布桥、配对协议、凭据存储和安装由 DSH 官方 CLI 执行的机制不变。
+
+## 2.7.15：移除 DSH 插件版本声明
+
+2.7.14 发布后发现 DSH Visualizer 的清单仍带有 `engines.dsh`，插件选择页也继续展示 DSH 版本范围。2.7.15 做以下修正：
+
+- 删除 `flowtask-visualizer-dsh` 的 `engines.dsh`；两个 FlowTask DSH 插件都不再声明 `engines.dsh` 或 `@deepseek-ai/dsh*` peerDependencies 版本范围。
+- 插件选择页移除“DSH 兼容性”版本范围字段，改为说明兼容性与加载由 DSH 安装时自行判定。
+- 插件详情页不再显示版本门槛；安装、更新、修复、配对与只读执行可视化流程不变。
+- 安装器对清单中可能存在的版本范围仍保持通用兼容，但 FlowTask 随包插件不再产生这类声明。

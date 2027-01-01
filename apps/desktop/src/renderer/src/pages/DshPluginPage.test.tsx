@@ -35,7 +35,7 @@ function plugin(
     state: 'missing',
     canInstall: true,
     reason: '尚未安装到 DSH。',
-    enginesDsh: '^0.4.0-rc.1',
+    enginesDsh: null,
     compatible: true,
     ...overrides
   }
@@ -108,10 +108,13 @@ describe('DSH 插件选择与详情', () => {
     mount()
     expect(await screen.findByTestId('dsh-plugin-card-brainstorm')).toBeTruthy()
     expect(screen.getByTestId('dsh-plugin-card-visualizer')).toBeTruthy()
+    expect(screen.queryByText('DSH 兼容性')).toBeNull()
+    expect(screen.queryByText('未声明范围')).toBeNull()
     await user.click(screen.getByTestId('dsh-plugin-open-visualizer'))
     expect(await screen.findByTestId('dsh-plugin-detail')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'DSH Visualizer' })).toBeTruthy()
     expect(screen.queryByText('配对 DSH 插件')).toBeNull()
+    expect(screen.queryByText(/需 DSH/)).toBeNull()
     await user.click(screen.getByTestId('dsh-plugin-back'))
     expect(await screen.findByTestId('dsh-plugin-catalog')).toBeTruthy()
   })
