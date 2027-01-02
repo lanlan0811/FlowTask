@@ -32,7 +32,7 @@ describe('artifact resource resolver', () => {
     fs.writeFileSync(path.join(cwd, 'src', 'a.ts'), 'export {}', 'utf8')
     const resolved = await resolveAuthorizedPath(cwd, 'src/a.ts')
     expect(resolved.relativePath).toBe('src/a.ts')
-    expect(resolved.absolutePath).toBe(fs.realpathSync(path.join(cwd, 'src', 'a.ts')))
+    expect(resolved.absolutePath).toBe(fs.realpathSync.native(path.join(cwd, 'src', 'a.ts')))
   })
 
   it('拒绝上级穿越、目录外绝对路径、设备路径和备用数据流', async () => {
