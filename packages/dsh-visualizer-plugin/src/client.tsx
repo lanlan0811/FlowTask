@@ -79,6 +79,7 @@ import type {
   SessionSummary
 } from './protocol'
 import { STYLES } from './styles'
+import { ArtifactCenter, RelatedArtifacts } from './artifact/client'
 
 const API_ROOT = '/flowtask-visualizer/api'
 const NODE_TYPES: NodeTypes = {
@@ -544,10 +545,16 @@ function SessionNavigator({
 
 function Inspector({
   node,
-  onClose
+  onClose,
+  sessionId,
+  cursorSeq,
+  onOpenArtifact
 }: {
   node: ExecutionNode | null
   onClose: () => void
+  sessionId: string
+  cursorSeq: number | null
+  onOpenArtifact: (id: string) => void
 }) {
   if (!node) {
     return (
@@ -620,6 +627,13 @@ function Inspector({
           <div><dt>结束</dt><dd>{formatTime(node.endedAt)}</dd></div>
           <div><dt>耗时</dt><dd>{formatDuration(node.startedAt, node.endedAt)}</dd></div>
         </dl>
+        <RelatedArtifacts
+          sessionId={sessionId}
+          callId={node.callId}
+          seqs={node.seqs}
+          cursorSeq={cursorSeq}
+          onOpenArtifact={onOpenArtifact}
+        />
         {node.error ? (
           <section className="ftv-detail-block ftv-detail-block--error">
             <div className="ftv-detail-block__head">
@@ -906,6 +920,9 @@ function App() {
   const [sessionError, setSessionError] = useState<string | null>(null)
   const [connection, setConnection] = useState<ConnectionState>('connecting')
   const [view, setView] = useState<ViewMode>('flow')
+  const [surface, setSurface] = useState<'execution' | 'artifacts'>('execution')
+  const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(null)
+  const [artifactTick, setArtifactTick] = useState(0)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [cursorSeq, setCursorSeq] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -962,6 +979,9 @@ function App() {
     setCursorSeq(null)
     setPlaying(false)
     setSelectedNodeId(null)
+    setSelectedArtifactId(null)
+    setArtifactTick(0)
+    setSurface('execution')
     setTurnFilter('all')
     setQuery('')
     setKindFilter('all')
@@ -1030,7 +1050,10 @@ function App() {
                   await reader.cancel().catch(() => undefined)
                   break
                 }
+              } else if (message.type === 'artifact') {
+                setArtifactTick((value) => value + 1)
               } else if (message.type === 'resync') {
+                setArtifactTick((value) => value + 1)
                 const next = await fetchJson<SessionSnapshot>(
                   `/sessions/${encodeURIComponent(selectedId)}`,
                   abort.signal
@@ -1145,6 +1168,24 @@ function App() {
   const selectNode = (id: string) => {
     setSelectedNodeId(id)
     setInspectorOpen(true)
+  }
+
+  const jumpToArtifactSource = (seq: number | undefined, toolCallId?: string) => {
+    const node = allNodes.find((item) =>
+      (toolCallId && item.callId === toolCallId) ||
+      (seq !== undefined && (item.anchorSeq === seq || item.seqs?.includes(seq)))
+    )
+    if (node) {
+      setSelectedNodeId(node.id)
+      setInspectorOpen(true)
+    }
+    setSurface('execution')
+  }
+
+  const openArtifact = (id: string) => {
+    setSelectedArtifactId(id)
+    setSurface('artifacts')
+    setInspectorOpen(false)
   }
 
   const step = (direction: -1 | 1) => {
@@ -1280,6 +1321,28 @@ function App() {
                     </div>
                   </div>
                   <div className="ftv-session-head__actions">
+                    <div className="ftv-segmented ftv-surface-switch" role="tablist" aria-label="Session 观察层">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={surface === 'execution'}
+                        className={surface === 'execution' ? 'is-active' : undefined}
+                        onClick={() => setSurface('execution')}
+                      >
+                        <Workflow size={13} />
+                        Execution
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={surface === 'artifacts'}
+                        className={surface === 'artifacts' ? 'is-active' : undefined}
+                        onClick={() => setSurface('artifacts')}
+                      >
+                        <Boxes size={13} />
+                        Artifacts
+                      </button>
+                    </div>
                     {session.live && cursorSeq !== null ? (
                       <button type="button" className="ftv-btn ftv-btn--primary" onClick={() => { setCursorSeq(null); setPlaying(false) }}>
                         <Radio size={13} />
@@ -1325,6 +1388,8 @@ function App() {
                 </div>
               ) : null}
 
+              {surface === 'execution' ? (
+                <>
               <div className="ftv-toolbar">
                 <div className="ftv-toolbar__views">
                   <span className="ftv-toolbar__label">视图</span>
@@ -1427,6 +1492,17 @@ function App() {
                   ) : null}
                 </div>
               </section>
+                </>
+              ) : (
+                <ArtifactCenter
+                  sessionId={session.session.id}
+                  cursorSeq={cursorSeq}
+                  selectedArtifactId={selectedArtifactId}
+                  artifactTick={artifactTick}
+                  onSelectArtifact={setSelectedArtifactId}
+                  onJumpToEvent={jumpToArtifactSource}
+                />
+              )}
 
               <div className="ftv-playback">
                 <div className="ftv-playback__label">
@@ -1490,7 +1566,15 @@ function App() {
           ) : null}
         </main>
 
-        {inspectorOpen ? <Inspector node={selectedNode} onClose={() => setInspectorOpen(false)} /> : null}
+        {inspectorOpen ? (
+          <Inspector
+            node={selectedNode}
+            onClose={() => setInspectorOpen(false)}
+            sessionId={session?.session.id ?? selectedId ?? ''}
+            cursorSeq={cursorSeq}
+            onOpenArtifact={openArtifact}
+          />
+        ) : null}
       </div>
     </div>
   )
