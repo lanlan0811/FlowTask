@@ -9,8 +9,13 @@ import {
   DEFAULT_PREVIEW_PDF_MAX_BYTES,
   DEFAULT_PREVIEW_TEXT_MAX_BYTES
 } from './artifact/artifact-store'
+import { ArtifactApi } from './artifact/artifact-api'
 import { ArtifactIndexer } from './artifact/engine'
-import type { ArtifactCapabilities } from './artifact/types'
+import {
+  ArtifactPreviewService,
+  type ArtifactReadContext
+} from './artifact/preview'
+import type { ArtifactCapabilities, ArtifactNotification } from './artifact/types'
 import type {
   AgentLike,
   AssistantStreamFrameLike,
@@ -96,6 +101,8 @@ export class VisualizerService {
   private readonly pluginVersion: string
   private readonly artifactStore: ArtifactStore | null
   private readonly artifactIndexer: ArtifactIndexer | null
+  private readonly artifactPreview: ArtifactPreviewService | null
+  private readonly artifactApi: ArtifactApi | null
   private readonly artifactUnavailableReason: string | undefined
   private readonly models = new Map<string, SessionModel>()
   private readonly loading = new Map<string, Promise<SessionModel>>()
@@ -142,7 +149,29 @@ export class VisualizerService {
     this.artifactStore = artifactStore
     this.artifactUnavailableReason = artifactUnavailableReason
     this.artifactIndexer = artifactStore
-      ? new ArtifactIndexer({ store: artifactStore, now: this.now })
+      ? new ArtifactIndexer({
+          store: artifactStore,
+          now: this.now,
+          onChange: (notification) => this.publishArtifactNotification(notification)
+        })
+      : null
+    this.artifactPreview = artifactStore
+      ? new ArtifactPreviewService({
+          store: artifactStore,
+          getContext: (sessionId) => this.artifactContext(sessionId)
+        })
+      : null
+    this.artifactApi = artifactStore && this.artifactIndexer && this.artifactPreview
+      ? new ArtifactApi({
+          store: artifactStore,
+          indexer: this.artifactIndexer,
+          preview: this.artifactPreview,
+          ensureSession: async (sessionId) => {
+            await this.ensureLoaded(sessionId)
+            await this.artifactIndexer?.drain(sessionId)
+          },
+          getContext: (sessionId) => this.artifactContext(sessionId)
+        })
       : null
   }
 
@@ -178,6 +207,26 @@ export class VisualizerService {
       ...(this.artifactUnavailableReason
         ? { unavailableReason: this.artifactUnavailableReason }
         : { unavailableReason: 'Artifact 存储不可用' })
+    }
+  }
+
+  private async artifactContext(sessionId: string): Promise<ArtifactReadContext> {
+    const model = await this.ensureLoaded(sessionId)
+    const snapshot = model.snapshot()
+    const native = snapshot.source === 'native'
+    return {
+      native,
+      ...(native && snapshot.session.cwd ? { cwd: snapshot.session.cwd } : {}),
+      ...(snapshot.session.parentSessionId ? { parentSessionId: snapshot.session.parentSessionId } : {})
+    }
+  }
+
+  private publishArtifactNotification(notification: ArtifactNotification): void {
+    const subscribers = this.subscribers.get(notification.sessionId)
+    if (!subscribers) return
+    for (const subscriber of subscribers) {
+      if (!subscriber.ready) continue
+      sendStreamMessage(subscriber.response, { type: 'artifact', notification })
     }
   }
 
@@ -734,6 +783,18 @@ export class VisualizerService {
       }
       if (relative === '/catalog') {
         sendJson(response, 200, await this.getCatalog())
+        return
+      }
+      if (relative.startsWith('/artifacts')) {
+        if (!this.artifactApi) {
+          sendJson(response, 503, {
+            ok: false,
+            code: 'artifacts_unavailable',
+            error: this.artifactUnavailableReason ?? 'Artifact Center 存储不可用'
+          })
+          return
+        }
+        await this.artifactApi.handle(relative, url, request, response)
         return
       }
       const sessionMatch = /^\/sessions\/([^/]+)(\/stream)?$/.exec(relative)

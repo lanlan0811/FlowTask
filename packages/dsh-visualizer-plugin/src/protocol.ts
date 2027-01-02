@@ -1,3 +1,5 @@
+import type { ArtifactNotification } from './artifact/types'
+
 export type JsonValue =
   | null
   | boolean
@@ -140,6 +142,7 @@ export interface SessionCatalog {
 export type SessionStreamMessage =
   | { type: 'snapshot'; snapshot: SessionSnapshot }
   | { type: 'delta'; delta: SessionDelta }
+  | { type: 'artifact'; notification: ArtifactNotification }
   | { type: 'resync'; reason: string }
   | { type: 'heartbeat'; at: number }
 

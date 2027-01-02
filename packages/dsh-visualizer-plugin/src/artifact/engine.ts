@@ -129,6 +129,12 @@ export class ArtifactIndexer {
     return this.enqueue(sessionId, () => this.runLive(sessionId, event, context))
   }
 
+  revalidate(sessionId: string, artifactId: string, context: ArtifactSessionContext): Promise<void> {
+    this.deleted.delete(sessionId)
+    this.contexts.set(sessionId, context)
+    return this.enqueue(sessionId, () => this.observeCurrent(sessionId, artifactId, context))
+  }
+
   onSessionDeleted(sessionId: string): void {
     this.deleted.add(sessionId)
     this.pending.delete(sessionId)
