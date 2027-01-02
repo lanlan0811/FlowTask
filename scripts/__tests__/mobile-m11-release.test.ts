@@ -91,7 +91,7 @@ describe('M12 1.2.2 版本与发布配置冻结', () => {
 		expect(releaseNotes).not.toMatch(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
 	})
 
-	it('README 与移动端设计/架构/安全/API 当前基线已更新，历史 1.0.0 发布记录保持原样', () => {
+	it('README 与移动端设计/架构/安全/API 当前基线已更新', () => {
 		expect(read('apps/mobile/README.md')).toContain('versionName=1.2.2')
 		expect(read('apps/mobile/README.md')).toContain('versionCode=1020299')
 		expect(read('docs/mobile/FlowTask_Mobile_UI_UX_Design_Liquid_Glass.md')).toContain('Operational Glass 2.0')
@@ -102,9 +102,6 @@ describe('M12 1.2.2 版本与发布配置冻结', () => {
 		expect(read('docs/mobile/security.md')).toContain('mobile-v1.2.2')
 		expect(read('docs/mobile/api.md')).toContain('Android 1.2.2')
 		expect(read('docs/mobile/api.md')).toContain('versionName=1.2.2')
-		const historical = read('docs/mobile/m6-1.0.0-release.md')
-		expect(historical).toContain('Android 1.0.0 发布记录')
-		expect(historical).toContain('mobile-v1.0.0')
 	})
 
 	it('发布配置检查脚本接受当前 1.2.2 配置并包含工作流/权限/组件/图标防漂移校验', () => {

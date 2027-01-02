@@ -63,13 +63,9 @@ apps/mobile/
 - [1.2.2 发布说明](../../release/release-app-1.2.2.md)
 - [1.2.1 发布说明](../../release/release-app-1.2.1.md)
 - [1.2.0 发布说明](../../release/release-app-1.2.0.md)
-- [1.2.0 开发与自动化验收记录](../../docs/mobile/m12-06-development-acceptance.md)
-- [1.2.2 真机验收与发布记录](../../docs/mobile/m12-07-real-device-acceptance.md)
 - [1.1.0 发布说明](../../release/release-app-1.1.0.md)
-- [1.1.0 发布记录与真机未验证边界](../../docs/mobile/m11-1.1.0-release.md)
-- [1.0.0 发布记录与真机未验证边界](../../docs/mobile/m6-1.0.0-release.md)
-- [M5-01 安全与完整回归记录](../../docs/mobile/m5-01-regression.md)
-- [M1-06 原生安全边界实现记录](../../docs/mobile/m1-native-boundary.md)
+
+移动端各阶段开发、真机验收与发布记录已从版本库移除，仅保存在本机隔离目录，不随仓库分发。
 
 ## 开发约束
 
@@ -77,7 +73,7 @@ apps/mobile/
 - 图标使用项目内 SVG 资产，不使用 emoji 作为图标；需要原生 PNG 资源时，从同一 SVG 源导出。
 - 所有业务读写通过 Mobile Gateway 和桌面端 Core 服务完成；移动端不得直接访问 SQLite、Electron IPC 或 MCP。
 - 移动端凭证不得出现在 `uni.setStorage`、普通文件、日志、崩溃报告或系统备份中。
-- `uni_modules/flowtask-native` 已提供固定 CA 的 HTTPS/WSS 边界、Keystore 保险库与 Glass 策略接口（见上述实现记录，并已在 API34 实体机和 API32 模拟器完成自检）。
-- 正式页面只调用 `services/native-runtime.ts`；页面状态不包含 Token，凭证只经 Keystore 保险库读写，固定 CA 网络出口只允许私有 IPv4、HTTPS 与白名单路径。M1-07 的真机配对全链路验收记录在 M1 收口文档中维护。
-- M1-07 的实现、自动化、签名测试包与实体机验收见 [M1-07 验收记录](../../docs/mobile/m1-pairing-and-acceptance.md)。
+- `uni_modules/flowtask-native` 已提供固定 CA 的 HTTPS/WSS 边界、Keystore 保险库与 Glass 策略接口（见 [原生安全插件说明](uni_modules/flowtask-native/README.md)，并已在 API34 实体机和 API32 模拟器完成自检）。
+- 正式页面只调用 `services/native-runtime.ts`；页面状态不包含 Token，凭证只经 Keystore 保险库读写，固定 CA 网络出口只允许私有 IPv4、HTTPS 与白名单路径。M1-07 的真机配对全链路已完成验收，详细记录已从版本库移除。
+- M1-07 的实现与自动化约束见 [原生安全插件说明](uni_modules/flowtask-native/README.md)。
 - `/mobile/v1` 的 API 版本/路径、能力目录、错误码、DTO 类型、分页/幂等/修订语义与运行时校验器的唯一来源是 [packages/mobile-contracts](../../packages/mobile-contracts/README.md)。`contracts/mobile-contracts.ts` 只是其逐字节镜像，禁止手工修改；修改契约后在仓库根目录运行 `npm run sync:mobile-contracts`，并用 `npm run typecheck:mobile-contracts` 与 `npm run check:mobile-contracts` 验证手机端消费者类型、镜像一致性和文档漂移。

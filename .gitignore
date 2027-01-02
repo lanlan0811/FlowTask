@@ -64,3 +64,6 @@ flowtask-v2.db*
 
 # Electron build data
 apps/desktop/.electron-data/
+
+# Local-only mobile acceptance records
+/local-archive/mobile-docs/
