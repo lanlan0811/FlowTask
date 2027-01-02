@@ -109,6 +109,7 @@ export class VisualizerStore {
   private readonly maxBytes: number
   private readonly now: () => number
   private readonly filePath: string
+  private pruneHook?: (maxBytes: number) => void
 
   private constructor(
     db: DatabaseSync,
@@ -128,6 +129,14 @@ export class VisualizerStore {
     this.db.prepare(
       'INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)'
     ).run(1, this.now())
+  }
+
+  get database(): DatabaseSync {
+    return this.db
+  }
+
+  setPruneHook(hook: ((maxBytes: number) => void) | undefined): void {
+    this.pruneHook = hook
   }
 
   static async open(
@@ -338,6 +347,7 @@ export class VisualizerStore {
 
   private prune(): void {
     if (this.maxBytes <= 0) return
+    this.pruneHook?.(this.maxBytes)
     let size: number
     try {
       size = fs.statSync(this.filePath).size
