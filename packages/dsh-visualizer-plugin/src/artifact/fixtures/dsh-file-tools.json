@@ -1,0 +1,90 @@
+{
+  "runtimeVersion": "0.4.0-rc.1",
+  "session": {
+    "id": "artifact-contract-fixture",
+    "cwd": "D:/artifact-fixture"
+  },
+  "events": [
+    {
+      "type": "tool/call",
+      "seq": 10,
+      "time": 1767350000000,
+      "data": {
+        "turn": 1,
+        "step": 1,
+        "callId": "call-write-1",
+        "name": "write",
+        "arguments": "{\"file_path\":\"notes/plan.md\",\"content\":\"# Plan\\n\"}"
+      }
+    },
+    {
+      "type": "tool/result",
+      "seq": 11,
+      "time": 1767350000100,
+      "data": {
+        "turn": 1,
+        "step": 1,
+        "message": {
+          "role": "tool",
+          "toolCallId": "call-write-1",
+          "content": [{ "type": "text", "text": "Wrote notes/plan.md" }],
+          "source": { "kind": "tool", "callId": "call-write-1" }
+        }
+      }
+    },
+    {
+      "type": "tool/call",
+      "seq": 12,
+      "time": 1767350000200,
+      "data": {
+        "turn": 1,
+        "step": 1,
+        "callId": "call-edit-1",
+        "name": "edit",
+        "arguments": "{\"file_path\":\"notes/plan.md\",\"old_string\":\"# Plan\",\"new_string\":\"# Plan v2\"}"
+      }
+    },
+    {
+      "type": "tool/result",
+      "seq": 13,
+      "time": 1767350000300,
+      "data": {
+        "turn": 1,
+        "step": 1,
+        "message": {
+          "role": "tool",
+          "toolCallId": "call-edit-1",
+          "content": [{ "type": "text", "text": "Edited notes/plan.md" }],
+          "source": { "kind": "tool", "callId": "call-edit-1" }
+        }
+      }
+    },
+    {
+      "type": "tool/call",
+      "seq": 14,
+      "time": 1767350000400,
+      "data": {
+        "turn": 1,
+        "step": 2,
+        "callId": "call-patch-1",
+        "name": "apply_patch",
+        "arguments": "{\"input\":\"*** Begin Patch\\n*** Add File: notes/old.md\\n+# Old\\n*** Update File: notes/plan.md\\n@@\\n-# Plan v2\\n+# Plan v3\\n*** Delete File: notes/remove.md\\n*** End Patch\"}"
+      }
+    },
+    {
+      "type": "tool/result",
+      "seq": 15,
+      "time": 1767350000500,
+      "data": {
+        "turn": 1,
+        "step": 2,
+        "message": {
+          "role": "tool",
+          "toolCallId": "call-patch-1",
+          "content": [{ "type": "text", "text": "Applied patch" }],
+          "source": { "kind": "tool", "callId": "call-patch-1" }
+        }
+      }
+    }
+  ]
+}
