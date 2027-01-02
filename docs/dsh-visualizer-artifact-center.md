@@ -6,7 +6,7 @@
 - 扩展名称：Artifact Center
 - 建议文档路径：`docs/dsh-visualizer-artifact-center.md`
 - 设计原则：事件驱动、产物可追溯、只读观察、渐进扩展
-- 状态：待实施
+- 状态：已实施（v2.7.18）
 
 ---
 

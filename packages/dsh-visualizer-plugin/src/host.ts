@@ -9,7 +9,7 @@ import type {
 import { VisualizerService, type AgentRegistryLike } from './service'
 import { VisualizerStore } from './store'
 
-const PLUGIN_VERSION = '2.7.17'
+const PLUGIN_VERSION = '2.7.18'
 const API_PREFIX = '/flowtask-visualizer/api'
 export const ROUTE_AUTH = 'required' as const
 

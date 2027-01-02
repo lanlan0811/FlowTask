@@ -50,8 +50,29 @@ DSH Visualizer 是 FlowTask 随包分发的第二个 DSH 插件（包名 `flowta
 - `/catalog`
 - `/sessions/:id`
 - `/sessions/:id/stream?afterRevision=N`（NDJSON，可续传；缓冲缺口返回 `resync`）
+- `/artifacts?sessionId=...&atSeq=...&type=...&status=...&confidence=...&agentId=...&keyword=...&from=...&to=...&limit=...&cursor=...`
+- `/artifacts/capabilities`
+- `/artifacts/:id`、`/artifacts/:id/versions`、`/artifacts/:id/diff?from=&to=`、`/artifacts/:id/provenance`
+- `/artifacts/:id/preview?versionId=|atSeq=`、`/artifacts/:id/preview/content?versionId=|atSeq=`
+- `/artifacts/:id/revalidate`、`/artifacts/git/refresh?sessionId=...`
 
 Host 不开放未认证路由，不新增监听端口，不提供写 Session、执行工具或回放执行的接口。
+
+## Artifact Center
+
+Artifact Center 与 Execution Observatory 共用同一个插件、Session 上下文和 SQLite，不新增第二个插件或数据库。它把已提交工具事件、明确文件引用和显式 Git 只读观察转换成可浏览、可预览、可比较、可追溯的产物：
+
+- 数据表：`artifacts`、`artifact_versions`、`artifact_provenance`、`artifact_relations`、`artifact_snapshots`、`artifact_session_state`；迁移版本 2 只增表，失败回滚且不影响原有 Session 视图。
+- 发现：只识别已提交的 `write`、`edit`、`apply_patch`（新增/修改/删除/移动）和显式 Git 变更；`read`/`read_image` 与未知工具不猜测产物。不同 Session 修改同一路径保留独立产物。
+- 版本：以真实内容 SHA-256 变化生成版本，mtime 不触发版本；无法取得内容的历史事件只记录元数据。历史回填不会把当前文件内容冒充过去版本，当前观察使用无事件序号的版本，不进入回放。
+- 来源：记录 Session、Agent/父 Agent（可确定时）、Turn、事件序号、Tool Call、来源类型、证据摘要和 `verified/correlated/unverified`。Git 变更不自动归因 Agent。
+- 回放：`atSeq` 只显示该时刻已出现的产物与版本；历史预览只读快照，无快照时明确返回不可恢复，绝不读取当前文件冒充历史。
+- 安全读取：授权根仅取当前原生 Session 的 `cwd`；缓存模式不读取当前文件。拒绝上级穿越、目录外绝对路径、UNC/设备路径、Windows 备用数据流和 Junction 逃逸；打开后再次校验真实路径与文件身份。
+- 预览：代码/文本/Markdown/JSON/CSV 脱敏文本；HTML 移除脚本、表单、外链与活动内容并在无 `allow-scripts`/`allow-same-origin` 的沙箱 iframe 中显示；SVG 净化后以图片上下文显示；图片、PDF、音视频按类型与大小限制预览；压缩包、二进制和未知类型只显示元数据。
+- 默认限额：文本预览 256 KiB、HTML 1 MiB、图片/PDF 10 MiB、音视频 200 MiB、单页最多 100 项；超限明确截断或仅元数据。
+- 快照默认关闭。通过 DSH 插件配置 `artifactSnapshots: true` 显式启用；`artifactSnapshotMaxFileBytes`（硬上限 1 MiB）与 `artifactSnapshotMaxSessionBytes`（硬上限 20 MiB）可调低。快照在落库前脱敏，内容 Hash 仍基于原始字节；历史版本差异只在两个版本都有快照时可用。
+- Git 只读观察只由用户显式点击触发，使用固定参数、无 shell、禁可选锁/外部配置的只读 `status`，5 秒超时、2 MiB 输出上限，仓库根必须等于授权目录；不暂存、不提交、不自动归因。
+- 原有执行时间线、产物时间线、Artifacts 标签和统一检查器共享 Session、事件定位与回放游标；执行节点可查看关联产物，产物来源可跳回执行节点。
 
 ## 页面：FlowTask Glass Studio · Execution Atlas
 
@@ -81,10 +102,10 @@ Client 通过 `sidebar.panellist` 与 `main` 注册“DSH Visualizer”全局面
 
 ## 验收
 
-- `packages/dsh-visualizer-plugin/src/*.test.ts` 覆盖归并幂等、模型流提交、工具合并、Fork、压缩、SQLite 缓存、HTTP 路由、增量续传与兼容契约。
+- `packages/dsh-visualizer-plugin/src/*.test.ts` 与 `src/artifact/*.test.ts(x)` 共 17 个测试文件、78 项测试，覆盖归并幂等、模型流提交、工具合并、Fork、压缩、SQLite 缓存、HTTP 路由、增量续传、Artifact 迁移/回滚、版本与来源、回放、路径安全、预览净化、大小限制、脱敏性能、Git 只读适配与 UI 组件。
 - `packages/dsh-visualizer-plugin/src/client-model.test.ts` 覆盖目录计数等纯函数；`styles.test.ts` 覆盖 `ftv-*` 命名空间、无外部资源/逐卡模糊、容器查询、状态文字令牌与可访问性回退。
-- `scripts/acceptance-dsh-visualizer/smoke.mjs` 在隔离 `DSH_HOME` 安装两个 FlowTask 插件和测试夹具，真实加载 DSH 页面；验证标题、Session 列表、流程图、节点检查器、时间轴、执行树，以及实时流提交后节点数不增加。
-- `scripts/acceptance-dsh-visualizer/visual-audit.mjs` 使用隔离 `DSH_HOME`、本地插件和可选的丰富夹具会话，截取宽/中/窄面板、浅/深色、三视图与检查器共 10 张真实页面截图，并检查横向溢出、关键对比度、视口宽度、截图结果和插件控制台错误；结果写入 `.dsh/evidence/v<版本>/visualizer-ui/report.json`。
+- `scripts/acceptance-dsh-visualizer/smoke.mjs` 在隔离 `DSH_HOME` 安装两个 FlowTask 插件和测试夹具，真实加载 DSH 页面；验证标题、Session 列表、流程图、节点检查器、时间轴、执行树、实时流提交后节点数不增加、真实 Artifact API 索引 4 个文件、脱敏/沙箱预览，并在重启 DSH 后验证 Artifact 索引与预览可恢复。
+- `scripts/acceptance-dsh-visualizer/visual-audit.mjs` 使用隔离 `DSH_HOME`、本地插件和可选的丰富夹具会话，截取宽/中/窄面板、浅/深色、三视图与检查器以及 Artifacts 标签、详情、Markdown/HTML 预览共 16 张真实页面截图，并检查横向溢出、关键对比度、视口宽度、截图结果、插件控制台错误和 HTML 沙箱脚本未执行；结果写入 `.dsh/evidence/v<版本>/visualizer-ui/report.json`。
 - 测试夹具通过 DSH 公共持久化 API 生成 Session，并恢复真实 Agent 发出模型流事件；不调用真实模型，也不接触用户真实会话。
 
 视觉验收命令：

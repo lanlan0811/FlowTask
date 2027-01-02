@@ -1,6 +1,6 @@
 {
   "name": "flowtask-visualizer-dsh",
-  "version": "2.7.17",
+  "version": "2.7.18",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",

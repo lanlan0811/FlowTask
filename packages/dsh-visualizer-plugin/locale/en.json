@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "DSH Visualizer",
-    "description": "Inspect DSH execution session by session with linked tree, timeline, and flow views for live and completed runs.",
+    "description": "Inspect DSH execution session by session with linked tree, timeline, flow views, and a traceable Artifact Center.",
     "detail": "docs/DETAIL.md"
   }
 }

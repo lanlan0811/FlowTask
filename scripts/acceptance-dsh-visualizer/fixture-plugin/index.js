@@ -252,7 +252,7 @@ async function createArtifactSession(ctx) {
   events.push(
     { type: 'step/end', seq: seq++, time: base + 900, data: { turn: 1, step: 1 } },
     { type: 'turn/end', seq: seq++, time: base + 950, data: { turn: 1, reason: { kind: 'completed' } } },
-    { type: 'session/title', seq: seq++, time: base + 1_000, data: { title: 'Artifact Center 验收会话', messageSeqs: [], source: { kind: 'user' } } }
+    { type: 'session/title', seq, time: base + 1_000, data: { title: 'Artifact Center 验收会话', messageSeqs: [], source: { kind: 'user' } } }
   )
   await handle.append(events)
   await handle.flush()
