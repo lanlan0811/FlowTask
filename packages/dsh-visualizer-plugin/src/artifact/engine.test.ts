@@ -178,4 +178,26 @@ describe('ArtifactIndexer', () => {
     expect(store.getArtifactByIdentity('session-move', 'file:failed.txt')).toBeUndefined()
     expect(store.listArtifacts({ sessionId: 'session-move' }).total).toBe(2)
   })
+
+  it('不同 Agent/Session 修改同一路径时保留独立产物与父 Agent 关系', async () => {
+    const { cwd, store, indexer } = await setup()
+    fs.writeFileSync(path.join(cwd, 'shared.md'), '# shared\n', 'utf8')
+    const events: SessionEventLike[] = [
+      call(1, 'call-shared', 'write', { file_path: 'shared.md', content: '# shared\n' }),
+      result(2, 'call-shared')
+    ]
+    await indexer.backfill('session-parent', events, { cwd })
+    await indexer.backfill('session-child', events, { cwd, parentSessionId: 'session-parent' })
+    await indexer.drain()
+    const parent = store.getArtifactByIdentity('session-parent', 'file:shared.md')
+    const child = store.getArtifactByIdentity('session-child', 'file:shared.md')
+    expect(parent).toBeDefined()
+    expect(child).toBeDefined()
+    expect(parent?.id).not.toBe(child?.id)
+    expect(parent?.sourceAgentId).toBe('session-parent')
+    expect(child?.sourceAgentId).toBe('session-child')
+    expect(child?.parentAgentId).toBe('session-parent')
+    expect(store.listArtifacts({ sessionId: 'session-parent' }).total).toBe(1)
+    expect(store.listArtifacts({ sessionId: 'session-child' }).total).toBe(1)
+  })
 })

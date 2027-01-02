@@ -676,6 +676,12 @@ export const STYLES = `
 .ftv-artifact-audio { width: 100%; }
 .ftv-artifact-video { width: 100%; max-height: 420px; border-radius: 9px; background: #000; }
 .ftv-artifact-note { margin: 0; color: var(--ftv-muted); font-size: 10px; }
+.ftv-test-summary { display: flex; gap: 7px; flex-wrap: wrap; }
+.ftv-test-summary span { display: grid; gap: 1px; min-width: 74px; padding: 7px 10px; border: 1px solid var(--ftv-border); border-radius: 9px; background: color-mix(in srgb, var(--ftv-panel) 82%, var(--ftv-bg)); }
+.ftv-test-summary strong { font-size: 17px; line-height: 1.1; }
+.ftv-test-summary small { color: var(--ftv-muted); font-size: 8px; }
+.ftv-test-summary .is-passed strong { color: var(--ftv-success-text); }
+.ftv-test-summary .is-failed strong { color: var(--ftv-danger-text); }
 .ftv-artifact-state { display: grid; place-items: center; gap: 6px; min-height: 160px; padding: 20px; border: 1px dashed var(--ftv-border-strong); border-radius: 11px; color: var(--ftv-muted); text-align: center; font-size: 10px; }
 .ftv-artifact-state strong { color: var(--ftv-text); font-size: 12px; }
 .ftv-artifact-state.is-error { color: var(--ftv-danger-text); border-color: color-mix(in srgb, var(--ftv-danger) 35%, var(--ftv-border)); background: var(--ftv-danger-soft); }

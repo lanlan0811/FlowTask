@@ -11,6 +11,7 @@ import {
 } from './artifact/artifact-store'
 import { ArtifactApi } from './artifact/artifact-api'
 import { ArtifactIndexer } from './artifact/engine'
+import { GitAdapter } from './artifact/git'
 import {
   ArtifactPreviewService,
   type ArtifactReadContext
@@ -166,6 +167,7 @@ export class VisualizerService {
           store: artifactStore,
           indexer: this.artifactIndexer,
           preview: this.artifactPreview,
+          git: new GitAdapter(this.artifactIndexer),
           ensureSession: async (sessionId) => {
             await this.ensureLoaded(sessionId)
             await this.artifactIndexer?.drain(sessionId)

@@ -3,6 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ArtifactStore } from './artifact-store'
 import { diffText } from './diff'
 import type { ArtifactIndexer } from './engine'
+import type { GitAdapter } from './git'
+import { GitAdapterError } from './git'
 import {
   ArtifactPreviewService,
   PreviewError,
@@ -19,6 +21,7 @@ export interface ArtifactApiOptions {
   store: ArtifactStore
   indexer: ArtifactIndexer
   preview: ArtifactPreviewService
+  git: GitAdapter
   ensureSession: (sessionId: string) => Promise<void>
   getContext: (sessionId: string) => Promise<ArtifactReadContext>
   now?: () => number
@@ -39,6 +42,13 @@ function errorBody(error: unknown): { status: number; code: string; message: str
   }
   if (error instanceof ResourceAccessError) {
     return { status: 403, code: error.code, message: error.message }
+  }
+  if (error instanceof GitAdapterError) {
+    return {
+      status: error.code === 'git_not_found' || error.code === 'git_timeout' ? 503 : 409,
+      code: error.code,
+      message: error.message
+    }
   }
   const message = error instanceof Error ? error.message : '请求失败'
   if (message.includes('不存在') || message.includes('已删除')) {
@@ -111,6 +121,7 @@ export class ArtifactApi {
   private readonly store: ArtifactStore
   private readonly indexer: ArtifactIndexer
   private readonly preview: ArtifactPreviewService
+  private readonly git: GitAdapter
   private readonly ensureSession: ArtifactApiOptions['ensureSession']
   private readonly getContext: ArtifactApiOptions['getContext']
 
@@ -118,6 +129,7 @@ export class ArtifactApi {
     this.store = options.store
     this.indexer = options.indexer
     this.preview = options.preview
+    this.git = options.git
     this.ensureSession = options.ensureSession
     this.getContext = options.getContext
   }
@@ -132,6 +144,10 @@ export class ArtifactApi {
     try {
       if (relative === '/artifacts/capabilities') {
         sendJson(response, 200, { ok: true, capabilities: this.store.getCapabilities() })
+        return true
+      }
+      if (relative === '/artifacts/git/refresh') {
+        await this.handleGitRefresh(url, response)
         return true
       }
       if (relative === '/artifacts') {
@@ -327,5 +343,17 @@ export class ArtifactApi {
     const detail = this.store.getDetail(artifactId)
     if (!detail) throw new PreviewError(404, 'artifact_not_found', '产物不存在')
     sendJson(response, 200, { ok: true, ...detail })
+  }
+
+  private async handleGitRefresh(url: URL, response: ServerResponse): Promise<void> {
+    const sessionId = this.sessionId(url.searchParams.get('sessionId'))
+    await this.ensureSession(sessionId)
+    const context = await this.getContext(sessionId)
+    if (!context.native || !context.cwd) {
+      throw new PreviewError(409, 'current_unavailable', '当前 Session 无法确认授权工作目录')
+    }
+    const result = await this.git.refresh(sessionId, context.cwd)
+    await this.indexer.drain(sessionId)
+    sendJson(response, 200, { ok: true, ...result })
   }
 }

@@ -9,7 +9,7 @@ import {
   type ArtifactCandidate,
   type PendingToolCall
 } from './adapters'
-import { classifyArtifactType, isTextualMime, sniffMime } from './mime'
+import { classifyArtifactType, inferTypeHint, isTextualMime, sniffMime } from './mime'
 import {
   readCurrentFileState,
   resolveAuthorizedPath,
@@ -40,6 +40,13 @@ export interface ArtifactIndexerOptions {
   now?: () => number
   onChange?: (notification: ArtifactNotification) => void
   maxHashBytes?: number
+}
+
+export interface ExternalObservationOptions {
+  sourceType: ArtifactSourceType
+  confidence: ArtifactConfidence
+  toolName: string
+  evidence?: Record<string, unknown>
 }
 
 interface ProcessedCandidate {
@@ -133,6 +140,70 @@ export class ArtifactIndexer {
     this.deleted.delete(sessionId)
     this.contexts.set(sessionId, context)
     return this.enqueue(sessionId, () => this.observeCurrent(sessionId, artifactId, context))
+  }
+
+  recordExternalFile(
+    sessionId: string,
+    rawPath: string,
+    context: ArtifactSessionContext,
+    options: ExternalObservationOptions
+  ): Promise<void> {
+    this.deleted.delete(sessionId)
+    this.contexts.set(sessionId, context)
+    return this.enqueue(sessionId, async () => {
+      const candidate: ArtifactCandidate = {
+        sessionId,
+        rawPath,
+        operation: 'changed',
+        name: path.posix.basename(rawPath.replace(/\\/g, '/')) || 'artifact',
+        sourceEventSeq: -1,
+        callSeq: -1,
+        toolCallId: `${options.toolName}:observation`,
+        toolName: options.toolName,
+        confidence: options.confidence,
+        evidence: options.evidence ?? {},
+        metadata: { externalObservation: true, sourceTool: options.toolName },
+        external: true
+      }
+      let identity: {
+        identityKey: string
+        relativePath?: string
+        resource?: ResolvedResource
+        resourceRef?: string
+      }
+      try {
+        identity = await this.artifactIdentity(candidate, context)
+      } catch (error) {
+        this.recordUnverified(sessionId, candidate, errorCode(error), context)
+        return
+      }
+      if (!identity.resource) return
+      let state: { resource: ResolvedResource; observation: FileObservation }
+      try {
+        state = await readCurrentFileState(context.cwd, rawPath, this.readOptions())
+      } catch (error) {
+        this.recordUnavailable(sessionId, candidate, identity, errorCode(error), context)
+        return
+      }
+      if (!state.observation.exists) {
+        this.recordExternalDeletion(sessionId, candidate, identity, context, options)
+        return
+      }
+      this.recordObservedFile(
+        sessionId,
+        candidate,
+        identity,
+        state.observation,
+        options.sourceType,
+        undefined,
+        options.confidence,
+        context,
+        {
+          external: true,
+          ...(options.evidence ?? {})
+        }
+      )
+    })
   }
 
   onSessionDeleted(sessionId: string): void {
@@ -357,9 +428,22 @@ export class ArtifactIndexer {
       ...(existing?.contentHash ? { contentHash: existing.contentHash } : {}),
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
-      firstEventSeq: existing?.firstEventSeq ?? candidate.sourceEventSeq,
-      latestEventSeq: Math.max(existing?.latestEventSeq ?? -1, candidate.sourceEventSeq),
-      sourceAgentId: existing?.sourceAgentId ?? sessionId,
+      ...(existing?.firstEventSeq !== undefined || candidate.sourceEventSeq >= 0
+        ? { firstEventSeq: existing?.firstEventSeq ?? candidate.sourceEventSeq }
+        : {}),
+      ...(existing?.latestEventSeq !== undefined || candidate.sourceEventSeq >= 0
+        ? {
+            latestEventSeq: Math.max(
+              existing?.latestEventSeq ?? -1,
+              candidate.sourceEventSeq >= 0 ? candidate.sourceEventSeq : -1
+            )
+          }
+        : {}),
+      ...(existing?.sourceAgentId
+        ? { sourceAgentId: existing.sourceAgentId }
+        : candidate.external
+          ? {}
+          : { sourceAgentId: sessionId }),
       ...(context.parentSessionId ? { parentAgentId: context.parentSessionId } : {}),
       sourceToolCallId: candidate.toolCallId,
       ...(existing?.latestVersionId ? { latestVersionId: existing.latestVersionId } : {}),
@@ -421,7 +505,7 @@ export class ArtifactIndexer {
       artifactId: input.artifact.id,
       ...(input.versionId ? { artifactVersionId: input.versionId } : {}),
       sessionId: input.artifact.sessionId,
-      agentId: input.candidate.sessionId,
+      ...(input.candidate.external ? {} : { agentId: input.candidate.sessionId }),
       ...(input.artifact.parentAgentId ? { parentAgentId: input.artifact.parentAgentId } : {}),
       ...(input.candidate.turn !== undefined ? { turnId: String(input.candidate.turn) } : {}),
       ...(input.eventSeq !== undefined ? { eventSeq: input.eventSeq } : {}),
@@ -747,12 +831,17 @@ export class ArtifactIndexer {
     sourceType: ArtifactSourceType,
     sourceEventSeq?: number,
     confidence: ArtifactConfidence = 'verified',
-    context: ArtifactSessionContext = {}
+    context: ArtifactSessionContext = {},
+    extraEvidence: Record<string, unknown> = {}
   ): ProcessedCandidate {
     const relativePath = identity.relativePath ?? candidate.rawPath ?? candidate.name
     const extension = extensionOf(relativePath)
     const mimeType = sniffMime(observation.head ?? Buffer.alloc(0), relativePath)
-    const type = classifyArtifactType(mimeType, extension, candidate.typeHint)
+    const type = classifyArtifactType(
+      mimeType,
+      extension,
+      candidate.typeHint ?? inferTypeHint(relativePath)
+    )
     const artifact = this.baseArtifact(sessionId, candidate, context, identity.identityKey, identity.resourceRef)
     if (identity.relativePath) artifact.relativePath = identity.relativePath
     artifact.mimeType = mimeType
@@ -836,7 +925,8 @@ export class ArtifactIndexer {
         sizeBytes: observation.sizeBytes,
         mimeType,
         snapshotStored,
-        ...(sourceEventSeq === undefined ? { currentObservation: true } : {})
+        ...(sourceEventSeq === undefined ? { currentObservation: true } : {}),
+        ...extraEvidence
       }
     })
     if (inserted) {
@@ -854,6 +944,55 @@ export class ArtifactIndexer {
       status: artifact.status
     })
     return { artifactId: artifact.id, ...(candidate.rawPath ? { rawPath: candidate.rawPath } : {}) }
+  }
+
+  private recordExternalDeletion(
+    sessionId: string,
+    candidate: ArtifactCandidate,
+    identity: { identityKey: string; relativePath?: string; resourceRef?: string },
+    context: ArtifactSessionContext,
+    options: ExternalObservationOptions
+  ): void {
+    const artifact = this.baseArtifact(sessionId, candidate, context, identity.identityKey, identity.resourceRef)
+    if (identity.relativePath) artifact.relativePath = identity.relativePath
+    artifact.status = 'deleted'
+    const dedupeKey = `external:${options.toolName}:deleted`
+    const version = this.versionRecord({
+      artifact,
+      candidate,
+      version: this.store.nextVersionNumber(artifact.id),
+      changeType: 'deleted',
+      sourceType: options.sourceType,
+      observedAt: this.now(),
+      dedupeKey,
+      metadata: { contentObserved: false, external: true }
+    })
+    this.store.upsertArtifact(artifact)
+    const inserted = this.store.insertVersion(version)
+    if (inserted) {
+      artifact.versionCount += 1
+      artifact.latestVersionId = version.id
+    }
+    artifact.updatedAt = this.now()
+    this.store.upsertArtifact(artifact)
+    this.addProvenance({
+      artifact,
+      ...(artifact.latestVersionId ? { versionId: artifact.latestVersionId } : {}),
+      candidate,
+      sourceType: options.sourceType,
+      confidence: options.confidence,
+      evidence: {
+        external: true,
+        deleted: true,
+        ...(options.evidence ?? {})
+      }
+    })
+    this.notify({
+      type: 'artifact.unavailable',
+      artifactId: artifact.id,
+      sessionId,
+      status: artifact.status
+    })
   }
 
   private async observeCurrent(

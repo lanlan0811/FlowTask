@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SessionEventLike, SessionHeaderLike, SessionQueryLike, SessionStreamMessage } from '../protocol'
 import { VisualizerService } from '../service'
@@ -71,7 +72,7 @@ async function setup() {
     pluginVersion: 'test',
     artifactSnapshots: true
   })
-  cleanup.push(() => fs.rmSync(directory, { recursive: true, force: true }))
+  cleanup.push(() => removeTree(directory))
   cleanup.push(() => service.dispose())
   await service.start()
   await service.getSnapshot(header.id)
@@ -84,6 +85,25 @@ async function setup() {
   if (!address || typeof address === 'string') throw new Error('missing address')
   const base = `http://127.0.0.1:${address.port}/flowtask-visualizer/api`
   return { service, base, cwd, file, header }
+}
+
+function removeTree(target: string): void {
+  try {
+    const stack = [target]
+    while (stack.length > 0) {
+      const current = stack.pop()!
+      const stat = fs.lstatSync(current)
+      if (stat.isDirectory()) {
+        fs.chmodSync(current, 0o777)
+        for (const child of fs.readdirSync(current)) stack.push(path.join(current, child))
+      } else {
+        fs.chmodSync(current, 0o666)
+      }
+    }
+    fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  } catch {
+    // Windows 上 Git 索引文件可能只读，清理失败不影响接口断言。
+  }
 }
 
 async function json<T>(response: Response): Promise<T> {
@@ -223,5 +243,24 @@ describe('Artifact API integration', () => {
     expect(found).toBe(true)
     controller.abort()
     await reader.cancel().catch(() => undefined)
+  })
+
+  it('Git 只读刷新接口记录外部变更且不伪造 Agent 归因', async () => {
+    const { base, cwd, header } = await setup()
+    execFileSync('git', ['init'], { cwd, windowsHide: true, stdio: 'ignore' })
+    execFileSync('git', ['config', 'user.email', 'fixture@example.com'], { cwd, windowsHide: true })
+    execFileSync('git', ['config', 'user.name', 'Fixture'], { cwd, windowsHide: true })
+    fs.writeFileSync(path.join(cwd, 'untracked.md'), '# Git observed\n', 'utf8')
+    const response = await fetch(`${base}/artifacts/git/refresh?sessionId=${header.id}`)
+    expect(response.status).toBe(200)
+    const result = await json<{ changed: number; recorded: number; skipped: number }>(response)
+    expect(result.changed).toBeGreaterThanOrEqual(1)
+    expect(result.recorded).toBeGreaterThanOrEqual(1)
+    const list = await json<{ artifacts: Array<{ name: string; sourceAgentId?: string }> }>(
+      await fetch(`${base}/artifacts?sessionId=${header.id}&keyword=untracked`)
+    )
+    const gitArtifact = list.artifacts.find((item) => item.name === 'untracked.md')
+    expect(gitArtifact).toBeDefined()
+    expect(gitArtifact?.sourceAgentId).toBeUndefined()
   })
 })

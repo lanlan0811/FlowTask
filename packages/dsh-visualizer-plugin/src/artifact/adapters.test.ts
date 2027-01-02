@@ -9,7 +9,7 @@ import {
   pendingCallFromEvent,
   resultCallId
 } from './adapters'
-import { classifyArtifactType, isTextualMime, previewKindFor, sniffMime } from './mime'
+import { classifyArtifactType, inferTypeHint, isTextualMime, previewKindFor, sniffMime } from './mime'
 
 describe('artifact tool adapters', () => {
   it('解析真实 DSH 文件工具夹具并只识别写入、编辑和补丁', () => {
@@ -111,5 +111,8 @@ describe('artifact MIME and classification', () => {
     expect(previewKindFor('application/pdf', 'document')).toBe('pdf')
     expect(previewKindFor('image/svg+xml', 'diagram')).toBe('svg')
     expect(previewKindFor('application/octet-stream', 'other')).toBe('binary')
+    expect(inferTypeHint('report.md')).toBe('report')
+    expect(inferTypeHint('tests/test-results.json')).toBe('test-result')
+    expect(inferTypeHint('src/main.ts')).toBeUndefined()
   })
 })

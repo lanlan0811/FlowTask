@@ -30,6 +30,7 @@ export interface ArtifactCandidate {
   metadata: Record<string, unknown>
   moveFrom?: string
   moveTo?: string
+  external?: boolean
 }
 
 export interface ToolResultEventLike {

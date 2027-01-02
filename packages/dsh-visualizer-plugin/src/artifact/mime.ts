@@ -184,6 +184,17 @@ export function classifyArtifactType(
   return 'other'
 }
 
+export function inferTypeHint(relativePath: string): ArtifactType | undefined {
+  const name = path.posix.basename(relativePath.replace(/\\/g, '/')).toLowerCase()
+  if (/^(junit|test-results?|testreport|vitest-results?|playwright-results?)([-_.].*)?\.(json|xml)$/.test(name)) {
+    return 'test-result'
+  }
+  if (/^(report|summary|coverage)([-_.].*)?\.(md|json|html|xml)$/.test(name)) {
+    return 'report'
+  }
+  return undefined
+}
+
 export function previewKindFor(mime: string, type: ArtifactType): PreviewKind {
   if (mime === 'image/svg+xml') return 'svg'
   if (mime.startsWith('image/')) return 'image'

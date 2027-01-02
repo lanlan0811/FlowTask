@@ -268,7 +268,41 @@ function MarkdownPreview({ text }: { text: string }) {
   return <div className="ftv-artifact-markdown">{blocks}</div>
 }
 
-function PreviewBody({ preview }: { preview: PreviewManifest }) {
+function TestResultSummary({ text }: { text: string }) {
+  try {
+    const data = JSON.parse(text) as Record<string, unknown>
+    const tests = Array.isArray(data.tests) ? data.tests : []
+    const total = typeof data.numTotalTests === 'number'
+      ? data.numTotalTests
+      : typeof data.total === 'number'
+        ? data.total
+        : tests.length
+    const passed = typeof data.numPassedTests === 'number'
+      ? data.numPassedTests
+      : typeof data.passed === 'number'
+        ? data.passed
+        : tests.filter((test) => typeof test === 'object' && test !== null &&
+            (test as { status?: unknown }).status === 'passed').length
+    const failed = typeof data.numFailedTests === 'number'
+      ? data.numFailedTests
+      : typeof data.failed === 'number'
+        ? data.failed
+        : tests.filter((test) => typeof test === 'object' && test !== null &&
+            (test as { status?: unknown }).status === 'failed').length
+    if (!total && !passed && !failed) return null
+    return (
+      <div className="ftv-test-summary">
+        <span><strong>{total}</strong><small>总数</small></span>
+        <span className="is-passed"><strong>{passed}</strong><small>通过</small></span>
+        <span className="is-failed"><strong>{failed}</strong><small>失败</small></span>
+      </div>
+    )
+  } catch {
+    return null
+  }
+}
+
+function PreviewBody({ preview, artifactType }: { preview: PreviewManifest; artifactType: ArtifactType }) {
   if (preview.kind === 'html' && preview.html) {
     return (
       <iframe
@@ -310,6 +344,14 @@ function PreviewBody({ preview }: { preview: PreviewManifest }) {
   }
   if (preview.kind === 'markdown' && preview.text !== undefined) {
     return <MarkdownPreview text={preview.text} />
+  }
+  if (artifactType === 'test-result' && preview.kind === 'json' && preview.text !== undefined) {
+    return (
+      <>
+        <TestResultSummary text={preview.text} />
+        <pre className="ftv-artifact-pre">{preview.text}</pre>
+      </>
+    )
   }
   if (preview.text !== undefined) {
     return <pre className="ftv-artifact-pre">{preview.text}</pre>
@@ -467,6 +509,8 @@ export function ArtifactCenter({
   const [diffLoading, setDiffLoading] = useState(false)
   const [diffError, setDiffError] = useState<string | null>(null)
   const [revalidating, setRevalidating] = useState(false)
+  const [gitRefreshing, setGitRefreshing] = useState(false)
+  const [gitMessage, setGitMessage] = useState<string | null>(null)
   const [localTick, setLocalTick] = useState(0)
 
   useEffect(() => {
@@ -657,6 +701,23 @@ export function ArtifactCenter({
     }
   }
 
+  const refreshGit = async () => {
+    if (gitRefreshing) return
+    setGitRefreshing(true)
+    setGitMessage(null)
+    try {
+      const result = await fetchJson<{ changed: number; recorded: number; skipped: number }>(
+        `/artifacts/git/refresh?sessionId=${encodeURIComponent(sessionId)}`
+      )
+      setGitMessage(`Git 只读观察完成：发现 ${result.changed} 项，记录 ${result.recorded} 项，跳过 ${result.skipped} 项。`)
+      setLocalTick((value) => value + 1)
+    } catch (reason) {
+      setGitMessage(reason instanceof Error ? reason.message : 'Git 只读观察失败')
+    } finally {
+      setGitRefreshing(false)
+    }
+  }
+
   const updateFilter = (key: keyof ArtifactFilters, value: string) => {
     setFilters((current) => ({ ...current, [key]: value }))
   }
@@ -675,6 +736,16 @@ export function ArtifactCenter({
           </p>
         </div>
         <div className="ftv-artifact-center__meta">
+          <button
+            type="button"
+            className="ftv-btn ftv-btn--ghost"
+            onClick={() => void refreshGit()}
+            disabled={gitRefreshing}
+            title="只读执行 Git status，不暂存、不提交、不归因给 Agent"
+          >
+            {gitRefreshing ? <LoaderCircle size={12} className="ftv-spin" /> : <GitCompare size={12} />}
+            刷新 Git 变更
+          </button>
           <span className="ftv-chip"><Database size={11} />{total} 项</span>
           <div className="ftv-segmented ftv-segmented--layout" role="group" aria-label="产物布局">
             <button type="button" aria-pressed={layout === 'list'} className={layout === 'list' ? 'is-active' : undefined} onClick={() => setLayout('list')}>
@@ -693,6 +764,15 @@ export function ArtifactCenter({
           <div>
             <strong>历史快照未开启</strong>
             <span>版本元数据与当前预览可用；历史版本差异需要先在 DSH 插件配置中显式开启脱敏文本快照。</span>
+          </div>
+        </div>
+      ) : null}
+      {gitMessage ? (
+        <div className="ftv-banner ftv-banner--info" role="status">
+          <GitCompare size={15} />
+          <div>
+            <strong>Git 只读观察</strong>
+            <span>{gitMessage} 变更来源标记为可关联，不自动归因给 Agent。</span>
           </div>
         </div>
       ) : null}
@@ -948,7 +1028,7 @@ export function ArtifactCenter({
                     </div>
                   ) : preview ? (
                     <>
-                      <PreviewBody preview={preview} />
+                      <PreviewBody preview={preview} artifactType={current.type} />
                       {preview.message ? <p className="ftv-artifact-note">{preview.message}</p> : null}
                     </>
                   ) : (
