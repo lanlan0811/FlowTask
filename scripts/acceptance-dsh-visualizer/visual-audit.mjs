@@ -333,6 +333,7 @@ const report = {
   contrastFailures: [],
   screenshotFailures: [],
   viewportFailures: [],
+  securityChecks: [],
   passed: false
 }
 
@@ -405,6 +406,55 @@ try {
   await page.locator('.ftv-timeline-row').first().waitFor({ timeout: 10_000 })
   report.screenshots.push(await capture(page, cdp, '10-timeline-narrow-light'))
 
+  await setViewport(page, cdp, 1600, 900)
+  await setTheme(page, false)
+  await page.getByPlaceholder('搜索标题、Session 或目录').fill('visualizer-fixture-artifacts-004')
+  await page.locator('.ftv-session').first().click()
+  await page.locator('.ftv-session-hero .ftv-surface-switch').waitFor({ timeout: 30_000 })
+  await page.locator('.ftv-session-hero .ftv-surface-switch').evaluate((element) => {
+    const buttons = element.querySelectorAll('button')
+    buttons[1]?.click()
+  })
+  try {
+    await page.locator('.ftv-artifact-card').first().waitFor({ timeout: 30_000 })
+  } catch (error) {
+    const centerText = await page.locator('.ftv-artifact-center').innerText().catch(() => '')
+    const api = await page.evaluate(async () => {
+      const response = await fetch('/flowtask-visualizer/api/artifacts?sessionId=visualizer-fixture-artifacts-004')
+      return { status: response.status, body: (await response.text()).slice(0, 2000) }
+    }).catch((reason) => ({ error: String(reason) }))
+    console.error('ARTIFACT_DEBUG', centerText.slice(0, 2000), JSON.stringify(api))
+    throw error
+  }
+  report.screenshots.push(await capture(page, cdp, '11-artifacts-wide-light'))
+
+  await page.locator('.ftv-artifact-card', { hasText: 'report.md' }).first().click()
+  await page.locator('.ftv-artifact-detail').getByText('report.md', { exact: true }).first()
+    .waitFor({ timeout: 15_000 })
+  report.screenshots.push(await capture(page, cdp, '12-artifact-detail-wide-light'))
+  await page.getByRole('tab', { name: '预览' }).click()
+  await page.locator('.ftv-artifact-markdown').getByText('发布报告 v2', { exact: true }).waitFor({ timeout: 15_000 })
+  report.screenshots.push(await capture(page, cdp, '13-artifact-markdown-wide-light'))
+
+  await page.locator('.ftv-artifact-card', { hasText: 'page.html' }).first().click()
+  await page.locator('.ftv-artifact-html-frame').waitFor({ timeout: 15_000 })
+  await sleep(700)
+  const previewExecuted = await page.evaluate(() => Boolean(window.__artifactPreviewExecuted))
+  report.securityChecks.push({
+    name: 'sandboxed-html-preview-no-script',
+    passed: previewExecuted === false
+  })
+  report.screenshots.push(await capture(page, cdp, '14-artifact-html-preview-wide-light'))
+
+  await setViewport(page, cdp, 1024, 800)
+  await sleep(600)
+  report.screenshots.push(await capture(page, cdp, '15-artifacts-narrow-light'))
+  await setViewport(page, cdp, 1280, 800)
+  await setTheme(page, true)
+  await page.locator('.ftv-artifact-card', { hasText: 'report.md' }).first().click()
+  await sleep(600)
+  report.screenshots.push(await capture(page, cdp, '16-artifacts-mid-dark'))
+
   report.consoleErrors = report.consoleErrors.filter((message) =>
     /flowtask|visualizer|slot entry crashed/i.test(message)
   )
@@ -428,7 +478,13 @@ try {
     ['07-inspector-mid-dark', 1280],
     ['08-flow-narrow-light', 1024],
     ['09-inspector-narrow-light', 1024],
-    ['10-timeline-narrow-light', 1024]
+    ['10-timeline-narrow-light', 1024],
+    ['11-artifacts-wide-light', 1600],
+    ['12-artifact-detail-wide-light', 1600],
+    ['13-artifact-markdown-wide-light', 1600],
+    ['14-artifact-html-preview-wide-light', 1600],
+    ['15-artifacts-narrow-light', 1024],
+    ['16-artifacts-mid-dark', 1280]
   ])
   report.viewportFailures = report.screenshots
     .filter((shot) => expectedViewportWidths.has(shot.name) &&
@@ -444,7 +500,8 @@ try {
     report.contrastFailures.length === 0 &&
     report.screenshotFailures.length === 0 &&
     report.viewportFailures.length === 0 &&
-    report.screenshots.length === 10
+    report.securityChecks.every((check) => check.passed) &&
+    report.screenshots.length === 16
 } catch (error) {
   report.error = error instanceof Error ? error.stack : String(error)
 } finally {

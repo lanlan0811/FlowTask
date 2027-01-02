@@ -154,6 +154,112 @@ async function createHistorySession(ctx, fixture) {
   log(`fixture history session created: ${fixture.id}`)
 }
 
+async function createArtifactSession(ctx) {
+  const id = 'visualizer-fixture-artifacts-004'
+  if (await ctx.sessionPersistence.stat(id)) return
+  const dshHome = process.env.DSH_HOME || process.cwd()
+  const cwd = path.join(dshHome, 'artifact-fixture-workspace')
+  fs.mkdirSync(path.join(cwd, 'assets'), { recursive: true })
+  fs.writeFileSync(path.join(cwd, 'report.md'), '# 发布报告 v2\n\n这是 Artifact Center 验收报告。\n\nAPI_KEY=fixture-secret\n', 'utf8')
+  fs.writeFileSync(path.join(cwd, 'page.html'), '<!doctype html><html><body><h1>隔离预览</h1><script>parent.__artifactPreviewExecuted=true</script></body></html>', 'utf8')
+  fs.writeFileSync(path.join(cwd, 'assets', 'results.csv'), 'case,status\ncreate,passed\nmodify,passed\n', 'utf8')
+  fs.writeFileSync(path.join(cwd, 'diagram.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" rx="18" fill="#dbeafe"/><text x="24" y="68" font-size="20" fill="#1e3a8a">Artifact Flow</text></svg>', 'utf8')
+  const base = Date.now() - 10 * 60_000
+  const handle = await ctx.sessionPersistence.create({
+    version: 4,
+    id,
+    createdAt: base,
+    cwd,
+    isSeeded: false
+  })
+  const files = [
+    ['report.md', '# 发布报告 v2\n\n这是 Artifact Center 验收报告。\n\nAPI_KEY=fixture-secret\n'],
+    ['page.html', '<!doctype html><html><body><h1>隔离预览</h1></body></html>'],
+    ['assets/results.csv', 'case,status\ncreate,passed\nmodify,passed\n'],
+    ['diagram.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" rx="18" fill="#dbeafe"/><text x="24" y="68" font-size="20" fill="#1e3a8a">Artifact Flow</text></svg>']
+  ]
+  const events = [
+    { type: 'turn/start', seq: 0, time: base, data: { turn: 1 } },
+    { type: 'step/start', seq: 1, time: base + 10, data: { turn: 1, step: 1 } },
+    {
+      type: 'user/message',
+      seq: 2,
+      time: base + 20,
+      data: message(`${id}-user`, 'user', [textBlock('生成发布报告、页面和测试数据')], { kind: 'user' }),
+      surfaceOp: 'append'
+    },
+    {
+      type: 'assistant/message',
+      seq: 3,
+      time: base + 30,
+      data: {
+        turn: 1,
+        step: 1,
+        message: message(
+          `${id}-assistant`,
+          'assistant',
+          [
+            textBlock('我会生成报告、页面与测试数据。'),
+            ...files.map(([filePath, content], index) => ({
+              type: 'tool-call',
+              id: `${id}-call-${index + 1}`,
+              name: 'write',
+              arguments: JSON.stringify({ file_path: filePath, content })
+            }))
+          ],
+          { kind: 'model', provider: 'fixture', model: 'fixture-model' }
+        ),
+        stream: []
+      },
+      surfaceOp: 'append'
+    }
+  ]
+  let seq = 4
+  for (const [index, [filePath, content]] of files.entries()) {
+    const callId = `${id}-call-${index + 1}`
+    events.push({
+      type: 'tool/call',
+      seq: seq++,
+      time: base + 100 * (index + 1),
+      data: {
+        turn: 1,
+        step: 1,
+        callId,
+        name: 'write',
+        arguments: JSON.stringify({ file_path: filePath, content })
+      }
+    })
+    events.push({
+      type: 'tool/result',
+      seq: seq++,
+      time: base + 100 * (index + 1) + 30,
+      data: {
+        turn: 1,
+        step: 1,
+        message: {
+          ...message(
+            `${id}-tool-${index + 1}`,
+            'tool',
+            [textBlock(`Wrote ${filePath}`)],
+            { kind: 'tool', callId }
+          ),
+          toolCallId: callId
+        }
+      },
+      surfaceOp: 'append'
+    })
+  }
+  events.push(
+    { type: 'step/end', seq: seq++, time: base + 900, data: { turn: 1, step: 1 } },
+    { type: 'turn/end', seq: seq++, time: base + 950, data: { turn: 1, reason: { kind: 'completed' } } },
+    { type: 'session/title', seq: seq++, time: base + 1_000, data: { title: 'Artifact Center 验收会话', messageSeqs: [], source: { kind: 'user' } } }
+  )
+  await handle.append(events)
+  await handle.flush()
+  await handle.close()
+  log(`fixture artifact session created: ${id}`)
+}
+
 export const inject = ['sessionPersistence', 'sessionQuery', 'agents']
 
 export function apply(ctx) {
@@ -167,6 +273,7 @@ export function apply(ctx) {
           if (disposed) return
           await createHistorySession(ctx, fixture)
         }
+        await createArtifactSession(ctx)
       }
       if (await ctx.sessionPersistence.stat(SESSION_ID)) {
         log('fixture session already exists')
