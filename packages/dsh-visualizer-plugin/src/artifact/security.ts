@@ -95,9 +95,10 @@ export function redactValue(
 }
 
 export function sanitizeLabel(value: string, maxLength = 240): string {
-  return redactText(value)
-    .replace(/[\u0000-\u001f\u007f]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, maxLength)
+  let cleaned = ''
+  for (const char of redactText(value)) {
+    const code = char.codePointAt(0) ?? 0
+    cleaned += code < 0x20 || code === 0x7f ? ' ' : char
+  }
+  return cleaned.replace(/\s+/g, ' ').trim().slice(0, maxLength)
 }

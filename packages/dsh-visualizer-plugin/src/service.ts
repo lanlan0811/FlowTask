@@ -1,5 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { SessionModel } from './model'
+import {
+  ArtifactStore,
+  DEFAULT_MAX_PAGE_SIZE,
+  DEFAULT_PREVIEW_HTML_MAX_BYTES,
+  DEFAULT_PREVIEW_IMAGE_MAX_BYTES,
+  DEFAULT_PREVIEW_MEDIA_MAX_BYTES,
+  DEFAULT_PREVIEW_PDF_MAX_BYTES,
+  DEFAULT_PREVIEW_TEXT_MAX_BYTES
+} from './artifact/artifact-store'
+import { ArtifactIndexer } from './artifact/engine'
+import type { ArtifactCapabilities } from './artifact/types'
 import type {
   AgentLike,
   AssistantStreamFrameLike,
@@ -34,6 +45,9 @@ export interface VisualizerServiceOptions {
   store?: VisualizerStore | null
   now?: () => number
   pluginVersion?: string
+  artifactSnapshots?: boolean
+  artifactSnapshotMaxFileBytes?: number
+  artifactSnapshotMaxSessionBytes?: number
 }
 
 interface Subscriber {
@@ -80,6 +94,9 @@ export class VisualizerService {
   private readonly store: VisualizerStore | null
   private readonly now: () => number
   private readonly pluginVersion: string
+  private readonly artifactStore: ArtifactStore | null
+  private readonly artifactIndexer: ArtifactIndexer | null
+  private readonly artifactUnavailableReason: string | undefined
   private readonly models = new Map<string, SessionModel>()
   private readonly loading = new Map<string, Promise<SessionModel>>()
   private readonly bufferedEvents = new Map<string, SessionEventLike[]>()
@@ -103,6 +120,30 @@ export class VisualizerService {
     this.store = options.store ?? null
     this.now = options.now ?? Date.now
     this.pluginVersion = options.pluginVersion ?? 'dev'
+    let artifactStore: ArtifactStore | null = null
+    let artifactUnavailableReason: string | undefined
+    if (this.store) {
+      const opened = ArtifactStore.tryOpen(this.store.database, {
+        snapshotsEnabled: options.artifactSnapshots === true,
+        ...(options.artifactSnapshotMaxFileBytes !== undefined
+          ? { snapshotMaxFileBytes: options.artifactSnapshotMaxFileBytes }
+          : {}),
+        ...(options.artifactSnapshotMaxSessionBytes !== undefined
+          ? { snapshotMaxSessionBytes: options.artifactSnapshotMaxSessionBytes }
+          : {}),
+        now: this.now
+      })
+      artifactStore = opened.store ?? null
+      artifactUnavailableReason = opened.error
+      if (artifactStore) {
+        this.store.setPruneHook((maxBytes) => artifactStore?.evictSnapshotsToFit(maxBytes))
+      }
+    }
+    this.artifactStore = artifactStore
+    this.artifactUnavailableReason = artifactUnavailableReason
+    this.artifactIndexer = artifactStore
+      ? new ArtifactIndexer({ store: artifactStore, now: this.now })
+      : null
   }
 
   async start(): Promise<void> {
@@ -117,6 +158,27 @@ export class VisualizerService {
       // 运行时服务不可用时，仍以原生 Session 列表为准。
     }
     await this.refreshCatalog(true)
+  }
+
+  getArtifactCapabilities(): ArtifactCapabilities {
+    if (this.artifactStore) {
+      return this.artifactStore.getCapabilities(this.artifactUnavailableReason)
+    }
+    return {
+      enabled: false,
+      snapshotsEnabled: false,
+      snapshotMaxFileBytes: 1024 * 1024,
+      snapshotMaxSessionBytes: 20 * 1024 * 1024,
+      previewTextMaxBytes: DEFAULT_PREVIEW_TEXT_MAX_BYTES,
+      previewHtmlMaxBytes: DEFAULT_PREVIEW_HTML_MAX_BYTES,
+      previewMediaMaxBytes: DEFAULT_PREVIEW_MEDIA_MAX_BYTES,
+      previewImageMaxBytes: DEFAULT_PREVIEW_IMAGE_MAX_BYTES,
+      previewPdfMaxBytes: DEFAULT_PREVIEW_PDF_MAX_BYTES,
+      maxPageSize: DEFAULT_MAX_PAGE_SIZE,
+      ...(this.artifactUnavailableReason
+        ? { unavailableReason: this.artifactUnavailableReason }
+        : { unavailableReason: 'Artifact 存储不可用' })
+    }
   }
 
   dispose(): void {
@@ -273,6 +335,13 @@ export class VisualizerService {
     if (delta) this.publishDelta(sessionId, delta)
     this.updateCatalogFromModel(model)
     this.scheduleSave(sessionId, delta)
+    if (this.artifactIndexer) {
+      const summary = model.snapshot().session
+      void this.artifactIndexer.live(sessionId, event, {
+        cwd: summary.cwd,
+        parentSessionId: summary.parentSessionId
+      })
+    }
   }
 
   async ensureLoaded(sessionId: string): Promise<SessionModel> {
@@ -307,6 +376,18 @@ export class VisualizerService {
       this.models.set(sessionId, model)
       this.updateCatalogFromModel(model)
       this.store?.saveSnapshot(this.decorateSnapshot(model.snapshot('native', false), sessionId))
+      if (this.artifactIndexer) {
+        const summary = model.snapshot().session
+        void this.artifactIndexer.backfill(
+          sessionId,
+          [...log.events, ...buffered],
+          {
+            cwd: summary.cwd,
+            parentSessionId: summary.parentSessionId,
+            allowCurrentObservation: true
+          }
+        )
+      }
       return model
     } catch (error) {
       const cached = this.store?.loadSnapshot(sessionId)
@@ -545,6 +626,7 @@ export class VisualizerService {
     this.rings.delete(sessionId)
     this.bufferedEvents.delete(sessionId)
     this.catalog.delete(sessionId)
+    this.artifactIndexer?.onSessionDeleted(sessionId)
     this.store?.deleteSession(sessionId)
     const subscribers = this.subscribers.get(sessionId)
     if (subscribers) {

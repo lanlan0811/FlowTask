@@ -36,6 +36,9 @@ export interface VisualizerConfig {
   dbPath?: string
   cacheMaxBytes?: number
   runtimeTtlHours?: number
+  artifactSnapshots?: boolean
+  artifactSnapshotMaxFileBytes?: number
+  artifactSnapshotMaxSessionBytes?: number
 }
 
 export function resolveVisualizerDbPath(
@@ -89,7 +92,14 @@ export function apply(ctx: PluginContext, config: VisualizerConfig = {}): void {
         sessionQuery: ctx.sessionQuery,
         agents: safeAgentRegistry(ctx),
         store,
-        pluginVersion: PLUGIN_VERSION
+        pluginVersion: PLUGIN_VERSION,
+        artifactSnapshots: config.artifactSnapshots === true,
+        ...(config.artifactSnapshotMaxFileBytes !== undefined
+          ? { artifactSnapshotMaxFileBytes: config.artifactSnapshotMaxFileBytes }
+          : {}),
+        ...(config.artifactSnapshotMaxSessionBytes !== undefined
+          ? { artifactSnapshotMaxSessionBytes: config.artifactSnapshotMaxSessionBytes }
+          : {})
       })
       service = current
       await current.start()

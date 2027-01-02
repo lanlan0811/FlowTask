@@ -452,6 +452,14 @@ export class ArtifactStore {
     }
   }
 
+  get snapshotCaptureEnabled(): boolean {
+    return this.snapshotsEnabled
+  }
+
+  get snapshotFileLimit(): number {
+    return this.snapshotMaxFileBytes
+  }
+
   private transaction<T>(action: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
     try {
