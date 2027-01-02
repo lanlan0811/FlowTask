@@ -91,7 +91,7 @@ async function launch(dshHome) {
   const userData = path.join(runDir, 'dsh-user-data')
   fs.mkdirSync(userData, { recursive: true })
   const port = await getFreePort()
-  const environment = { ...process.env, DSH_HOME: dshHome }
+  const environment = { ...process.env, DSH_HOME: dshHome, VISUALIZER_UI_AUDIT: '1' }
   delete environment.ELECTRON_RUN_AS_NODE
   const child = spawn(
     dshExecutable,
@@ -195,6 +195,40 @@ try {
   if (!bodyText.includes('DSH Visualizer') || !bodyText.includes('执行会话')) {
     throw new Error('Visualizer 页面未显示预期内容')
   }
+  const artifactResult = await page.evaluate(async () => {
+    const base = '/flowtask-visualizer/api'
+    const listResponse = await fetch(`${base}/artifacts?sessionId=visualizer-fixture-artifacts-004`)
+    const list = await listResponse.json()
+    const report = list.artifacts?.find((item) => item.name === 'report.md')
+    if (!report) return { ok: false, reason: 'missing-report-artifact', listStatus: listResponse.status, list }
+    const reportPreview = await fetch(`${base}/artifacts/${encodeURIComponent(report.id)}/preview`).then((response) => response.json())
+    const page = list.artifacts.find((item) => item.name === 'page.html')
+    const pagePreview = page
+      ? await fetch(`${base}/artifacts/${encodeURIComponent(page.id)}/preview`).then((response) => response.json())
+      : null
+    return {
+      ok: true,
+      total: list.total,
+      reportId: report.id,
+      reportSourceAgent: report.sourceAgentId,
+      reportPreview: reportPreview.preview,
+      pagePreview: pagePreview?.preview
+    }
+  })
+  if (!artifactResult.ok) {
+    throw new Error(`Artifact Center 冒烟失败：${JSON.stringify(artifactResult)}`)
+  }
+  if (artifactResult.total < 4) {
+    throw new Error(`Artifact Center 至少应索引 4 个文件产物，实际为 ${artifactResult.total}`)
+  }
+  if (!artifactResult.reportSourceAgent ||
+      !String(artifactResult.reportPreview?.text ?? '').includes('发布报告 v2') ||
+      String(artifactResult.reportPreview?.text ?? '').includes('fixture-secret')) {
+    throw new Error('Artifact 来源或脱敏预览不符合预期')
+  }
+  if (String(artifactResult.pagePreview?.html ?? '').includes('parent.__artifactPreviewExecuted')) {
+    throw new Error('HTML 预览未移除脚本内容')
+  }
   const pluginErrors = errors.filter((message) =>
     /flowtask|visualizer|slot entry crashed/i.test(message)
   )
@@ -210,4 +244,33 @@ try {
   )
   await browser.close().catch(() => undefined)
   await stop(child)
+}
+
+const restarted = await launch(dshHome)
+try {
+  const restartPage = restarted.page
+  await restartPage.getByText('DSH Visualizer', { exact: true }).first().waitFor({ timeout: 60_000 })
+  const persisted = await restartPage.evaluate(async () => {
+    const base = '/flowtask-visualizer/api'
+    const listResponse = await fetch(`${base}/artifacts?sessionId=visualizer-fixture-artifacts-004`)
+    const list = await listResponse.json()
+    const report = list.artifacts?.find((item) => item.name === 'report.md')
+    const preview = report
+      ? await fetch(`${base}/artifacts/${encodeURIComponent(report.id)}/preview`).then((response) => response.json())
+      : null
+    return { status: listResponse.status, total: list.total, report: Boolean(report), preview: preview?.preview }
+  })
+  if (persisted.status !== 200 || persisted.total < 4 || !persisted.report ||
+      !String(persisted.preview?.text ?? '').includes('发布报告 v2') ||
+      String(persisted.preview?.text ?? '').includes('fixture-secret')) {
+    throw new Error(`DSH 重启后 Artifact 索引恢复失败：${JSON.stringify(persisted)}`)
+  }
+  console.log('DSH 重启后 Artifact 索引与脱敏预览保持可恢复。')
+} finally {
+  fs.writeFileSync(
+    path.join(evidence, 'dsh-launch-restart.log'),
+    `STDOUT\n${restarted.logs.stdout}\nSTDERR\n${restarted.logs.stderr}\n`
+  )
+  await restarted.browser.close().catch(() => undefined)
+  await stop(restarted.child)
 }

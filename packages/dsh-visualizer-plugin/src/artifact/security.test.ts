@@ -45,4 +45,10 @@ describe('artifact security redaction', () => {
     expect(safeExcerpt('token=abc123', 100)).toBe('token=[REDACTED]')
     expect(sanitizeLabel('  name\u0000\nwith\r\nspace  ')).toBe('name with space')
   })
+
+  it('长文本脱敏保持线性耗时，避免预览阻塞', () => {
+    const start = Date.now()
+    redactText('a'.repeat(256 * 1024))
+    expect(Date.now() - start).toBeLessThan(1_000)
+  })
 })

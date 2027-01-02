@@ -20,23 +20,23 @@ export function redactText(value: string): string {
     '[REDACTED_PRIVATE_KEY]'
   )
   text = text.replace(
-    /\b(Authorization\s*[:=]\s*)(?:Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]+/gi,
+    /\b(Authorization\s*[:=]\s*)(?:Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{1,2048}/gi,
     `$1${REDACTED}`
   )
   text = text.replace(/^(\s*(?:Cookie|Set-Cookie)\s*[:=]\s*).+$/gim, `$1${REDACTED}`)
   text = text.replace(
-    /([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+):([^/\s@]+)@/gi,
+    /([a-z][a-z0-9+.-]{0,31}:\/\/)([^/\s:@]{1,128}):([^/\s@]{1,128})@/gi,
     (_match, scheme: string) => `${scheme}${REDACTED}@`
   )
   text = text.replace(
-    /\b(api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|token|password|passwd|secret|client[_-]?secret|private[_-]?key|authorization)\b(\s*[:=]\s*)(["']?)([^\s"',;]+)\3/gi,
+    /\b(api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|token|password|passwd|secret|client[_-]?secret|private[_-]?key|authorization)\b(\s*[:=]\s*)(["']?)([^\s"',;]{1,2048})\3/gi,
     `$1$2${REDACTED}`
   )
   text = text.replace(
     /"((?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|token|password|passwd|secret|client[_-]?secret|private[_-]?key|authorization))"\s*:\s*"[^"]*"/gi,
     `"$1":"${REDACTED}"`
   )
-  text = text.replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[REDACTED_EMAIL]')
+  text = text.replace(/\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,24}\b/gi, '[REDACTED_EMAIL]')
   text = text.replace(/(?<!\d)1[3-9]\d{9}(?!\d)/g, '[REDACTED_PHONE]')
   return text
 }

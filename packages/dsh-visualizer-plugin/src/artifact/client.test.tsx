@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ArtifactCenter } from './client'
+import { ArtifactCenter, RelatedArtifacts } from './client'
 import type { ArtifactCapabilities, ArtifactDetailResponse, ArtifactListResponse } from './types'
 
 const capabilities: ArtifactCapabilities = {
@@ -128,5 +128,44 @@ describe('ArtifactCenter UI', () => {
     fireEvent.click(screen.getByRole('tab', { name: '预览' }))
     await waitFor(() => expect(screen.getByText('safe preview text')).toBeTruthy())
     expect(screen.getAllByText('report.md').length).toBeGreaterThan(0)
+  })
+
+  it('产物来源可跳转执行，检查器关联产物可反向打开', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      let body: unknown
+      if (url.includes('/artifacts/capabilities')) body = { ok: true, capabilities }
+      else if (url.includes('/artifacts?')) body = { ok: true, ...listResponse }
+      else body = { ok: true, ...detailResponse }
+      return { ok: true, status: 200, json: async () => body } as unknown as Response
+    }))
+    const onJump = vi.fn()
+    render(
+      <ArtifactCenter
+        sessionId="session-1"
+        cursorSeq={null}
+        selectedArtifactId={artifact.id}
+        artifactTick={0}
+        onSelectArtifact={vi.fn()}
+        onJumpToEvent={onJump}
+      />
+    )
+    const jumpButton = await screen.findByRole('button', { name: /定位来源执行/ })
+    fireEvent.click(jumpButton)
+    expect(onJump).toHaveBeenCalledWith(2, 'call-1')
+
+    const onOpen = vi.fn()
+    const relatedView = render(
+      <RelatedArtifacts
+        sessionId="session-1"
+        callId="call-1"
+        seqs={[2]}
+        cursorSeq={null}
+        onOpenArtifact={onOpen}
+      />
+    )
+    const related = await within(relatedView.container).findByRole('button', { name: /report\.md/ })
+    fireEvent.click(related)
+    expect(onOpen).toHaveBeenCalledWith(artifact.id)
   })
 })

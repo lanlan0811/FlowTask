@@ -200,4 +200,63 @@ describe('ArtifactIndexer', () => {
     expect(store.listArtifacts({ sessionId: 'session-parent' }).total).toBe(1)
     expect(store.listArtifacts({ sessionId: 'session-child' }).total).toBe(1)
   })
+
+  it('重复回填/实时事件幂等，缓存清空后可重建元数据', async () => {
+    const { cwd, store, indexer } = await setup()
+    fs.writeFileSync(path.join(cwd, 'rebuild.md'), '# rebuild\n', 'utf8')
+    const events: SessionEventLike[] = [
+      call(1, 'call-rebuild', 'write', { file_path: 'rebuild.md', content: '# rebuild\n' }),
+      result(2, 'call-rebuild')
+    ]
+    await indexer.backfill('session-rebuild', events, { cwd })
+    await indexer.backfill('session-rebuild', events, { cwd })
+    await indexer.live('session-rebuild', events[0]!, { cwd })
+    await indexer.live('session-rebuild', events[1]!, { cwd })
+    await indexer.drain('session-rebuild')
+    const before = store.getArtifactByIdentity('session-rebuild', 'file:rebuild.md')
+    expect(before?.versionCount).toBe(2)
+    store.resetSessionArtifacts('session-rebuild')
+    expect(store.getArtifactByIdentity('session-rebuild', 'file:rebuild.md')).toBeUndefined()
+    await indexer.backfill('session-rebuild', events, { cwd })
+    await indexer.drain('session-rebuild')
+    const rebuilt = store.getArtifactByIdentity('session-rebuild', 'file:rebuild.md')
+    expect(rebuilt?.versionCount).toBe(2)
+    expect(rebuilt?.status).toBe('available')
+  })
+
+  it('同一文件多次修改产生多个内容版本，不同 Agent 的不同文件保持独立', async () => {
+    const { cwd, store, indexer } = await setup({ snapshotsEnabled: true })
+    const file = path.join(cwd, 'iterations.md')
+    fs.writeFileSync(file, '# v1\n', 'utf8')
+    await indexer.live('session-iterations', call(1, 'c1', 'write', { file_path: 'iterations.md', content: '# v1\n' }), { cwd })
+    await indexer.live('session-iterations', result(2, 'c1'), { cwd })
+    for (const [index, version] of ['# v2\n', '# v3\n'].entries()) {
+      fs.writeFileSync(file, version, 'utf8')
+      const base = 3 + index * 2
+      await indexer.live('session-iterations', call(base, `c${base}`, 'edit', {
+        file_path: 'iterations.md',
+        old_string: '# v1',
+        new_string: version.trim()
+      }), { cwd })
+      await indexer.live('session-iterations', result(base + 1, `c${base}`), { cwd })
+    }
+    await indexer.drain('session-iterations')
+    const iterations = store.getArtifactByIdentity('session-iterations', 'file:iterations.md')
+    expect(iterations?.versionCount).toBe(3)
+    expect(store.listVersions(iterations!.id).filter((version) => version.contentHash)).toHaveLength(3)
+
+    fs.writeFileSync(path.join(cwd, 'parent.md'), '# parent\n', 'utf8')
+    fs.writeFileSync(path.join(cwd, 'child.md'), '# child\n', 'utf8')
+    await indexer.backfill('agent-parent', [
+      call(1, 'p1', 'write', { file_path: 'parent.md', content: '# parent\n' }),
+      result(2, 'p1')
+    ], { cwd })
+    await indexer.backfill('agent-child', [
+      call(1, 'k1', 'write', { file_path: 'child.md', content: '# child\n' }),
+      result(2, 'k1')
+    ], { cwd, parentSessionId: 'agent-parent' })
+    await indexer.drain()
+    expect(store.listArtifacts({ sessionId: 'agent-parent' }).artifacts.map((item) => item.name)).toEqual(['parent.md'])
+    expect(store.listArtifacts({ sessionId: 'agent-child' }).artifacts.map((item) => item.name)).toEqual(['child.md'])
+  })
 })
